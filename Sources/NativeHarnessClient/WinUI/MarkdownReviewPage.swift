@@ -1,12 +1,22 @@
 import Foundation
 import UWP
+@preconcurrency import WindowsFoundation
 import WinUI
 
 @MainActor
-enum MarkdownReviewPage {
+final class MarkdownReviewPage {
     private static let blocksAtOnce = 60
 
-    static func view(_ rows: [MarkdownReviewDiff.Row], name: String, links: ConversationLinks) -> ScrollViewer {
+    let view: ScrollViewer
+    private let rows: [MarkdownReviewDiff.Row]
+    private let shown = StackPanel()
+    private var start: (row: Int, into: Double)?
+
+    init(_ rows: [MarkdownReviewDiff.Row], name: String, links: ConversationLinks, after earlier: MarkdownReviewPage? = nil) {
+        self.rows = rows
+        if let earlier, let place = earlier.place, let row = Self.index(of: place.row, in: earlier.rows, among: rows) {
+            start = (row, place.into)
+        }
         let page = StackPanel()
         page.maxWidth = 760
         page.horizontalAlignment = .left
@@ -18,15 +28,52 @@ enum MarkdownReviewPage {
             words.margin = Thickness(left: 14, top: 10, right: 14, bottom: 10)
             page.children.append(words)
         }
-        let shown = StackPanel()
         page.children.append(shown)
-        FilePreviews.extend(page, by: blocksAtOnce, of: rows.count) { index in
+        let atOnce = (start?.row ?? 0) + FilePreviews.blocksAtOnce
+        FilePreviews.extend(page, by: max(Self.blocksAtOnce, atOnce), atOnce: atOnce, of: rows.count) { [shown] index in
             switch rows[index] {
-            case let .block(block): shown.children.append(element(block, links: links))
-            case let .unchanged(_, blocks): shown.children.append(folded(blocks, links: links))
+            case let .block(block): shown.children.append(Self.element(block, links: links))
+            case let .unchanged(_, blocks): shown.children.append(Self.folded(blocks, links: links))
             }
         }
-        return FilePreviews.scroller(page, name: name, sideways: false)
+        view = FilePreviews.scroller(page, name: name, sideways: false)
+    }
+
+    nonisolated static func index(of row: Int, in old: [MarkdownReviewDiff.Row], among next: [MarkdownReviewDiff.Row]) -> Int? {
+        guard old.indices.contains(row), !next.isEmpty else { return nil }
+        func words(_ row: MarkdownReviewDiff.Row) -> (change: MarkdownReviewDiff.Change?, sources: [String]) {
+            switch row {
+            case let .block(block): (block.change, [block.source])
+            case let .unchanged(_, blocks): (nil, blocks.map(\.source))
+            }
+        }
+        func isSame(_ one: MarkdownReviewDiff.Row, _ other: MarkdownReviewDiff.Row) -> Bool { words(one) == words(other) }
+        if zip(old, next).prefix(row + 1).allSatisfy(isSame), next.count > row { return row }
+        let fromEnd = old.count - row
+        if next.count >= fromEnd, zip(old.reversed(), next.reversed()).prefix(fromEnd).allSatisfy(isSame) {
+            return next.count - fromEnd
+        }
+        return next.indices.filter { isSame(next[$0], old[row]) }.min { abs($0 - row) < abs($1 - row) } ?? min(row, next.count - 1)
+    }
+
+    private func top(of row: Int) -> Double? {
+        guard row < Int(shown.children.size), let content = view.content as? UIElement else { return nil }
+        let place = try? shown.children.getAt(UInt32(row))?.transformToVisual(content)?.transformPoint(Point(x: 0, y: 0))
+        return (place?.y).map(Double.init)
+    }
+
+    private var place: (row: Int, into: Double)? {
+        let offset = Double(view.verticalOffset)
+        guard offset > 1, let row = PlacedRows.last(of: Int(shown.children.size), above: offset, top: top(of:)),
+              let top = top(of: row) else { return nil }
+        return (row, offset - top)
+    }
+
+    func takePlace() {
+        guard let start else { return }
+        try? view.updateLayout()
+        guard let top = top(of: start.row), let element = shown.children.getAt(UInt32(start.row)) as? FrameworkElement else { return }
+        _ = try? view.changeView(nil, min(top + min(start.into, element.actualHeight), view.scrollableHeight), nil, true)
     }
 
     private static func element(_ block: MarkdownReviewDiff.Block, links: ConversationLinks) -> UIElement {

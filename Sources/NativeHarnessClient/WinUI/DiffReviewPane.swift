@@ -77,6 +77,7 @@ final class DiffReviewPane {
     var lines: DiffLinesView?
     var markdownTask: Task<Void, Never>?
     var shownMarkdown: String?
+    var markdownPage: (file: String, page: MarkdownReviewPage)?
     var heldPage: HeldPage?
     var showsLines = false
     var asked: String?

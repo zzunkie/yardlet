@@ -271,7 +271,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   isn't UTF-8 is read in
   the older letters of the PC, as Files reads it (`Diff/DiffLetters.swift`): only the lines that aren't UTF-8, so a file
   that changed its encoding shows both sides. A Markdown file can be read rendered, its added and removed blocks marked and
-  the unchanged ones folded (`MarkdownReviewDiff`, `WinUI/MarkdownReviewPage.swift`). What is listed can be staged,
+  the unchanged ones folded (`MarkdownReviewDiff`, `WinUI/MarkdownReviewPage.swift`). When the file changes meanwhile the
+  page stays until the new one is made, which begins at the block that was being read. What is listed can be staged,
   unstaged or, once a dialog has named the files, discarded; the service refuses when the files changed since. The
   changes a Codex task reported stand folded above the diff (`WinUI/CodexChangesRow.swift`).
   Files (`WinUI/WorkspaceFilesPane.swift`) is the Mac's file panel state (`WorkspaceFilesState`, with

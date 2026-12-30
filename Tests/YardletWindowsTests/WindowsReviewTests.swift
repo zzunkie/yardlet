@@ -915,6 +915,28 @@ final class WindowsReviewTests: XCTestCase {
         XCTAssertEqual(stretches.map(\.lines), [0..<1, 1..<2, 2..<3, 3..<5, 5..<6])
     }
 
+    func testTheBlockBeingReadIsFoundAgainWhenTheFileChanges() {
+        func rows(_ old: String, _ new: String) -> [MarkdownReviewDiff.Row] { MarkdownReviewDiff.rows(old: old, new: new) }
+        let start = "one\n\ntwo\n\nthree\n\nfour\n\nfive\n\nsix\n"
+        let old = rows(start, start.replacingOccurrences(of: "five", with: "five more"))
+        let above = rows(start, "zero\n\n" + start.replacingOccurrences(of: "five", with: "five more"))
+        func words(_ row: MarkdownReviewDiff.Row) -> String {
+            switch row {
+            case let .block(block): "\(block.change) \(block.source)"
+            case let .unchanged(_, blocks): blocks.map(\.source).joined()
+            }
+        }
+        for index in old.indices where words(old[index]).contains("five") || words(old[index]).contains("six") {
+            let found = MarkdownReviewPage.index(of: index, in: old, among: above)
+            XCTAssertEqual(found.map { words(above[$0]) }, words(old[index]))
+        }
+        XCTAssertEqual(old.indices.map { MarkdownReviewPage.index(of: $0, in: old, among: old) }, old.indices.map { $0 })
+        let cut = Array(old.prefix(2))
+        XCTAssertEqual(MarkdownReviewPage.index(of: old.count - 1, in: old, among: cut), 1)
+        XCTAssertNil(MarkdownReviewPage.index(of: 0, in: old, among: []))
+        XCTAssertNil(MarkdownReviewPage.index(of: old.count, in: old, among: old))
+    }
+
     func testTheLineBeingReadIsFoundAgainWhenTheFileChanges() {
         func line(_ id: Int, _ kind: DiffLineKind, _ text: String, old: Int? = nil, new: Int? = nil) -> DiffLine {
             DiffLine(id: id, kind: kind, text: text, oldLine: old, newLine: new)

@@ -4,6 +4,8 @@ import WinUI
 import YardletRemote
 
 extension DiffReviewPane {
+    private static let lateDiff = Duration.seconds(2)
+
     func keepUnsaved() {
         guard let lines else { return }
         unsaved.edits = lines.unsavedEdits
@@ -107,25 +109,44 @@ extension DiffReviewPane {
     private func showMarkdown(_ file: DiffFile, at place: MarkdownReviewDiff.Place) {
         let sections = snapshot.files.filter { $0.path == file.path }, id = place.loadID(of: file, sections: sections)
         guard shownMarkdown != id else { return }
-        leaveMarkdown()
+        let name = [place.scope.rawValue, place.root.path, file.path].joined(separator: "|")
+        let earlier = markdownPage.flatMap { $0.file == name ? $0.page : nil }
+        if earlier == nil {
+            leaveMarkdown()
+            diffSlot.child = SidePanelParts.loading(L10n.string("Loading preview…"), showsTitle: true)
+        }
+        markdownTask?.cancel()
         shownMarkdown = id
         showsLines = false
-        diffSlot.child = SidePanelParts.loading(L10n.string("Loading preview…"), showsTitle: true)
         let folder = (file.url(in: place.root) ?? place.root.appending(path: file.path)).deletingLastPathComponent()
         let links = reading.isRemote ? hostLinks(from: file, in: place.root)
             : ConversationLinks(workspace: folder, openFile: context.openFile, openInPanel: context.openPage)
         markdownTask = Task { [weak self, reading] in
-            let outcome = await MarkdownReviewDiff.outcome(of: file, sections: sections, at: place, using: reading)
+            var outcome = await MarkdownReviewDiff.outcome(of: file, sections: sections, at: place, using: reading)
+            if case .unavailable = outcome, earlier != nil, self?.isAway == false {
+                try? await Task.sleep(for: Self.lateDiff)
+                guard !Task.isCancelled else { return }
+                outcome = await MarkdownReviewDiff.outcome(of: file, sections: sections, at: place, using: reading)
+            }
             guard let self, self.shownMarkdown == id, !Task.isCancelled else { return }
             switch outcome {
             case let .rows(rows):
                 self.log.write("review markdown: \(rows.count) rows")
-                let page = MarkdownReviewPage.view(rows, name: file.path, links: links)
-                self.diffSlot.child = page
-                self.heldPage = (page.content as? FrameworkElement).map { HeldPage(page, holding: $0) }
+                let keyboard = KeptKeyboard(in: earlier?.view)
+                let page = MarkdownReviewPage(rows, name: file.path, links: links, after: earlier)
+                self.diffSlot.child = page.view
+                page.takePlace()
+                keyboard?.restore(in: page.view)
+                self.markdownPage = (name, page)
+                self.heldPage = (page.view.content as? FrameworkElement).map { HeldPage(page.view, holding: $0) }
             case let .unavailable(words):
                 self.log.write("review markdown: unavailable")
-                if self.isAway { self.shownMarkdown = nil }
+                if self.isAway {
+                    self.shownMarkdown = nil
+                    if earlier != nil { return }
+                }
+                self.markdownPage = nil
+                self.heldPage = nil
                 self.fileNote.child = PanelBand.make(words, glyph: "\u{F000}")
                 self.fileNote.visibility = .visible
                 self.showLines(file)
@@ -154,6 +175,7 @@ extension DiffReviewPane {
     func leaveMarkdown() {
         markdownTask?.cancel()
         shownMarkdown = nil
+        markdownPage = nil
         heldPage = nil
         fileNote.visibility = .collapsed
     }
