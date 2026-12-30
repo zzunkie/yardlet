@@ -221,7 +221,7 @@ final class RemoteTaskPane {
             _ = (CodexQuestionSkips.shared.itemIDs, CodexUnsentReplies.shared.replies)
             return model.conversations[taskID].map { conversation in
                 Shown(conversation: conversation, presentation: conversation.presentation, task: model.task(taskID),
-                      error: model.commandError,
+                      error: model.refusal(for: taskID),
                       reading: model.files.reading.map { L10n.format("Reading %@ from %@…", $0, model.name) },
                       isLoadingOlder: conversation.isLoadingOlder,
                       retries: model.showsRetry(in: conversation, isEditing: drafts.edits[taskID] != nil),
@@ -300,7 +300,7 @@ final class RemoteTaskPane {
                         if response.ok, let forked = response.taskId {
                             self?.openStarted(forked, taskID)
                         } else if !response.ok {
-                            model.commandError = RemoteHostModel.message(for: response.error, host: model.name)
+                            model.refuse(response.error, of: taskID)
                         }
                     }
                 }

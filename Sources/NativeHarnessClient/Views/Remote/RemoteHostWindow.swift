@@ -1480,7 +1480,7 @@ struct RemoteTaskView: View {
                 .clearOfFloatingPanel()
             }
             VStack(alignment: .leading, spacing: 8) {
-                if let error = model.commandError {
+                if let error = model.refusal(for: conversation.taskID) {
                     Text(error)
                         .font(.caption)
                         .foregroundStyle(.orange)

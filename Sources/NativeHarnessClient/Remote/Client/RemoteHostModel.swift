@@ -77,8 +77,12 @@ final class RemoteHostModel: Identifiable {
     @ObservationIgnored private var putAwayHere: Set<String> = []
     private(set) var conversations: [String: RemoteConversationModel] = [:]
     var commandError: String? {
-        didSet { refusedPress = nil }
+        didSet {
+            refusedPress = nil
+            if refusedTaskID != nil { refusedTaskID = nil }
+        }
     }
+    private(set) var refusedTaskID: String?
     @ObservationIgnored private var refusedPress: [String]?
     private(set) var nextSteps = false
     private(set) var bankedResets = false
@@ -822,7 +826,7 @@ final class RemoteHostModel: Identifiable {
         if hasLostTask { hasLostTask = false }
         defer { reviewConversations() }
         if case let .task(previous) = previous { stopWatchingRail(previous) }
-        commandError = nil
+        dropRefusal(leaving: previous.taskID)
         let shownTask: String? = if case let .task(taskID) = selection { taskID } else { nil }
         browser.follow(shownTask)
         if let watched = browser.taskID, !isShowingTask(watched) {
@@ -1050,7 +1054,7 @@ final class RemoteHostModel: Identifiable {
 
     func send(_ request: RemoteRequest) {
         self.request(request) { [weak self] response in
-            if !response.ok { self?.commandError = Self.message(for: response.error, host: self?.name ?? "") }
+            if !response.ok { self?.refuse(response.error, of: request.taskID) }
         }
     }
 
@@ -1061,8 +1065,23 @@ final class RemoteHostModel: Identifiable {
     }
 
     func refuse(_ request: RemoteRequest, _ error: RemoteError?) {
-        commandError = Self.message(for: error, host: name)
+        refuse(error, of: request.taskID)
         refusedPress = Self.press(request)
+    }
+
+    func refuse(_ error: RemoteError?, of taskID: String?) {
+        commandError = Self.message(for: error, host: name)
+        refusedTaskID = taskID
+    }
+
+    func refusal(for taskID: String?) -> String? {
+        guard let refusedTaskID, refusedTaskID != taskID, isShowingTask(refusedTaskID) else { return commandError }
+        return nil
+    }
+
+    func dropRefusal(leaving taskID: String?) {
+        guard commandError != nil else { return }
+        guard let refusedTaskID, refusedTaskID != taskID, isShowingTask(refusedTaskID) else { return commandError = nil }
     }
 
     func taken(_ request: RemoteRequest) {

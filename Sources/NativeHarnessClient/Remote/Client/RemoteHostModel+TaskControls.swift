@@ -65,7 +65,7 @@ extension RemoteHostModel {
         let asked = selection
         let response = await response(to: .runComposerCommand(taskID: taskID, command: name, arguments: arguments))
         guard response.ok else {
-            commandError = Self.message(for: response.error, host: self.name)
+            refuse(response.error, of: taskID)
             return false
         }
         commandError = nil
@@ -91,9 +91,7 @@ extension RemoteHostModel {
             quiet.cancel()
             guard let self else { return }
             presses.endStop(id, stop, stillRuns: response.ok)
-            if !response.ok, response.error?.code != .notRunning {
-                commandError = Self.message(for: response.error, host: name)
-            }
+            if !response.ok, response.error?.code != .notRunning { refuse(response.error, of: taskID) }
         }
     }
 
@@ -114,7 +112,7 @@ extension RemoteHostModel {
             if response.ok, let forked = response.taskId {
                 if selection == asked { select(.task(forked)) }
             } else if !response.ok {
-                commandError = Self.message(for: response.error, host: name)
+                refuse(response.error, of: taskID)
             }
         }
     }

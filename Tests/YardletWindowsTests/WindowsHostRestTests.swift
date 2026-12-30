@@ -167,6 +167,31 @@ final class WindowsHostRestTests: XCTestCase {
         XCTAssertEqual(model.shownConnection, .removed)
     }
 
+    func testARefusalStaysWithTheTaskItIsAboutWhileThatIsShown() async throws {
+        let host = Host(), model = host.model, busy = RemoteError(.busy)
+        host.connect()
+        try await settle { model.isListCurrent }
+        model.showTask("a", in: UUID())
+        model.showTask("b", in: UUID())
+        model.refuse(busy, of: "a")
+        XCTAssertEqual(model.refusal(for: "a"), RemoteHostModel.message(for: busy, host: model.name))
+        XCTAssertNil(model.refusal(for: "b"))
+        XCTAssertNil(model.refusal(for: nil))
+        model.dropRefusal(leaving: "b")
+        XCTAssertNotNil(model.refusal(for: "a"), "another pane chose something else")
+        model.refuse(busy, of: "b")
+        XCTAssertNil(model.refusal(for: "a"))
+        XCTAssertNotNil(model.refusal(for: "b"))
+        model.dropRefusal(leaving: "b")
+        XCTAssertNil(model.commandError)
+        model.refuse(busy, of: "c")
+        XCTAssertNotNil(model.refusal(for: "a"), "nobody shows that task")
+        model.commandError = "Not about a task"
+        XCTAssertEqual(model.refusal(for: "a"), model.refusal(for: "b"))
+        model.dropRefusal(leaving: "a")
+        XCTAssertNil(model.commandError)
+    }
+
     func testTheOwnWindowSaysThatItsTaskHasGoneUnlessItWasPutAwayHere() async throws {
         let host = Host(), model = host.model
         let gone = L10n.format("This task is no longer on %@.", model.name)

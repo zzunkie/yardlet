@@ -27,7 +27,7 @@ extension RemoteHostModel {
             quiet.cancel()
             if answer.ok { return true }
             guard answer.error == Self.notConnected, await isBack(for: press, isUnchanged: isUnchanged) else {
-                commandError = Self.message(for: answer.error, host: name)
+                refuse(answer.error, of: request.taskID)
                 return false
             }
         }

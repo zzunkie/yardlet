@@ -394,7 +394,7 @@ final class RemoteNewTaskPane {
         return Reading(title: title, controls: controls, text: form.draft.text, carried: form.draft.attachments,
                        mentions: form.draft.hostMentions, home: listed, day: listed.desk == nil ? nil : today.day,
                        recent: activity.sessions.sorted { $0.updatedAt > $1.updatedAt },
-                       refusal: model.commandError, notice: form.draft.notice, canStart: form.canStart, key: form.optionsKey,
+                       refusal: model.refusal(for: nil), notice: form.draft.notice, canStart: form.canStart, key: form.optionsKey,
                        confirmation: form.startConfirmation)
     }
 

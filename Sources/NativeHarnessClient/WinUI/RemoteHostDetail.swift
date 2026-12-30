@@ -273,8 +273,8 @@ final class RemoteHostDetail {
             }
             return
         }
+        model.dropRefusal(leaving: ownSelection.taskID)
         ownSelection = selection
-        model.commandError = nil
         guard isShown else { return }
         watchOwnTask()
         follow()
@@ -499,7 +499,7 @@ final class RemoteHostDetail {
             }
             let taskID = selectedTaskID.flatMap { model.conversations[$0] == nil ? nil : $0 }
             return (taskID, selection == .newTask && model.newTask != nil, directory.host(model.id) != nil, taskID == nil ? waitingLine : "",
-                    model.hasSnapshot && model.newTask != nil && selection != .newTask, model.commandError,
+                    model.hasSnapshot && model.newTask != nil && selection != .newTask, model.refusal(for: nil),
                     Shown(selection: selection, session: place == nil ? shownSession : nil, hostName: model.name,
                           connection: model.listedConnection, place: place),
                     !model.needsMailCalendarPermission, model.offersTerminals)

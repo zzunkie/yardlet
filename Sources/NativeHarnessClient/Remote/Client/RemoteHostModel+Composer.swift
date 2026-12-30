@@ -13,7 +13,7 @@ extension RemoteHostModel {
                        value: String? = nil) async -> RemoteComposerState? {
         let reply = await response(to: .composerAction(taskID: taskID, action: action, itemID: itemID, value: value))
         guard reply.ok else {
-            commandError = Self.message(for: reply.error, host: name)
+            refuse(reply.error, of: taskID)
             return nil
         }
         commandError = nil
