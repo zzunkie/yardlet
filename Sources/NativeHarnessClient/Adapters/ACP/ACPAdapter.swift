@@ -63,6 +63,7 @@ actor ACPAdapter:
     private var advertisedPromptMedia: ACPPromptMediaSupport?
     private var nextRequestID: Int64 = 1
     private var promptTasks: [UUID: Task<Void, Never>] = [:]
+    private var stoppingSessionIDs: Set<UUID> = []
     private var handles: [UUID: HarnessSessionHandle] = [:]
     private var localSessionIDByProviderID: [String: UUID] = [:]
     private var permissions: [PermissionKey: PermissionContext] = [:]
@@ -383,6 +384,7 @@ actor ACPAdapter:
         emit(.sessionStatusChanged(.running), for: session.localSessionID)
         let id = takeRequestID()
         let transport = transport(of: session.localSessionID)
+        stoppingSessionIDs.remove(session.localSessionID)
         promptTasks[session.localSessionID] = Task { [weak self] in
             do {
                 let result = try await transport.requestWithoutTimeout(
@@ -416,13 +418,21 @@ actor ACPAdapter:
 
     func interrupt(_ session: HarnessSessionHandle) async throws {
         try requireRegistered(session)
-        for key in permissions.keys where key.sessionID == session.localSessionID {
-            guard let context = permissions[key] else { continue }
-            try await answer(key, context, with: nil)
+        let stopsRunningTurn = promptTasks[session.localSessionID] != nil
+        if stopsRunningTurn { stoppingSessionIDs.insert(session.localSessionID) }
+        do {
+            for key in permissions.keys where key.sessionID == session.localSessionID {
+                guard let context = permissions[key] else { continue }
+                try await answer(key, context, with: nil)
+            }
+            try await transport(of: session.localSessionID).send(
+                ACPProtocol.cancel(providerSessionID: session.providerSessionID)
+            )
+        } catch {
+            if stopsRunningTurn, case HarnessAdapterError.processExited = error { return }
+            stoppingSessionIDs.remove(session.localSessionID)
+            throw error
         }
-        try await transport(of: session.localSessionID).send(
-            ACPProtocol.cancel(providerSessionID: session.providerSessionID)
-        )
         emitAgentTurnPayloads(agentTurnFollowers[session.localSessionID]?.stop() ?? [], for: session.localSessionID)
     }
 
@@ -654,6 +664,7 @@ actor ACPAdapter:
         localSessionIDByProviderID.removeValue(forKey: session.providerSessionID)
         replayingProviderSessionIDs.remove(session.providerSessionID)
         promptTasks.removeValue(forKey: session.localSessionID)?.cancel()
+        stoppingSessionIDs.remove(session.localSessionID)
         agentTurnReadTasks.removeValue(forKey: session.localSessionID)?.cancel()
         agentTurnFollowers.removeValue(forKey: session.localSessionID)
         redeliveries.removeValue(forKey: session.localSessionID)
@@ -1140,6 +1151,7 @@ actor ACPAdapter:
         guard !Task.isCancelled else { return }
         let localSessionID = session.localSessionID
         promptTasks.removeValue(forKey: localSessionID)
+        stoppingSessionIDs.remove(localSessionID)
         settleSteers(of: session)
         pruneTerminalActivities(for: localSessionID)
         followAgentTurns(of: localSessionID)
@@ -1167,6 +1179,7 @@ actor ACPAdapter:
         guard !Task.isCancelled else { return }
         let localSessionID = session.localSessionID
         promptTasks.removeValue(forKey: localSessionID)
+        stoppingSessionIDs.remove(localSessionID)
         settleSteers(of: session)
         pruneTerminalActivities(for: localSessionID)
         followAgentTurns(of: localSessionID)
@@ -1337,8 +1350,12 @@ actor ACPAdapter:
                 prompt.cancel()
                 releaseHeldNotice(of: id)
                 completeAssistantIfNeeded(for: id)
-                emit(.error(message: message, recoverable: true), for: id)
-                emit(.sessionStatusChanged(.failed), for: id)
+                if stoppingSessionIDs.contains(id) {
+                    emit(.turnStopped, for: id)
+                } else {
+                    emit(.error(message: message, recoverable: true), for: id)
+                    emit(.sessionStatusChanged(.failed), for: id)
+                }
             }
             _ = forget(session)
             eventChannel.finish(id)

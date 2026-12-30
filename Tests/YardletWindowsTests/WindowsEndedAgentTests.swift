@@ -182,6 +182,35 @@ final class WindowsEndedAgentTests: XCTestCase {
         XCTAssertEqual(turns?.map(\.status), [.interrupted, .failed])
     }
 
+    func testAnACPAgentThatEndsWhileItIsStoppedCountsAsStopped() async throws {
+        for losesStop in [false, true] {
+            let agent = EndingAgent()
+            await agent.holdStops(losing: losesStop)
+            let adapter = ACPAdapter(kind: .openCode, executableURL: URL(filePath: #"C:\none\opencode.exe"#), transportFactory: { agent })
+            let handle = try await adapter.createSession(request)
+            let payloads = await collected(adapter, handle)
+            try await adapter.send("Build it", to: handle)
+            try await waitUntil { await agent.waitingCount == 1 }
+            try await adapter.interrupt(handle)
+            await agent.die(ending)
+            assertStopped(await payloads.value)
+        }
+    }
+
+    func testAnACPAgentThatEndsInTheTurnAfterAStopTellsItsReason() async throws {
+        let agent = EndingAgent()
+        let adapter = ACPAdapter(kind: .openCode, executableURL: URL(filePath: #"C:\none\opencode.exe"#), transportFactory: { agent })
+        let handle = try await adapter.createSession(request)
+        let payloads = await collected(adapter, handle)
+        try await adapter.send("Build it", to: handle)
+        try await waitUntil { await agent.waitingCount == 1 }
+        try await adapter.interrupt(handle)
+        try await waitUntil { (try? await adapter.send("Now test it", to: handle)) != nil }
+        try await waitUntil { await agent.waitingCount == 1 }
+        await agent.die(ending)
+        assertFailed(await payloads.value)
+    }
+
     private var request: CreateHarnessSessionRequest {
         CreateHarnessSessionRequest(localSessionID: UUID(), workspaceURL: URL(filePath: #"C:\work\shop"#, directoryHint: .isDirectory),
                                     initialPrompt: nil)
@@ -238,10 +267,16 @@ private actor EndingAgent: ACPTransport, MuseTransport {
     private var ended: HarnessAdapterError?
     private var endOfStop: HarnessAdapterError?
     private var holdsStops = false
+    private var losesStops = false
     private var refusesStops = false
     private(set) var stops = 0
 
-    func holdStops() { holdsStops = true }
+    var waitingCount: Int { prompts.count }
+
+    func holdStops(losing losesStops: Bool = false) {
+        holdsStops = true
+        self.losesStops = losesStops
+    }
 
     func refuseStops() { refusesStops = true }
 
@@ -267,7 +302,13 @@ private actor EndingAgent: ACPTransport, MuseTransport {
 
     func requestWithoutTimeout(_ value: JSONValue, id: Int64) async throws -> JSONValue { try await request(value, id: id) }
 
-    func send(_ value: JSONValue) async throws {}
+    func send(_ value: JSONValue) async throws {
+        guard value["method"]?.stringValue == "session/cancel" else { return }
+        if losesStops { throw HarnessAdapterError.processExited(code: 3, message: "") }
+        guard !holdsStops else { return }
+        for prompt in prompts { prompt.resume(returning: .object(["stopReason": .string("cancelled")])) }
+        prompts = []
+    }
 
     func messages() async -> AsyncStream<ACPRawFrame> { frames.stream }
 
