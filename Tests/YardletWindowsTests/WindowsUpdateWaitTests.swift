@@ -105,7 +105,7 @@ final class WindowsUpdateWaitTests: XCTestCase {
 
     func testACheckWithoutAnAnswerEndsAndTheNextOneAsksAgain() async {
         let source = SlowSource(told: [])
-        let updater = WindowsUpdater(manager: source, patience: .init(forAnswer: .milliseconds(400)), log: { _ in })
+        let updater = WindowsUpdater(manager: source, patience: .init(forAnswer: .seconds(2)), log: { _ in })
         let outcome = await updater.check()
         XCTAssertEqual(outcome, .failed(AppUpdateOutcome.noAnswer))
         XCTAssertEqual(AppUpdateOutcome.words(for: AppUpdateOutcome.noAnswer), L10n.string("The server took too long to answer."))
