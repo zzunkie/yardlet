@@ -208,20 +208,16 @@ enum DeskProjection {
     ) -> Desk {
         let listed = Set(sessions.map(\.id))
         var parents: [UUID: UUID] = [:]
-        var hasSubtasks = archivedParents
+        let hasSubtasks = parentIDs(of: sessions, archivedParents: archivedParents)
         for session in sessions {
-            guard let parent = session.parentTaskID else { continue }
-            hasSubtasks.insert(parent)
-            if listed.contains(parent) { parents[session.id] = parent }
+            guard let parent = session.parentTaskID, listed.contains(parent) else { continue }
+            parents[session.id] = parent
         }
         func top(of id: UUID) -> UUID {
             var current = id
             var seen: Set<UUID> = [id]
             while let parent = parents[current], seen.insert(parent).inserted { current = parent }
             return current
-        }
-        func coordinates(_ session: SessionRecord) -> Bool {
-            session.parentTaskID == nil && hasSubtasks.contains(session.id)
         }
 
         var desk = Desk()
@@ -238,9 +234,14 @@ enum DeskProjection {
             let topID = top(of: session.id)
             if topID == session.id { topStates[session.id] = (state, status) }
 
+            let kind = waitingKind(of: session, state: state, status: status, hasSubtasks: hasSubtasks,
+                                   pullRequest: pullRequest)
+            if let kind {
+                let urgent = if case .request = kind { true } else { false }
+                waiting.append((DeskWaitingItem(session: session, kind: kind), urgent))
+            }
             switch state {
             case .waiting:
-                if let status { waiting.append((DeskWaitingItem(session: session, kind: .request(status)), true)) }
                 if topID != session.id, let status { members[topID, default: []].append(.init(session: session, status: status)) }
             case .active:
                 desk.running += 1
@@ -249,19 +250,9 @@ enum DeskProjection {
                     members[topID, default: []].append(.init(session: session, status: status ?? .running))
                 }
             case .unread:
-                if let status, stops(status) {
-                    waiting.append((DeskWaitingItem(session: session, kind: .stopped(status)), false))
-                } else if let failing = failingChecks(pullRequest(session.id)) {
-                    waiting.append((DeskWaitingItem(session: session, kind: .checksFailed(failing)), false))
-                } else if coordinates(session) {
-                    waiting.append((DeskWaitingItem(session: session, kind: .report), false))
-                } else {
-                    desk.finished.append(session)
-                }
+                if kind == nil { desk.finished.append(session) }
             case .idle:
-                if let failing = failingChecks(pullRequest(session.id)) {
-                    waiting.append((DeskWaitingItem(session: session, kind: .checksFailed(failing)), false))
-                }
+                break
             }
         }
 
@@ -286,6 +277,44 @@ enum DeskProjection {
         desk.finished.sort(by: isMoreRecent)
         desk.today = todayRuns(schedules: schedules, now: now, calendar: calendar)
         return desk
+    }
+
+    static func waitingCount(
+        sessions: [SessionRecord], details: [UUID: TaskAttentionDetail] = [:], shellBusy: Set<UUID> = [],
+        archivedParents: Set<UUID> = [], pullRequest: (UUID) -> TaskPullRequest? = { _ in nil }
+    ) -> Int {
+        let hasSubtasks = parentIDs(of: sessions, archivedParents: archivedParents)
+        return sessions.count { session in
+            let detail = details[session.id]
+            let isShellBusy = shellBusy.contains(session.id)
+            let state = TaskAttentionProjection.state(of: session, detail: detail, isShellBusy: isShellBusy)
+            guard state != .active else { return false }
+            let status = SidebarTaskIndicatorProjection.status(of: session, detail: detail, isShellBusy: isShellBusy)
+            return waitingKind(of: session, state: state, status: status, hasSubtasks: hasSubtasks,
+                               pullRequest: pullRequest) != nil
+        }
+    }
+
+    private static func parentIDs(of sessions: [SessionRecord], archivedParents: Set<UUID>) -> Set<UUID> {
+        archivedParents.union(sessions.compactMap(\.parentTaskID))
+    }
+
+    private static func waitingKind(
+        of session: SessionRecord, state: TaskAttentionState, status: SidebarTaskStatus?, hasSubtasks: Set<UUID>,
+        pullRequest: (UUID) -> TaskPullRequest?
+    ) -> DeskWaitingItem.Kind? {
+        switch state {
+        case .waiting:
+            return status.map { .request($0) }
+        case .active:
+            return nil
+        case .unread:
+            if let status, stops(status) { return .stopped(status) }
+            if let failing = failingChecks(pullRequest(session.id)) { return .checksFailed(failing) }
+            return session.parentTaskID == nil && hasSubtasks.contains(session.id) ? .report : nil
+        case .idle:
+            return failingChecks(pullRequest(session.id)).map { .checksFailed($0) }
+        }
     }
 
     static func runs(_ status: SidebarTaskStatus) -> Bool { status == .running || status == .reconnecting }

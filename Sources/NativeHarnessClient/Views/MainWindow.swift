@@ -122,6 +122,7 @@ struct MainWindow: View {
             : model.taskWorkspaces.state(for: id, initialSurface: model.initialTaskSurface)
     }
     @FocusState private var focusedTaskSurface: TaskSurface?
+    @State private var homeTitle = HomeTitleState()
     @State private var harnessSettingsSession: SessionRecord?
     @State private var harnessSettingsSection: HarnessSettingsSection?
 
@@ -744,14 +745,16 @@ struct MainWindow: View {
                     titleBar(for: item)
                     RemoteInlineNewTask(model: host, directory: directory, hosts: remoteInline,
                                         onStarted: { show(.remoteTask($0)) },
-                                        manageAccounts: { presentRemoteSettings(hostID) })
+                                        manageAccounts: { presentRemoteSettings(hostID) }, onOpenEvent: showEvent)
                         .id(hostID)
                 }
                 .environment(\.newTaskHostPicker, newTaskHostPicker)
+                .environment(\.homeTitle, NewDesign.isOn ? homeTitle : nil)
             } else {
                 newTaskWorkspace
                     .environment(\.taskAreaHeader, titleBarHeader(for: item))
                     .environment(\.newTaskHostPicker, newTaskHostPicker)
+                    .environment(\.homeTitle, NewDesign.isOn ? homeTitle : nil)
             }
         case let .remoteTask(ref):
             if let directory = model.remoteHosts {
@@ -2257,6 +2260,10 @@ struct MainWindow: View {
                         onShowSchedules: showSchedules,
                         section: sidebarSection,
                         isHomeSelected: sidebarSection == .tasks && model.splits.selection == .home,
+                        homeCount: NewDesign.isOn ? DeskProjection.waitingCount(
+                            sessions: model.sidebarSessions, details: model.taskAttentionDetails,
+                            shellBusy: model.shellBusySessionIDs, archivedParents: model.store.archivedParentTaskIDs,
+                            pullRequest: { model.pullRequests.pullRequest(for: $0) }) : 0,
                         onSelectSection: sidebarPlaceSection,
                         onActivate: activateRow,
                         onNewTaskInProject: { workspaceURL in
@@ -2577,9 +2584,14 @@ struct MainWindow: View {
             draftPanels: item == .home ? taskPanelState : nil,
             isBelowTabBar: showsWindowTabBar,
             title: title,
-            accessory: accessory,
+            accessory: accessory ?? homeTitleAccessory(item),
             history: titleBarHistory
         )
+    }
+
+    private func homeTitleAccessory(_ item: WindowItem?) -> AnyView? {
+        guard NewDesign.isOn, item == .home else { return nil }
+        return AnyView(DesignHomeTitleDate(state: homeTitle))
     }
 
     private func openInOwnTab(_ id: UUID, before: WindowItem?) {

@@ -91,6 +91,20 @@ extension AppModel {
         return true
     }
 
+    func homeApproval(in session: SessionRecord) -> NotificationApprovalProjection.PendingRequest? {
+        guard let newest = newestPendingApproval(in: session), newest.allowOnce != nil, newest.deny != nil,
+              isAttached(session.id) || isHeldBySessionTools(newest.id, in: session.id) else { return nil }
+        return newest
+    }
+
+    func answerHomeApproval(in session: SessionRecord, allowing: Bool) {
+        guard let request = homeApproval(in: session), let route = allowing ? request.allowOnce : request.deny else { return }
+        Task {
+            await store.markRead(id: session.id)
+            _ = await answer(request.id, with: route, in: session)
+        }
+    }
+
     private func isHeldBySessionTools(_ requestID: String, in sessionID: UUID) -> Bool {
         sessionToolRequests(in: sessionID).contains { $0.id == requestID }
     }

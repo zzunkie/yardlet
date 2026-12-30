@@ -1,5 +1,9 @@
 import SwiftUI
 
+extension EnvironmentValues {
+    @Entry var composerOpensDown = false
+}
+
 struct ComposerModelControl: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let menu: ComposerModelMenu
@@ -12,6 +16,7 @@ struct ComposerModelControl: View {
     var design: ModelPickerSource? = nil
 
     @Environment(\.taskKeyboardFocus) private var taskFocus
+    @Environment(\.composerOpensDown) private var opensDown
     @State private var isPresented = false
     @State private var isLoading = false
     @State private var opensModelList = false
@@ -36,7 +41,7 @@ struct ComposerModelControl: View {
         .accessibilityValue(menu.accessibilityValue)
         .help(ShortcutHelp.text(L10n.string("Select model"),
                                 registersTaskFocus ? MacShortcut.openModelMenu.binding : nil))
-        .popover(isPresented: $isPresented, arrowEdge: .top) {
+        .popover(isPresented: $isPresented, arrowEdge: opensDown ? .bottom : .top) {
             if NewDesign.isOn, let design {
                 ModelPickerPanel(source: design, menu: menu, isLoading: isLoading, onSetOption: onSetOption,
                                  onRetry: { Task { await load() } })

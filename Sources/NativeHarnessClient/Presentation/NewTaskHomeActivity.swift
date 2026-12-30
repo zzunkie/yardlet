@@ -25,6 +25,8 @@ struct NewTaskHomeActivity {
     var archivedParents: Set<UUID> = []
     var requestLine: (SessionRecord) -> NewTaskHomeRequestLine? = { _ in nil }
     var pullRequest: ((UUID) -> TaskPullRequest?)?
+    var approves: (SessionRecord) -> Bool = { _ in false }
+    var onApprove: (SessionRecord, Bool) -> Void = { _, _ in }
 }
 
 extension AppModel {
@@ -47,7 +49,9 @@ extension AppModel {
             answerLine: { self.answerLineBySessionID[$0] },
             latestTurn: { self.latestTurnBySessionID[$0] },
             archivedParents: store.archivedParentTaskIDs,
-            requestLine: { AppModelRemoteBridge.requestLine(of: $0, in: self) })
+            requestLine: { AppModelRemoteBridge.requestLine(of: $0, in: self) },
+            approves: { self.homeApproval(in: $0) != nil },
+            onApprove: { self.answerHomeApproval(in: $0, allowing: $1) })
     }
 }
 
@@ -68,6 +72,7 @@ struct NewTaskHomeRequestLine: Equatable, Sendable {
 
     let text: String
     let kind: Kind
+    var reason: String?
 }
 
 extension SidebarTaskStatus {

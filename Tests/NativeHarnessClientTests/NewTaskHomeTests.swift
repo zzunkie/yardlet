@@ -163,13 +163,15 @@ final class NewTaskHomeTests: XCTestCase {
         }
         let question = PermissionQuestion(question: "Archive or Archived tasks?", options: [.init(label: "Archive")])
         typealias Line = NewTaskHomeRequestLine
-        XCTAssertEqual(AppModelRemoteBridge.requestLine(held(nil, command: "git push")), Line(text: "git push", kind: .command))
+        XCTAssertEqual(AppModelRemoteBridge.requestLine(held(nil, command: "git push")),
+                       Line(text: "git push", kind: .command, reason: "Pushes the branch"))
         XCTAssertEqual(AppModelRemoteBridge.requestLine(held(nil, command: " \n ")), Line(text: "Pushes the branch", kind: .approval))
         XCTAssertEqual(AppModelRemoteBridge.requestLine(held(.choices([question]))),
                        Line(text: "Archive or Archived tasks?", kind: .question))
         XCTAssertEqual(AppModelRemoteBridge.requestLine(held(.planReview("# Plan")))?.kind, .approval)
         XCTAssertEqual(AppModelRemoteBridge.requestLine(permission(nil)), Line(text: "Edits Package.swift", kind: .approval))
-        XCTAssertEqual(AppModelRemoteBridge.requestLine(permission(nil, command: "swift test"))?.kind, .command)
+        XCTAssertEqual(AppModelRemoteBridge.requestLine(permission(nil, command: "swift test")),
+                       Line(text: "swift test", kind: .command, reason: "Edits Package.swift"))
         XCTAssertEqual(AppModelRemoteBridge.requestLine(permission(.questions([question])))?.kind, .question)
         XCTAssertEqual(AppModelRemoteBridge.requestLine(permission(.plan("# Plan")))?.kind, .approval)
 
@@ -453,6 +455,9 @@ final class NewTaskHomeTests: XCTestCase {
 
         XCTAssertEqual(desk.running, desk.families.reduce(0) { $0 + $1.running })
         XCTAssertEqual(desk.running, 3)
+        XCTAssertEqual(DeskProjection.waitingCount(sessions: sessions, details: details, archivedParents: [archivedCoordinator.id],
+                                                   pullRequest: { prs[$0] }), desk.waiting.count,
+                       "The sidebar's Home row counts what the home lists as waiting")
         XCTAssertEqual(desk.waiting.count,
                        TaskAttentionProjection.attentionList(in: sessions, details: details).count - desk.finished.count + 1,
                        "Everything the Dock badge counts is on the desk, plus the idle task's failing checks")

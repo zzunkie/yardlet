@@ -4440,6 +4440,12 @@
 "Waiting on you (home)" = "Waiting on you";
 "Running (home)" = "Running";
 "Just finished" = "Just finished";
+"What would you like to do?" = "What would you like to do?";
+"%lld more today" = "%lld more today";
+"Answer (home)" = "Answer";
+"%lld subtasks finished" = "%lld subtasks finished";
+"Needs your attention (home)" = "Needs your attention";
+"New replies (home)" = "New replies";
 "Unread mail" = "Unread mail";
 "Nothing is waiting on you" = "Nothing is waiting on you";
 "Nothing waiting" = "Nothing waiting";

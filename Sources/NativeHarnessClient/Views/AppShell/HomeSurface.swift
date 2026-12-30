@@ -33,6 +33,7 @@ struct NewTaskHome: View {
     var readMacConditions: @Sendable () async -> [NewTaskHomeNotice] = { await MacConditionReader.notices() }
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     @Environment(\.taskKeyboardFocus) private var keyboardFocus
+    @Environment(\.newTaskHostPicker) private var hostPicker
     @FocusState private var isPromptFocused: Bool
     @FocusState private var listFocus: NewTaskHomeLists.Part?
     @State private var listKeyboard = NewTaskHomeListKeyboard()
@@ -56,11 +57,23 @@ struct NewTaskHome: View {
 
     private var showsViewSwitch: Bool { !isFirstRun }
 
-    private var showsDesk: Bool { showsViewSwitch && homeView == .now }
+    private var showsDesk: Bool { NewDesign.isOn || (showsViewSwitch && homeView == .now) }
 
     var body: some View {
         GeometryReader { viewport in
-            if showsDesk {
+            if NewDesign.isOn {
+                DesignHome(
+                    activity: activity, size: viewport.size, replyTaskID: replyingSession?.id, onAction: perform,
+                    keyboard: $listKeyboard, focus: $listFocus,
+                    onListed: { entries in
+                        listed[.desk] = entries
+                        relist()
+                    },
+                    onReturnToComposer: returnToComposer,
+                    bottom: { bottom(viewport: viewport) },
+                    quietExtra: { if isFirstRun { lists(.projects, viewport: viewport, columns: 1) } })
+                    .accessibilitySortPriority(ParityAccessibility.secondary)
+            } else if showsDesk {
                 DeskHome(
                     activity: activity, size: viewport.size, replyTaskID: replyingSession?.id, onAction: perform,
                     keyboard: $listKeyboard, focus: $listFocus,
@@ -226,7 +239,24 @@ struct NewTaskHome: View {
         answeredTaskID = replyTaskID
     }
 
+    @ViewBuilder
     private var hero: some View {
+        if NewDesign.isOn { designHero } else { legacyHero }
+    }
+
+    private var designHero: some View {
+        VStack(spacing: ParitySpace.s8) {
+            if let hostPicker { NewTaskHostPicker(context: hostPicker) }
+            if let parent = draft.parentTask {
+                NewTaskParentBadge(title: parent.title) {
+                    draft.parentTask = nil
+                }
+            }
+            composer(showsDestination: true)
+        }
+    }
+
+    private var legacyHero: some View {
         VStack(spacing: 0) {
             NewTaskHeroTitle(
                 kind: NewTaskHeroTitleKind(startsChat: draft.startsChat, workspaceURL: draft.workspaceURL,
@@ -250,26 +280,31 @@ struct NewTaskHome: View {
                 .padding(.top, 8)
             }
 
-            NewTaskComposer(
-                draft: draft,
-                projects: projects,
-                runtimeSelections: runtimeSelections,
-                connections: connections,
-                models: models,
-                accounts: accounts,
-                onShowHarnesses: onShowHarnesses,
-                onManageAccounts: onManageAccounts,
-                onAddAccount: onAddAccount,
-                onConnectAccount: onConnectAccount,
-                onCreate: onCreate,
-                onReadCommands: onReadCommands,
-                isInRepository: isInRepository,
-                isPromptFocused: $isPromptFocused,
-                onTab: { enterLists() }
-            )
-            .padding(.top, 20)
-            .accessibilitySortPriority(ParityAccessibility.mainContent)
+            composer(showsDestination: false)
+                .padding(.top, 20)
         }
+    }
+
+    private func composer(showsDestination: Bool) -> some View {
+        NewTaskComposer(
+            draft: draft,
+            projects: projects,
+            runtimeSelections: runtimeSelections,
+            connections: connections,
+            models: models,
+            accounts: accounts,
+            onShowHarnesses: onShowHarnesses,
+            onManageAccounts: onManageAccounts,
+            onAddAccount: onAddAccount,
+            onConnectAccount: onConnectAccount,
+            onCreate: onCreate,
+            onReadCommands: onReadCommands,
+            isInRepository: isInRepository,
+            isPromptFocused: $isPromptFocused,
+            onTab: { enterLists() },
+            showsDestination: showsDestination
+        )
+        .accessibilitySortPriority(ParityAccessibility.mainContent)
     }
 
     private var destinationTitle: String {
@@ -667,6 +702,8 @@ private struct NewTaskComposer: View {
     let isInRepository: Bool
     var isPromptFocused: FocusState<Bool>.Binding
     let onTab: () -> Bool
+    var showsDestination = false
+    @Environment(\.composerOpensDown) private var composerOpensDown
     @State private var commands: [ProviderComposerCommand] = []
     @State private var commandSearch = ""
     @State private var commandError: String?
@@ -858,6 +895,7 @@ private struct NewTaskComposer: View {
 
             NewTaskComposerControlRow {
                 addMenu
+                if showsDestination { DesignHomeDestinationMenu(draft: draft, projects: projects) }
                 primaryRootMenu
                 worktreeMenu
                 if !availableHarnesses.isEmpty, !NewDesign.isOn { harnessMenu }
@@ -1084,7 +1122,8 @@ private struct NewTaskComposer: View {
             .accessibilityLabel(L10n.string("Add files and more"))
             .help(L10n.string("Add files and more · Type @ to mention a file"))
             .disabled(draft.isCreating)
-            .popover(isPresented: Binding(get: { addMenuPage != nil }, set: { if !$0 { addMenuPage = nil } })) {
+            .popover(isPresented: Binding(get: { addMenuPage != nil }, set: { if !$0 { addMenuPage = nil } }),
+                     arrowEdge: composerOpensDown ? .bottom : nil) {
                 switch addMenuPage {
                 case .commands?:
                     commandsPage

@@ -247,7 +247,7 @@ final class AppModelRemoteBridge: RemoteBridge {
 
     static func requestLine(_ request: ConversationRequest) -> NewTaskHomeRequestLine? {
         switch request.form {
-        case nil: approvalLine(command: request.command, other: request.detail ?? request.title)
+        case nil: approvalLine(command: request.command, reason: request.detail, other: request.detail ?? request.title)
         case .planReview: RemoteTaskProjection.requestSummary(request).map { .init(text: $0, kind: .approval) }
         case .choices, .freeText, .mcpForm: RemoteTaskProjection.requestSummary(request).map { .init(text: $0, kind: .question) }
         }
@@ -255,14 +255,16 @@ final class AppModelRemoteBridge: RemoteBridge {
 
     static func requestLine(_ request: PermissionRequest) -> NewTaskHomeRequestLine? {
         switch request.structured {
-        case nil: approvalLine(command: request.command, other: request.detail ?? request.title)
+        case nil: approvalLine(command: request.command, reason: request.detail, other: request.detail ?? request.title)
         case .plan?: RemoteTaskProjection.requestSummary(request).map { .init(text: $0, kind: .approval) }
         case .questions?, .mcpForm?: RemoteTaskProjection.requestSummary(request).map { .init(text: $0, kind: .question) }
         }
     }
 
-    private static func approvalLine(command: String?, other: String?) -> NewTaskHomeRequestLine? {
-        if let text = RemoteSummary.line([command], limit: requestLineLimit) { return .init(text: text, kind: .command) }
+    private static func approvalLine(command: String?, reason: String?, other: String?) -> NewTaskHomeRequestLine? {
+        if let text = RemoteSummary.line([command], limit: requestLineLimit) {
+            return .init(text: text, kind: .command, reason: RemoteSummary.line([reason], limit: requestLineLimit))
+        }
         return RemoteSummary.line([other], limit: requestLineLimit).map { .init(text: $0, kind: .approval) }
     }
 

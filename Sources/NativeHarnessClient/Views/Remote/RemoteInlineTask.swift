@@ -198,6 +198,7 @@ struct RemoteInlineNewTask: View {
     let hosts: RemoteInlineHosts
     let onStarted: (RemoteTaskRef) -> Void
     var manageAccounts: () -> Void = {}
+    var onOpenEvent: (CalendarEvent) -> Void = { _ in }
     @Environment(\.newTaskHostPicker) private var picker
 
     var body: some View {
@@ -208,7 +209,7 @@ struct RemoteInlineNewTask: View {
                 RemoteNewTaskView(model: model, draft: drafts.newTask,
                                   chosenProjectID: Binding(get: { drafts.newTaskProjectID },
                                                            set: { drafts.newTaskProjectID = $0 }),
-                                  openTask: open, manageAccounts: manageAccounts)
+                                  onOpenEvent: onOpenEvent, openTask: open, manageAccounts: manageAccounts)
             } else {
                 RemoteInlineNotice(text: model.hasSnapshot
                                    ? L10n.string("Can't start tasks from this computer")
