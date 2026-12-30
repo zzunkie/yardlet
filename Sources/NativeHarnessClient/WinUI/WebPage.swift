@@ -48,6 +48,7 @@ final class WebPage {
     var isWatched = false {
         didSet {
             followWatch()
+            followChoosers()
             fitSight()
         }
     }
@@ -93,6 +94,7 @@ final class WebPage {
     private(set) var signInWords = WebPageSignInWords()
     var signIn: WebPageSignIn? { signIns.first?.question }
     private var isDrivenByAgent = false
+    private var holdsChoosers = false
     private var chooser: (id: Int, node: Int64, session: String?)?
     private var givenFiles: (id: Int, took: Bool?)?
     private var frameSessions: Set<String> = []
@@ -287,6 +289,7 @@ final class WebPage {
         self.core = core
         view.allowDrop = true
         followWatch()
+        followChoosers()
     }
 
     private func followWatch() {
@@ -357,7 +360,7 @@ final class WebPage {
             filledValues.add(values)
             holdDocuments(core)
         case .refuseDownloads(_, let isRefused): refusesDownloads = isRefused
-        case .drivenByAgent(_, let isDriven): setDrivenByAgent(isDriven, core)
+        case .drivenByAgent(_, let isDriven): setDrivenByAgent(isDriven)
         case .fileDialogResult(_, let id, let paths): answerFileChooser(id, paths, core)
         case .prepareDemotion(_, let urgent, let allowAgentForm): askForRelease(core, urgent: urgent, allowsForm: allowAgentForm)
         case .discard: refuseRelease("unsupported")
@@ -1253,15 +1256,21 @@ extension WebPage {
         }
     }
 
-    private func setDrivenByAgent(_ isDriven: Bool, _ core: CoreWebView2) {
-        guard isDriven != isDrivenByAgent else { return }
+    private func setDrivenByAgent(_ isDriven: Bool) {
         isDrivenByAgent = isDriven
+        followChoosers()
+    }
+
+    private func followChoosers() {
+        let holds = isDrivenByAgent || isWatched
+        guard let core, !isClosed, holds != holdsChoosers else { return }
+        holdsChoosers = holds
         let calls = [
             try? core.callDevToolsProtocolMethodAsync("Page.enable", "{}"),
-            try? core.callDevToolsProtocolMethodAsync("Page.setInterceptFileChooserDialog", "{\"enabled\":\(isDriven)}")
+            try? core.callDevToolsProtocolMethodAsync("Page.setInterceptFileChooserDialog", "{\"enabled\":\(holds)}")
         ]
         Task { for call in calls { _ = try? await call?.get() } }
-        for session in frameSessions { holdFileChoosers(isDriven, inFrame: session, core) }
+        for session in frameSessions { holdFileChoosers(holds, inFrame: session, core) }
     }
 
     private func holdFileChoosers(_ holds: Bool, inFrame session: String, _ core: CoreWebView2) {
@@ -1277,7 +1286,7 @@ extension WebPage {
             if let session = WebPageRules.session(params) { frameSessions.remove(session) }
         } else if let session = WebPageRules.frameSession(params) {
             frameSessions.insert(session)
-            if isDrivenByAgent, let core { holdFileChoosers(true, inFrame: session, core) }
+            if holdsChoosers, let core { holdFileChoosers(true, inFrame: session, core) }
         }
     }
 
