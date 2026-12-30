@@ -621,6 +621,7 @@ final class WindowsCloseToTray {
         guard let library = "wtsapi32.dll".withCString(encodedAs: UTF16.self, { LoadLibraryW($0) }),
               let address = GetProcAddress(library, "WTSRegisterSessionNotification") else { return }
         _ = unsafeBitCast(address, to: Register.self)(window, 0)
+        if WindowsSessionState.isLocked() { WindowsSight.shared.sessionChanged(WTS_SESSION_LOCK) }
     }
 
     fileprivate func handle(_ message: UINT, _ wParam: WPARAM, _ lParam: LPARAM) -> LRESULT? {

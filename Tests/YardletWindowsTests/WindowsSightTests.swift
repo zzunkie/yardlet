@@ -212,6 +212,23 @@ struct WindowsSightTests {
     }
 
     @Test
+    func aSessionThatIsLockedAtTheStartIsKnown() {
+        func answer(level: UInt32 = 1, flags: Int32, count: Int = 24) -> Bool {
+            var bytes = [UInt8](repeating: 0, count: 24)
+            withUnsafeBytes(of: level) { bytes.replaceSubrange(0..<4, with: $0) }
+            withUnsafeBytes(of: flags) { bytes.replaceSubrange(16..<20, with: $0) }
+            return Array(bytes.prefix(count)).withUnsafeBytes { WindowsSessionState.isLocked($0) }
+        }
+        #expect(answer(flags: 0))
+        #expect(!answer(flags: 1))
+        #expect(!answer(flags: -1))
+        #expect(!answer(level: 0, flags: 0))
+        #expect(!answer(flags: 0, count: 18))
+        #expect(!answer(flags: 0, count: 0))
+        _ = WindowsSessionState.isLocked()
+    }
+
+    @Test
     func aPageRestsOnlyWhenNothingNeedsIt() {
         #expect(WebPageRest().rests(isAway: true, isResting: false))
         #expect(!WebPageRest().rests(isAway: false, isResting: true))
