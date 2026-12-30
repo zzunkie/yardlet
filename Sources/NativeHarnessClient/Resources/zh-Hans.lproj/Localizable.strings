@@ -1742,6 +1742,7 @@
 "Recreate worktree" = "重新创建工作树";
 "Recreate empty folder" = "重新创建空文件夹";
 "Use the moved folder" = "在移动后的文件夹中继续";
+"Windows didn't let Yardlet make a folder in Documents. If Controlled folder access is on, allow Yardlet in Windows Security." = "Windows 不允许 Yardlet 在“文档”中创建文件夹。如果已开启受控制的文件夹访问，请在 Windows 安全中心中允许 Yardlet。";
 "Finish active work before recreating the task folder." = "请先结束正在进行的工作，再重新创建任务文件夹。";
 "Continue in original repository" = "在原仓库中继续";
 "Choose another folder…" = "在其他文件夹中继续…";

@@ -2,6 +2,20 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
+private final class RefusingFileManager: FileManager, @unchecked Sendable {
+    private let code: CocoaError.Code
+
+    init(_ code: CocoaError.Code) {
+        self.code = code
+        super.init()
+    }
+
+    override func createDirectory(at url: URL, withIntermediateDirectories createIntermediates: Bool,
+                                  attributes: [FileAttributeKey: Any]? = nil) throws {
+        throw CocoaError(code)
+    }
+}
+
 final class WindowsMovedDocumentsTests: XCTestCase {
     private let home = URL(filePath: "C:/Users/someone", directoryHint: .isDirectory)
     private let cloud = URL(filePath: "C:/Users/someone/OneDrive/문서", directoryHint: .isDirectory)
@@ -45,6 +59,22 @@ final class WindowsMovedDocumentsTests: XCTestCase {
             XCTAssertEqual(ChatWorkspaces.yardletRoot(home: home, moved: moved).nativePath,
                            "C:\\Users\\someone\\Documents\\Yardlet")
         }
+    }
+
+    func testARefusedChatFolderNamesTheProtection() throws {
+        let documents = FileManager.default.temporaryDirectory
+        func refusal(_ code: CocoaError.Code, in documents: URL) -> (any Error)? {
+            do {
+                _ = try ChatWorkspaces.makeFolder(in: documents.appending(path: "Yardlet"), fileManager: RefusingFileManager(code))
+                return nil
+            } catch { return error }
+        }
+        for code in [CocoaError.Code.fileNoSuchFile, .fileWriteNoPermission] {
+            XCTAssertTrue(refusal(code, in: documents) is ChatFolderRefused)
+        }
+        XCTAssertEqual((refusal(.fileWriteOutOfSpace, in: documents) as? CocoaError)?.code, .fileWriteOutOfSpace)
+        let gone = documents.appending(path: "gone-\(UUID().uuidString)")
+        XCTAssertEqual((refusal(.fileNoSuchFile, in: gone) as? CocoaError)?.code, .fileNoSuchFile)
     }
 
     func testAnotherHomeNeverGetsThePersonsFolders() {

@@ -1807,6 +1807,7 @@
 "Recreate worktree" = "Recreate worktree";
 "Recreate empty folder" = "Recreate empty folder";
 "Use the moved folder" = "Use the moved folder";
+"Windows didn't let Yardlet make a folder in Documents. If Controlled folder access is on, allow Yardlet in Windows Security." = "Windows didn't let Yardlet make a folder in Documents. If Controlled folder access is on, allow Yardlet in Windows Security.";
 "Finish active work before recreating the task folder." = "Finish active work before recreating the task folder.";
 "Continue in original repository" = "Continue in original repository";
 "Choose another folder…" = "Choose another folder…";

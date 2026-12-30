@@ -1,5 +1,11 @@
 import Foundation
 
+struct ChatFolderRefused: LocalizedError, Equatable {
+    var errorDescription: String? {
+        L10n.string("Windows didn't let Yardlet make a folder in Documents. If Controlled folder access is on, allow Yardlet in Windows Security.")
+    }
+}
+
 enum ChatWorkspaces {
     static let appFolders = ["Yardlet", "Codex"]
 
@@ -52,7 +58,9 @@ enum ChatWorkspaces {
 
     static func makeFolder(in root: URL, on date: Date = Date(), fileManager: FileManager = .default) throws -> URL {
         let day = root.appending(path: dayName(for: date), directoryHint: .isDirectory)
-        try fileManager.createDirectory(at: day, withIntermediateDirectories: true)
+        do { try fileManager.createDirectory(at: day, withIntermediateDirectories: true) } catch {
+            throw refusal(error, in: root, fileManager: fileManager)
+        }
         var number = 1
         while true {
             let name = number == 1 ? newChatName : "\(newChatName)-\(number)"
@@ -62,8 +70,18 @@ enum ChatWorkspaces {
                 return Project.canonical(folder)
             } catch where fileManager.fileExists(atPath: folder.path(percentEncoded: false)) {
                 number += 1
+            } catch {
+                throw refusal(error, in: root, fileManager: fileManager)
             }
         }
+    }
+
+    private static func refusal(_ error: any Error, in root: URL, fileManager: FileManager) -> any Error {
+        let refused: [CocoaError.Code] = [.fileNoSuchFile, .fileReadNoSuchFile, .fileWriteNoPermission, .fileReadNoPermission]
+        let documents = root.deletingLastPathComponent()
+        guard PathRules.current.isWindows, let code = (error as? CocoaError)?.code, refused.contains(code),
+              fileManager.fileExists(atPath: documents.nativePath) else { return error }
+        return ChatFolderRefused()
     }
 
     static func dayName(for date: Date) -> String {
