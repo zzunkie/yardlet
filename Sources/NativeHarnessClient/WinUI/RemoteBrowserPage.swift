@@ -19,9 +19,11 @@ final class RemoteBrowserPage {
     private static let moveRest: Duration = .milliseconds(50)
     private static let drawLimit: Duration = .milliseconds(500)
     private static let dragStart = 3.0
+    private static let leastPart = 0.7
 
     let view = Grid()
     var windowHandle: @MainActor () -> UInt64 = { 0 }
+    var heightWithoutBars: @MainActor () -> Double = { 0 }
     var onPicture: @MainActor (Bool) -> Void = { _ in }
     var onNewPicture: @MainActor () -> Void = {}
     private(set) var hasKeyboard = false
@@ -38,12 +40,15 @@ final class RemoteBrowserPage {
     private var clicks = RemotePageClicks()
     private var drag: Drag?
     private var spot = (x: 12.0, y: 12.0)
+    private var tab: String?
     private var latest: RemoteBrowserModel.Frame?
     private var waiting: RemoteBrowserModel.Frame?
     private var drawing: Int?
     private let shrunk = RemoteShrunkPages()
     private var draws = 0
     private var shown: (width: Double, height: Double)?
+    private var decoding: RemoteBrowserModel.Frame?
+    private var drawnFrame: RemoteBrowserModel.Frame?
     private var reads = 0
     private var isStopped = false
     private var rootScale: Double?
@@ -109,11 +114,17 @@ final class RemoteBrowserPage {
         guard !isStopped else { return }
         reads += 1
         let read = reads
-        let frame = withObservationTracking { browser.frame } onChange: { [weak self] in
+        let (frame, tab) = withObservationTracking {
+            (browser.frame ?? browser.standIn, "\(browser.taskID ?? "") \(browser.tabID ?? "")")
+        } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, read == self.reads else { return }
                 self.follow()
             }
+        }
+        if tab != self.tab {
+            if self.tab != nil { clearTyping() }
+            self.tab = tab
         }
         show(frame)
     }
@@ -150,6 +161,8 @@ extension RemoteBrowserPage {
             drawing = nil
             shrunk.forget()
             shown = nil
+            decoding = nil
+            drawnFrame = nil
             sizes = [:]
             for picture in pictures { picture.source = nil }
             clearTyping()
@@ -197,6 +210,7 @@ extension RemoteBrowserPage {
     private func draw(_ frame: RemoteBrowserModel.Frame, as draw: Int) {
         guard let picture = pictures.first else { return }
         shrunk.shown(frame)
+        decoding = frame
         let bitmap = BitmapImage()
         sizes[ObjectIdentifier(picture)] = (frame.viewportWidth, frame.viewportHeight)
         place(picture)
@@ -218,6 +232,8 @@ extension RemoteBrowserPage {
             if isOpen { pictures.first?.source = nil }
         }
         shown = size
+        drawnFrame = decoding
+        if let decoding { browser.drew(decoding) }
         drawNext()
     }
 
@@ -234,8 +250,9 @@ extension RemoteBrowserPage {
     func fit() {
         guard !isStopped, view.actualWidth > 0, view.actualHeight > 0, let root = view.xamlRoot else { return }
         for picture in pictures { place(picture) }
-        let scale = InterfaceScale.shared.value
-        browser.setPanelSize(width: view.actualWidth * scale, height: view.actualHeight * scale,
+        let scale = InterfaceScale.shared.value, whole = heightWithoutBars()
+        let height = view.actualHeight < whole * Self.leastPart ? view.actualHeight : max(view.actualHeight, whole)
+        browser.setPanelSize(width: view.actualWidth * scale, height: height * scale,
                              scale: Double(root.rasterizationScale))
     }
 }
@@ -274,7 +291,8 @@ extension RemoteBrowserPage {
     }
 
     private func pagePoint(_ x: Double, _ y: Double) -> (x: Double, y: Double)? {
-        guard let shown, let fit = fit(of: shown), let point = fit.point(x: x, y: y) else { return nil }
+        guard browser.takesInput(on: drawnFrame), let shown, let fit = fit(of: shown),
+              let point = fit.point(x: x, y: y) else { return nil }
         return browser.pagePoint(x: point.x, y: point.y, drawnWidth: fit.width)
     }
 

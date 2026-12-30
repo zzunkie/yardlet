@@ -56,6 +56,7 @@ final class RemoteBrowserPane {
     private let reload = BrowserPanelParts.tool("\u{E72C}", L10n.string("Reload"))
     private let size = BrowserPanelParts.tool("\u{E9A6}", L10n.string("Page Size"))
     private let address = TextBox()
+    private let toolbar = Grid()
     private let bars = StackPanel()
     private let cover = Border()
     private let note = Border()
@@ -90,6 +91,7 @@ final class RemoteBrowserPane {
     func start() {
         browser.enter(id, taskID: taskID) { [weak page = self.page] in page?.fit() }
         page.onNewPicture = { [weak self] in self?.look() }
+        page.heightWithoutBars = { [weak self] in self.map { $0.view.actualHeight - $0.toolbar.actualHeight } ?? 0 }
         page.start()
         follow()
     }
@@ -171,7 +173,8 @@ final class RemoteBrowserPane {
             return Shown(host: model.name, tab: tab, mode: browser.viewportMode, note: browser.viewportNote,
                          isHolding: isHere && browser.isAgentHolding, heldPresses: browser.heldPresses,
                          isConnected: model.isConnected, canControl: browser.canControlTabs, isHere: isHere,
-                         cover: browser.cover(isConnected: model.isConnected, hasPicture: hasPicture), awayLine: model.awayLine,
+                         cover: browser.cover(isConnected: model.isConnected, hasPicture: hasPicture || browser.standIn != nil),
+                         awayLine: model.awayLine,
                          bars: Bars(handoff: tab?.requestId, reason: tab?.reason ?? "",
                                     permission: isHere ? browser.shownPermission : nil,
                                     wait: isHere ? browser.waitNotice(host: model.name) : nil, refusal: browser.refusal,
@@ -327,7 +330,6 @@ extension RemoteBrowserPane {
             row.height = height
             view.rowDefinitions.append(row)
         }
-        let toolbar = Grid()
         toolbar.minHeight = 40
         toolbar.columnSpacing = 6
         toolbar.padding = Thickness(left: 10, top: 0, right: 10, bottom: 0)

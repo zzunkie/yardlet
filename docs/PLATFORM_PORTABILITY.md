@@ -734,8 +734,12 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   where it has no frame to copy: after a page is opened, loaded or resized. A picture that shows the page before it at a
   smaller scale in its upper left corner is therefore left out (`WinUI/RemoteShrunkPage.swift`, compared as grey pictures of
   128 pixels): on a tab the agent uses, and with a Mac of 0.11.37 or older on every tab. After 0.6 seconds the host is asked
-  for a page one row lower or higher, which makes it draw anew; one that is still small after 2.4 seconds is drawn. A whole
+  for a page one row lower or higher, which makes it draw anew, at most every 10 seconds; one that is still small after 2.4 seconds is drawn. A whole
   picture right after a small one that shows the same page again waits for the sharper one the host sends next.
+  A tab that was shown before shows its last picture, which takes no clicks, for up to 1.5 seconds until the host sends a new
+  one. A bar over the page (a handoff, a permission, a wait) doesn't change the size the host draws it at: the picture is
+  drawn a little smaller while the bar is there, so the page isn't laid out anew each time one comes or goes. Only where less
+  than 70 % of the height is left does the host get the smaller size.
   While a turn runs there and the panel shows no page, the rail names the page the host's agent last acted on, the same on
   the Mac, and opens it (`RemoteHostModel.railBrowser`); it has no picture, as a connection watches one page at a time.
   In the other direction `WinUI/WebPageWatch.swift` lets a device watch a tab of this PC: WebView2 doesn't tell when a

@@ -168,9 +168,12 @@ final class WindowsShrunkPageTests: XCTestCase {
         browser.send = { request, _ in if case let .watchTab(_, _, _, _, viewport, _, _) = request { heights.append(viewport?.height ?? 0) } }
         browser.show(taskID: "task", tabID: "tab")
         browser.setPanelSize(width: 1_200, height: 800, scale: 1)
-        browser.askForAnotherPicture()
+        let start = ContinuousClock.now
+        browser.askForAnotherPicture(at: start)
         XCTAssertNil(browser.viewportNote)
-        browser.askForAnotherPicture()
+        browser.askForAnotherPicture(at: start + .seconds(1))
+        XCTAssertEqual(heights.suffix(2), [800, 799], "a second window or the next small picture doesn't ask again at once")
+        browser.askForAnotherPicture(at: start + RemoteBrowserModel.askRest)
         XCTAssertEqual(heights.suffix(3), [800, 799, 800])
     }
 

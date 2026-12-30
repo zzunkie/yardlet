@@ -19,6 +19,7 @@ final class RemoteBrowserModel {
 
     func forgetTask(_ taskID: String) {
         rememberedTabs[taskID] = nil
+        lastPictures.removeAll { $0.taskID == taskID }
         agentTabIDs[taskID] = nil
         if followedTaskID == taskID { follow(nil) }
         if self.taskID == taskID { hide() }
@@ -35,6 +36,7 @@ final class RemoteBrowserModel {
         if let tabID = tabs.first(where: { $0.agentDriving == true })?.tabId, agentTabIDs[taskID] != tabID {
             agentTabIDs[taskID] = tabID
         }
+        lastPictures.removeAll { last in last.taskID == taskID && !tabs.contains { $0.tabId == last.tabID } }
         if let list = rememberedTabs[taskID] { list.tabs = tabs }
         else { rememberedTabs[taskID] = TabList(tabs) }
     }
@@ -46,6 +48,8 @@ final class RemoteBrowserModel {
         var height: Int
         var viewportWidth: Double
         var viewportHeight: Double
+        var tabID = ""
+        var isLive = true
     }
 
     private(set) var taskID: String?
@@ -59,6 +63,11 @@ final class RemoteBrowserModel {
     let presses = RemotePresses(linger: .milliseconds(700), limit: .seconds(10))
     private var takenTabID: String?
     private(set) var frame: Frame?
+    private(set) var standIn: Frame?
+    @ObservationIgnored private var drawn: Frame?
+    @ObservationIgnored private var lastPictures: [(taskID: String, tabID: String, frame: Frame)] = []
+    @ObservationIgnored var standInLimit: Duration = .milliseconds(1_500)
+    nonisolated static let lastPictureLimit = 6
     private(set) var isListed = false
     private(set) var isUnlisted = false
     private(set) var isPictureLate = false
@@ -88,6 +97,8 @@ final class RemoteBrowserModel {
     @ObservationIgnored private var panel: (width: Double, height: Double, scale: Double)?
     @ObservationIgnored private var sizedAt: ContinuousClock.Instant?
     @ObservationIgnored private var isOneLower = false
+    @ObservationIgnored private var askedAt: ContinuousClock.Instant?
+    nonisolated static let askRest: Duration = .seconds(10)
     @ObservationIgnored private var noteSettled = false
     @ObservationIgnored private var noteTask: Task<Void, Never>?
     private(set) var viewportNote: RemoteTabViewportNote?
@@ -177,11 +188,11 @@ final class RemoteBrowserModel {
         selectionRevision += 1
         if self.taskID != taskID {
             dropScroll()
+            leavePage(for: nil)
             tabs = rememberedTabs[taskID]?.tabs ?? []
             self.tabID = nil
             isListed = false
             isUnlisted = false
-            frame = nil
             dropNote()
         }
         self.taskID = taskID
@@ -195,10 +206,10 @@ final class RemoteBrowserModel {
         watchRevision += 1
         answerHeldPicture()
         guard let taskID else { return }
+        leavePage(for: nil)
         self.taskID = nil
         tabs = []
         tabID = nil
-        frame = nil
         isListed = false
         isUnlisted = false
         endPictureWait()
@@ -270,7 +281,9 @@ final class RemoteBrowserModel {
         applySize(switched: false)
     }
 
-    func askForAnotherPicture() {
+    func askForAnotherPicture(at now: ContinuousClock.Instant = .now) {
+        guard askedAt.map({ now - $0 >= Self.askRest }) ?? true else { return }
+        askedAt = now
         isOneLower.toggle()
         applySize(switched: true, tells: false)
     }
@@ -344,7 +357,7 @@ final class RemoteBrowserModel {
         let revision = watchRevision
         panelResize?.cancel()
         answerHeldPicture()
-        if tabID != self.tabID { frame = nil }
+        if tabID != self.tabID { leavePage(for: tabID) }
         self.tabID = tabID
         isUnlisted = false
         waitForPicture()
@@ -357,8 +370,12 @@ final class RemoteBrowserModel {
                 self.remember(self.tabs, for: taskID)
                 self.isListed = true
                 self.isUnlisted = false
-                if self.tabID != response.tabId { self.dropScroll(); self.frame = nil }
-                self.tabID = response.tabId
+                if self.tabID != response.tabId {
+                    self.dropScroll()
+                    self.leavePage(for: response.tabId)
+                    self.tabID = response.tabId
+                    self.waitForPicture()
+                }
             } else if response.error?.code == .notFound, tabID != nil {
                 self.watch(nil)
             } else {
@@ -367,11 +384,34 @@ final class RemoteBrowserModel {
         }
     }
 
+    func drew(_ frame: Frame) {
+        if frame.isLive, frame.tabID == tabID { drawn = frame }
+    }
+
+    func takesInput(on frame: Frame?) -> Bool { frame.map { $0.isLive && $0.tabID == tabID } == true }
+
+    private func leavePage(for next: String?) {
+        if let taskID, let tabID, var last = drawn, last.tabID == tabID, tabs.contains(where: { $0.tabId == tabID }) {
+            last.isLive = false
+            lastPictures.removeAll { $0.taskID == taskID && $0.tabID == tabID }
+            lastPictures.append((taskID, tabID, last))
+            if lastPictures.count > Self.lastPictureLimit { lastPictures.removeFirst() }
+        }
+        frame = nil
+        drawn = nil
+        askedAt = nil
+        standIn = lastPictures.first { $0.taskID == taskID && $0.tabID == next }?.frame
+    }
+
     private func waitForPicture() {
         endPictureWait()
         guard frame == nil else { return }
+        let standing = standIn == nil ? .zero : min(standInLimit, pictureLimit)
         pictureWait = Task { [weak self, pictureLimit] in
-            try? await Task.sleep(for: pictureLimit)
+            try? await Task.sleep(for: standing)
+            guard !Task.isCancelled else { return }
+            if self?.standIn != nil { self?.standIn = nil }
+            try? await Task.sleep(for: pictureLimit - standing)
             guard !Task.isCancelled, let self, self.frame == nil else { return }
             self.isPictureLate = true
         }
@@ -402,7 +442,8 @@ final class RemoteBrowserModel {
             guard event.tabId == tabID, let number = event.frame, let image = event.image,
                   Self.viewportSides.contains(viewportWidth), Self.viewportSides.contains(viewportHeight) else { return }
             frame = Frame(number: number, image: image, width: event.width ?? 0, height: event.height ?? 0,
-                          viewportWidth: viewportWidth, viewportHeight: viewportHeight)
+                          viewportWidth: viewportWidth, viewportHeight: viewportHeight, tabID: tabID ?? "")
+            standIn = nil
             endPictureWait()
             if let note = viewportNote, let frame,
                note.isShown(viewportWidth: frame.viewportWidth, viewportHeight: frame.viewportHeight) { settleNote() }

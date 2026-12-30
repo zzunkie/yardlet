@@ -58,6 +58,81 @@ final class WindowsHostBrowserTests: XCTestCase {
         return event
     }
 
+    private func list(_ tabs: [String], in task: String = "task") -> RemoteEvent {
+        var event = RemoteEvent(.browserTabsChanged)
+        (event.taskId, event.tabs) = (task, tabs.map { RemoteBrowserTab(tabId: $0) })
+        return event
+    }
+
+    func testATabShownBeforeShowsItsLastPictureUntilTheNextComes() async throws {
+        let browser = RemoteBrowserModel()
+        browser.standInLimit = .milliseconds(30)
+        var asked: [((RemoteResponse) -> Void)?] = []
+        browser.send = { request, answer in
+            if case .watchTab = request { asked.append(answer) }
+        }
+        func see(_ event: RemoteEvent) throws {
+            browser.receive(event)
+            browser.drew(try XCTUnwrap(browser.frame))
+        }
+        browser.show(taskID: "task", tabID: "one")
+        browser.receive(list(["one", "two"]))
+        XCTAssertNil(browser.standIn)
+        try see(picture(1, of: "one"))
+        browser.show(taskID: "task", tabID: "two")
+        XCTAssertNil(browser.frame)
+        XCTAssertNil(browser.standIn, "a tab never shown has none")
+        try see(picture(2, of: "two"))
+        browser.show(taskID: "task", tabID: "one")
+        XCTAssertNil(browser.frame, "the picture that stands in takes no clicks")
+        XCTAssertEqual(browser.standIn?.number, 1)
+        XCTAssertFalse(browser.takesInput(on: browser.standIn))
+        XCTAssertNil(browser.pagePoint(x: 1, y: 1, drawnWidth: 10))
+        try see(picture(3, of: "one"))
+        XCTAssertEqual(browser.frame?.number, 3)
+        XCTAssertTrue(browser.takesInput(on: browser.frame))
+        browser.receive(picture(8, of: "one"))
+        XCTAssertNil(browser.standIn)
+
+        browser.hide()
+        XCTAssertNil(browser.frame)
+        XCTAssertNil(browser.standIn)
+        browser.show(taskID: "task")
+        XCTAssertNil(browser.standIn, "nobody knows yet which tab the host shows")
+        var response = RemoteResponse(re: "watch")
+        (response.tabs, response.tabId) = ([RemoteBrowserTab(tabId: "one"), RemoteBrowserTab(tabId: "two")], "two")
+        asked.last??(response)
+        XCTAssertEqual(browser.standIn?.number, 2)
+        for _ in 0..<100 where browser.standIn != nil { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertNil(browser.standIn, "a page that doesn't come isn't covered by an old one for long")
+        XCTAssertFalse(browser.isPictureLate)
+
+        browser.show(taskID: "other", tabID: "one")
+        XCTAssertNil(browser.standIn, "another task's tab")
+        browser.show(taskID: "task", tabID: "one")
+        XCTAssertEqual(browser.standIn?.number, 3, "a picture that was held back isn't kept")
+        try see(picture(4, of: "one"))
+        browser.receive(list(["two"]))
+        XCTAssertEqual(browser.tabID, "two")
+        browser.show(taskID: "task", tabID: "one")
+        XCTAssertNil(browser.standIn, "a closed tab's picture is dropped")
+    }
+
+    func testOnlyTheLastPicturesOfAFewTabsAreKept() {
+        let browser = RemoteBrowserModel(), count = RemoteBrowserModel.lastPictureLimit + 2
+        browser.show(taskID: "task", tabID: "1")
+        browser.receive(list((1...count).map(String.init)))
+        for number in 1...count {
+            browser.show(taskID: "task", tabID: "\(number)")
+            browser.receive(picture(number, of: "\(number)"))
+            if let frame = browser.frame { browser.drew(frame) }
+        }
+        browser.show(taskID: "task", tabID: "1")
+        XCTAssertNil(browser.standIn)
+        browser.show(taskID: "task", tabID: "\(count - 1)")
+        XCTAssertEqual(browser.standIn?.number, count - 1)
+    }
+
     func testPicturesNobodySeesAreAnsweredOnceSomebodyDoes() {
         let browser = RemoteBrowserModel(), first = UUID(), second = UUID()
         var answered: [Int] = [], sent: [String] = []
