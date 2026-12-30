@@ -641,8 +641,9 @@ final class RemoteHostModel: Identifiable {
             hostTakesPresence = response.presence == true
             toldPresence = nil
             tellPresence()
-            if offersBrowser { browser.rewatch() } else { browser.hide() }
             if case let .task(id) = selection, !tasks.contains(where: { $0.id == id }) { loseTask(id) }
+            reviewFollowedTask()
+            if offersBrowser { browser.rewatch() } else { browser.hide() }
             if offersSchedules, schedules.isFollowing { schedules.load() }
             if offersHostAccounts, watchingHostAccountsCount > 0 { Task { await loadHostAccounts() } }
             readShown()
@@ -728,8 +729,9 @@ final class RemoteHostModel: Identifiable {
 
     func reviewFollowedTask() {
         if let taskID = taskInOwnWindow { return browser.follow(taskID) }
-        guard let followed = browser.followedTaskID, !viewers.values.contains(followed) else { return }
-        browser.follow(viewers.values.first ?? selection.taskID)
+        if let followed = browser.followedTaskID, viewers.values.contains(followed) { return }
+        let pane = viewers.first { frontViewers.contains($0.key) } ?? viewers.first
+        browser.follow(pane?.value ?? selection.taskID)
     }
 
     func letGo(_ taskID: String, tellsHost: Bool = true) {
@@ -760,7 +762,7 @@ final class RemoteHostModel: Identifiable {
         stopWatchingRail(previous)
         reviewConversations()
         guard !isShowingTask(previous) else { return }
-        if browser.followedTaskID == previous { browser.follow(taskInOwnWindow ?? viewers.values.first ?? selection.taskID) }
+        reviewFollowedTask()
         if browser.taskID == previous { browser.hide() }
     }
 
@@ -806,6 +808,7 @@ final class RemoteHostModel: Identifiable {
         let count = isConnected ? attentionTaskIDs.count : 0
         if attentionBadgeCount != count { attentionBadgeCount = count }
         if case let .task(id) = selection, gone.contains(id) { loseTask(id) }
+        if !gone.isEmpty { reviewFollowedTask() }
         readShown()
     }
 
@@ -896,7 +899,7 @@ final class RemoteHostModel: Identifiable {
         if case let .task(previous) = previous { stopWatchingRail(previous) }
         dropRefusal(leaving: previous.taskID)
         let shownTask: String? = if case let .task(taskID) = selection { taskID } else { nil }
-        browser.follow(shownTask)
+        if let shownTask { browser.follow(shownTask) } else { reviewFollowedTask() }
         if let watched = browser.taskID, !isShowingTask(watched) {
             if let shownTask { browser.show(taskID: shownTask) } else { browser.hide() }
         }

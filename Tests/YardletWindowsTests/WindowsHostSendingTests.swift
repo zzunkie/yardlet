@@ -316,6 +316,11 @@ final class WindowsHostSendingTests: XCTestCase {
             XCTAssertEqual(again.newTask.text, text)
             XCTAssertEqual(again.newTask.startChoices != nil, isTaken)
         }
+        let typedBefore = RemoteComposerDrafts()
+        typedBefore.newTask.text = "Something else"
+        typedBefore.restore(from: folder)
+        XCTAssertEqual(typedBefore.newTask.text, "Something else")
+        XCTAssertNil(typedBefore.newTask.startChoices)
     }
 
     func testAKeptAgentThatIsGoneFallsBackToTheHostsOwn() async throws {

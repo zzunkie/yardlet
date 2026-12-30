@@ -218,6 +218,27 @@ final class WindowsHostRestTests: XCTestCase {
         XCTAssertEqual(model.browser.followedTaskID, "b")
     }
 
+    func testTheBrowserFollowsTheMainWindowOnceTheOwnOneHasNoTask() async throws {
+        let pane = UUID(), second = UUID(), own = UUID()
+        let host = try await shown("a", in: pane), model = host.model
+        model.setSight(true, for: own)
+        model.select(.task("b"))
+        XCTAssertEqual(model.browser.followedTaskID, "b")
+        model.select(.newTask)
+        XCTAssertEqual(model.browser.followedTaskID, "a")
+        model.select(.task("b"))
+        XCTAssertEqual(model.browser.followedTaskID, "b")
+        var event = RemoteEvent(.tasksChanged)
+        event.removedTaskIds = ["b"]
+        model.handle(.event(event))
+        XCTAssertEqual(model.browser.followedTaskID, "a", "the task of the own window has gone")
+        model.select(.task("b"))
+        model.showTask("c", in: second)
+        model.setPresence(true, front: true, for: second, followsSelection: false)
+        model.setSight(false, for: own)
+        XCTAssertEqual(model.browser.followedTaskID, "c", "the pane that has the keyboard")
+    }
+
     func testARefusalStaysWithTheTaskItIsAboutWhileThatIsShown() async throws {
         let host = Host(), model = host.model, busy = RemoteError(.busy)
         host.connect()

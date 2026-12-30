@@ -67,7 +67,7 @@ final class RemoteComposerDrafts {
             let draft = key == Self.newTaskKey ? newTask : draft(for: key)
             if draft.text.isEmpty { draft.text = text }
         }
-        if newTask.startChoices == nil {
+        if newTask.startChoices == nil, newTask.text == words[Self.newTaskKey] {
             newTask.startChoices = RemoteStartChoices(saved: words[Self.startChoicesKey], with: words[Self.newTaskKey])
         }
     }
