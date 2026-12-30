@@ -1095,6 +1095,7 @@
 "Question" = "질문";
 "Request" = "요청";
 "Connection to %@ ended." = "%@ 연결이 종료되었습니다.";
+"Connection to %@ ended. This chat keeps no history, so it starts over with your next message." = "%@ 연결이 종료되었습니다. 이 채팅은 기록을 남기지 않으므로 다음 메시지부터 처음부터 다시 시작합니다.";
 "Expired" = "만료됨";
 "Close tab" = "탭 닫기";
 "Open panel" = "패널 열기";

@@ -120,7 +120,11 @@ actor ClaudeAdapter:
     private var startupResumeMissing: [UUID: String] = [:]
     private let stopAnswerLimit: Duration
     private var stopLimits: [UUID: Task<Void, Never>] = [:]
-    private var endedUnanswering = Set<UUID>()
+    private var endedPrograms = Set<UUID>()
+
+    private enum CutTurn {
+        case stopped, failed
+    }
 
     private enum TurnStopRequest: Equatable {
         case requested
@@ -414,7 +418,7 @@ actor ClaudeAdapter:
                 ClaudeProtocol.cancelAsyncMessage(id: requestID, messageUUID: messageID), id: requestID
             )
         } catch {
-            if endedUnanswering.contains(session.localSessionID) { return false }
+            if endedPrograms.contains(session.localSessionID) { return false }
             throw error
         }
         guard response["cancelled"]?.boolValue == true else { return false }
@@ -502,7 +506,8 @@ actor ClaudeAdapter:
             _ = try await transport.request(ClaudeProtocol.interrupt(id: requestID), id: requestID)
             if stopsRunningTurn { liftStopLimit(of: localSessionID) }
         } catch {
-            if endedUnanswering.contains(localSessionID) || transports[localSessionID] !== transport { return }
+            if endedPrograms.contains(localSessionID) || transports[localSessionID] !== transport { return }
+            if stopsRunningTurn, case HarnessAdapterError.processExited = error { return }
             if stopsRunningTurn { liftStopLimit(of: localSessionID) }
             if stopsRunningTurn, turnStopRequests[localSessionID] == .requested {
                 turnStopRequests[localSessionID] = earlier
@@ -528,17 +533,32 @@ actor ClaudeAdapter:
         let localSessionID = session.localSessionID
         guard !Task.isCancelled, handles[localSessionID] == session, transports[localSessionID] === transport,
               foregroundSessions.remove(localSessionID) != nil else { return }
-        stopLimits.removeValue(forKey: localSessionID)
-        endedUnanswering.insert(localSessionID)
-        turnStopRequests.removeValue(forKey: localSessionID)
         messageTasks.removeValue(forKey: localSessionID)?.cancel()
+        await endProgram(transport, of: localSessionID, cuttingTurn: .stopped)
+    }
+
+    private func endProgram(_ transport: any ClaudeTransport, of localSessionID: UUID, cuttingTurn cut: CutTurn?) async {
+        endedPrograms.insert(localSessionID)
+        foregroundSessions.remove(localSessionID)
+        liftStopLimit(of: localSessionID)
+        turnStopRequests.removeValue(forKey: localSessionID)
         for requestID in (permissions.removeValue(forKey: localSessionID) ?? [:]).keys.sorted() {
             emit(.permissionExpired(requestID), for: localSessionID)
         }
         answeredElicitations.removeValue(forKey: localSessionID)
-        for payload in projections[localSessionID]?.processStopped() ?? [] { emit(payload, for: localSessionID) }
-        emit(.turnStopped, for: localSessionID)
-        emit(.turnCompleted, for: localSessionID)
+        let endings = cut == .stopped ? projections[localSessionID]?.processStopped() : projections[localSessionID]?.processEnded()
+        for payload in endings ?? [] { emit(payload, for: localSessionID) }
+        switch cut {
+        case .stopped:
+            emit(.turnStopped, for: localSessionID)
+            emit(.turnCompleted, for: localSessionID)
+        case .failed:
+            emit(.error(message: L10n.string("Claude Code transport ended unexpectedly"), recoverable: true),
+                 for: localSessionID)
+            emit(.sessionStatusChanged(.failed), for: localSessionID)
+        case nil:
+            break
+        }
         eventChannel.finish(localSessionID)
         await transport.stop()
     }
@@ -766,7 +786,9 @@ actor ClaudeAdapter:
     }
 
     func events(for session: HarnessSessionHandle) async -> AsyncStream<HarnessEventEnvelope> {
-        eventChannel.subscribe(to: session.localSessionID)
+        let stream = eventChannel.subscribe(to: session.localSessionID)
+        if endedPrograms.contains(session.localSessionID) { eventChannel.finish(session.localSessionID) }
+        return stream
     }
 
     func providerCapabilities(for session: HarnessSessionHandle) async throws
@@ -935,7 +957,7 @@ actor ClaudeAdapter:
         turnStopRequests.removeValue(forKey: session.localSessionID)
         startupResumeMissing.removeValue(forKey: session.localSessionID)
         liftStopLimit(of: session.localSessionID)
-        endedUnanswering.remove(session.localSessionID)
+        endedPrograms.remove(session.localSessionID)
         eventChannel.close(session.localSessionID)
     }
 
@@ -958,6 +980,7 @@ actor ClaudeAdapter:
         let transport = transportFactory(handle.localSessionID)
         handles[handle.localSessionID] = handle
         transports[handle.localSessionID] = transport
+        endedPrograms.remove(handle.localSessionID)
         startupResumeMissing.removeValue(forKey: handle.localSessionID)
 
         do {
@@ -997,7 +1020,7 @@ actor ClaudeAdapter:
                     await self?.accept(frame, for: handle.localSessionID)
                 }
                 guard !Task.isCancelled else { return }
-                await self?.transportStreamEnded(for: handle.localSessionID)
+                await self?.transportStreamEnded(transport, for: handle.localSessionID)
             }
             let requestID = takeRequestID(prefix: "initialize")
             let asksForSuggestions = !sessionsWithoutNextMessageSuggestions.contains(handle.localSessionID)
@@ -1058,6 +1081,7 @@ actor ClaudeAdapter:
             earlyPermissionModeByLocalSessionID.removeValue(forKey: handle.localSessionID)
             earlyCommandInitByLocalSessionID.removeValue(forKey: handle.localSessionID)
             newSessionIDs.removeValue(forKey: handle.localSessionID)
+            endedPrograms.remove(handle.localSessionID)
             eventChannel.close(handle.localSessionID)
             if drainsStartupFrames {
                 if case let HarnessAdapterError.processExited(_, message) = error,
@@ -1495,22 +1519,12 @@ actor ClaudeAdapter:
         return transport
     }
 
-    private func transportStreamEnded(for localSessionID: UUID) {
-        guard handles[localSessionID] != nil else { return }
-        for requestID in (permissions.removeValue(forKey: localSessionID) ?? [:]).keys.sorted() {
-            emit(.permissionExpired(requestID), for: localSessionID)
-        }
-        answeredElicitations.removeValue(forKey: localSessionID)
-        foregroundSessions.remove(localSessionID)
-        for payload in projections[localSessionID]?.processEnded() ?? [] { emit(payload, for: localSessionID) }
-        emit(
-            .error(
-                message: L10n.string("Claude Code transport ended unexpectedly"),
-                recoverable: true
-            ),
-            for: localSessionID
-        )
-        emit(.sessionStatusChanged(.failed), for: localSessionID)
+    private func transportStreamEnded(_ ended: any ClaudeTransport, for localSessionID: UUID) async {
+        guard transports[localSessionID] === ended, !endedPrograms.contains(localSessionID) else { return }
+        let isInTurn = foregroundSessions.contains(localSessionID) || permissions[localSessionID]?.isEmpty == false
+        let isStopped = isInTurn && turnStopRequests[localSessionID] == .requested
+        let cutsWork = isInTurn || projections[localSessionID]?.hasLiveTasks == true
+        await endProgram(ended, of: localSessionID, cuttingTurn: isStopped ? .stopped : cutsWork ? .failed : nil)
     }
 
     private func takeRequestID(prefix: String) -> String {

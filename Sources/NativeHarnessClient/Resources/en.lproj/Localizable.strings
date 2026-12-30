@@ -1116,6 +1116,7 @@
 "Request" = "Request";
 
 "Connection to %@ ended." = "Connection to %@ ended.";
+"Connection to %@ ended. This chat keeps no history, so it starts over with your next message." = "Connection to %@ ended. This chat keeps no history, so it starts over with your next message.";
 "Expired" = "Expired";
 
 "Close tab" = "Close tab";

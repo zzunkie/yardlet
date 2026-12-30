@@ -7417,15 +7417,20 @@ final class AppModel {
         let interrupted = session.status == .running || session.status == .waitingForApproval
         let wasStopped = interrupted && continuations.stoppedTurns.contains(id)
         let sendsNext = wasStopped ? pendingStopAndSendItemBySessionID[id] : nil
+        let losesJobs = session.status != .failed && !sessionJobs(of: id).isEmpty
         let closing = detachRuntime(of: id, reason: .streamEnded, finalCodexState: finalState)
         if wasStopped {
             if let sendsNext { pendingStopAndSendItemBySessionID[id] = sendsNext }
             await turnEnded(id, as: .ready, cause: .providerStatus)
-        } else if interrupted {
+        } else if interrupted || losesJobs {
             let message = errorBySessionID[id] ?? L10n.format("Connection to %@ ended.", session.harness.displayName)
             if errorBySessionID[id] == nil { recordLocalError(message, for: id) }
             errorBySessionID[id] = message
             await turnEnded(id, as: .failed, cause: .streamEnded, notificationDetail: message)
+        }
+        if store.isTemporary(id) {
+            recordLocalError(L10n.format("Connection to %@ ended. This chat keeps no history, so it starts over with your next message.",
+                                         session.harness.displayName), for: id)
         }
         await closing?.value
     }

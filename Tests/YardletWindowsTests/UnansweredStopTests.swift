@@ -92,6 +92,63 @@ final class UnansweredStopTests: XCTestCase {
         try await stop.value
     }
 
+    func testAProgramThatDiesDuringATurnFailsItAndEndsTheEvents() async throws {
+        let transport = SilentClaudeTransport()
+        let adapter = claude(transport, limit: .seconds(60))
+        let (handle, payloads) = try await runningTurn(adapter, transport)
+        await transport.die()
+        let told = await payloads.value
+        XCTAssertEqual(told.filter { if case .error = $0 { true } else { false } }.count, 1)
+        XCTAssertEqual(told.last, .sessionStatusChanged(.failed))
+        XCTAssertFalse(told.contains(.turnStopped))
+        await adapter.close(handle)
+    }
+
+    func testAProgramThatDiesBetweenTurnsEndsTheEventsWithoutAnError() async throws {
+        let transport = SilentClaudeTransport()
+        let adapter = claude(transport, limit: .seconds(60))
+        let (handle, payloads) = try await runningTurn(adapter, transport)
+        await transport.emit(#"{"type":"result","subtype":"success","is_error":false,"result":"Done.","session_id":"s"}"#)
+        try await waitUntil { (try? await adapter.requireReadyForRewind(in: handle)) != nil }
+        await transport.die()
+        let told = await payloads.value
+        XCTAssertFalse(told.contains { if case .error = $0 { true } else { false } })
+        XCTAssertFalse(told.contains(.sessionStatusChanged(.failed)))
+        var late = 0
+        for await _ in await adapter.events(for: handle) { late += 1 }
+        XCTAssertGreaterThan(late, 0)
+        await adapter.close(handle)
+    }
+
+    func testAProgramThatDiesWithItsBackgroundWorkFails() async throws {
+        let transport = SilentClaudeTransport()
+        let adapter = claude(transport, limit: .seconds(60))
+        let (handle, payloads) = try await runningTurn(adapter, transport)
+        await transport.emit(#"{"type":"system","subtype":"task_started","task_id":"t-shell","tool_use_id":"toolu_1","description":"swift test","task_type":"local_bash","is_backgrounded":true,"session_id":"s"}"#)
+        await transport.emit(#"{"type":"result","subtype":"success","is_error":false,"result":"I report when it is done.","session_id":"s"}"#)
+        await transport.die()
+        let told = await payloads.value
+        XCTAssertTrue(told.contains(.turnCompleted))
+        XCTAssertEqual(told.filter { if case .error = $0 { true } else { false } }.count, 1)
+        XCTAssertEqual(told.last, .sessionStatusChanged(.failed), "nobody would learn otherwise that the report never comes")
+        await adapter.close(handle)
+    }
+
+    func testAProgramThatDiesAfterAStopCountsAsStopped() async throws {
+        let transport = SilentClaudeTransport()
+        let adapter = claude(transport, limit: .seconds(60))
+        let (handle, payloads) = try await runningTurn(adapter, transport)
+        let stop = Task { try await adapter.interrupt(handle) }
+        try await waitUntil { await transport.interrupts == 1 }
+        await transport.die()
+        try await stop.value
+        let told = await payloads.value
+        XCTAssertEqual(told.filter { $0 == .turnStopped }.count, 1)
+        XCTAssertFalse(told.contains { if case .error = $0 { true } else { false } })
+        XCTAssertFalse(told.contains(.sessionStatusChanged(.failed)))
+        await adapter.close(handle)
+    }
+
     private func claude(_ transport: SilentClaudeTransport, limit: Duration) -> ClaudeAdapter {
         ClaudeAdapter(executableURL: URL(filePath: "C:/claude.exe"), transportFactory: { _ in transport },
                       stopAnswerLimit: limit)
@@ -166,6 +223,10 @@ private actor SilentClaudeTransport: ClaudeTransport {
 
     func stop() async {
         stopCount += 1
+        die()
+    }
+
+    func die() {
         for request in held { request.resume(throwing: HarnessAdapterError.processExited(code: 1, message: "stopped")) }
         held = []
         continuation.finish()

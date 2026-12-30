@@ -1095,6 +1095,7 @@
 "Question" = "質問";
 "Request" = "リクエスト";
 "Connection to %@ ended." = "%@ への接続が終了しました。";
+"Connection to %@ ended. This chat keeps no history, so it starts over with your next message." = "%@ への接続が終了しました。このチャットは履歴を残さないため、次のメッセージから最初に戻って始まります。";
 "Expired" = "期限切れ";
 "Close tab" = "タブを閉じる";
 "Open panel" = "パネルを開く";

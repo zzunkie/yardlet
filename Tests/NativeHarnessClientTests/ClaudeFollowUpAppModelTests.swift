@@ -618,6 +618,22 @@ import YardletRemote
         XCTAssertEqual(sent?["message"]?["content"]?.stringValue, "Go on")
     }
 
+    func testTheNextMessageAfterClaudeEndedBetweenTurnsStartsItAgain() async throws {
+        let fixture = try await makeFixture()
+        let model = fixture.model, task = fixture.task
+        await fixture.transport.emit(try JSONDecoder().decode(JSONValue.self, from: Data(result.utf8)))
+        try await waitUntil { model.store.sessions.first?.status == .ready }
+        await fixture.transport.crash()
+        try await waitUntil { model.handlesBySessionID[task.id] == nil }
+        XCTAssertEqual(model.store.sessions.first?.status, .ready)
+        XCTAssertNil(model.errorBySessionID[task.id])
+        await model.send(HarnessUserInput(text: "Go on"), to: task)
+        XCTAssertEqual(fixture.transports.all.count, 2)
+        XCTAssertNil(model.errorBySessionID[task.id])
+        let sent = await fixture.transports.all.last?.sentValues.last
+        XCTAssertEqual(sent?["message"]?["content"]?.stringValue, "Go on")
+    }
+
     private func makeFixture(followUps mode: CodexFollowUpMode? = nil,
                              stopAnswerLimit: Duration = .seconds(30)) async throws -> Fixture {
         let root = FileManager.default.temporaryDirectory.appending(path: "claude-follow-ups-\(UUID().uuidString)")

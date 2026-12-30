@@ -1400,7 +1400,7 @@ final class LegacyHarnessProtocolBridgeTests: XCTestCase {
         let createdStopCount = await createdTransport.stopCount
         let resumedStopCount = await resumedTransport.stopCount
         XCTAssertEqual(createdStopCount, 1)
-        XCTAssertEqual(resumedStopCount, 1)
+        XCTAssertEqual(resumedStopCount, 2, "once at its end and once at the close")
         collector.cancel()
         resumedCollector.cancel()
     }
