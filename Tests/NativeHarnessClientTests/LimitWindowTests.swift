@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
+import YardletRemote
 
 @MainActor
 final class LimitWindowTests: XCTestCase {
@@ -26,7 +27,8 @@ final class LimitWindowTests: XCTestCase {
 
     func testEverySurfaceShowsTheRemainingShareOfOneReading() throws {
         let readings: [(used: Double, percent: Double?, isLow: Bool)] = [
-            (0, 100, false), (0.12, 88, false), (0.79, 21, false), (0.8, 20, true), (0.996, nil, true), (1, 0, true),
+            (0, 100, false), (0.12, 88, false), (0.79, 21, false), (0.794, 21, false), (0.796, 20, true),
+            (0.8, 20, true), (0.995, 1, true), (0.9951, nil, true), (0.996, nil, true), (1, 0, true),
         ]
         for reading in readings {
             let text = reading.percent.map { L10n.format("%.0f%% remaining", $0) } ?? L10n.string("< 1% remaining")
@@ -50,6 +52,11 @@ final class LimitWindowTests: XCTestCase {
             XCTAssertEqual(limit.isLow, reading.isLow)
             XCTAssertEqual(limit.fraction, 1 - reading.used, accuracy: 0.000_1)
 
+            let picker = ModelPickerLayout.limits([metric])
+            XCTAssertEqual(picker.map(\.remaining.text), [text])
+            XCTAssertTrue(picker.first?.text.hasSuffix(" \(text)") == true)
+            XCTAssertEqual(picker.map(\.isWarning), [reading.isLow])
+
             let room = try XCTUnwrap(AccountRouting.headroom(of: [metric], model: nil, now: now))
             let assignment = AccountAssignment(choice: AccountChoice(harness: .claudeCode, connection: nil, snapshot: nil,
                                                                      knownLabel: "Work"),
@@ -64,6 +71,15 @@ final class LimitWindowTests: XCTestCase {
             XCTAssertEqual(ProviderNoticeText.limitWarning(HarnessRateLimit(status: .warning, window: .session,
                                                                             usedFraction: reading.used)), warning)
         }
+        for (used, fraction) in [(-0.2, 1.0), (1.3, 0), (Double.nan, 0), (Double.infinity, 0)] {
+            let remaining = UsageLimitRemaining(usedFraction: used)
+            XCTAssertEqual(remaining.fraction, fraction, "\(used)")
+            XCTAssertEqual(remaining.percent, Int(fraction * 100), "\(used)")
+            XCTAssertFalse(remaining.isUnderOnePercent, "\(used)")
+        }
+        XCTAssertTrue(UsageLimitRemaining(usedFraction: 0.9951).isUnderOnePercent)
+        XCTAssertFalse(UsageLimitRemaining(usedFraction: 0.995).isUnderOnePercent)
+
         let grok = GrokUsage.metrics(fromOutput: #"{"creditUsagePercent":99.6}"#, exitCode: 0)?.first
         XCTAssertEqual(grok?.usedFraction ?? 0, 0.996, accuracy: 0.000_1)
         XCTAssertEqual(grok?.detail, L10n.string("< 1% remaining"))

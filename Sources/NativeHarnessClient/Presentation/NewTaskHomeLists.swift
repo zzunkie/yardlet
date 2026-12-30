@@ -612,7 +612,7 @@ enum NewTaskHomeNotice: Equatable, Hashable, Identifiable, Sendable {
 
     var text: String {
         switch self {
-        case let .usage(account, window, remaining): L10n.format("%@ %@ %@ left", account, window, remaining)
+        case let .usage(account, window, remaining): "\(account) \(window) \(remaining)"
         case let .lowDisk(bytes):
             L10n.format("%@ free on disk", ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
         case .memoryPressure: L10n.string("Memory is low")

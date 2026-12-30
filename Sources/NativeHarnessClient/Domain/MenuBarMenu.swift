@@ -302,7 +302,7 @@ enum MenuBarMenuProjection {
                 let kind = windowKind(of: metric)?.title
                 let group = metric.modelGroup == generalGroup(of: account.metrics) ? nil : metric.modelGroup
                 return (account.name, kind.map { title in group.map { "\($0) \(title)" } ?? title } ?? window.name,
-                        remainingText(window))
+                        window.remainingText)
             }
         }
     }
@@ -332,10 +332,6 @@ enum MenuBarMenuProjection {
         if named("%.0f hour limit", 5) { return .fiveHour }
         if named("%.0f day limit", 7) { return .weekly }
         return nil
-    }
-
-    static func remainingText(_ window: AccountLimitWindow) -> String {
-        window.remaining?.amount ?? "–"
     }
 
     static func limitLine(_ window: AccountLimitWindow, now: Date = Date(),

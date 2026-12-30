@@ -26,6 +26,4 @@ public struct UsageLimitRemaining: Equatable, Sendable {
     public var isUnderOnePercent: Bool { fraction > 0 && percent == 0 }
 
     public var isLow: Bool { percent <= Self.lowPercent }
-
-    public var amount: String { isUnderOnePercent ? "< 1%" : "\(percent)%" }
 }

@@ -87,7 +87,7 @@ share an email or a provider.
 ## Sending at 100% usage
 
 When a local send would use an exhausted plan, the new-task or task composer keeps the draft and attachments.
-A notice above the input names the account, says the plan is 100% used, gives the reset time when available
+A notice above the input names the account, says the plan has 0% remaining, gives the reset time when available
 and warns that sending now could cost extra. **Switch account** is available when another usable account
 has room. Claude Code requires shared history. A saved native Codex task can switch to a different signed-in
 home, including the default login. Switching leaves the draft for review. With a Codex switch pending, a

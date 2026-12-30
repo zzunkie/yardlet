@@ -46,7 +46,7 @@ final class ModelPickerLayoutTests: XCTestCase {
                                               harnesses: [], usage: [:], recents: []).area, .unavailable)
     }
 
-    func testEffortFollowsTheModelsOwnLevelsAndLimitsWarnFromEightyPercent() {
+    func testEffortFollowsTheModelsOwnLevelsAndLimitsWarnAtTwentyPercentRemaining() {
         let usage = [HarnessKind.claudeCode: [
             AccountUsageMetric(id: "a", label: "Weekly", usedFraction: 0.84, detail: "", resetsAt: nil, evidence: .exactQuota)]]
         let layout = ModelPickerLayout.make(harness: .claudeCode, isNewTask: true, menu: claudeMenu, isLoading: false,
@@ -59,7 +59,7 @@ final class ModelPickerLayoutTests: XCTestCase {
         XCTAssertEqual(ModelPickerLayout.step(layout.models, from: "fable", by: 1), layout.models?.current)
         XCTAssertEqual(layout.harnesses.first { $0.harness == .codex }?.limits, [])
         XCTAssertEqual(layout.harnesses.first { $0.harness == .claudeCode }?.limits.map(\.isWarning), [true])
-        XCTAssertEqual(layout.harnesses.first { $0.harness == .claudeCode }?.limits.map(\.percent), [84])
+        XCTAssertEqual(layout.harnesses.first { $0.harness == .claudeCode }?.limits.map(\.remaining.percent), [16])
     }
 
     func testRecentsComeFromSessionsNewestFirstWithoutRepeats() throws {

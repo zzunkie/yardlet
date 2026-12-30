@@ -66,21 +66,17 @@ struct ModelPickerHarnessButton: View {
                     Text(row.harness.displayName)
                         .font(.parity(.control, weight: row.isSelected ? .medium : .regular, scale: interfaceScale))
                         .foregroundStyle(ParityTheme.text)
-                    if !row.limits.isEmpty {
-                        HStack(spacing: 7) {
-                            ForEach(row.limits) { limit in
-                                Text(verbatim: "\(limit.name) \(limit.percent)%")
-                                    .foregroundStyle(limit.isWarning ? ParityTheme.statusWarning : ParityTheme.text2)
-                            }
-                        }
-                        .font(.parity(.caption, scale: interfaceScale).monospacedDigit())
+                    ForEach(row.limits) { limit in
+                        Text(limit.text)
+                            .font(.parity(.caption, scale: interfaceScale).monospacedDigit())
+                            .foregroundStyle(limit.isWarning ? ParityTheme.statusWarning : ParityTheme.text2)
                     }
                 }
                 .lineLimit(1)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 10)
-            .frame(height: (row.limits.isEmpty ? 38 : 48) * interfaceScale)
+            .frame(height: row.height * interfaceScale)
             .background {
                 if row.isSelected {
                     Color.clear.designPlate(12, isLifted: true)

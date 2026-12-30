@@ -175,7 +175,7 @@ final class NewTaskHomeRenderingTests: XCTestCase {
             chats: [contract],
             schedules: [(audit, calendar.date(byAdding: .minute, value: 95, to: now)!),
                         (briefing, calendar.date(byAdding: .hour, value: 10, to: now)!)],
-            notices: { [.usage(account: "jordan", window: L10n.string("Weekly"), remaining: "8%"),
+            notices: { [.usage(account: "jordan", window: L10n.string("Weekly"), remaining: L10n.format("%.0f%% remaining", 8.0)),
                         .lowDisk(availableBytes: 8_200_000_000)] },
             now: now,
             answerLine: { answers[$0] }, latestTurn: { turns[$0] })

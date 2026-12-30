@@ -85,6 +85,11 @@ import XCTest
         ]), model: nil, now: now))
         XCTAssertNil(unknown.resetsAt)
         XCTAssertFalse(unknown.hasCredits)
+        XCTAssertEqual(unknown.notice, L10n.format("%@ has 0%% of its plan limit remaining. Reset time unavailable.",
+                                                   unknown.accountName))
+        XCTAssertEqual(unknown.errorDescription, L10n.format("%@ has used 100%% of its plan limit. Reset time unavailable.",
+                                                             unknown.accountName),
+                       "An agent reading the error sees the share used, as the protocol counts it")
     }
 
     func testAModelsOwnLimitCountsOnlyForThatModel() {

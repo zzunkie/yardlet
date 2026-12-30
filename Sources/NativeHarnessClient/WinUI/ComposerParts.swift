@@ -495,7 +495,7 @@ final class ComposerCard {
                    send: (@MainActor () -> Void)? = nil) {
         limitActions = (switchAccount, send)
         let next = send == nil ? nil : limit.map {
-            LimitLine(words: $0.message + " " + $0.warning, offersAccount: switchAccount != nil)
+            LimitLine(words: $0.notice + " " + $0.warning, offersAccount: switchAccount != nil)
         }
         guard next != limitLine else { return }
         limitLine = next

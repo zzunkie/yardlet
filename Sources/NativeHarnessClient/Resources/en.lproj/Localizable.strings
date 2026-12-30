@@ -2563,7 +2563,6 @@
 "Yesterday %@" = "Yesterday %@";
 "Suggested in %@" = "Suggested in %@";
 "Usage limit" = "Usage limit";
-"%@ %@ %@ left" = "%@ %@ %@ left";
 "%@ free on disk" = "%@ free on disk";
 "Memory is low" = "Memory is low";
 "The Mac is slowing down to cool" = "The Mac is slowing down to cool";
@@ -5215,6 +5214,8 @@
 "Connect to %@" = "Connect to %@";
 "%@ has used 100%% of its plan limit. Resets %@." = "%@ has used 100%% of its plan limit. Resets %@.";
 "%@ has used 100%% of its plan limit. Reset time unavailable." = "%@ has used 100%% of its plan limit. Reset time unavailable.";
+"%@ has 0%% of its plan limit remaining. Resets %@." = "%@ has 0%% of its plan limit remaining. Resets %@.";
+"%@ has 0%% of its plan limit remaining. Reset time unavailable." = "%@ has 0%% of its plan limit remaining. Reset time unavailable.";
 "Sending now may use your remaining credits." = "Sending now may use your remaining credits.";
 "Sending now may incur extra charges." = "Sending now may incur extra charges.";
 "Send anyway" = "Send anyway";

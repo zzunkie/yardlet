@@ -540,11 +540,13 @@ struct LimitWindowLines: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             ForEach(Array(windows.enumerated()), id: \.offset) { _, window in
-                Text(verbatim: line(window)).fontWeight(window.usedFraction >= 1 ? .semibold : nil)
+                Text(verbatim: line(window))
+                    .fontWeight(window.usedFraction >= 1 ? .semibold : nil)
+                    .foregroundStyle(UsageLimitRemaining(usedFraction: window.usedFraction).isLow
+                        ? YardletPalette.warningText : YardletPalette.onSurfaceVariant)
             }
         }
         .font(.footnote)
-        .foregroundStyle(YardletPalette.onSurfaceVariant)
     }
 
     private func line(_ window: RemoteLimit.Window) -> String {

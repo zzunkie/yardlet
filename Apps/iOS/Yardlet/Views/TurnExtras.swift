@@ -165,7 +165,7 @@ private struct UsageLine: View {
             }
             Text(text(remaining))
                 .font(.footnote)
-                .foregroundStyle(YardletPalette.onSurfaceVariant)
+                .foregroundStyle(remaining?.isLow == true ? YardletPalette.warningText : YardletPalette.onSurfaceVariant)
                 .lineLimit(1)
         }
     }
