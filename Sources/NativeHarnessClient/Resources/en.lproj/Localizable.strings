@@ -255,7 +255,8 @@
 "No commits" = "No commits";
 "No base branch" = "No base branch";
 "On the base branch" = "On the base branch";
-"Git failed (%d): %@" = "Git failed (%d): %@";
+"Git failed (%@)" = "Git failed (%@)";
+"Git failed (%@): %@" = "Git failed (%@): %@";
 "“%@” still has conflicts from a merge or rebase. Resolve them, then try again." = "“%@” still has conflicts from a merge or rebase. Resolve them, then try again.";
 "A merge or rebase is still under way in this repository. Finish or cancel it, then try again: %@" = "A merge or rebase is still under way in this repository. Finish or cancel it, then try again: %@";
 "This folder isn't in a Git repository." = "This folder isn't in a Git repository.";

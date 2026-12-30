@@ -254,7 +254,8 @@
 "No commits" = "无提交";
 "No base branch" = "无基础分支";
 "On the base branch" = "位于基础分支上";
-"Git failed (%d): %@" = "Git 失败 (%d)：%@";
+"Git failed (%@)" = "Git 失败 (%@)";
+"Git failed (%@): %@" = "Git 失败 (%@)：%@";
 "“%@” still has conflicts from a merge or rebase. Resolve them, then try again." = "“%@”仍有合并或变基产生的冲突。请解决后重试。";
 "A merge or rebase is still under way in this repository. Finish or cancel it, then try again: %@" = "此仓库中的合并或变基尚未完成。请完成或取消后重试：%@";
 "This folder isn't in a Git repository." = "此文件夹不在 Git 仓库中。";

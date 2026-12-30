@@ -47,6 +47,15 @@ final class WindowsReviewTests: XCTestCase {
         XCTAssertNil(GitLeftLock.words(in: "fatal: Unable to create 'C:/a/new.txt': Permission denied"))
     }
 
+    func testACrashOfGitIsShownByItsWholeCode() {
+        func words(_ code: Int32, _ message: String) -> String? {
+            GitDiffServiceError.commandFailed(code: code, message: message).errorDescription
+        }
+        XCTAssertEqual(words(Int32(bitPattern: 0xC000_0005), ""),
+                       L10n.format("Git failed (%@)", "0xC0000005"))
+        XCTAssertEqual(words(3, "odd"), L10n.format("Git failed (%@): %@", "3", "odd"))
+    }
+
     func testCommonGitFailuresAreSaidInTheAppsLanguage() {
         func words(_ message: String) -> String? { GitDiffServiceError.commandFailed(code: 128, message: message).errorDescription }
         XCTAssertEqual(words("fatal: not a git repository (or any of the parent directories): .git"),
@@ -60,8 +69,8 @@ final class WindowsReviewTests: XCTestCase {
         let held = "error: unable to unlink old '글.txt': Invalid argument"
         XCTAssertEqual(words(held), L10n.format("Git may not read or change a file here, or another program has it open: %@", held))
         let sshKey = "git@host.test: Permission denied (publickey)."
-        XCTAssertEqual(words(sshKey), L10n.format("Git failed (%d): %@", 128, sshKey))
-        XCTAssertEqual(words("fatal: bad object"), L10n.format("Git failed (%d): %@", 128, "fatal: bad object"))
+        XCTAssertEqual(words(sshKey), L10n.format("Git failed (%@): %@", "128", sshKey))
+        XCTAssertEqual(words("fatal: bad object"), L10n.format("Git failed (%@): %@", "128", "fatal: bad object"))
     }
 
     func testAChangeOfLineEndsAloneIsNamed() {

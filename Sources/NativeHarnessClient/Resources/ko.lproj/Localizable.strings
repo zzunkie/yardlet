@@ -254,7 +254,8 @@
 "No commits" = "커밋 없음";
 "No base branch" = "기준 브랜치 없음";
 "On the base branch" = "기준 브랜치에서 작업 중";
-"Git failed (%d): %@" = "Git 오류(%d): %@";
+"Git failed (%@)" = "Git 오류(%@)";
+"Git failed (%@): %@" = "Git 오류(%@): %@";
 "“%@” still has conflicts from a merge or rebase. Resolve them, then try again." = "“%@”에 병합이나 리베이스로 생긴 충돌이 남아 있습니다. 충돌을 해결한 뒤 다시 시도하세요.";
 "A merge or rebase is still under way in this repository. Finish or cancel it, then try again: %@" = "이 저장소에서 병합이나 리베이스가 아직 끝나지 않았습니다. 마치거나 취소한 뒤 다시 시도하세요: %@";
 "This folder isn't in a Git repository." = "이 폴더는 Git 저장소가 아닙니다.";

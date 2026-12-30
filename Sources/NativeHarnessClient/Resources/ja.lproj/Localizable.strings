@@ -254,7 +254,8 @@
 "No commits" = "コミットはありません";
 "No base branch" = "ベースブランチはありません";
 "On the base branch" = "ベースブランチ上にあります";
-"Git failed (%d): %@" = "Git が失敗しました (%d): %@";
+"Git failed (%@)" = "Git が失敗しました (%@)";
+"Git failed (%@): %@" = "Git が失敗しました (%@): %@";
 "“%@” still has conflicts from a merge or rebase. Resolve them, then try again." = "「%@」にマージまたはリベースの競合が残っています。解決してから、もう一度お試しください。";
 "A merge or rebase is still under way in this repository. Finish or cancel it, then try again: %@" = "このリポジトリではマージまたはリベースがまだ完了していません。完了または中止してから、もう一度お試しください: %@";
 "This folder isn't in a Git repository." = "このフォルダは Git リポジトリではありません。";

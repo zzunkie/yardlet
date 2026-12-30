@@ -787,7 +787,9 @@ enum GitDiffServiceError: LocalizedError, Equatable, Sendable {
             return L10n.format("Nothing was discarded. “%@” is a submodule at another commit; put it back with git submodule update.",
                                path)
         case let .commandFailed(code, message):
-            return GitFailureWords.of(message) ?? L10n.format("Git failed (%d): %@", code, message)
+            let shown = HarnessAdapterError.shown(code)
+            guard !message.isEmpty else { return L10n.format("Git failed (%@)", shown) }
+            return GitFailureWords.of(message) ?? L10n.format("Git failed (%@): %@", shown, message)
         }
     }
 }
