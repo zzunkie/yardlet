@@ -72,6 +72,10 @@ final class UsageResetButton {
         follow()
     }
 
+    func lookAgain() {
+        if hostReset == nil, !isOpen { loadFromHost() }
+    }
+
     private func loadFromHost() {
         guard case let .host(load, _) = source else { return }
         hostReads += 1

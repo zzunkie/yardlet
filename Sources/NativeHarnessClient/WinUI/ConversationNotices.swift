@@ -13,6 +13,20 @@ struct LimitCardCheck {
 }
 
 @MainActor
+final class HostAccountMenuList {
+    private var shown: [UsageLimitHostAccount]?
+    var latest: [UsageLimitHostAccount]?
+    var isOpen = false
+    var isReading = false
+
+    func next() -> [UsageLimitHostAccount]? {
+        guard let latest, latest != shown, !isOpen || shown?.isEmpty != false else { return nil }
+        shown = latest
+        return latest
+    }
+}
+
+@MainActor
 enum ConversationNotices {
 
     static func compaction(_ compaction: HarnessContextCompaction) -> UIElement {
@@ -101,21 +115,53 @@ enum ConversationNotices {
         return rule
     }
 
-    static func limitCard(_ limit: HarnessRateLimit, entryID: UUID, isLatest: Bool, notices: TaskProviderNotices?,
-                          chooseAccount: (@MainActor () -> Void)?, now: Date = Date()) -> (card: UIElement, resetsAt: Date?, resets: [UsageResetButton]) {
-        let offersActions = isLatest && notices?.canContinue == true
-        let isArmed = isLatest && UsageLimitAutoContinue.isSameReset(notices?.autoContinueResetsAt, limit.resetsAt)
+    struct LimitSource: Equatable {
+        let limit: HarnessRateLimit
+        let entryID: UUID
         let detail: String?
-        if isArmed, let resetsAt = limit.resetsAt, resetsAt > now {
-            detail = L10n.format("Auto-resuming at %@", ProviderNoticeText.resetTime(resetsAt, now: now))
-        } else {
-            detail = ProviderNoticeText.limitReset(limit, now: now) ?? limit.message
+        let isArmed: Bool
+        let waitsForReset: Date?
+        let offersActions: Bool
+        let reset: AccountChoice.ID?
+        let hasHostReset: Bool
+        let choosesAccount: Bool
+        let hasHostAccounts: Bool
+        let setsAutoContinue: Bool
+        let continues: Bool
+        let switchError: String?
+        let movingAccount: String?
+
+        @MainActor
+        init(_ limit: HarnessRateLimit, entryID: UUID, isLatest: Bool, notices: TaskProviderNotices?, choosesAccount: Bool,
+             now: Date = Date()) {
+            self.limit = limit
+            self.entryID = entryID
+            let offers = isLatest && notices?.canContinue == true, resetsAt = limit.resetsAt.flatMap { $0 > now ? $0 : nil }
+            isArmed = isLatest && UsageLimitAutoContinue.isSameReset(notices?.autoContinueResetsAt, limit.resetsAt)
+            detail = isArmed ? resetsAt.map { L10n.format("Auto-resuming at %@", ProviderNoticeText.resetTime($0, now: now)) }
+                ?? ProviderNoticeText.limitReset(limit, now: now) ?? limit.message
+                : ProviderNoticeText.limitReset(limit, now: now) ?? limit.message
+            offersActions = offers
+            waitsForReset = offers ? resetsAt : nil
+            reset = offers ? notices?.usageReset()?.choice.id : nil
+            hasHostReset = offers && notices?.hostUsageReset != nil
+            self.choosesAccount = offers && choosesAccount && notices?.accounts()?.others.isEmpty == false
+            hasHostAccounts = offers && notices?.hostAccounts != nil
+            setsAutoContinue = offers && notices?.setAutoContinue != nil
+            continues = offers && notices?.continueAfterReset != nil
+            switchError = offers ? notices?.switchError : nil
+            movingAccount = isLatest && !offers ? notices?.movingAccount : nil
         }
+    }
+
+    static func limitCard(_ source: LimitSource, notices: TaskProviderNotices?, now: @escaping @MainActor () -> TaskProviderNotices?,
+                          chooseAccount: @escaping @MainActor () -> Void) -> (card: UIElement, resets: [UsageResetButton]) {
+        let limit = source.limit, entryID = source.entryID
         let words = StackPanel()
         words.spacing = 5
         words.children.append(ConversationStyle.prose(ProviderNoticeText.limitHeadline(limit),
                                                       size: ConversationStyle.calloutSize, semibold: true))
-        if let detail, !detail.isEmpty {
+        if let detail = source.detail, !detail.isEmpty {
             words.children.append(ConversationStyle.prose(detail, size: ConversationStyle.calloutSize, tone: .secondary))
         }
         let windows = AccountLimitWindow.windows(reportedBy: limit)
@@ -128,38 +174,38 @@ enum ConversationNotices {
         let stack = StackPanel()
         stack.spacing = 10
         stack.children.append(ConversationStyle.marked(mark, words))
-        var waitsForReset: Date?
         var resets: [UsageResetButton] = []
-        if offersActions, let notices {
+        if source.offersActions, let notices {
             if let reset = notices.usageReset() {
                 resets.append(UsageResetButton(.account(reset.choice, reset.context), placement: .limitCard))
             }
             if let load = notices.hostUsageReset {
-                resets.append(UsageResetButton(.host(load: load, use: notices.useHostUsageReset), placement: .limitCard))
+                resets.append(UsageResetButton(.host(load: { await (now()?.hostUsageReset ?? load)() },
+                                                     use: { await (now() ?? notices).useHostUsageReset($0) }), placement: .limitCard))
             }
             var actions: [FrameworkElement] = resets.map(\.view)
-            if let chooseAccount, notices.accounts()?.others.isEmpty == false {
+            if source.choosesAccount {
                 actions.append(otherAccountButton(action: chooseAccount))
             } else if let hostAccounts = notices.hostAccounts {
-                actions.append(hostAccountMenu(load: hostAccounts, choose: notices.continueWithHostAccount))
+                actions.append(hostAccountMenu(load: { await (now()?.hostAccounts ?? hostAccounts)() },
+                                               choose: { (now() ?? notices).continueWithHostAccount($0) }))
             }
-            if let resetsAt = limit.resetsAt, resetsAt > now {
-                if let setAutoContinue = notices.setAutoContinue {
-                    actions.append(autoContinueSwitch(isOn: isArmed) { setAutoContinue($0, resetsAt) })
+            if let resetsAt = source.waitsForReset {
+                if source.setsAutoContinue {
+                    actions.append(autoContinueSwitch(isOn: source.isArmed) { now()?.setAutoContinue?($0, resetsAt) })
                 }
-                waitsForReset = resetsAt
-            } else if limit.resetsAt != nil, let resume = notices.continueAfterReset {
-                actions.append(resumeButton { resume(entryID) })
+            } else if limit.resetsAt != nil, source.continues {
+                actions.append(resumeButton { now()?.continueAfterReset?(entryID) })
             }
             if !actions.isEmpty {
                 stack.children.append(WrappingRow(spacing: 14, actions).view)
             }
-            if let error = notices.switchError, !error.isEmpty {
+            if let error = source.switchError, !error.isEmpty {
                 let words = ConversationStyle.prose(error, size: ConversationStyle.captionSize)
                 words.foreground = ConversationStyle.orange.solid.brush
                 stack.children.append(words)
             }
-        } else if isLatest, let moving = notices?.movingAccount {
+        } else if let moving = source.movingAccount {
             stack.children.append(actionWords(moving, wraps: true))
         }
         let frame = Border()
@@ -170,7 +216,7 @@ enum ConversationNotices {
         frame.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
         frame.child = stack
         try? AutomationProperties.setName(frame, ProviderNoticeText.limitHeadline(limit))
-        return (frame, waitsForReset, resets)
+        return (frame, resets)
     }
 
     private static func otherAccountButton(action: @escaping @MainActor () -> Void) -> Button {
@@ -190,23 +236,47 @@ enum ConversationNotices {
 
     private static func hostAccountMenu(load: @escaping @MainActor () async -> [UsageLimitHostAccount],
                                         choose: @escaping @MainActor (String) -> Void) -> Button {
-        let menu = MenuFlyout()
+        let menu = MenuFlyout(), listed = HostAccountMenuList()
         menu.items.append(disabledItem(L10n.string("Loading…")))
-        Task { @MainActor in
-            let accounts = await load()
-            menu.items.clear()
-            for account in accounts {
-                let item = MenuFlyoutItem()
-                item.text = [account.name, account.detail].compactMap { $0 }.joined(separator: " · ")
-                let id = account.id
-                item.click.addHandler { _, _ in choose(id) }
-                menu.items.append(item)
-            }
-            if accounts.isEmpty { menu.items.append(disabledItem(L10n.string("No other account can continue this task."))) }
+        menu.opening.addHandler { sender, _ in
+            listed.isOpen = true
+            if let menu = sender as? MenuFlyout { read(listed, for: menu, load: load, choose: choose) }
         }
+        menu.closed.addHandler { sender, _ in
+            listed.isOpen = false
+            if let menu = sender as? MenuFlyout { fill(menu, with: listed.next(), choose: choose) }
+        }
+        read(listed, for: menu, load: load, choose: choose)
         let button = otherAccountButton {}
         button.flyout = menu
         return button
+    }
+
+    private static func read(_ listed: HostAccountMenuList, for menu: MenuFlyout,
+                             load: @escaping @MainActor () async -> [UsageLimitHostAccount],
+                             choose: @escaping @MainActor (String) -> Void) {
+        guard !listed.isReading else { return }
+        listed.isReading = true
+        Task { @MainActor in
+            let accounts = await load()
+            listed.isReading = false
+            listed.latest = accounts
+            fill(menu, with: listed.next(), choose: choose)
+        }
+    }
+
+    private static func fill(_ menu: MenuFlyout, with accounts: [UsageLimitHostAccount]?,
+                             choose: @escaping @MainActor (String) -> Void) {
+        guard let accounts else { return }
+        menu.items.clear()
+        for account in accounts {
+            let item = MenuFlyoutItem()
+            item.text = [account.name, account.detail].compactMap { $0 }.joined(separator: " · ")
+            let id = account.id
+            item.click.addHandler { _, _ in choose(id) }
+            menu.items.append(item)
+        }
+        if accounts.isEmpty { menu.items.append(disabledItem(L10n.string("No other account can continue this task."))) }
     }
 
     private static func disabledItem(_ text: String) -> MenuFlyoutItem {

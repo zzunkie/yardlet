@@ -120,7 +120,7 @@ final class ConversationTurnElement {
         }
     }
     private var limitReset: Task<Void, Never>?
-    private var usageResets: [UsageResetButton] = []
+    private var limitCard: (source: ConversationNotices.LimitSource, card: UIElement, resets: [UsageResetButton])?
     private var signInRow: SignInRow?
     private var heldRetry: WaitingButton?
     private var heldPlan: WaitingButton?
@@ -918,17 +918,25 @@ final class ConversationTurnElement {
             put(id, from: source) { source.isStarting ? waiting(errorCard(source, signIn: row)) : errorCard(source, signIn: row) }
             if source.retries { showWait(on: heldRetry) }
         case let .usageLimit(limit, entryID):
-            let made = ConversationNotices.limitCard(limit, entryID: entryID, isLatest: entryID == context.limitCardEntryID,
-                                                     notices: context.notices, chooseAccount: context.chooseLimitAccount)
-            usageResets = made.resets
-            if let resetsAt = made.resetsAt {
+            let isLatest = entryID == context.limitCardEntryID
+            let source = ConversationNotices.LimitSource(limit, entryID: entryID, isLatest: isLatest, notices: context.notices,
+                                                         choosesAccount: context.chooseLimitAccount != nil)
+            if let resetsAt = source.waitsForReset {
                 limitReset = Task { @MainActor [weak self] in
                     await UsageLimitAutoContinue.wait(until: resetsAt)
                     guard !Task.isCancelled, let self else { return }
                     self.draw()
                 }
             }
-            put(entryID == context.limitCardEntryID ? waiting(made.card) : made.card)
+            let kept = limitCard.flatMap { $0.source == source ? $0 : nil }
+            for reset in kept?.resets ?? [] { reset.lookAgain() }
+            let shown = kept ?? {
+                let made = ConversationNotices.limitCard(source, notices: context.notices, now: { [weak self] in self?.context.notices },
+                                                         chooseAccount: { [weak self] in self?.context.chooseLimitAccount?() })
+                return (source, made.card, made.resets)
+            }()
+            limitCard = shown
+            put(isLatest ? waiting(shown.card) : shown.card)
         }
     }
 

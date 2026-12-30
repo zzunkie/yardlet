@@ -21,6 +21,23 @@ final class WindowsLimitCardTests: XCTestCase {
         XCTAssertEqual(presentation.latestLimitCard(in: [stop, note]), stop.id)
     }
 
+    @MainActor
+    func testAnOpenAccountMenuKeepsItsRowsUntilItCloses() {
+        func account(_ id: String) -> UsageLimitHostAccount { UsageLimitHostAccount(id: id, name: id, detail: nil) }
+        let list = HostAccountMenuList()
+        XCTAssertNil(list.next(), "nothing was heard yet")
+        list.isOpen = true
+        list.latest = []
+        XCTAssertEqual(list.next(), [])
+        list.latest = [account("a"), account("b")]
+        XCTAssertEqual(list.next(), [account("a"), account("b")], "rows without an account may go while the menu is open")
+        list.latest = [account("b"), account("a")]
+        XCTAssertNil(list.next(), "an account must not move under the pointer")
+        list.isOpen = false
+        XCTAssertEqual(list.next(), [account("b"), account("a")])
+        XCTAssertNil(list.next())
+    }
+
     func testAResetThatPassedWhileThePCSleptIsNoticedWithinAMinute() async {
         var clock = Date(timeIntervalSince1970: 0), waits: [Duration] = []
         await UsageLimitAutoContinue.wait(until: clock.addingTimeInterval(7_200), now: { clock }, sleep: {
