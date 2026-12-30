@@ -562,7 +562,7 @@ struct RemoteHostView: View {
         switch item {
         case let .session(id): model.task(id.uuidString) != nil
         case .home: model.newTask != nil
-        case .split, .personalAgent, .remoteTask: false
+        case .split, .personalAgent, .remoteTask, .bot, .mail, .calendar, .notes: false
         }
     }
 
@@ -701,7 +701,7 @@ struct RemoteHostView: View {
         switch item {
         case let .session(id): model.select(.task(id.uuidString))
         case .home: showNewTask()
-        case .split, .personalAgent, .remoteTask: break
+        case .split, .personalAgent, .remoteTask, .bot, .mail, .calendar, .notes: break
         }
     }
 

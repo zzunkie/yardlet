@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct MailListRail: View {
@@ -8,6 +9,7 @@ struct MailListRail: View {
     var googleAccountsMissingFromMail: [String] = []
     var onAddGoogleAccountsToMail: () -> Void = {}
     @Environment(\.yardletInterfaceScale) private var scale
+    @Environment(\.openWindowItemInNewTab) private var openInNewTab
 
     var body: some View {
         VStack(spacing: 0) {
@@ -42,7 +44,12 @@ struct MailListRail: View {
                             let isSelected = window.selection == thread.id
                             if NewDesign.isOn {
                                 MailDesignThreadRow(thread: thread, me: me, account: account, isSetAside: setAside,
-                                                    isSelected: isSelected) { window.select(thread.id, in: center) }
+                                                    isSelected: isSelected) { open(thread.id) }
+                                    .contextMenu {
+                                        if let openInNewTab {
+                                            Button(L10n.string("Open in New Tab")) { openInNewTab.open(.mail(thread.id)) }
+                                        }
+                                    }
                             } else {
                                 MailThreadRow(thread: thread, me: me, account: account, isSetAside: setAside,
                                               isSelected: isSelected) { window.select(thread.id, in: center) }
@@ -65,6 +72,11 @@ struct MailListRail: View {
             if !googleAccountsMissingFromMail.isEmpty { googleNote }
         }
         .innerRailSurface()
+    }
+
+    private func open(_ thread: MailThreadKey) {
+        if let openInNewTab, RemoteHostView.isCommandClick(NSApp.currentEvent) { return openInNewTab.open(.mail(thread)) }
+        window.select(thread, in: center)
     }
 
     private var googleNote: some View {

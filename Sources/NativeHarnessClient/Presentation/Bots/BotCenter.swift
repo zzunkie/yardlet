@@ -126,10 +126,12 @@ final class BotCenter {
 
     func open(_ screen: BotScreen?) {
         self.screen = screen
-        if case let .chat(id) = screen {
-            replies[id] = nil
-            Task { await reload(id) }
-        }
+        if case let .chat(id) = screen { prepareChat(id) }
+    }
+
+    func prepareChat(_ id: String) {
+        replies[id] = nil
+        Task { await reload(id) }
     }
 
     func close() {

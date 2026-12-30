@@ -570,6 +570,10 @@ extension WindowItem {
         case let .split(id): "split-\(id.uuidString)"
         case let .personalAgent(agent): "agent-\(agent.accountID)-\(agent.agentID)-\(agent.roomID)"
         case let .remoteTask(remote): "remote-\(remote.hostID)-\(remote.taskID.uuidString)"
+        case let .bot(id): "bot-\(id)"
+        case let .mail(thread): "mail-\(thread.map { "\($0.accountID.uuidString)-\($0.threadID)" } ?? "")"
+        case .calendar: "calendar"
+        case let .notes(name): "notes-\(name ?? "")"
         }
     }
 }

@@ -6,6 +6,10 @@ struct WindowTab: Identifiable, Equatable {
         case task(HarnessKind)
         case split(isVertical: Bool)
         case personalAgent
+        case bot
+        case mail
+        case calendar
+        case notes
     }
 
     let id: WindowItem
@@ -33,6 +37,24 @@ struct RemoteTabTask: Equatable {
     var status: SidebarTaskStatus? { SidebarTaskIndicatorProjection.status(of: session, detail: detail) }
 }
 
+struct WindowTabPlaceTitles {
+    var mail: (MailThreadKey) -> String? = { _ in nil }
+    var calendar: String?
+    var note: (String) -> String? = { _ in nil }
+    var bot: (String) -> String? = { _ in nil }
+    var unreadBots: Set<String> = []
+
+    func title(of item: WindowItem) -> String? {
+        switch item {
+        case let .mail(thread): thread.flatMap(mail) ?? L10n.string("Mail")
+        case .calendar: calendar ?? L10n.string("Calendar")
+        case let .notes(name): name.flatMap(note) ?? L10n.string("Notes")
+        case let .bot(id): bot(id) ?? L10n.string("Bots")
+        case .home, .session, .split, .personalAgent, .remoteTask: nil
+        }
+    }
+}
+
 enum WindowTabProjection {
     static func tabs(
         _ items: [WindowItem],
@@ -43,10 +65,11 @@ enum WindowTabProjection {
         pinned: Set<WindowItem> = [],
         agentNames: [PersonalAgentIdentity: String] = [:],
         unreadAgents: Set<PersonalAgentIdentity> = [],
-        remoteTasks: [RemoteTaskRef: RemoteTabTask] = [:]
+        remoteTasks: [RemoteTaskRef: RemoteTabTask] = [:],
+        places: WindowTabPlaceTitles = WindowTabPlaceTitles()
     ) -> [WindowTab] {
         let byID = Dictionary(sessions.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let agents = Agents(names: agentNames, unread: unreadAgents, remoteTasks: remoteTasks)
+        let agents = Agents(names: agentNames, unread: unreadAgents, remoteTasks: remoteTasks, places: places)
         return items.compactMap { item -> WindowTab? in
             var tab = self.tab(item, byID: byID, splits: splits, details: details, shellBusy: shellBusy, agents: agents)
             tab?.isPinned = pinned.contains(item)
@@ -58,6 +81,7 @@ enum WindowTabProjection {
         let names: [PersonalAgentIdentity: String]
         let unread: Set<PersonalAgentIdentity>
         var remoteTasks: [RemoteTaskRef: RemoteTabTask] = [:]
+        var places = WindowTabPlaceTitles()
 
         func name(_ agent: PersonalAgentIdentity) -> String { names[agent] ?? L10n.string("Personal agent") }
 
@@ -103,6 +127,16 @@ enum WindowTabProjection {
             }
             return WindowTab(id: item, title: task.session.title, kind: .task(task.session.harness), status: task.status,
                              hasUnreadUpdate: task.session.hasUnreadUpdate)
+        case let .bot(id):
+            return WindowTab(id: item, title: agents.places.title(of: item) ?? "", kind: .bot, status: nil,
+                             hasUnreadUpdate: agents.places.unreadBots.contains(id))
+        case .mail:
+            return WindowTab(id: item, title: agents.places.title(of: item) ?? "", kind: .mail, status: nil, hasUnreadUpdate: false)
+        case .calendar:
+            return WindowTab(id: item, title: agents.places.title(of: item) ?? "", kind: .calendar, status: nil,
+                             hasUnreadUpdate: false)
+        case .notes:
+            return WindowTab(id: item, title: agents.places.title(of: item) ?? "", kind: .notes, status: nil, hasUnreadUpdate: false)
         }
     }
 }

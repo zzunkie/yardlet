@@ -7,19 +7,23 @@ struct SplitSnapshot: Codable, Equatable, Sendable {
     var selection: WindowItem?
     var tabs: [WindowItem]?
     var pinnedTabs: [WindowItem]?
+    var tabIDs: [UUID]?
+    var visits: WindowVisitHistory?
     var savedAt: Date?
 
     private enum CodingKeys: String, CodingKey {
-        case version, splits, selection, tabs, pinnedTabs, savedAt
+        case version, splits, selection, tabs, pinnedTabs, tabIDs, visits, savedAt
     }
 
     init(version: Int = 1, splits: [SplitGroup] = [], selection: WindowItem? = nil, tabs: [WindowItem]? = nil,
-         pinnedTabs: [WindowItem]? = nil, savedAt: Date? = nil) {
+         pinnedTabs: [WindowItem]? = nil, tabIDs: [UUID]? = nil, visits: WindowVisitHistory? = nil, savedAt: Date? = nil) {
         self.version = version
         self.splits = splits
         self.selection = selection
         self.tabs = tabs
         self.pinnedTabs = pinnedTabs
+        self.tabIDs = tabIDs
+        self.visits = visits
         self.savedAt = savedAt
     }
 
@@ -30,6 +34,8 @@ struct SplitSnapshot: Codable, Equatable, Sendable {
         selection = try container.decodeIfPresent(WindowItem.self, forKey: .selection)
         tabs = try container.decodeIfPresent([WindowItem].self, forKey: .tabs)
         pinnedTabs = try container.decodeIfPresent([WindowItem].self, forKey: .pinnedTabs)
+        tabIDs = try? container.decodeIfPresent([UUID].self, forKey: .tabIDs)
+        visits = try? container.decodeIfPresent(WindowVisitHistory.self, forKey: .visits)
         savedAt = try container.decodeIfPresent(Date.self, forKey: .savedAt)
     }
 }
@@ -246,6 +252,8 @@ final class SplitStore {
     @ObservationIgnored private let now: () -> Date
     @ObservationIgnored private let crossesTabs: Bool
     private var visits = WindowVisitHistory(limit: SplitStore.historyLimit)
+    @ObservationIgnored private var recentSlotIDs: [UUID] = []
+    @ObservationIgnored private var lastShown: [ShellSection: WindowItem] = [:]
 
     nonisolated static let historyLimit = 50
 
@@ -266,13 +274,20 @@ final class SplitStore {
         self.selection = shown
         visitedSelection = shown
         let pinned = Set(snapshot.pinnedTabs ?? [])
-        let restored = (snapshot.tabs ?? [saved]).filter { $0 != .home }
-            .map { WindowTabSlot(item: $0, isPinned: pinned.contains($0)) }
+        let savedTabs = snapshot.tabs ?? [saved]
+        let savedIDs = crossesTabs && snapshot.tabIDs?.count == savedTabs.count ? snapshot.tabIDs : nil
+        let restored = savedTabs.indices.filter { savedTabs[$0] != .home }
+            .map { WindowTabSlot(id: savedIDs?[$0] ?? UUID(), item: savedTabs[$0], isPinned: pinned.contains(savedTabs[$0])) }
         slots = restored
         let active = restored.first { $0.item == shown }?.id
         activeSlotID = active
         visitedSlotID = active
+        recentSlotIDs = active.map { [$0] } ?? []
         hasSavedSelection = snapshot.selection != nil
+        if savedIDs != nil, var saved = snapshot.visits {
+            saved.limit = Self.historyLimit
+            visits = saved
+        }
         publishedSessionID = nil
         publishedSessionID = focusedSessionID
         reconcileTabs()
@@ -285,7 +300,7 @@ final class SplitStore {
 
     var focusedSessionID: UUID? {
         switch selection {
-        case .home, .personalAgent, .remoteTask: nil
+        case .home, .personalAgent, .remoteTask, .bot, .mail, .calendar, .notes: nil
         case let .session(id): id
         case .split: activeSplit?.focusedSessionID
         }
@@ -299,7 +314,7 @@ final class SplitStore {
         switch selection {
         case let .personalAgent(agent): agent
         case .split: activeSplit?.agent
-        case .home, .session, .remoteTask: nil
+        case .home, .session, .remoteTask, .bot, .mail, .calendar, .notes: nil
         }
     }
 
@@ -307,7 +322,7 @@ final class SplitStore {
         switch selection {
         case let .remoteTask(remote): remote
         case .split: activeSplit?.focusedPane.remote
-        case .home, .session, .personalAgent: nil
+        case .home, .session, .personalAgent, .bot, .mail, .calendar, .notes: nil
         }
     }
 
@@ -327,7 +342,7 @@ final class SplitStore {
         Set(splits.flatMap(\.sessionIDs))
     }
 
-    var canSplit: Bool { selection != .home }
+    var canSplit: Bool { selection.isTaskContent }
     var canClosePane: Bool { activeSplit != nil }
 
     var maximizedPane: SplitPane? {
@@ -443,6 +458,8 @@ final class SplitStore {
                     mutateSplit(splitID) { $0.focus(paneID: pane.id) }
                 }
             }
+        case .bot, .mail, .calendar, .notes:
+            selection = item
         }
         changed()
     }
@@ -661,7 +678,7 @@ final class SplitStore {
 
     func split(_ direction: SplitDirection, placing sessionID: UUID? = nil, pinned: Bool = false) {
         switch selection {
-        case .home:
+        case .home, .bot, .mail, .calendar, .notes:
             return
         case let .session(current):
             guard sessionID != current else { return }
@@ -697,7 +714,7 @@ final class SplitStore {
     @discardableResult
     func openInSplitView(_ sessionID: UUID, pinned: Bool = false) -> Bool {
         switch selection {
-        case .home:
+        case .home, .bot, .mail, .calendar, .notes:
             return false
         case let .session(current) where current == sessionID:
             return false
@@ -710,7 +727,7 @@ final class SplitStore {
 
     func place(_ sessionID: UUID, beside paneID: UUID?, direction: SplitDirection, pinned: Bool = false) {
         switch selection {
-        case .home:
+        case .home, .bot, .mail, .calendar, .notes:
             return
         case let .session(current):
             guard sessionID != current else { return }
@@ -733,7 +750,7 @@ final class SplitStore {
         offerAgain(remote)
         let root: SplitPane
         switch selection {
-        case .home:
+        case .home, .bot, .mail, .calendar, .notes:
             return false
         case let .remoteTask(current):
             guard current != remote else { return false }
@@ -799,7 +816,7 @@ final class SplitStore {
     @discardableResult
     func openPersonalAgentInSplitView(_ agent: PersonalAgentIdentity) -> Bool {
         switch selection {
-        case .home, .personalAgent, .remoteTask:
+        case .home, .personalAgent, .remoteTask, .bot, .mail, .calendar, .notes:
             return false
         case let .session(current):
             detachAgent(agent)
@@ -935,7 +952,9 @@ final class SplitStore {
         guard !isUnread else { return }
         let pinned = slots.filter(\.isPinned).map(\.item)
         repository.save(SplitSnapshot(splits: splits, selection: selection, tabs: tabs,
-                                      pinnedTabs: pinned.isEmpty ? nil : pinned, savedAt: now()))
+                                      pinnedTabs: pinned.isEmpty ? nil : pinned,
+                                      tabIDs: crossesTabs ? slots.map(\.id) : nil, visits: crossesTabs ? visits : nil,
+                                      savedAt: now()))
     }
 
     func save(to repository: any SplitRepository) {
@@ -1012,8 +1031,34 @@ final class SplitStore {
         }
         reconcileTabs()
         recordVisit()
+        noteShown()
         schedulePersist()
         publishFocusedSession()
+    }
+
+    private func noteShown() {
+        guard selection != .home else { return }
+        lastShown[selection.section] = selection
+        guard let activeSlotID else { return }
+        recentSlotIDs.removeAll { $0 == activeSlotID }
+        recentSlotIDs.append(activeSlotID)
+    }
+
+    func recentTab(in section: ShellSection) -> WindowItem? {
+        let open = Dictionary(slots.map { ($0.id, $0.item) }, uniquingKeysWith: { first, _ in first })
+        let recent = recentSlotIDs.reversed().compactMap { open[$0] }
+        return (recent + slots.map(\.item)).first { $0.section == section && $0 != .home }
+    }
+
+    func lastItem(in section: ShellSection) -> WindowItem? { lastShown[section].flatMap(resolved) }
+
+    func showSection(_ section: ShellSection, opening item: WindowItem? = nil, fallback: WindowItem) {
+        if selection.section != section, let recent = recentTab(in: section) { selectTab(recent) }
+        if let item {
+            activate(item)
+        } else if selection.section != section {
+            activate(lastItem(in: section) ?? fallback)
+        }
     }
 
     private func resolved(_ item: WindowItem) -> WindowItem? {
@@ -1029,6 +1074,8 @@ final class SplitStore {
             return self.item(showing: agent)
         case let .remoteTask(remote):
             return removedRemoteHostIDs.contains(remote.hostID) || removedRemoteTasks.contains(remote) ? nil : self.item(showing: remote)
+        case .bot, .mail, .calendar, .notes:
+            return item
         }
     }
 

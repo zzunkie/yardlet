@@ -231,7 +231,7 @@ final class RemoteHostWindow {
         switch item {
         case .home: show(SidebarPlace.home)
         case let .session(id): show(.task(id))
-        case .split, .personalAgent, .remoteTask: break
+        case .split, .personalAgent, .remoteTask, .bot, .mail, .calendar, .notes: break
         }
     }
 

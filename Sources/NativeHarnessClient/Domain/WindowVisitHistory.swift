@@ -1,11 +1,11 @@
 import Foundation
 
-struct WindowVisit: Hashable, Sendable {
+struct WindowVisit: Codable, Hashable, Sendable {
     var tab: UUID?
     var item: WindowItem
 }
 
-struct WindowVisitHistory: Equatable, Sendable {
+struct WindowVisitHistory: Codable, Equatable, Sendable {
     private(set) var back: [WindowVisit] = []
     private(set) var forward: [WindowVisit] = []
     var limit = 50

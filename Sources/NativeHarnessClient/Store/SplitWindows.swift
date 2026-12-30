@@ -14,6 +14,7 @@ final class SplitWindows {
     @ObservationIgnored private var isRestored = false
     @ObservationIgnored private var leavesSaved = false
     @ObservationIgnored private var used: [UUID] = []
+    @ObservationIgnored private var claimed: Set<UUID> = []
 
     init(repository: any SplitRepository) {
         self.repository = repository
@@ -77,6 +78,17 @@ final class SplitWindows {
     private func add(_ splits: SplitStore) {
         follow(splits)
         stores.append(splits)
+    }
+
+    func claim() -> SplitStore {
+        let splits = stores.first { !claimed.contains($0.id) } ?? open()
+        claimed.insert(splits.id)
+        return splits
+    }
+
+    func release(_ splits: SplitStore) {
+        claimed.remove(splits.id)
+        close(splits)
     }
 
     func close(_ splits: SplitStore) {

@@ -461,10 +461,12 @@ actor FixtureMailTransport: MailAccountTransport {
     func setPageSize(_ size: Int) { pageSize = size }
 
     private var failsNextInboxRead = false
+    private(set) var inboxReads = 0
 
     func failNextInboxRead() { failsNextInboxRead = true }
 
     func inbox(pageToken: String?) async throws -> MailPage {
+        inboxReads += 1
         if failsNextInboxRead {
             failsNextInboxRead = false
             throw MailFailure(kind: .unavailable, message: "The inbox could not be read just now")

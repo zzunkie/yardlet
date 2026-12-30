@@ -22,7 +22,9 @@ enum SidebarPlace: Equatable {
         case let .split(id): self = .split(id)
         case let .personalAgent(identity): self = .personalAgent(identity)
         case let .remoteTask(ref): self = .remoteTask(ref.hostID, ref.taskID)
-        case .home: return nil
+        case .mail: self = .mail
+        case .calendar: self = .calendar
+        case .home, .bot, .notes: return nil
         }
     }
 
@@ -42,7 +44,7 @@ enum SidebarRowKey {
         case let .session(id): task(id)
         case let .split(id): split(id)
         case let .remoteTask(ref): remote(ref.hostID, ref.taskID)
-        case .home, .personalAgent: nil
+        case .home, .personalAgent, .bot, .mail, .calendar, .notes: nil
         }
     }
 

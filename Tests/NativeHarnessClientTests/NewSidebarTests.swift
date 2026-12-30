@@ -36,7 +36,6 @@ final class NewSidebarTests: XCTestCase {
     func testEachTabRemembersWhatWasShownAcrossLaunches() throws {
         let account = UUID()
         var memory = SidebarTabMemory()
-        memory.tab = .mail
         memory.mailThread = MailThreadKey(accountID: account, threadID: "thread-7")
         memory.remember(.folder(accountID: account, folderID: "Sent"))
         memory.calendarSpan = CalendarSpan.day.rawValue
