@@ -360,7 +360,7 @@ final class ConversationTimeline {
 
     private func fillAbove(_ line: () -> Double?) {
         var added = 0
-        while opening.isUnderway, history.viewportHeight >= 60, added < ConversationOpening.mostAtOnce {
+        while history.viewportHeight >= 60, added < ConversationOpening.mostAtOnce {
             guard let line = line(), let first = order.first.flatMap({ drawn[$0]?.view }) else { return }
             let missing = history.viewportHeight / 2 - line
             guard missing > 0 else { return }
@@ -369,7 +369,10 @@ final class ConversationTimeline {
                 continue
             }
             let count = ConversationOpening.more(missing: missing, edgeRow: first.actualHeight, added: added)
-            guard opening.raise(in: openingRows, by: count) else { return }
+            if !opening.raise(in: openingRows, by: count) {
+                guard hidesRows else { return }
+                window.turnCount = max(window.turnCount, openingRows.count) + count
+            }
             added += count
             showAgain()
             try? view.updateLayout()
