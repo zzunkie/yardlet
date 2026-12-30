@@ -1,5 +1,6 @@
 import Foundation
 import WinSDK
+import YardletRemote
 
 enum WindowsFileExplorer {
     private static let textKinds: Set<String> = [
@@ -32,7 +33,24 @@ enum WindowsFileExplorer {
             Task { @MainActor in WindowsBeep.refuse() }
             return
         }
-        WindowsShellOpening.start(program, parameters: selection)
+        WindowsShellOpening.run {
+            let isShown = switch place(toReveal: url, exists: KeptFile.exists) {
+            case .item: WindowsShellOpening.open(program, parameters: selection)
+            case let .folder(folder): launch(folder) == DWORD(ERROR_SUCCESS)
+            case .nothing: false
+            }
+            if !isShown { Task { @MainActor in WindowsBeep.refuse() } }
+        }
+    }
+
+    enum Revealed: Equatable {
+        case item, folder(URL), nothing
+    }
+
+    static func place(toReveal url: URL, exists: (URL) -> Bool) -> Revealed {
+        guard !PathRules.current.isNetworkOrDevice(PathRules.current.path(of: url)), !exists(url) else { return .item }
+        let folder = url.deletingLastPathComponent()
+        return exists(folder) ? .folder(folder) : .nothing
     }
 
     static func selection(of url: URL) -> String? {

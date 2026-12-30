@@ -236,6 +236,21 @@ final class WindowsConversationLinkTests: XCTestCase {
         }
     }
 
+    func testAFileThatIsGoneShowsItsFolder() {
+        let file = URL(filePath: "C:/work/out/a b.txt", directoryHint: .notDirectory)
+        let folder = URL(filePath: "C:/work/out", directoryHint: .isDirectory)
+        XCTAssertEqual(WindowsFileExplorer.place(toReveal: file) { _ in true }, .item)
+        XCTAssertEqual(WindowsFileExplorer.place(toReveal: file) { $0.nativePath == folder.nativePath }, .folder(folder))
+        XCTAssertEqual(WindowsFileExplorer.place(toReveal: file) { _ in false }, .nothing)
+        for path in ["//server/share/a.txt", "//wsl.localhost/Ubuntu/home/a.txt"] {
+            let shared = URL(filePath: path, directoryHint: .notDirectory)
+            XCTAssertEqual(WindowsFileExplorer.place(toReveal: shared) { _ in
+                XCTFail("\(path) was asked for")
+                return false
+            }, .item)
+        }
+    }
+
     func testOpeningANameNeverMeansTheProgramBesideIt() throws {
         func opened(_ name: String) -> String? {
             guard let item = WindowsFileExplorer.item(at: workspace.appending(path: name)) else { return nil }
