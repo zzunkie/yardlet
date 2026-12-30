@@ -88,6 +88,7 @@ final class MainWindows {
         WindowsSight.shared.followCheck()
 #endif
         directory.openHostWindow = { [weak self] in self?.openHost($0) }
+        directory.bringsHostWindowForward = true
         model.splitWindows.isSeen = { [weak self] id in
             guard let self else { return true }
             return self.all.first { $0.splits.id == id }.map { WindowsSight.isSeen($0.windowHandle) }
@@ -416,6 +417,7 @@ extension MainWindows {
         }
         hostWindows[hostID] = hostWindow
         hostWindow.open()
+        hostWindow.bringForward()
         return hostWindow
     }
 

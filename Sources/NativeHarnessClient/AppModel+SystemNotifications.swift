@@ -19,7 +19,7 @@ extension AppModel {
                 return
             }
             withdrawRemoteTaskNotification(hostID: remote.hostID, taskID: remote.taskID)
-            applicationAttention?.bringForward()
+            if remoteHosts?.opensAlone(remote.hostID) != true { applicationAttention?.bringForward() }
             return openRemoteTask?(remote.hostID, remote.taskID) ?? ()
         }
         if response.target.opensRemoteSettings {

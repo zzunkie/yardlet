@@ -62,6 +62,7 @@ final class RemoteHostDirectory {
     private(set) var isAutoConnectPaused = false
     var openedLink: String?
     @ObservationIgnored var openHostWindow: ((String) -> Void)?
+    @ObservationIgnored var bringsHostWindowForward = false
     @ObservationIgnored var openConnectWindow: (() -> Void)?
     @ObservationIgnored private var models: [String: RemoteHostModel] = [:]
     @ObservationIgnored private var lastLists: [String: (projects: [RemoteProject], tasks: [RemoteTask],
@@ -280,6 +281,10 @@ final class RemoteHostDirectory {
         guard let model = model(for: hostID) else { return }
         model.reveal(taskID)
         openHostWindow?(hostID)
+    }
+
+    func opensAlone(_ hostID: String) -> Bool {
+        bringsHostWindowForward && openHostWindow != nil && hosts.contains { $0.id == hostID }
     }
 
     func allowOnce(hostID: String, taskID: String, requestID: String) async -> Bool {

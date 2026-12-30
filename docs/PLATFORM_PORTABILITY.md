@@ -881,7 +881,7 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   approval of a task no window draws; an approval's with "Allow once", withdrawn once its request is answered,
   and a click brings forward the main window that shows its task, or else the one used last, which then shows it
   (`Platform/Windows/WindowsApplicationAttention.swift`). A paired computer's tasks notify, count and stand in the
-  tray menu by the same rules (`AppModel+RemoteHostNotifications.swift`); their click opens that computer's window.
+  tray menu by the same rules (`AppModel+RemoteHostNotifications.swift`); their click opens that computer's window and leaves the main one as it is.
   While the person has a paired computer's task in the front window and used this PC in the last two minutes
   (`GetLastInputInfo`), Yardlet tells that computer (`WinUI/RemoteHostPresence.swift`), which then holds back its
   pushes to phones. Whether they show is the person's switch in Windows'
