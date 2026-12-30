@@ -18,4 +18,15 @@ final class WindowsNetworkWatchTests: XCTestCase {
         XCTAssertEqual(told.count, 2)
         watch.stop()
     }
+
+    func testAServiceBehindAProxyThatFindsNamesItselfIsReached() async {
+        for (environment, known, isReached) in [
+            ([:], ["service.test"], true), ([:], ["proxy.test"], false),
+            (["HTTPS_PROXY": "http://name:key@proxy.test:7890"], ["proxy.test"], true), (["all_proxy": "proxy.test:1080"], ["proxy.test"], true),
+            (["HTTPS_PROXY": "http://proxy.test:7890"], [], false), (["HTTP_PROXY": "http://proxy.test:7890"], ["proxy.test"], false)
+        ] as [([String: String], [String], Bool)] {
+            let found = await NetworkWatch.reaches("service.test", environment: environment) { known.contains($0) }
+            XCTAssertEqual(found, isReached, "\(environment) \(known)")
+        }
+    }
 }

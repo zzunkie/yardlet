@@ -26,7 +26,8 @@ What each feature does is in the document [FEATURES](FEATURES.md) names for it. 
 - **Mailbox and Calendar** are off until you turn them on in Settings › General.
 - **Behind a proxy**, connectors with their icons, the browser's search suggestions and the pictures in a conversation go
   through the one `HTTPS_PROXY`, or else `ALL_PROXY`, names (not to the addresses in `NO_PROXY`), or else the one in
-  Windows' settings. The remote goes by Windows' settings.
+  Windows' settings. The remote goes by Windows' settings. A scheduled run waits for its agent's service to be found; where
+  only the proxy finds outside names, finding the proxy that `HTTPS_PROXY` or `ALL_PROXY` names is enough.
 
 ### Notification area
 

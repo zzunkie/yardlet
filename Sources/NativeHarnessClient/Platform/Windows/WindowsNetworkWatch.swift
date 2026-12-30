@@ -12,7 +12,7 @@ final class NetworkWatch {
     private var reported: Bool?
 
     func start(reporting model: AppModel) {
-        model.continuations.resolvesHost = HostLookup.resolves
+        model.continuations.resolvesHost = { await NetworkWatch.reaches($0) }
         start { [weak model] in model?.networkPathChanged(isSatisfied: $0) }
     }
 
@@ -54,6 +54,13 @@ final class NetworkWatch {
             QAEventLog.shared.write("network: \(isReachable ? "there" : "gone")")
             report(isReachable)
         }
+    }
+
+    nonisolated static func reaches(_ host: String, environment: [String: String] = ProcessInfo.processInfo.environment,
+                                    resolves: @Sendable (String) async -> Bool = HostLookup.resolves) async -> Bool {
+        if await resolves(host) { return true }
+        guard let proxy = WindowsHTTPTransport.proxyHost(in: environment) else { return false }
+        return await resolves(proxy)
     }
 
     nonisolated static func hasRouteOut() -> Bool {

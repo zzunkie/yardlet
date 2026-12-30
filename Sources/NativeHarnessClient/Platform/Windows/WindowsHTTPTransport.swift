@@ -48,6 +48,10 @@ struct WindowsHTTPTransport: ConnectorHTTPTransport {
         return (proxy, (values["no_proxy"] ?? "").split { ", ;".contains($0) })
     }
 
+    static func proxyHost(in environment: [String: String]) -> String? {
+        proxySettings(in: environment).proxy.flatMap { URL(string: $0.contains("://") ? $0 : "http://" + $0)?.host() }
+    }
+
     static func proxy(in environment: [String: String]) -> WindowsHTTP.Proxy? {
         let settings = proxySettings(in: environment)
         guard let text = settings.proxy else { return .system }
