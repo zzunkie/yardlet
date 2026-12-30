@@ -5,6 +5,7 @@ enum PrintedReason {
     private static let naming = #"^Error\b|(^|[\s(\[])([A-Za-z_.]*Error|error|ERROR)( ?\[[^\]]*\])?: *(?!undefined|null)[^\s{\[]"#
 
     static func words(in printed: String) -> String? {
+        let printed = TerminalEscapes.plain(printed)
         let printedLines = printed.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
         let lines = printedLines.filter { !$0.isEmpty && $0.count <= limit }
         guard let last = lines.last else { return printedLines.last { !$0.isEmpty }.map { String($0.prefix(limit)) } }
@@ -17,7 +18,7 @@ enum PrintedReason {
     }
 
     static func isNamed(in printed: String) -> Bool {
-        printed.split(whereSeparator: \.isNewline).contains { line in
+        TerminalEscapes.plain(printed).split(whereSeparator: \.isNewline).contains { line in
             let line = line.trimmingCharacters(in: .whitespaces)
             return names(line) || isPanic(line)
         }

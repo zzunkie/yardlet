@@ -63,6 +63,14 @@ final class WindowsPrintedReasonTests: XCTestCase {
         }
     }
 
+    func testColoursAndOtherControlSignsAreNotShown() {
+        XCTAssertEqual(PrintedReason.words(in: "\u{1B}[2J\u{1B}[31mError: no \u{1B}[1mmodel\u{1B}[0m\r\n"), "Error: no model")
+        XCTAssertEqual(PrintedReason.words(in: "\u{1B}]0;agent\u{07}\u{1B}]8;;https://a.example\u{1B}\\Error: no\tdisk\u{1B}]8;;\u{1B}\\\u{08}\u{00}"),
+                       "Error: no\tdisk")
+        XCTAssertNil(PrintedReason.words(in: "\u{1B}[0m\n\u{07}"))
+        XCTAssertNotNil(HarnessAdapterError.ending(code: 0, printed: "\u{1B}[31mError: no model\u{1B}[0m"))
+    }
+
     func testOnlyTheLastPrintedLinesAreTold() {
         XCTAssertNil(PrintedReason.words(in: " \r\n"))
         XCTAssertEqual(PrintedReason.words(in: "one\r\n"), "one")

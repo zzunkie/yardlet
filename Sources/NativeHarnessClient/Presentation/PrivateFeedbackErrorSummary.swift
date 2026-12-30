@@ -3,7 +3,6 @@ import Foundation
 enum PrivateFeedbackErrorSummary {
     private static let emailLocal = #"[\p{L}\p{N}.!#$%&'*+/=?^_`{|}~-]"#
     private static let rules: [(NSRegularExpression, String)] = [
-        (#"\x1B\[[0-?]*[ -/]*[@-~]|[[\p{Cc}\p{Cf}]&&[^\s]]"#, ""),
         (#"(?i)\b[a-z][a-z0-9+.-]{0,31}://[^\s"'<>]+"#, "<url>"),
         (#"\?[^?\s"'<>]*=[^\s"'<>]*"#, "<query>"),
         (#"(["'`])(?:~?[/\\]|[a-zA-Z]:[/\\])[^\r\n]*?\1"#, "<path>"),
@@ -21,6 +20,7 @@ enum PrivateFeedbackErrorSummary {
             let detail = value["error"]?["message"]?.stringValue ?? value["message"]?.stringValue
             text = String(text[..<start]) + (detail ?? "")
         }
+        text = TerminalEscapes.plain(text)
         for (pattern, replacement) in rules {
             text = pattern.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text),
                                                     withTemplate: replacement)

@@ -20,6 +20,10 @@ enum TerminalEscapes {
         }
     }
 
+    static func plain(_ text: String) -> String {
+        stripped(text).replacingOccurrences(of: #"[[\p{Cc}\p{Cf}]&&[^\s]]"#, with: "", options: .regularExpression)
+    }
+
     private static func end(ofSequenceAt start: Int, in bytes: UnsafeBufferPointer<UInt8>) -> Int {
         var index = start + 1
         guard index < bytes.count else { return bytes.count }
