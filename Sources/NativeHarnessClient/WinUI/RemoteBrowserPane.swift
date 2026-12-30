@@ -69,6 +69,7 @@ final class RemoteBrowserPane {
     private var hasPicture = false
     private var isAddressFocused = false
     private var isAddressSent = false
+    private var waitsForPage = false
     private var reads = 0
     private var isStopped = false
 
@@ -125,11 +126,13 @@ final class RemoteBrowserPane {
     }
 
     func takeKeyboard() {
-        if BrowserTabAddress.isBlank(browser.watchedTab?.url), browser.canControlTabs { focusAddress() } else { page.focus() }
+        if BrowserTabAddress.isBlank(browser.watchedTab?.url), browser.canControlTabs { focusAddress() } else { focusShown() }
     }
 
-    func takeAddress() {
+    func takeAddress() -> Bool {
+        guard browser.canControlTabs || !isCovered else { return false }
         if browser.canControlTabs { focusAddress() } else { page.focus() }
+        return true
     }
 
     func take(_ press: TerminalKeys.Press, isHeld: Bool = false) -> Bool {
@@ -163,6 +166,15 @@ final class RemoteBrowserPane {
     private func focusShown() {
         guard let shown, shown.isHere else { return }
         if shown.cover == .none { page.focus() } else { focusAddress() }
+    }
+
+    private var isCovered: Bool { shown.map { !$0.isHere || $0.cover != .none } ?? true }
+
+    private func enterPage() {
+        guard waitsForPage, isAddressFocused, !isCovered,
+              !WindowKeyboard.waits(for: view, { [weak self] in self?.enterPage() }) else { return }
+        isAddressSent = false
+        page.focus()
     }
 
     private func follow() {
@@ -219,6 +231,7 @@ final class RemoteBrowserPane {
         }
         if before?.refusal != next.refusal { drawRefusal(next.refusal) }
         drawCover(next)
+        enterPage()
     }
 
     private func showAddress() {
@@ -400,7 +413,7 @@ extension RemoteBrowserPane {
         hold.takeControl = { [weak self] in
             guard let self, self.model.isConnected else { return }
             self.browser.takeControl()
-            self.page.focus()
+            self.focusShown()
         }
         page.onPicture = { [weak self] hasPicture in
             guard let self, !self.isStopped else { return }
@@ -414,10 +427,12 @@ extension RemoteBrowserPane {
         address.lostFocus.addHandler { [weak self] _, _ in
             guard let self else { return }
             self.isAddressFocused = false
+            self.waitsForPage = false
             if !self.isAddressSent { self.showAddress() }
             self.isAddressSent = false
         }
         address.previewKeyDown.addHandler { [weak self] _, args in
+            self?.waitsForPage = false
             guard let self, let args, args.key.rawValue == VK_RETURN || args.key.rawValue == VK_ESCAPE else { return }
             args.handled = true
             let text = self.address.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -425,7 +440,13 @@ extension RemoteBrowserPane {
                 self.isAddressSent = true
                 self.browser.openAddress(text)
             }
-            self.page.focus()
+            guard self.isCovered else { return self.page.focus() }
+            if self.isAddressSent {
+                self.waitsForPage = true
+            } else {
+                self.showAddress()
+                try? self.address.selectAll()
+            }
         }
         view.gotFocus.addHandler { [weak self] _, _ in
             guard let self else { return }

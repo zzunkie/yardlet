@@ -609,7 +609,7 @@ final class TaskSidePanel {
         case let .review(pane): return pane.takeKeyboard()
         case let .files(pane): pane.takeListKeyboard()
         case let .browser(panel): panel.focusAddress()
-        case let .hostBrowser(pane): pane.takeAddress()
+        case let .hostBrowser(pane): return pane.takeAddress()
         case let .sideChat(pane): pane.takeKeyboard()
         case let .terminal(panel): panel.focus()
         case let .launcher(pane): return pane.focus()
