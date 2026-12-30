@@ -122,8 +122,8 @@ actor ClaudeAdapter:
     private var stopLimits: [UUID: Task<Void, Never>] = [:]
     private var endedPrograms = Set<UUID>()
 
-    private enum CutTurn {
-        case stopped, failed
+    private enum CutTurn: Equatable {
+        case stopped, failed(HarnessAdapterError?)
     }
 
     private enum TurnStopRequest: Equatable {
@@ -552,9 +552,9 @@ actor ClaudeAdapter:
         case .stopped:
             emit(.turnStopped, for: localSessionID)
             emit(.turnCompleted, for: localSessionID)
-        case .failed:
-            emit(.error(message: L10n.string("Claude Code transport ended unexpectedly"), recoverable: true),
-                 for: localSessionID)
+        case let .failed(ending):
+            let words = [L10n.string("Claude Code transport ended unexpectedly"), ending?.localizedDescription]
+            emit(.error(message: words.compactMap { $0 }.joined(separator: "\n"), recoverable: true), for: localSessionID)
             emit(.sessionStatusChanged(.failed), for: localSessionID)
         case nil:
             break
@@ -1520,11 +1520,12 @@ actor ClaudeAdapter:
     }
 
     private func transportStreamEnded(_ ended: any ClaudeTransport, for localSessionID: UUID) async {
+        let ending = await ended.ending()
         guard transports[localSessionID] === ended, !endedPrograms.contains(localSessionID) else { return }
         let isInTurn = foregroundSessions.contains(localSessionID) || permissions[localSessionID]?.isEmpty == false
         let isStopped = isInTurn && turnStopRequests[localSessionID] == .requested
         let cutsWork = isInTurn || projections[localSessionID]?.hasLiveTasks == true
-        await endProgram(ended, of: localSessionID, cuttingTurn: isStopped ? .stopped : cutsWork ? .failed : nil)
+        await endProgram(ended, of: localSessionID, cuttingTurn: isStopped ? .stopped : cutsWork ? .failed(ending) : nil)
     }
 
     private func takeRequestID(prefix: String) -> String {

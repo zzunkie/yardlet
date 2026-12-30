@@ -104,6 +104,33 @@ final class UnansweredStopTests: XCTestCase {
         await adapter.close(handle)
     }
 
+    func testTheReasonOfAProgramThatDiesIsTold() async throws {
+        let transport = SilentClaudeTransport()
+        let adapter = claude(transport, limit: .seconds(60))
+        let (handle, payloads) = try await runningTurn(adapter, transport)
+        await transport.die(ending: ClaudeProcessTransport.ending(code: 1, printed: "Invalid API key · Please run /login\n"))
+        let words = await payloads.value.compactMap { if case let .error(message, _, _) = $0 { message } else { nil } }
+        XCTAssertEqual(words.count, 1)
+        let told = try XCTUnwrap(words.first)
+        XCTAssertTrue(told.hasPrefix(L10n.string("Claude Code transport ended unexpectedly") + "\n"))
+        XCTAssertTrue(told.hasSuffix("Invalid API key · Please run /login"))
+        XCTAssertTrue(ProviderSignIn.asksToSignIn(told))
+        await adapter.close(handle)
+    }
+
+    func testOnlyTheLastPrintedLinesOfAProgramAreTold() {
+        func words(_ code: Int32, _ printed: String) -> String? {
+            guard case let .processExited(told, message)? = ClaudeProcessTransport.ending(code: code, printed: printed) else { return nil }
+            XCTAssertEqual(told, code)
+            return message
+        }
+        XCTAssertNil(words(0, " \r\n"))
+        XCTAssertEqual(words(-1_073_741_801, ""), "")
+        XCTAssertEqual(words(0, "one\r\n\r\n  two \n"), "one\ntwo")
+        XCTAssertEqual(words(1, (1...20).map { "line \($0)" }.joined(separator: "\n"))?.hasPrefix("line 13\n"), true)
+        XCTAssertEqual(words(1, String(repeating: "가", count: 2000))?.count, 800)
+    }
+
     func testAProgramThatDiesBetweenTurnsEndsTheEventsWithoutAnError() async throws {
         let transport = SilentClaudeTransport()
         let adapter = claude(transport, limit: .seconds(60))
@@ -202,6 +229,7 @@ private actor SilentClaudeTransport: ClaudeTransport {
     private(set) var configuration: ClaudeLaunchConfiguration?
     private(set) var interrupts = 0
     private(set) var stopCount = 0
+    private var ended: HarnessAdapterError?
 
     init(answersStop: Bool = false) {
         self.answersStop = answersStop
@@ -226,7 +254,10 @@ private actor SilentClaudeTransport: ClaudeTransport {
         die()
     }
 
-    func die() {
+    func ending() async -> HarnessAdapterError? { ended }
+
+    func die(ending: HarnessAdapterError? = nil) {
+        ended = ending
         for request in held { request.resume(throwing: HarnessAdapterError.processExited(code: 1, message: "stopped")) }
         held = []
         continuation.finish()

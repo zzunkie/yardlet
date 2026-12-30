@@ -6,7 +6,12 @@ protocol ClaudeTransport: Actor {
     func request(_ value: JSONValue, id: String) async throws -> JSONValue
     func send(_ value: JSONValue) async throws
     func messages() async -> AsyncStream<ClaudeRawFrame>
+    func ending() async -> HarnessAdapterError?
     func stop() async
+}
+
+extension ClaudeTransport {
+    func ending() async -> HarnessAdapterError? { nil }
 }
 
 actor ClaudeProcessTransport: ClaudeTransport {
@@ -26,6 +31,7 @@ actor ClaudeProcessTransport: ClaudeTransport {
     private var readerTask: Task<Void, Never>?
     private var pending: [String: PendingRequest] = [:]
     private var stopped = false
+    private var ended: HarnessAdapterError?
     private let resourceOwner: TaskResourceOwner?
     private let processRegistry: TaskProcessRegistry
 
@@ -102,6 +108,8 @@ actor ClaudeProcessTransport: ClaudeTransport {
     func messages() async -> AsyncStream<ClaudeRawFrame> {
         messageStream
     }
+
+    func ending() async -> HarnessAdapterError? { ended }
 
     func stop() async {
         guard !stopped else { return }
@@ -222,6 +230,7 @@ actor ClaudeProcessTransport: ClaudeTransport {
                 )
             }
         case let .exited(code, stderr):
+            ended = Self.ending(code: code, printed: stderr)
             failPending(HarnessAdapterError.processExited(code: code, message: stderr))
             messageContinuation.finish()
         }
@@ -245,6 +254,12 @@ actor ClaudeProcessTransport: ClaudeTransport {
             return
         }
         messageContinuation.yield(ClaudeRawFrame(value: value, data: rawData))
+    }
+
+    static func ending(code: Int32, printed: String) -> HarnessAdapterError? {
+        let lines = printed.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+        let last = String(lines.filter { !$0.isEmpty }.suffix(8).joined(separator: "\n").suffix(800))
+        return code == 0 && last.isEmpty ? nil : .processExited(code: code, message: last)
     }
 
     private func timeoutRequest(_ id: String) {
