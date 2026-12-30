@@ -338,7 +338,7 @@ final class NewTaskHomeRenderingTests: XCTestCase {
         XCTAssertTrue(shows("home-wide", "Sorted the 12 changes in 0.9 into features, fixes and internals."), "An unread result's first line")
         XCTAssertTrue(shows("home-wide", L10n.format("%lld subtasks", 2)), "Running children counted on their parent")
         XCTAssertTrue(shows("home-wide", "fix/upload-retry"), "Each project's branch, read for its own folder")
-        XCTAssertTrue(shows("home-wide", L10n.format("%@ %@ %@ left", "jordan", L10n.string("Weekly"), "8%")))
+        XCTAssertTrue(shows("home-wide", "jordan \(L10n.string("Weekly")) \(L10n.format("%.0f%% remaining", 8.0))"))
         XCTAssertTrue(shows("home-wide", L10n.string("Another session is running here")), "The folder's rows over the composer")
         XCTAssertTrue(shows("home-wide", L10n.format("Fix the failing checks on %@", "feature/home")))
         XCTAssertFalse(shows("home-wide", L10n.format("Continue on %@", "feature/home")), "Two of the folder's rows")
