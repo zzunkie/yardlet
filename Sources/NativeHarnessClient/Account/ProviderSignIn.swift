@@ -16,6 +16,11 @@ enum ProviderSignIn {
     static var prompt: String { L10n.string("Not signed in. Sign in, then send your message again.") }
     static var nextStep: String { L10n.string("Sign in, then send your message again.") }
 
+    static func offline(_ harness: HarnessKind) -> String {
+        L10n.format("%@ could not check its sign-in because the computer is not connected to the internet. Send your message again once it is.",
+                    harness.displayName)
+    }
+
     static func asksToSignIn(_ message: String) -> Bool {
         guard !ProxySignIn.isWanted(message) else { return false }
         return cliWords.contains { message.contains($0) } || message == acpAuthRequired || message == prompt

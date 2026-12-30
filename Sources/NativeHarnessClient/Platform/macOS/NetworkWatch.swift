@@ -6,6 +6,7 @@ import Network
 
     func start(reporting model: AppModel) {
         guard monitor == nil else { return }
+        model.continuations.resolvesHost = HostLookup.resolves
         let monitor = NWPathMonitor()
         monitor.pathUpdateHandler = { [weak model] path in
             let isSatisfied = path.status == .satisfied

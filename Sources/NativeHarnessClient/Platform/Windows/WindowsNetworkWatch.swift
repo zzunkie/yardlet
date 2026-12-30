@@ -12,6 +12,7 @@ final class NetworkWatch {
     private var reported: Bool?
 
     func start(reporting model: AppModel) {
+        model.continuations.resolvesHost = HostLookup.resolves
         start { [weak model] in model?.networkPathChanged(isSatisfied: $0) }
     }
 

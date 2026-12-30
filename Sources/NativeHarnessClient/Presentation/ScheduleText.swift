@@ -206,6 +206,7 @@ enum ScheduleText {
         switch reason {
         case .previousRunActive: L10n.string("Skipped: the previous run is still going")
         case .targetBusy: L10n.string("Skipped: the task was busy")
+        case .offline: L10n.string("Not started: no internet connection")
         }
     }
 

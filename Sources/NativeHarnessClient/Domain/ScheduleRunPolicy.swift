@@ -5,6 +5,7 @@ enum ScheduleRunPolicy {
     static let catchUpWindow: TimeInterval = 7 * 24 * 3_600
     static let onTimeTolerance: TimeInterval = 120
     static let failureLimit = 3
+    static let offlineRetryLimit = 3
     static let localModelNetworkWait: TimeInterval = 600
     private static let modelHostingHarnesses: Set<HarnessKind> = [.openCode, .pi]
     private static let localModelProviders: Set<String> = ["ollama", "lmstudio", "llama.cpp", "llamacpp", "llama-cpp", "vllm", "mlx"]
@@ -100,6 +101,27 @@ enum ScheduleRunPolicy {
             state.stopReason = run.outcome == .failed ? .expired : .finished
         }
         schedule.state = state
+        return schedule
+    }
+
+    static func holdOffline(_ run: ScheduledTaskRun, in schedule: ScheduledTask, claimedOver earlier: Date?,
+                            now: Date) -> ScheduledTask {
+        guard let slot = run.slot else { return record(run, in: schedule) }
+        let holds = schedule.state.runs.filter { $0.slot == slot && $0.skipReason == .offline }.count
+        guard holds < offlineRetryLimit else {
+            var failed = run
+            failed.outcome = .failed
+            failed.skipReason = nil
+            return record(failed, in: schedule)
+        }
+        var schedule = schedule
+        if schedule.state.lastSlot == slot { schedule.state.lastSlot = earlier }
+        schedule.state.runs.insert(run, at: 0)
+        if schedule.state.runs.count > runHistoryLimit,
+           let index = schedule.state.runs.lastIndex(where: { $0.outcome != .deferred }) {
+            schedule.state.runs.remove(at: index)
+        }
+        schedule.state.wait = ScheduleWait(reason: .network, since: now)
         return schedule
     }
 

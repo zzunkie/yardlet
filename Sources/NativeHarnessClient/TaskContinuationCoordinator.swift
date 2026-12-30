@@ -31,6 +31,7 @@ final class TaskContinuationCoordinator {
     @ObservationIgnored private var sessionJobScan: Task<[UUID], Never>?
     private(set) var restartQuestions: [UUID: ConversationRequest] = [:]
     private(set) var isNetworkAvailable = true
+    var resolvesHost: (@Sendable (String) async -> Bool)?
     private(set) var connectionResumes: [UUID: ConnectionResume] = [:]
     @ObservationIgnored private var connectionResumeWaits: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored var connectionResumeSleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
@@ -675,6 +676,13 @@ final class TaskContinuationCoordinator {
 
     func otherWorkStarted(in id: UUID) {
         personActed(on: id)
+    }
+
+    func canReach(_ harness: HarnessKind) async -> Bool {
+        guard isNetworkAvailable else { return false }
+        guard let resolvesHost, let host = HarnessCatalog.descriptor(for: harness)?.websiteURL.host(percentEncoded: false)
+        else { return true }
+        return await resolvesHost(host)
     }
 
     func networkPathChanged(isSatisfied: Bool) {

@@ -788,10 +788,10 @@ final class AppModel {
                     }
                     return created
                 }
-                await turnEnded(id, as: .failed, cause: .notStarted, notificationDetail: error.localizedDescription)
-                errorBySessionID[id] = error.localizedDescription
-                recordUnstartedMessage(firstMessage, attachments: initialAttachments,
-                                       error: error.localizedDescription, for: id)
+                let reason = await reasonNotStarted(error, harness: harness)
+                await turnEnded(id, as: .failed, cause: .notStarted, notificationDetail: reason)
+                errorBySessionID[id] = reason
+                recordUnstartedMessage(firstMessage, attachments: initialAttachments, error: reason, for: id)
             } else {
                 bootstrapError = error.localizedDescription
             }
@@ -806,11 +806,18 @@ final class AppModel {
             return true
         } catch {
             guard !followUps.isStopping, store.sessions.contains(where: { $0.id == session.id }) else { return false }
-            await turnEnded(session.id, as: .failed, cause: .notStarted, notificationDetail: error.localizedDescription)
-            errorBySessionID[session.id] = error.localizedDescription
-            recordUnstartedMessage(text, attachments: [], error: error.localizedDescription, for: session.id)
+            let reason = await reasonNotStarted(error, harness: session.harness)
+            await turnEnded(session.id, as: .failed, cause: .notStarted, notificationDetail: reason)
+            errorBySessionID[session.id] = reason
+            recordUnstartedMessage(text, attachments: [], error: reason, for: session.id)
             return false
         }
+    }
+
+    private func reasonNotStarted(_ error: any Error, harness: HarnessKind) async -> String {
+        let message = error.localizedDescription
+        guard ProviderSignIn.asksToSignIn(message), await !continuations.canReach(harness) else { return message }
+        return ProviderSignIn.offline(harness)
     }
 
     private func recordUnstartedMessage(_ text: String?, attachments: [CodexUserInput], error: String,

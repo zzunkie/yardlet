@@ -1148,6 +1148,126 @@ final class ScheduledTaskTests: XCTestCase {
         XCTAssertTrue(ScheduleText.status(schedule, nextRun: nil, isStarting: false).contains("3"))
     }
 
+    func testASleepNoNoticeToldOfStillHoldsDueRunsUntilTheComputerSettles() async throws {
+        let clock = Clock(date(16, 20))
+        let center = ScheduledTaskCenter()
+        center.now = { clock.now }
+        center.calendar = { [seoul] in seoul }
+        var asleep = Duration.zero
+        center.timeAsleep = { asleep }
+        center.settlingAfterWake = .seconds(600)
+        var started: [Date?] = []
+        center.start = { _, _, slot in
+            started.append(slot)
+            return .started(taskID: UUID())
+        }
+        center.create(ScheduledTask(name: "Daily", prompt: "Go.", trigger: .daily(ScheduleTime(hour: 9, minute: 0)),
+                                    destination: ScheduleDestination(harness: .openCode)))
+        await center.checkDue()
+        asleep += .seconds(12 * 3_600)
+        clock.now = date(17, 9, 30)
+        await center.checkDue()
+        XCTAssertTrue(started.isEmpty, "A wake no notice told of still settles before a run")
+        XCTAssertEqual(center.schedules[0].state.wait?.reason, .network)
+
+        center.settlingAfterWake = .zero
+        asleep += .seconds(60)
+        await center.checkDue()
+        XCTAssertEqual(started, [date(17, 9)])
+    }
+
+    func testARunThatCouldNotReachTheNetworkRunsAgainOnceItCanWithoutAStrike() async throws {
+        let clock = Clock(date(16, 20))
+        let center = ScheduledTaskCenter()
+        center.now = { clock.now }
+        center.calendar = { [seoul] in seoul }
+        var isOnline = true
+        center.waitReason = { _ in isOnline ? nil : .network }
+        var results: [ScheduleStartResult] = []
+        var started: [Date?] = []
+        center.start = { _, _, slot in
+            started.append(slot)
+            return results.isEmpty ? .started(taskID: UUID()) : results.removeFirst()
+        }
+        center.create(ScheduledTask(name: "Daily", prompt: "Go.", trigger: .daily(ScheduleTime(hour: 9, minute: 0)),
+                                    destination: ScheduleDestination(harness: .claudeCode)))
+        let id = try XCTUnwrap(center.schedules.first?.id)
+
+        results = [.offline("Authentication required")]
+        clock.now = date(17, 9)
+        await center.checkDue()
+        var schedule = try XCTUnwrap(center.schedule(id: id))
+        XCTAssertEqual(schedule.state.runs.map(\.skipReason), [.offline])
+        XCTAssertEqual(schedule.state.consecutiveFailures, 0)
+        XCTAssertNil(schedule.state.lastSlot, "The slot stays unclaimed")
+        XCTAssertEqual(schedule.state.wait?.reason, .network)
+
+        isOnline = false
+        clock.now = date(17, 9, 5)
+        await center.checkDue()
+        XCTAssertEqual(started.count, 1, "Nothing starts while the network is still away")
+        isOnline = true
+        await center.checkDue()
+        schedule = try XCTUnwrap(center.schedule(id: id))
+        XCTAssertEqual(started, [date(17, 9), date(17, 9)])
+        XCTAssertEqual(schedule.state.runs.map(\.outcome), [.started, .skipped])
+        XCTAssertEqual(schedule.state.runs.first?.trigger, .missed)
+        XCTAssertEqual(schedule.state.lastSlot, date(17, 9))
+        await center.checkDue()
+        XCTAssertEqual(started.count, 2, "The slot runs once")
+
+        results = Array(repeating: .offline("Authentication required"), count: 4)
+        for minute in 0...3 {
+            clock.now = date(18, 9, minute)
+            await center.checkDue()
+        }
+        schedule = try XCTUnwrap(center.schedule(id: id))
+        XCTAssertEqual(schedule.state.runs.prefix(4).map(\.outcome), [.failed, .skipped, .skipped, .skipped],
+                       "A slot is tried again a few times at most, then it counts as failed")
+        XCTAssertEqual(schedule.state.consecutiveFailures, 1)
+        XCTAssertEqual(schedule.state.lastSlot, date(18, 9))
+        XCTAssertTrue(schedule.isEnabled)
+    }
+
+    func testASignInRefusedWhileOfflineSaysSoAndWaitsWhileOnlineItAsksToSignIn() async throws {
+        final class Reach: @unchecked Sendable {
+            private let lock = NSLock()
+            private var answers: [Bool]
+            init(_ answers: [Bool]) { self.answers = answers }
+            func next() -> Bool { lock.withLock { answers.count > 1 ? answers.removeFirst() : answers[0] } }
+        }
+        let refusal = "Authentication required"
+        let clock = Clock(date(16, 20))
+        let model = makeModel(adapter: SuggestionRecordingAdapter(startFailure: refusal), clock: clock)
+        let project = model.projects.ensureProject(forRoot: try folder("issues"), name: "Issues")
+        model.scheduledTasks.create(dailySchedule(project: project))
+        let reach = Reach([true, false])
+        model.continuations.resolvesHost = { _ in reach.next() }
+
+        clock.now = date(17, 9, 0, 30)
+        await model.scheduledTasks.checkDue()
+        var schedule = try XCTUnwrap(model.scheduledTasks.schedules.first)
+        let held = try XCTUnwrap(schedule.state.runs.first)
+        XCTAssertEqual(held.skipReason, .offline)
+        XCTAssertEqual(schedule.state.consecutiveFailures, 0)
+        XCTAssertEqual(schedule.state.wait?.reason, .network)
+        let unstarted = try XCTUnwrap(held.taskID)
+        XCTAssertEqual(model.errorBySessionID[unstarted], ProviderSignIn.offline(.openCode))
+        XCTAssertFalse(ProviderSignIn.asksToSignIn(model.errorBySessionID[unstarted] ?? ""))
+
+        await model.scheduledTasks.checkDue()
+        XCTAssertEqual(model.scheduledTasks.schedules.first?.state.runs.count, 1, "It waits while the name does not resolve")
+
+        model.continuations.resolvesHost = { _ in true }
+        await model.scheduledTasks.checkDue()
+        schedule = try XCTUnwrap(model.scheduledTasks.schedules.first)
+        let refused = try XCTUnwrap(schedule.state.runs.first)
+        XCTAssertEqual(refused.outcome, .failed)
+        XCTAssertEqual(refused.failure, refusal, "Online, a refused sign-in is a sign-in to make")
+        XCTAssertEqual(schedule.state.consecutiveFailures, 1)
+        await model.shutdown()
+    }
+
     func testTheLoopLooksAtOnceAndRunsWhatIsDue() async throws {
         let center = ScheduledTaskCenter()
         let clock = Clock(date(16, 20))
