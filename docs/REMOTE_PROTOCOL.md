@@ -2026,7 +2026,8 @@ permission prompt in the watched tab (below); browsing outside a task stays on t
   once. A frame comes only while fewer of the connection's frames than the watch's `framesInFlight` (1 unless it asks
   for 2) wait for their acknowledgement (`tabFrameAck`; a frame sent 10 s ago no longer waits), only when the page drew
   something different, and at most about ten a second (a tenth of a second after the last picture began); a page that
-  keeps drawing the same picture sends nothing. This pace is the connection's: watching again, the same tab or another, does not start a frame
+  keeps drawing the same picture sends nothing and is looked at about twice a second, less often where taking its picture
+  is slow, at least every two seconds. This pace is the connection's: watching again, the same tab or another, does not start a frame
   sooner. When a picture fails because the page moved meanwhile, the Mac tries again after a tenth of a second, then
   after twice as long each time, up to every two seconds. A page under a dialog or one of Chromium's windows, whose renderer ended, or a `file:` page outside the task's
   files (below) sends nothing until it can be pictured.

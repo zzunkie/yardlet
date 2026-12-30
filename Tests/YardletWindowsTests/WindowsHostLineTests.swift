@@ -283,6 +283,19 @@ final class WindowsHostLineTests: XCTestCase {
         XCTAssertEqual(wait(.unavailable, took: 0.3), 0.3)
     }
 
+    func testAPageWithoutAChangeIsLookedAtAsOftenAsItsPictureIsCheap() {
+        func waits(took: TimeInterval) -> [TimeInterval] {
+            var flow = RemoteServerTabs.Flow(interval: 0.0625, nextCaptureAt: Date())
+            return (0..<7).map { _ in
+                flow.interval = flow.waitAfterNoChange(took: took, still: 0.5, longest: 2)
+                return flow.interval
+            }
+        }
+        XCTAssertEqual(waits(took: 0.02), [0.125, 0.25, 0.5, 0.5, 0.5, 0.5, 0.5])
+        XCTAssertEqual(waits(took: 0.25), [0.125, 0.25, 0.5, 1, 1.25, 1.25, 1.25])
+        XCTAssertEqual(waits(took: 1), [0.125, 0.25, 0.5, 1, 2, 2, 2])
+    }
+
     func testASlowPushServiceHoldsUpNothingAndGetsEveryPushInOrder() async throws {
         let line = try await HostLine()
         let away = try await line.device()

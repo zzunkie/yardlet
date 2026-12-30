@@ -388,6 +388,7 @@ public actor RemoteServer {
         public var uploadDirectory = RemoteUploadStore.defaultDirectory
         public var sentMessagesFile: URL?
         public var tabFrameInterval: TimeInterval = 0.04
+        public var tabFrameStillInterval: TimeInterval = 0.5
         public var tabFrameRetryInterval: TimeInterval = 0.1
         public var tabFrameIdleInterval: TimeInterval = 2
         public var tabFrameAckTimeout: TimeInterval = RemoteProtocol.tabFrameAckTimeout

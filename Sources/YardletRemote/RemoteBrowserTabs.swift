@@ -192,15 +192,17 @@ public struct RemoteTabFrame: Equatable, Sendable {
     public var height: Int
     public var viewportWidth: Double
     public var viewportHeight: Double
+    public var isCoarse: Bool
 
     public init(image: Data, mediaType: String = "image/jpeg", width: Int, height: Int, viewportWidth: Double,
-                viewportHeight: Double) {
+                viewportHeight: Double, isCoarse: Bool = false) {
         self.image = image
         self.mediaType = mediaType
         self.width = width
         self.height = height
         self.viewportWidth = viewportWidth
         self.viewportHeight = viewportHeight
+        self.isCoarse = isCoarse
     }
 }
 

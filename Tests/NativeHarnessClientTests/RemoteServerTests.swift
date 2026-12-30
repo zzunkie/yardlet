@@ -2230,6 +2230,29 @@ final class RemoteServerTests: XCTestCase {
                        narrow.viewport)
     }
 
+    func testAPageThatPaintsTheSamePictureSettlesOnItsSharpOne() async throws {
+        let harness = try await ServerHarness { $0.tabFrameInterval = 0.04; $0.tabFrameIdleInterval = 2 }
+        let phone = try await harness.authenticatedPhone()
+        await harness.bridge.takeCoarsePictures(within: 0.18)
+        await harness.send(#"{"id":"w","type":"watchTab","taskId":"A","tabId":"T1","framesInFlight":2}"#, on: phone)
+        _ = try await phone.response("w")
+        var acknowledged = 0
+        let end = ContinuousClock.now + .seconds(3)
+        while ContinuousClock.now < end {
+            await harness.bridge.signal(.tabPainted(taskID: "A", tabID: "T1"))
+            for frame in phone.events(.tabFrame).compactMap(\.frame) where frame > acknowledged {
+                acknowledged = frame
+                await harness.send(#"{"id":"a\#(frame)","type":"tabFrameAck","taskId":"A","tabId":"T1","frame":\#(frame)}"#, on: phone)
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let frames = phone.events(.tabFrame)
+        XCTAssertLessThanOrEqual(frames.count, 5)
+        XCTAssertEqual(frames.last?.image, Data("one".utf8))
+        let captures = await harness.bridge.captures
+        XCTAssertLessThanOrEqual(captures, 14)
+    }
+
     func testAPageThatMovedDuringItsPictureIsPicturedAgainSoon() async throws {
         let harness = try await ServerHarness { $0.tabFrameRetryInterval = 0.02; $0.tabFrameIdleInterval = 60 }
         let phone = try await harness.authenticatedPhone()
@@ -3043,14 +3066,15 @@ actor FakeBridge: RemoteBridge {
     func setWatchedTabs(_ watches: Set<RemoteTabWatch>) { watchedTabs = watches }
     func captureTab(taskID: String, tabID: String, maxWidth: Int, maxHeight: Int) async -> Result<RemoteTabFrame, RemoteError> {
         captures += 1
+        let isCoarse = coarseWithin.map { window in captureStarts.last.map { Date().timeIntervalSince($0) < window } ?? false } ?? false
         captureStarts.append(Date())
         if heldCaptures != nil { await withCheckedContinuation { heldCaptures?.append($0) } }
         if failingCaptures > 0 {
             failingCaptures -= 1
             return .failure(RemoteError(.unavailable, "The page moved"))
         }
-        return .success(RemoteTabFrame(image: picture, width: maxWidth, height: maxWidth / 2, viewportWidth: 1280,
-                                       viewportHeight: 640))
+        return .success(RemoteTabFrame(image: isCoarse ? picture + Data(" coarse".utf8) : picture, width: maxWidth,
+                                       height: maxWidth / 2, viewportWidth: 1280, viewportHeight: 640, isCoarse: isCoarse))
     }
     var nextInputError: RemoteError?
     var nextScrollError: RemoteError?
@@ -3077,6 +3101,8 @@ actor FakeBridge: RemoteBridge {
     }
     func setTabs(_ tabs: [RemoteBrowserTab]) { self.tabs = tabs }
     func setPicture(_ picture: Data) { self.picture = picture }
+    private var coarseWithin: TimeInterval?
+    func takeCoarsePictures(within window: TimeInterval) { coarseWithin = window }
     private var failingCaptures = 0
     func failCaptures(_ count: Int) { failingCaptures = count }
     private var tabPermission: RemoteTabPermission? = RemoteTabPermission(prompt: 7, origin: "https://meet.google.com",

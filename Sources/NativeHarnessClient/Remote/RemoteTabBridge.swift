@@ -482,7 +482,8 @@ final class RemoteTabBridge {
                 recordCapture(for: tab, taskID: taskID, isMotion: isMotion)
                 return .success(RemoteTabFrame(image: encoded.data, mediaType: "image/jpeg",
                                                width: encoded.width, height: encoded.height,
-                                               viewportWidth: candidate.viewportWidth, viewportHeight: candidate.viewportHeight))
+                                               viewportWidth: candidate.viewportWidth, viewportHeight: candidate.viewportHeight,
+                                               isCoarse: isMotion))
             }
         }
         #endif
@@ -551,7 +552,7 @@ final class RemoteTabBridge {
             }
             recordCapture(for: tab, taskID: taskID, isMotion: isMotion)
             return .success(RemoteTabFrame(image: data, mediaType: "image/jpeg", width: imageSize.width, height: imageSize.height,
-                                           viewportWidth: width, viewportHeight: height))
+                                           viewportWidth: width, viewportHeight: height, isCoarse: isMotion))
         } catch {
             return .failure(RemoteError(.unavailable, error.localizedDescription))
         }

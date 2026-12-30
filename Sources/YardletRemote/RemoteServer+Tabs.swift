@@ -12,6 +12,7 @@ struct RemoteServerTabs {
         var activity: Int
         var painted = true
         var lastImage: Data?
+        var lastIsCoarse = false
         var permit: RemoteTabPermit
         var listOnly = false
         var toldNoPicture = false
@@ -32,6 +33,10 @@ struct RemoteServerTabs {
         func roomAt(allowing allowed: Int, timeout: TimeInterval) -> Date? {
             guard unacknowledged.count >= allowed else { return nil }
             return unacknowledged[unacknowledged.count - allowed].sentAt.addingTimeInterval(timeout)
+        }
+
+        func waitAfterNoChange(took: TimeInterval, still: TimeInterval, longest: TimeInterval) -> TimeInterval {
+            min(interval * 2, longest, max(still, took * 5))
         }
 
         mutating func waitAfterFailure(_ code: RemoteErrorCode, took: TimeInterval, first: TimeInterval,
@@ -107,7 +112,9 @@ extension RemoteServer {
             maxWidth: min(maxWidth ?? RemoteProtocol.defaultTabFrameWidth, RemoteProtocol.maxTabFrameSide),
             maxHeight: min(maxHeight ?? RemoteProtocol.defaultTabFrameHeight, RemoteProtocol.maxTabFrameSide),
             viewport: viewport, listed: listed, generation: generation, activity: activity,
-            lastImage: sameTab ? previous?.lastImage : nil, permit: sameTab ? previous?.permit ?? RemoteTabPermit() : RemoteTabPermit(),
+            lastImage: sameTab ? previous?.lastImage : nil,
+            lastIsCoarse: sameTab && previous?.lastIsCoarse == true,
+            permit: sameTab ? previous?.permit ?? RemoteTabPermit() : RemoteTabPermit(),
             listOnly: listOnly, framesInFlight: framesInFlight)
         if tabs.flows[id] == nil {
             tabs.flows[id] = RemoteServerTabs.Flow(interval: configuration.tabFrameInterval, nextCaptureAt: steady())
@@ -301,16 +308,21 @@ extension RemoteServer {
             return
         }
         let time = steady()
+        let waitWithoutChange = pace.waitAfterNoChange(took: time.timeIntervalSince(began),
+                                                       still: configuration.tabFrameStillInterval,
+                                                       longest: configuration.tabFrameIdleInterval)
         if case .success = result { pace.failures = 0 }
         switch result {
         case let .success(frame) where frame.image == current.lastImage || frame.image.count > RemoteProtocol.maxTabFrameBytes:
-            pace.interval = min(pace.interval * 2, configuration.tabFrameIdleInterval)
+            pace.interval = waitWithoutChange
             pace.nextCaptureAt = time.addingTimeInterval(pace.interval)
         case let .success(frame):
             pace.frame += 1
             pace.unacknowledged.append((pace.frame, time))
+            let onlySharpens = current.lastIsCoarse && !frame.isCoarse
             current.lastImage = frame.image
-            pace.interval = configuration.tabFrameInterval
+            current.lastIsCoarse = frame.isCoarse
+            pace.interval = onlySharpens ? waitWithoutChange : configuration.tabFrameInterval
             pace.nextCaptureAt = began.addingTimeInterval(pace.interval)
             var event = RemoteEvent(.tabFrame)
             event.taskId = current.taskID
