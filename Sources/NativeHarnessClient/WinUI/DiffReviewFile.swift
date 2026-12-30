@@ -119,7 +119,7 @@ extension DiffReviewPane {
         shownMarkdown = id
         showsLines = false
         let folder = (file.url(in: place.root) ?? place.root.appending(path: file.path)).deletingLastPathComponent()
-        let links = reading.isRemote ? hostLinks(from: file, in: place.root)
+        let links = reading.isRemote ? hostLinks(from: file, in: place.root, on: name)
             : ConversationLinks(workspace: folder, openFile: context.openFile, openInPanel: context.openPage)
         markdownTask = Task { [weak self, reading] in
             var outcome = await MarkdownReviewDiff.outcome(of: file, sections: sections, at: place, using: reading)
@@ -154,14 +154,13 @@ extension DiffReviewPane {
         }
     }
 
-    private func hostLinks(from file: DiffFile, in root: URL) -> ConversationLinks {
+    private func hostLinks(from file: DiffFile, in root: URL, on page: String) -> ConversationLinks {
         guard case let .remote(model, taskID) = source, let open = context.openHostFile,
               let path = RemoteFileReference.hostPath(file.path, in: root) else { return ConversationLinks() }
-        let shown = shownMarkdown
         return .onHost(RemoteMarkdownDocument(path: path, workspace: nil), open: open, copy: { path, place in
             model.openCopy(of: path, taskID: taskID, in: place, doors: .thisPC)
         }) { [weak self] picture in
-            guard let self, self.shownMarkdown == shown,
+            guard let self, self.markdownPage?.file == page,
                   !RemoteFileReference.isAbsolute(RemoteFileReference.path(picture, in: root)),
                   case let .success(copy) = await model.files.copy(taskID: taskID, path: picture) else { return nil }
             guard WorkspaceFileMedia(copy)?.kind == .image else {

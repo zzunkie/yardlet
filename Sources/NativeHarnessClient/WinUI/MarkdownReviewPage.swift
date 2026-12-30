@@ -9,7 +9,8 @@ final class MarkdownReviewPage {
 
     let view: ScrollViewer
     private let rows: [MarkdownReviewDiff.Row]
-    private let shown = StackPanel()
+    private let made: MarkdownReviewRows
+    private var shown: StackPanel { made.view }
     private var start: (row: Int, into: Double)?
 
     init(_ rows: [MarkdownReviewDiff.Row], name: String, links: ConversationLinks, after earlier: MarkdownReviewPage? = nil) {
@@ -17,6 +18,7 @@ final class MarkdownReviewPage {
         if let earlier, let place = earlier.place, let row = Self.index(of: place.row, in: earlier.rows, among: rows) {
             start = (row, place.into)
         }
+        made = MarkdownReviewRows(rows, links: links, after: earlier?.made)
         let page = StackPanel()
         page.maxWidth = 760
         page.horizontalAlignment = .left
@@ -28,26 +30,17 @@ final class MarkdownReviewPage {
             words.margin = Thickness(left: 14, top: 10, right: 14, bottom: 10)
             page.children.append(words)
         }
-        page.children.append(shown)
+        page.children.append(made.view)
         let atOnce = (start?.row ?? 0) + FilePreviews.blocksAtOnce
-        FilePreviews.extend(page, by: max(Self.blocksAtOnce, atOnce), atOnce: atOnce, of: rows.count) { [shown] index in
-            switch rows[index] {
-            case let .block(block): shown.children.append(Self.element(block, links: links))
-            case let .unchanged(_, blocks): shown.children.append(Self.folded(blocks, links: links))
-            }
-        }
+        FilePreviews.extend(page, by: max(Self.blocksAtOnce, atOnce), atOnce: atOnce, of: rows.count) { [made] in made.add($0) }
         view = FilePreviews.scroller(page, name: name, sideways: false)
     }
 
     nonisolated static func index(of row: Int, in old: [MarkdownReviewDiff.Row], among next: [MarkdownReviewDiff.Row]) -> Int? {
         guard old.indices.contains(row), !next.isEmpty else { return nil }
-        func words(_ row: MarkdownReviewDiff.Row) -> (change: MarkdownReviewDiff.Change?, sources: [String]) {
-            switch row {
-            case let .block(block): (block.change, [block.source])
-            case let .unchanged(_, blocks): (nil, blocks.map(\.source))
-            }
+        func isSame(_ one: MarkdownReviewDiff.Row, _ other: MarkdownReviewDiff.Row) -> Bool {
+            MarkdownReviewRows.Face(one) == MarkdownReviewRows.Face(other)
         }
-        func isSame(_ one: MarkdownReviewDiff.Row, _ other: MarkdownReviewDiff.Row) -> Bool { words(one) == words(other) }
         if zip(old, next).prefix(row + 1).allSatisfy(isSame), next.count > row { return row }
         let fromEnd = old.count - row
         if next.count >= fromEnd, zip(old.reversed(), next.reversed()).prefix(fromEnd).allSatisfy(isSame) {
@@ -74,6 +67,61 @@ final class MarkdownReviewPage {
         try? view.updateLayout()
         guard let top = top(of: start.row), let element = shown.children.getAt(UInt32(start.row)) as? FrameworkElement else { return }
         _ = try? view.changeView(nil, min(top + min(start.into, element.actualHeight), view.scrollableHeight), nil, true)
+    }
+}
+
+@MainActor
+final class MarkdownReviewRows {
+    struct Face: Hashable {
+        let change: MarkdownReviewDiff.Change?
+        let sources: [String]
+
+        init(_ row: MarkdownReviewDiff.Row) {
+            switch row {
+            case let .block(block): (change, sources) = (block.change, [block.source])
+            case let .unchanged(_, blocks): (change, sources) = (nil, blocks.map(\.source))
+            }
+        }
+
+        var showsPicture: Bool { sources.contains { $0.contains("![") || $0.contains("<img") } }
+    }
+
+    let view = StackPanel()
+    private static let blocksAtOnce = 60
+    private let rows: [MarkdownReviewDiff.Row]
+    private let links: ConversationLinks
+    private var elements: [UIElement] = []
+    private var kept: [Face: [UIElement]] = [:]
+
+    init(_ rows: [MarkdownReviewDiff.Row], links: ConversationLinks, after earlier: MarkdownReviewRows? = nil) {
+        self.rows = rows
+        self.links = links
+        guard let earlier else { return }
+        for (row, element) in zip(earlier.rows, earlier.handOver()) {
+            let face = Face(row)
+            if !face.showsPicture { kept[face, default: []].append(element) }
+        }
+    }
+
+    private func handOver() -> [UIElement] {
+        view.children.clear()
+        defer { elements = [] }
+        return elements
+    }
+
+    func add(_ index: Int) {
+        let row = rows[index], face = Face(row), element: UIElement
+        if let same = kept[face]?.first {
+            kept[face]?.removeFirst()
+            element = same
+        } else {
+            element = switch row {
+            case let .block(block): Self.element(block, links: links)
+            case let .unchanged(_, blocks): Self.folded(blocks, links: links)
+            }
+        }
+        elements.append(element)
+        view.children.append(element)
     }
 
     private static func element(_ block: MarkdownReviewDiff.Block, links: ConversationLinks) -> UIElement {
