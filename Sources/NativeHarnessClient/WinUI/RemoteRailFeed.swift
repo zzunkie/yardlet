@@ -102,7 +102,7 @@ final class RemoteRailFeed: RailSource {
         var progress: [String: TaskSuggestionStore.Progress] = [:]
         for suggestion in content.suggestions { progress[suggestion.id] = offers?.progress(suggestion.id) }
         return RailFeed.Reading(session: session, options: options, content: content, preferences: preferences.preferences,
-                                isAttached: model.isConnected, suggestionProgress: progress,
+                                isAttached: model.looksConnected, suggestionProgress: progress,
                                 stopping: stopping(in: content, of: taskID),
                                 modelNames: HarnessModelNames(harness: session.harness))
     }

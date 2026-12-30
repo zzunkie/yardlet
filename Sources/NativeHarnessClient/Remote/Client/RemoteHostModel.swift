@@ -230,6 +230,8 @@ final class RemoteHostModel: Identifiable {
         return isShortLoss ? .connected : DesktopHostConnectionState(settledConnection)
     }
 
+    var looksConnected: Bool { listedConnection == .connected }
+
     var awayLine: String {
         switch settledConnection {
         case .unreachable, .removed: L10n.format("Can't reach %@ right now.", name)

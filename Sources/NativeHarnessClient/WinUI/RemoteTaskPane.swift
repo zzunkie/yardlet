@@ -231,7 +231,7 @@ final class RemoteTaskPane {
                       isLoadingOlder: conversation.isLoadingOlder,
                       retries: model.offersRetry(in: conversation, isEditing: drafts.edits[taskID] != nil),
                       edits: model.taskControls, restores: model.offersFileRewind,
-                      answersWhileWorking: model.nextSteps && model.isConnected,
+                      answersWhileWorking: model.nextSteps && model.looksConnected,
                       suggestionOptions: model.offersSuggestionOptions, subtasks: model.offersSubtasks,
                       limit: model.limitNotices(for: conversation), links: linkPlace,
                       handedOver: model.browser.taskID == taskID ? model.browser.watchedTab?.requestId : nil,

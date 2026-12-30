@@ -378,7 +378,7 @@ final class RemoteNewTaskPane {
             accountLine: form.options?.accountLine, extended: model.composerExtensions,
             settings: form.options?.settings ?? [], picks: form.picks, options: form.sessionOptions,
             isStarting: form.isStarting, isStartHeld: form.isStartHeld,
-            isConnected: model.isConnected, send: ComposerSendKeys.shared.choice,
+            isConnected: model.looksConnected, send: ComposerSendKeys.shared.choice,
             acceptsImages: form.chosenHarness?.acceptsImages == true, acceptsFiles: form.chosenHarness?.acceptsFiles == true,
             offersCommands: form.offersCommands, isChat: form.isChat)
         let projects = form.projects

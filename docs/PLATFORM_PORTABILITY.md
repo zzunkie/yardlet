@@ -1123,7 +1123,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   (`WinUI/RemoteHostWindow.swift`), Reconnect while it is not connected, Connect automatically
   (`RemoteHostDirectory.setAutoConnect`), and Remove computer…, which asks first, closes the host's window, leaves its
   task for Home and forgets it. An offline host starts collapsed; unfolded, it offers Offline · Reconnect and lists
-  its last tasks dimmed. A connection that is gone for less than half a second changes nothing in the sidebar, and a host
+  its last tasks dimmed. A connection that is gone for less than half a second changes nothing in the sidebar, the
+  composer, the new-task page or the buttons of a turn (`RemoteHostModel.looksConnected`), and a host
   that couldn't be reached stays offline there while it is tried again on its own (`RemoteHostModel.listedConnection`);
   Reconnect shows the attempt. While a host isn't connected, its tasks' menu shows Pin, Rename…, Choose account…, Mark as
   read or unread, Archive and Delete task off and leaves out moving, their keys do nothing, and so do a project's Pin and

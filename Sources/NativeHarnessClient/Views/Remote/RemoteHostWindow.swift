@@ -1560,7 +1560,7 @@ struct RemoteTaskView: View {
         actions.openCodexSubagent = { [model, open = titleBar.openTask] taskID in
             if let open { open(taskID) } else { model.select(.task(taskID)) }
         }
-        if model.nextSteps, model.isConnected {
+        if model.nextSteps, model.looksConnected {
             if model.offersRetry(in: conversation, isEditing: editing != nil) {
                 actions.retryTurn = { turnID in model.send(.nextStep(taskID: conversation.taskID, turnID: turnID, action: .retry)) }
                 actions.implementCodexPlan = { _ in sendNextStep(.implementPlan, turnID: nextTurnID) }

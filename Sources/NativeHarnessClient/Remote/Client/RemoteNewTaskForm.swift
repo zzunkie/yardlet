@@ -52,15 +52,17 @@ final class RemoteNewTaskForm {
     }
 
     private var startNow: HeldStart {
-        HeldStart(key: optionsKey, worktree: worktree, text: draft.text, attachments: draft.attachments,
-                  mentions: draft.hostMentions)
+        var key = optionsKey
+        key.connected = true
+        return HeldStart(key: key, worktree: worktree, text: draft.text, attachments: draft.attachments,
+                         mentions: draft.hostMentions)
     }
 
     var isReadingOptions: Bool { optionReadID != nil || settledKey.map { $0 != optionsKey } == true }
 
     var isStarting: Bool { draft.isStartingTask }
 
-    var isStartHeld: Bool { heldStart.map { $0 == startNow } == true }
+    var isStartHeld: Bool { model.looksConnected && heldStart.map { $0 == startNow } == true }
 
     func dropHeldStart(ifChanged: Bool = false) {
         guard heldStart != nil, !ifChanged || !isStartHeld else { return }
@@ -108,7 +110,7 @@ final class RemoteNewTaskForm {
     var acceptsAttachments: Bool { chosenHarness?.acceptsImages == true || chosenHarness?.acceptsFiles == true }
 
     var canStart: Bool {
-        model.isConnected && !isStarting
+        model.looksConnected && !isStarting
             && (draft.text.hasWords || !draft.hostMentions.isEmpty)
     }
 
@@ -191,7 +193,7 @@ final class RemoteNewTaskForm {
     func readOptions() async {
         guard model.isConnected else {
             settledKey = nil
-            heldStart = nil
+            dropHeldStart(ifChanged: true)
             return
         }
         let requestID = UUID()
@@ -293,7 +295,7 @@ final class RemoteNewTaskForm {
 
     func start() {
         guard canStart else { return }
-        guard !isReadingOptions else {
+        guard model.isConnected, !isReadingOptions else {
             heldStart = startNow
             return
         }

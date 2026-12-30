@@ -3,7 +3,7 @@ import YardletRemote
 
 extension RemoteHostModel {
     func railBrowser(_ taskID: String) -> SessionRailPreview? {
-        let tab = offersBrowser && isConnected ? browser.agentTab(of: taskID) : nil
+        let tab = offersBrowser && looksConnected ? browser.agentTab(of: taskID) : nil
         return .hostBrowser(tabID: tab?.tabId, title: tab?.title, isTurnRunning: task(taskID)?.running == true,
                             panelShowsBrowser: browser.taskID == taskID)
     }
@@ -41,7 +41,7 @@ extension RemoteHostModel {
     func compactOffer(_ taskID: String) -> (isAvailable: Bool, unavailableReason: String)? {
         guard taskControls, let facts = taskRailFacts[taskID], facts.compactOffered else { return nil }
         let running = task(taskID)?.running == true
-        return (isConnected && facts.compactAvailable && !running,
+        return (looksConnected && facts.compactAvailable && !running,
                 running ? L10n.format("Available when %@ finishes this turn", task(taskID)?.harnessName ?? name)
                     : L10n.string("Available when reconnected"))
     }

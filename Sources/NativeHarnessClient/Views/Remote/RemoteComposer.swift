@@ -32,7 +32,7 @@ struct RemoteComposer: View {
         !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !draft.attachments.isEmpty || !draft.hostMentions.isEmpty
     }
 
-    private var canSend: Bool { model.isConnected && !isSending && (queuedEdit == nil ? hasMessage : canSaveQueued) }
+    private var canSend: Bool { model.looksConnected && !isSending && (queuedEdit == nil ? hasMessage : canSaveQueued) }
 
     private var canSaveQueued: Bool {
         !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && draft.attachments.isEmpty
@@ -131,7 +131,7 @@ struct RemoteComposer: View {
     }
 
     private var placeholder: String {
-        guard model.isConnected else { return L10n.format("Waiting for %@…", model.name) }
+        guard model.looksConnected else { return L10n.format("Waiting for %@…", model.name) }
         if isRunning { return policy.runningPlaceholder(preferred: preferred, keys: sendShortcut) }
         return L10n.format("Ask %@…", task?.harnessName ?? model.name)
     }
@@ -144,7 +144,7 @@ struct RemoteComposer: View {
         plusButton
         if let options {
             ComposerSessionControls(
-                options: options, placement: .leading, isDisabled: !model.isConnected, registersTaskFocus: false,
+                options: options, placement: .leading, isDisabled: !model.looksConnected, registersTaskFocus: false,
                 onChoose: choose, onPrepare: prepareSettings,
                 onTurnOffPlanMode: options.mode == .planIndicator ? { run("plan-mode", arguments: nil) } : nil)
         }
@@ -153,7 +153,7 @@ struct RemoteComposer: View {
     private var actionControls: some View {
         HStack(spacing: 7) {
             if let options {
-                ComposerSessionControls(options: options, placement: .trailing, isDisabled: !model.isConnected,
+                ComposerSessionControls(options: options, placement: .trailing, isDisabled: !model.looksConnected,
                                         registersTaskFocus: false, onChoose: choose,
                                         prepareModels: { await model.readTaskSettings(taskID, prepare: !$0, modelsOnly: true) },
                                         onPrepare: prepareSettings,
@@ -356,7 +356,7 @@ struct RemoteComposer: View {
         }
         .buttonStyle(.borderless)
         .parityPointer()
-        .disabled(!model.isConnected)
+        .disabled(!model.looksConnected)
         .accessibilityLabel(L10n.string("Stop"))
         .help(L10n.string("Stop"))
     }
@@ -371,7 +371,7 @@ struct RemoteComposer: View {
             stopAndSend: row.stopsAndSends ? { model.send(.actOnQueued(taskID: taskID, itemID: item.id, action: .stopAndSend)) } : nil,
             edit: row.edits ? { beginQueueEdit(item) } : nil,
             remove: row.removes ? { model.send(.actOnQueued(taskID: taskID, itemID: item.id, action: .remove)) } : nil)
-        .disabled(!model.isConnected)
+        .disabled(!model.looksConnected)
     }
 
     private func beginQueueEdit(_ item: RemoteItem) {

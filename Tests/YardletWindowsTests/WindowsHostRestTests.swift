@@ -120,6 +120,7 @@ final class WindowsHostRestTests: XCTestCase {
         model.handle(.state(.waiting(retryAt: Date(), reason: "Closed")))
         XCTAssertFalse(model.isConnected)
         XCTAssertEqual(model.listedConnection, .connected, "gone for a moment")
+        XCTAssertTrue(model.looksConnected)
         host.connect()
         XCTAssertEqual(model.listedConnection, .connected)
         try await settle { model.isListCurrent }
@@ -128,6 +129,7 @@ final class WindowsHostRestTests: XCTestCase {
         model.handle(.state(.waiting(retryAt: Date(), reason: "Closed")))
         try await settle { model.isBehind }
         XCTAssertEqual(model.listedConnection, .reconnecting)
+        XCTAssertFalse(model.looksConnected)
         model.handle(.state(.revoked))
         XCTAssertEqual(model.listedConnection, .offline)
     }

@@ -651,6 +651,50 @@ final class WindowsHostWaitsTests: XCTestCase {
         }
     }
 
+    func testAStartPressedInAShortLossGoesOutOnceTheLineIsBack() async throws {
+        for isReadBefore in [true, false] {
+            let host = Host(), form = form(host), model = host.model
+            try await settle { host.snapshots.count == 1 }
+            model.handle(.response(RemoteResponse(re: host.snapshots[0])))
+            XCTAssertTrue(model.looksConnected)
+            let read = Task { await form.readOptions() }
+            try await settle { host.options.count == 1 }
+            host.answer(host.options[0], [])
+            await read.value
+            model.handle(.state(.waiting(retryAt: Date(), reason: "Closed")))
+            if isReadBefore { await form.readOptions() }
+            form.start()
+            XCTAssertTrue(form.isStartHeld)
+            if !isReadBefore { await form.readOptions() }
+            form.dropHeldStart(ifChanged: true)
+            XCTAssertTrue(form.isStartHeld)
+            model.handle(.state(.connected(.relay, RemoteHandshakeReply(ok: true))))
+            form.dropHeldStart(ifChanged: true)
+            XCTAssertTrue(form.isStartHeld)
+            let again = Task { await form.readOptions() }
+            try await settle { host.options.count == 2 }
+            host.answer(host.options[1], [])
+            await again.value
+            try await settle { host.starts.count == 1 }
+        }
+    }
+
+    func testAStartPressedInALossThatLastsIsForgotten() async throws {
+        let host = Host(), form = form(host), model = host.model
+        try await settle { host.snapshots.count == 1 }
+        model.handle(.response(RemoteResponse(re: host.snapshots[0])))
+        model.handle(.state(.waiting(retryAt: Date(), reason: "Closed")))
+        form.start()
+        XCTAssertTrue(form.isStartHeld)
+        try await settle { model.isBehind }
+        XCTAssertFalse(form.isStartHeld)
+        form.dropHeldStart(ifChanged: true)
+        model.handle(.state(.connected(.relay, RemoteHandshakeReply(ok: true))))
+        XCTAssertFalse(form.isStartHeld)
+        XCTAssertEqual(form.draft.text, "Run the tests")
+        XCTAssertTrue(host.starts.isEmpty)
+    }
+
     func testAPickIsShownBeforeItsChoicesAreReadAndHoldsTheStart() async throws {
         let host = Host(), form = form(host)
         let read = Task { await form.readOptions() }

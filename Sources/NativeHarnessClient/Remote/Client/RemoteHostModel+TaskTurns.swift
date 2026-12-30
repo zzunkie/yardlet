@@ -3,7 +3,7 @@ import YardletRemote
 
 extension RemoteHostModel {
     func offersRetry(in conversation: RemoteConversationModel, isEditing: Bool) -> Bool {
-        nextSteps && isConnected && task(conversation.taskID)?.running != true && conversation.queued.isEmpty && !isEditing
+        nextSteps && looksConnected && task(conversation.taskID)?.running != true && conversation.queued.isEmpty && !isEditing
     }
 
     func limitNotices(for conversation: RemoteConversationModel) -> TaskProviderNotices? {
@@ -12,7 +12,7 @@ extension RemoteHostModel {
         guard !options.isEmpty || bankedResets else { return nil }
         let taskID = conversation.taskID
         var notices = TaskProviderNotices()
-        notices.canContinue = isConnected && task(taskID)?.running != true
+        notices.canContinue = looksConnected && task(taskID)?.running != true
         if nextSteps, options.contains("resumeAfterReset") {
             notices.continueAfterReset = { [weak self] _ in
                 self?.startTurn(taskID, .nextStep(taskID: taskID, turnID: limit.turnId, action: .resumeAfterReset))

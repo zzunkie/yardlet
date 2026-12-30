@@ -306,7 +306,7 @@ final class RemoteComposer {
             taskID: taskID, harness: harness, harnessName: task?.harnessName ?? model.name,
             options: model.railComposerOptions(taskID), send: ComposerSendKeys.shared.choice,
             suggestion: drafts.draft(for: taskID).shownNextMessageSuggestion(isEnabled: true, isRunning: isRunning),
-            isConnected: model.isConnected, isRunning: isRunning,
+            isConnected: model.looksConnected, isRunning: isRunning,
             isStopping: isRunning && model.presses.isStopping(RemoteSidebarMirror.sessionID(for: taskID)),
             policy: model.followUpPolicy(taskID), preferred: model.preferredFollowUp,
             queued: model.conversations[taskID]?.queued ?? [], isQueuePaused: state?.queuePaused == true,
@@ -320,7 +320,7 @@ final class RemoteComposer {
     }
 
     private func readHostComposer(_ shown: Shown) {
-        let task = "\(shown.taskID)|\(shown.isConnected)|\(model.taskControls)"
+        let task = "\(shown.taskID)|\(model.isConnected)|\(model.taskControls)"
         let state = "\(shown.isRunning)|\(shown.queued.map(\.id).joined(separator: ","))"
         guard readFor?.task != task || readFor?.state != state else { return }
         let readsCommands = readFor?.task != task
