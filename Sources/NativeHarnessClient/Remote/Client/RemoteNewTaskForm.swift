@@ -40,6 +40,7 @@ final class RemoteNewTaskForm {
         var picks: [String: String]
         var accountID: String?
         var connected: Bool
+        var returns: Int
     }
 
     struct HeldStart: Equatable {
@@ -67,7 +68,8 @@ final class RemoteNewTaskForm {
     }
 
     var optionsKey: OptionsKey {
-        OptionsKey(projectID: projectID, harness: harness, picks: picks, accountID: accountID, connected: model.isConnected)
+        OptionsKey(projectID: projectID, harness: harness, picks: picks, accountID: accountID, connected: model.isConnected,
+                   returns: model.newTaskReturns)
     }
 
     var projects: [RemoteProject] {

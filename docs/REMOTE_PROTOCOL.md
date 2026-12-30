@@ -1122,6 +1122,9 @@ relay: a Mac names its relay itself, and no other relay can push to the app.
   push (§16), carries the same `pendingKind`.
 - `newTask` comes only with `snapshot`; a phone about to start a task asks for a `snapshot` again when it
   needs the Mac's current choice.
+- An app that has just opened may answer `snapshot` before it has found its harnesses, so without `newTask`. A client
+  asks for a `snapshot` again after 3, 10 and 30 s until one brings `newTask`. A desktop client takes only that field
+  from it, and keeps an earlier `newTask` until the last of them has none.
 
 ### 15.2 Approval items
 

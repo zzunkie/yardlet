@@ -72,6 +72,7 @@ final class HostSession: Identifiable {
     @ObservationIgnored private var clientMessageIDs = false
 
     @ObservationIgnored private var registeringPush: Task<Void, Never>?
+    @ObservationIgnored private var newTaskAsk: Task<Void, Never>?
     @ObservationIgnored private var connector: RemoteHostConnection?
     @ObservationIgnored private let clientKey: RemoteKeyPair
     @ObservationIgnored private let hello: RemoteHandshakeHello
@@ -293,6 +294,7 @@ final class HostSession: Identifiable {
                 clockOffset = Double(serverTime) / 1000 - Date().timeIntervalSince1970
             }
             hasSnapshot = true
+            askForNewTask(on: number)
             withdrawSettledNotices()
             browser.rewatch()
             takeFullConversation(response.fullConversation == true)
@@ -300,6 +302,18 @@ final class HostSession: Identifiable {
             markReady()
         })
         for taskID in subscribed { subscribe(taskID) }
+    }
+
+    private func askForNewTask(on number: Int) {
+        newTaskAsk?.cancel()
+        guard newTask == nil else { return }
+        newTaskAsk = Task { [weak self] in
+            for wait in [3, 10, 30] {
+                try? await Task.sleep(for: .seconds(wait))
+                guard !Task.isCancelled, let self, newTask == nil, isConnected, number == connectionNumber else { return }
+                await refresh()
+            }
+        }
     }
 
     private func takeFullConversation(_ full: Bool) {

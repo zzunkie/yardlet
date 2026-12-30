@@ -44,6 +44,7 @@ final class RemoteHostModel: Identifiable {
     private(set) var projects: [RemoteProject] = []
     private(set) var tasks: [RemoteTask] = []
     private(set) var newTask: RemoteNewTask?
+    private(set) var newTaskReturns = 0
     private(set) var followUp: RemoteFollowUpMode?
     private(set) var offersSubtasks = false
     private(set) var offersFileRewind = false
@@ -148,6 +149,8 @@ final class RemoteHostModel: Identifiable {
     @ObservationIgnored private let connector: RemoteHostConnection
     @ObservationIgnored private let timing: RemoteHostConnection.Timing
     @ObservationIgnored private var snapshotRetry: Task<Void, Never>?
+    @ObservationIgnored private var newTaskAsk: Task<Void, Never>?
+    @ObservationIgnored var newTaskWaits: [Duration] = [.seconds(3), .seconds(10), .seconds(30)]
     @ObservationIgnored private let store: RemoteHostStore?
     @ObservationIgnored private let cache: RemoteHostCache?
     @ObservationIgnored private let discovery: RemoteHostDiscovery?
@@ -267,6 +270,8 @@ final class RemoteHostModel: Identifiable {
         reader = nil
         snapshotRetry?.cancel()
         snapshotRetry = nil
+        newTaskAsk?.cancel()
+        newTaskAsk = nil
         cancelHostSummaryReads()
         restTimer?.cancel()
         restTimer = nil
@@ -458,6 +463,8 @@ final class RemoteHostModel: Identifiable {
     private func resync() {
         snapshotRetry?.cancel()
         snapshotRetry = nil
+        newTaskAsk?.cancel()
+        newTaskAsk = nil
         snapshotRequests = 0
         snapshotRefusal = nil
         for taskID in subscribed where !rest.resting.contains(taskID) {
@@ -487,7 +494,7 @@ final class RemoteHostModel: Identifiable {
             tasks = (response.tasks ?? []).sorted { $0.lastActivityAt > $1.lastActivityAt }
             listedAt = Date()
             resetAttentionTasks(from: tasks)
-            newTask = response.newTask
+            takeNewTask(response.newTask)
             followUp = response.followUp
             offersSubtasks = response.subtasks == true
             offersFileRewind = response.fileRewind == true
@@ -554,6 +561,29 @@ final class RemoteHostModel: Identifiable {
             if offersHostAccounts, watchingHostAccountsCount > 0 { Task { await loadHostAccounts() } }
             readShown()
             sendReadMarks()
+        }
+    }
+
+    private func takeNewTask(_ offered: RemoteNewTask?) {
+        let hadNone = newTaskAsk != nil
+        newTaskAsk?.cancel()
+        newTaskAsk = nil
+        if let offered {
+            newTask = offered
+            if hadNone { newTaskReturns += 1 }
+            return
+        }
+        newTaskAsk = Task { [weak self, newTaskWaits] in
+            var hasNone = false
+            for wait in newTaskWaits {
+                try? await Task.sleep(for: wait)
+                guard !Task.isCancelled, let self, isConnected else { return }
+                let answer = await response(to: .snapshot)
+                guard !Task.isCancelled, isConnected else { return }
+                if let offered = answer.newTask { return takeNewTask(offered) }
+                hasNone = hasNone || answer.ok
+            }
+            if hasNone { self?.newTask = nil }
         }
     }
 

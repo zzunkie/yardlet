@@ -264,6 +264,77 @@ final class WindowsHostWaitsTests: XCTestCase {
         }
     }
 
+    func testAComputerThatHasJustOpenedIsAskedAgainForItsNewTask() async throws {
+        let host = Host(), model = host.model
+        model.newTaskWaits = [.milliseconds(20), .milliseconds(20)]
+        try await settle { host.snapshots.count == 1 }
+        model.handle(.response(RemoteResponse(re: host.snapshots[0])))
+        XCTAssertNil(model.newTask)
+        try await settle { host.snapshots.count == 2 }
+        model.handle(.response(RemoteResponse(re: host.snapshots[1])))
+        try await settle { host.snapshots.count == 3 }
+        var found = RemoteResponse(re: host.snapshots[2])
+        found.newTask = RemoteNewTask(harness: "codex", harnessName: "Codex")
+        found.projects = [RemoteProject(id: "p", name: "Other", kind: .chats)]
+        model.handle(.response(found))
+        try await settle { model.newTask?.harness == "codex" }
+        XCTAssertTrue(model.projects.isEmpty, "the list goes on following its events")
+        try await Task.sleep(for: .milliseconds(80))
+        XCTAssertEqual(host.snapshots.count, 3)
+    }
+
+    func testTheChoicesAreReadAgainOnceTheComputerHasFoundItsAgents() async throws {
+        let host = Host(), model = host.model
+        model.newTaskWaits = [.milliseconds(20)]
+        try await settle { host.snapshots.count == 1 }
+        let form = RemoteNewTaskForm(model: model, draft: TaskComposerDraft())
+        let before = form.optionsKey
+        model.handle(.response(RemoteResponse(re: host.snapshots[0])))
+        XCTAssertEqual(form.optionsKey, before)
+        try await settle { host.snapshots.count == 2 }
+        var found = RemoteResponse(re: host.snapshots[1])
+        found.newTask = RemoteNewTask(harness: "codex", harnessName: "Codex")
+        model.handle(.response(found))
+        try await settle { model.newTask != nil }
+        XCTAssertNotEqual(form.optionsKey, before, "the choices were refused while it still looked for its agents")
+    }
+
+    func testRefusedQuestionsDoNotTakeTheNewTaskAway() async throws {
+        let host = Host(), model = host.model
+        model.newTaskWaits = [.milliseconds(20)]
+        try await settle { host.snapshots.count == 1 }
+        var first = RemoteResponse(re: host.snapshots[0])
+        first.newTask = RemoteNewTask(harness: "codex", harnessName: "Codex")
+        model.handle(.response(first))
+        model.handle(.state(.connected(.relay, RemoteHandshakeReply(ok: true))))
+        try await settle { host.snapshots.count == 2 }
+        model.handle(.response(RemoteResponse(re: host.snapshots[1])))
+        try await settle { host.snapshots.count == 3 }
+        model.handle(.response(.failure(host.snapshots[2], RemoteError(.rateLimited))))
+        try await Task.sleep(for: .milliseconds(80))
+        XCTAssertEqual(model.newTask?.harness, "codex")
+    }
+
+    func testAnEarlierNewTaskStaysUntilTheComputerHasNoneForGood() async throws {
+        let host = Host(), model = host.model
+        model.newTaskWaits = [.milliseconds(20)]
+        try await settle { host.snapshots.count == 1 }
+        var first = RemoteResponse(re: host.snapshots[0])
+        first.newTask = RemoteNewTask(harness: "codex", harnessName: "Codex")
+        model.handle(.response(first))
+        XCTAssertNotNil(model.newTask)
+        model.handle(.state(.connected(.relay, RemoteHandshakeReply(ok: true))))
+        try await settle { host.snapshots.count == 2 }
+        model.handle(.response(RemoteResponse(re: host.snapshots[1])))
+        XCTAssertEqual(model.newTask?.harness, "codex", "it may only have opened just now")
+        try await settle { host.snapshots.count == 3 }
+        XCTAssertEqual(model.newTask?.harness, "codex")
+        model.handle(.response(RemoteResponse(re: host.snapshots[2])))
+        try await settle { model.newTask == nil }
+        try await Task.sleep(for: .milliseconds(60))
+        XCTAssertEqual(host.snapshots.count, 3)
+    }
+
     func testAStartThatIsNotAnsweredCanBePressedAgainWithoutASecondTask() async throws {
         let host = Host(), model = host.model
         try await settle { host.snapshots.count == 1 }

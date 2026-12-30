@@ -99,6 +99,7 @@ final class AppModelRemoteBridge: RemoteBridge {
             Task { @MainActor in self?.tasksChanged() }
         }
         cachedSnapshot = snapshot
+        if snapshot.newTask == nil { snapshot.newTask = Self.newTask(in: model) }
         snapshot.followUp = model.followUpMode == .steer ? .steer : .queue
         snapshot.taskRail = true
         snapshot.reviewReading = RemoteFileReader.isSupported
@@ -132,7 +133,7 @@ final class AppModelRemoteBridge: RemoteBridge {
             newestRequestID: { model.newestPendingApproval(in: $0)?.id },
             requestSummary: { requestSummary(of: $0, in: model) }
         )
-        snapshot.newTask = newTaskHarness(in: model).map { RemoteNewTask(harness: $0.rawValue, harnessName: $0.displayName) }
+        snapshot.newTask = newTask(in: model)
         snapshot.scheduledTasks = true
         snapshot.scheduleEditing = true
         snapshot.scheduleTimeZone = model.scheduledTasks.calendar().timeZone.identifier
@@ -210,6 +211,10 @@ final class AppModelRemoteBridge: RemoteBridge {
         guard !files.isEmpty else { return [] }
         let intake = ComposerAttachmentIntake.inputs(forFiles: files.map(\.url), policy: policy, isDirectory: { _ in false })
         return intake.notice == nil && intake.inputs.count == files.count ? intake.inputs : nil
+    }
+
+    private static func newTask(in model: AppModel) -> RemoteNewTask? {
+        newTaskHarness(in: model).map { RemoteNewTask(harness: $0.rawValue, harnessName: $0.displayName) }
     }
 
     static func newTaskHarness(in model: AppModel) -> HarnessKind? {
