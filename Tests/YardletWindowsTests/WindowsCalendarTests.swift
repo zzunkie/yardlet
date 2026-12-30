@@ -6,15 +6,19 @@ private actor ShakyCalendar: CalendarAccountTransport {
     private let listed: [CalendarInfo]
     private var refused: Set<String> = []
     private var isAway = false
+    private var reason = CalendarFailure.Kind.unavailable
     private var kept: [CalendarEvent] = []
 
     init(listed: [CalendarInfo]) { self.listed = listed }
 
     func refuse(_ ids: Set<String>) { refused = ids }
-    func goAway(_ away: Bool) { isAway = away }
+    func goAway(_ away: Bool, kind: CalendarFailure.Kind = .unavailable) {
+        isAway = away
+        reason = kind
+    }
     func keep(_ events: [CalendarEvent]) { kept = events }
     func calendars() async throws -> [CalendarInfo] {
-        if isAway { throw CalendarFailure(kind: .unavailable, message: "No connection.") }
+        if isAway { throw CalendarFailure(kind: reason, message: "No connection.") }
         return listed
     }
     func events(in calendar: CalendarInfo, from start: Date, to end: Date) async throws -> [CalendarEvent] {
@@ -299,6 +303,40 @@ final class WindowsCalendarTests: XCTestCase {
         XCTAssertEqual(center.calendars.map(\.name), ["Work", "Team"])
         center.show(week, for: viewer)
         try await waitUntil { center.events(in: week).map(\.title) == ["Standup"] }
+    }
+
+    func testEventsStayWhileTheirAccountCannotBeReached() async throws {
+        let transport = ShakyCalendar(listed: twoCalendars), center = CalendarCenter(defaults: nil), viewer = UUID()
+        let week = DateInterval(start: at(0), end: at(7 * 24)), next = DateInterval(start: at(7 * 24), end: at(14 * 24))
+        func titles() -> [String] { center.events(in: week).map(\.title) }
+        await transport.keep([event("Standup", from: at(9), to: at(10))])
+        center.setEnabled(true)
+        center.setAccounts([(account, transport)])
+        center.show(week, for: viewer)
+        try await waitUntil { titles() == ["Standup"] && center.loading.isEmpty }
+        await transport.goAway(true)
+        await center.refresh()
+        XCTAssertEqual(titles(), ["Standup"])
+        XCTAssertEqual(center.failure(of: account.id), "No connection.")
+        await transport.goAway(false)
+        await transport.refuse(["Work"])
+        await center.refresh()
+        XCTAssertEqual(titles(), ["Standup"])
+        XCTAssertEqual(center.failure(of: account.id), "Work: No connection.")
+        await transport.refuse([])
+        await transport.goAway(true)
+        await center.refresh()
+        await transport.goAway(false)
+        await transport.keep([event("Review", from: at(9), to: at(10))])
+        center.show(next, for: viewer)
+        try await waitUntil { center.failure(of: account.id) == nil && center.loading.isEmpty }
+        center.show(week, for: viewer)
+        try await waitUntil { titles() == ["Review"] }
+        await transport.goAway(true, kind: .signInRequired)
+        await center.refresh()
+        XCTAssertEqual(titles(), [])
+        center.setAccounts([])
+        XCTAssertEqual(titles(), [])
     }
 
     func testAWeekThatCannotBeReadSaysWhyUntilItCan() async throws {

@@ -103,6 +103,27 @@ final class CalendarCenterTests: XCTestCase {
                        [google.id, google.id])
     }
 
+    func testTheMacCopyReplacesTheEventsKeptOfAConnectorOutOfReach() async throws {
+        let (direct, apple) = services()
+        let center = center(direct, apple)
+        func planning() -> [UUID] { center.events(in: day).filter { $0.title == "Planning" }.map(\.id.calendar.accountID) }
+        center.show(day, for: UUID())
+        try await waitUntil { planning() == [google.id] }
+
+        direct.failing = [try XCTUnwrap(direct.calendarIDs.last)]
+        await center.refresh()
+        XCTAssertEqual(planning(), [mac.id], "The Mac's copy was read just now")
+
+        direct.failing = []
+        await center.refresh()
+        XCTAssertEqual(planning(), [google.id])
+        direct.failing = Set(direct.calendarIDs)
+        apple.failing = Set(apple.calendarIDs)
+        await center.refresh()
+        XCTAssertEqual(center.events(in: day).map(\.title), ["Standup", "Review", "Planning", "Dinner"])
+        XCTAssertEqual(planning(), [google.id], "Neither could be read, so what stood there stays, once")
+    }
+
     func testTurningOffForgetsEverythingAndReadsNothing() async throws {
         let (direct, apple) = services()
         let center = center(direct, apple)

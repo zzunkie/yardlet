@@ -50,7 +50,12 @@ extension RemoteHostModel {
         let answer = await response(to: .calendar(action: "accounts", data: nil))
         guard current == mailCalendarReads, calendar.isEnabled, let read = calendarAccounts(in: answer) else { return }
         if calendar.accounts.isEmpty { calendar.adopt(choices: read.choices, showsSchedules: read.showsSchedules) }
-        guard read.accounts != calendar.accounts else { return }
+        let missed = missedCalendar
+        missedCalendar = false
+        guard read.accounts != calendar.accounts else {
+            if missed { Task { await calendar.refresh() } }
+            return
+        }
         calendar.setAccounts(read.accounts.map { account in
             (account, RemoteCalendarTransport(accountID: account.id) { [weak self] action, data in
                 guard let self else { throw CalendarFailure(kind: .unavailable, message: "") }
@@ -74,6 +79,7 @@ extension RemoteHostModel {
     func calendarCall(_ action: String, _ data: Data?) async throws -> Data {
         let answer = await response(to: .calendar(action: action, data: data))
         if answer.ok { return answer.data ?? Data() }
+        if answer.error == Self.notConnected { missedCalendar = true }
         switch answer.error?.reason {
         case .signIn?:
             throw CalendarFailure(kind: .signInRequired,

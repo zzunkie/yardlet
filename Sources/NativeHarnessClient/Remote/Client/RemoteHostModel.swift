@@ -141,6 +141,7 @@ final class RemoteHostModel: Identifiable {
     private(set) var offersHostCalendar = false
     var mailCalendarState: RemoteMailCalendarState?
     @ObservationIgnored var mailCalendarReads = 0
+    @ObservationIgnored var missedCalendar = false
     let calendar = CalendarCenter(defaults: nil)
     private(set) var offersHostMail = false
     let mailbox = MailboxCenter(defaults: nil)

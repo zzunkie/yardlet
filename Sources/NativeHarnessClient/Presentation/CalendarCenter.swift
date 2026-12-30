@@ -280,7 +280,7 @@ final class CalendarCenter {
             var read = present ?? RangeRead(readAt: startedAt)
             if only == nil {
                 let missed = Set(missedCalendars(targets))
-                read = RangeRead(events: read.events.filter { missed.contains($0.key) },
+                read = RangeRead(events: read.events.filter { missed.contains($0.key) || isOutOfReach($0.key, reasons) },
                                  failed: read.failed.intersection(missed).union(unreadable),
                                  reasons: read.reasons.filter { missed.contains($0.key) }, readAt: startedAt)
             }
@@ -294,6 +294,10 @@ final class CalendarCenter {
         if refused { mergeCalendars() }
         let missed = missedCalendars(targets)
         if only == nil, !missed.isEmpty { await self.read(ranges, only: missed) }
+    }
+
+    private func isOutOfReach(_ key: CalendarKey, _ reasons: [CalendarKey: String]) -> Bool {
+        failures[key.accountID].map { $0.kind == .unavailable } ?? (reasons[key] != nil)
     }
 
     private func missedCalendars(_ asked: [(CalendarInfo, any CalendarAccountTransport)]) -> [CalendarKey] {
@@ -343,9 +347,12 @@ final class CalendarCenter {
             shownEvents[range] = nil
             return
         }
+        let standsIn = Set(copies.filter { read.events[$0.key] != nil && !read.failed.contains($0.key) }.map(\.value))
         var events: [CalendarEvent] = []
         for (key, list) in read.events {
-            if let direct = copies[key], !read.failed.contains(direct) { continue }
+            let isKept = read.failed.contains(key)
+            if let direct = copies[key], !read.failed.contains(direct) || (isKept && read.events[direct] != nil) { continue }
+            if isKept, standsIn.contains(key) { continue }
             guard calendarsByKey[key].map(isShown) ?? false else { continue }
             events += list
         }
@@ -388,7 +395,9 @@ final class CalendarCenter {
     private func isWhole(_ read: RangeRead) -> Bool {
         accounts.allSatisfy { account in
             if failures[account.id]?.kind == .signInRequired { return true }
-            return accountCalendars[account.id]?.filter(isShown).allSatisfy { read.events[$0.id] != nil } ?? false
+            return accountCalendars[account.id]?.filter(isShown).allSatisfy {
+                read.events[$0.id] != nil && !read.failed.contains($0.id)
+            } ?? false
         }
     }
 

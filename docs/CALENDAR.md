@@ -36,7 +36,8 @@ the days, an event and a day's runs are the ones described below, with these dif
 - Apple Calendar is what the Mac's Calendar app has synced, read through EventKit (`MacDataStoring`). The calendar only
   reads it; it never asks macOS for permission, which the connector asked for when it was turned on.
 - An account the calendar cannot read shows why under its calendars; a refused sign-in says to sign in again in
-  Settings › Connectors, and choosing the line opens that page.
+  Settings › Connectors, and choosing the line opens that page. The events read before an account went out of reach
+  stay until they can be read again; those of an account that needs to sign in again, or was removed, go.
 
 ## One calendar reached two ways
 
@@ -61,7 +62,8 @@ through Apple Calendar. It is shown once, from its connector, which can answer i
   hidden in the sidebar are not read.
 - What was read stands for five minutes (`CalendarCenter.refreshInterval`): showing the same days again within it reads
   nothing, and days that stay shown are read again every five minutes. A range read for a longer range that holds it
-  is not read again on its own.
+  is not read again on its own. A paired computer's calendar is also read again as soon as the line to it is back, when
+  a read was lost with the line.
 - Ranges no window shows any more are kept until five minutes pass, at most four of them, so going back a week does
   not read it again at once.
 - Google: `calendarList`, then `events.list` for each calendar with `singleEvents` (a recurring event as its
