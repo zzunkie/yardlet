@@ -71,7 +71,7 @@ extension AppModel {
             }
         }
         if !previewLimit, let limit = PlanLimit(accountChoice(harness: harness, connection: start.connection), model: model, now: now) {
-            return .failure(SessionToolError(message: limit.message))
+            return .failure(SessionToolError(message: limit.toolMessage))
         }
         start.roomElsewhere = roomElsewhere(than: harness, model: model, now: now)
         return .success(start)

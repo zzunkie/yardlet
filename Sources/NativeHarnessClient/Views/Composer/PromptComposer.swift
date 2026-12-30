@@ -838,7 +838,7 @@ struct PlanLimitBanner: View {
     var body: some View {
         if expired == nil || expired != limit.resetsAt {
             VStack(alignment: .leading, spacing: 6) {
-                Text(limit.notice + " " + limit.warning)
+                Text(limit.message + " " + limit.warning)
                     .fixedSize(horizontal: false, vertical: true)
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 14) { actions }.fixedSize()

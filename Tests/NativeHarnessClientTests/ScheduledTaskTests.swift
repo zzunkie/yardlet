@@ -940,7 +940,7 @@ final class ScheduledTaskTests: XCTestCase {
         let result = await model.startScheduledRun(schedule, trigger: .scheduled, slot: nil)
         guard case let .failed(reason, _) = result else { return XCTFail("The run should have stopped") }
         let reset = try XCTUnwrap(accounts.store.snapshots["work"]?.usage.first?.resetsAt)
-        XCTAssertTrue(reason.contains("100%") && reason.contains(ProviderNoticeText.resetTime(reset)), reason)
+        XCTAssertTrue(reason.contains(" 0%") && reason.contains(ProviderNoticeText.resetTime(reset)), reason)
         XCTAssertTrue(model.store.sessions.isEmpty)
         let task = try await model.store.createSession(harness: .claudeCode, workspaceURL: try folder("held"),
             runtimeExecutableURL: accounts.cli, title: "Check", providerSessionID: UUID().uuidString, connection: accounts["work"])

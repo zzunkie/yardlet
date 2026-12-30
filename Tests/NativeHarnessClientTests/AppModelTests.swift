@@ -1024,7 +1024,7 @@ final class AppModelTests: XCTestCase {
         let exhausted = HarnessAccountSnapshot.exhaustedPlan(for: resolved)
         model.connections.publishDefaults([exhausted])
         await model.renameFromRecentConversation(resolved)
-        XCTAssertTrue(model.bootstrapError?.contains("100%") == true)
+        XCTAssertTrue(model.bootstrapError?.contains("0%") == true && model.bootstrapError?.contains("100%") == false)
         XCTAssertEqual(model.store.sessions.first { $0.id == resolved.id }?.title, resolved.title)
         let blocked = await adapter.titleExcerpts
         XCTAssertTrue(blocked.isEmpty)

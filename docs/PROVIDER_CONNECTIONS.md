@@ -435,8 +435,9 @@ rule for every app): "88% remaining", always with the word, "< 1% remaining" whe
 and "0% remaining" when nothing is. Its bar is filled by what is left and empties as the window is used, in the
 warning color at 20% remaining or less; a limit warning reads "Session limit has 10% remaining". The context ring
 still fills as the conversation grows, money and credits are still amounts spent, and what agents read (the
-`list_accounts` and account lines of the agent tools, a task's error that its plan is used up, and `usedPercent` in
-the remote protocol) keeps the share used; the notice above the composer says the plan has 0% remaining.
+`list_accounts` and account lines of the agent tools, a tool's refusal to start or message a task on a used-up plan,
+and `usedPercent` in the remote protocol) keeps the share used; the notice above the composer and every error a person
+sees about a used-up plan say it has 0% remaining.
 Choosing an account still treats a window at or under 10% left as nearly spent.
 
 Where an account's limits are summed up on one line (the menu bar's Usage lines, Settings › Harness Accounts, a task's
