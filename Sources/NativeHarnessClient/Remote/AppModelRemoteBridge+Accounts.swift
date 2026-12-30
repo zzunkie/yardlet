@@ -284,7 +284,7 @@ extension AppModelRemoteBridge {
                 let window = AccountLimitWindow(metric: metric)
                 return RemoteAccount.Usage(
                     label: metric.label,
-                    usedPercent: window.remainingPercent.map { Int((100 - $0).rounded()) },
+                    usedPercent: window.wholeUsedPercent,
                     resetsAt: window.resetsAt.map(RemoteJSON.milliseconds),
                     detail: metric.detail,
                     evidence: metric.evidence.rawValue

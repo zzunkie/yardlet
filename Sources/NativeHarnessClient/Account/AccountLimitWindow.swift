@@ -68,6 +68,10 @@ extension AccountLimitWindow {
         remainingPercent.map { min(max(100 - $0, 0), 100) }
     }
 
+    var wholeUsedPercent: Int? {
+        usedPercent.map { $0 < 100 ? min(Int($0.rounded()), 99) : 100 }
+    }
+
     var isNearlySpent: Bool { (remainingPercent ?? 100) <= 10 }
 
     private static func remaining(usedPercent: Double) -> Double {

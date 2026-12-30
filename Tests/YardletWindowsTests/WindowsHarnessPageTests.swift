@@ -89,6 +89,15 @@ final class WindowsHarnessPageTests: XCTestCase {
         XCTAssertEqual(snapshot.usageTotals.map(\.id), ["lifetime"])
     }
 
+    func testALimitIsToldAsSpentOnlyWhenNothingIsLeft() {
+        func used(_ share: Double?) -> Int? {
+            AccountLimitWindow(metric: AccountUsageMetric(id: "weekly", label: "Weekly", usedFraction: share, detail: "",
+                                                          resetsAt: nil, evidence: .exactQuota)).wholeUsedPercent
+        }
+        XCTAssertEqual([0, 0.004, 0.42, 0.994, 0.996, 0.99999, 1, 1.2].map(used), [0, 0, 42, 99, 99, 99, 100, 100])
+        XCTAssertNil(used(nil))
+    }
+
     private func window(resetsAt: Date?) -> AccountLimitWindow {
         AccountLimitWindow(id: "weekly", name: "Weekly", remainingPercent: 20, resetsAt: resetsAt, evidence: .exactQuota)
     }

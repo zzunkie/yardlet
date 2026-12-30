@@ -170,7 +170,7 @@ extension AppModelRemoteBridge {
     static func remoteAccount(_ choice: AccountChoice, current: SessionRecord, mode: AccountListMode) -> RemoteAccount {
         var account = RemoteAccount(id: choice.id, name: choice.title, detail: AccountListProjection.accountLine(choice),
             usage: choice.quotas.map(AccountLimitWindow.init(metric:)).map { window in
-                RemoteAccount.Usage(label: window.name, usedPercent: window.remainingPercent.map { Int((100 - $0).rounded()) },
+                RemoteAccount.Usage(label: window.name, usedPercent: window.wholeUsedPercent,
                     resetsAt: window.resetsAt.map(RemoteJSON.milliseconds))
             }, current: choice.connection?.id == current.connection?.id ? true : nil,
             available: AccountListProjection.canChoose(choice, mode: mode) ? true : nil)
