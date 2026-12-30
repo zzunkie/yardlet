@@ -137,6 +137,14 @@ enum BotSQLValue: Equatable, Sendable {
         }
     }
 
+    var double: Double? {
+        switch self {
+        case let .double(number): return number
+        case let .int(number): return Double(number)
+        default: return nil
+        }
+    }
+
     var date: Date? {
         switch self {
         case let .double(number): return Date(timeIntervalSince1970: number)

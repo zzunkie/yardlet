@@ -26,6 +26,7 @@ actor BotDraftGate {
     private let sleep: Sleep
     private let notify: @Sendable (BotDraftNotice) -> Void
     private var deliver: (@Sendable (BotWork) async -> Void)?
+    private var ownChange: (@Sendable (String) async -> Void)?
     private var timers: [String: Task<Void, Never>] = [:]
 
     init(botID: String, store: BotStateStore, sender: (any BotDraftSending)?, turns: BotTurnContexts = .shared,
@@ -42,6 +43,10 @@ actor BotDraftGate {
         self.sleep = sleep
         self.channelAllowed = channelAllowed
         self.notify = notify
+    }
+
+    func recordOwnChanges(with record: @escaping @Sendable (String) async -> Void) {
+        ownChange = record
     }
 
     func deliverOutcomes(to deliver: @escaping @Sendable (BotWork) async -> Void) {
@@ -278,6 +283,7 @@ actor BotDraftGate {
         switch result {
         case let .sent(reference):
             settled = try? store.recordSent(draft.id, reference: reference, summary: Self.summary(draft.content))
+            for change in [draft.sendID, reference].compactMap({ $0 }) { await ownChange?(change) }
         case let .notSent(reason):
             settled = try? store.changeDraft(draft.id) {
                 $0.status = .failed

@@ -249,6 +249,12 @@ final class ScheduledTaskCenter {
         await execute(schedule, slot: nil, trigger: .manual)
     }
 
+    func runForEvent(_ id: UUID, wake: EventWake) async -> Bool {
+        guard let schedule = schedule(id: id), schedule.isEnabled, schedule.eventTriggers?.isEmpty == false,
+              !startingIDs.contains(id), busyReason?(schedule) == nil else { return false }
+        return await execute(schedule.startedByEvents(wake), slot: nil, trigger: .event)
+    }
+
     func checkDue() async {
         let now = now()
         let calendar = calendar()
@@ -301,7 +307,8 @@ final class ScheduledTaskCenter {
             }
             setWait(reason, for: asked.id)
             guard reason == nil, !startingIDs.contains(asked.id), let ready = schedule(id: asked.id) else { return }
-            return await execute(ready, slot: slot, trigger: trigger)
+            await execute(ready, slot: slot, trigger: trigger)
+            return
         }
     }
 
@@ -340,9 +347,13 @@ final class ScheduledTaskCenter {
         schedule.state.runs.contains { $0.outcome == .deferred }
     }
 
-    private func execute(_ schedule: ScheduledTask, slot: Date?, trigger: ScheduledTaskRun.Trigger) async {
-        if let reason = busyReason?(schedule) { return holdOff(schedule, slot: slot, trigger: trigger, reason: reason) }
-        guard let start else { return }
+    @discardableResult
+    private func execute(_ schedule: ScheduledTask, slot: Date?, trigger: ScheduledTaskRun.Trigger) async -> Bool {
+        if let reason = busyReason?(schedule) {
+            holdOff(schedule, slot: slot, trigger: trigger, reason: reason)
+            return false
+        }
+        guard let start else { return false }
         startingIDs.insert(schedule.id)
         startingSlots[schedule.id] = slot.map { Starting(slot: $0, updatedAt: schedule.updatedAt) }
         let at = now()
@@ -363,13 +374,16 @@ final class ScheduledTaskCenter {
                 }
             }
             record(run, for: schedule.id)
+            return true
         case let .failed(message, taskID):
             record(ScheduledTaskRun(slot: slot, at: at, trigger: trigger, outcome: .failed, failure: message,
                                     taskID: taskID), for: schedule.id)
+            return false
         case .cancelled:
             guard !Task.isCancelled, let current = self.schedule(id: schedule.id), current.updatedAt == schedule.updatedAt,
-                  let reason = busyReason?(current) else { return }
+                  let reason = busyReason?(current) else { return false }
             holdOff(current, slot: slot, trigger: trigger, reason: reason)
+            return false
         }
     }
 

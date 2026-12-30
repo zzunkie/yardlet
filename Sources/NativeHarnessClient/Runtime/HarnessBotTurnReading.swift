@@ -4,6 +4,7 @@ struct HarnessBotTurnReading {
     private var deltas = ""
     private var completed: [String] = []
     private var events: [BotRunnerEvent] = []
+    private var usage: BotTurnUsage?
 
     var reply: String { completed.isEmpty ? deltas : completed.joined(separator: "\n\n") }
 
@@ -12,10 +13,12 @@ struct HarnessBotTurnReading {
         switch event.payload {
         case let .assistantDelta(text): deltas += text
         case let .assistantMessageCompleted(text): completed.append(text)
-        case .turnCompleted: return BotTurnResult(outcome: Self.outcome(of: event), reply: reply, events: events)
-        case .turnStopped, .turnCutOff: return BotTurnResult(outcome: .cancelled, reply: reply, events: events)
+        case let .usageUpdated(reported): usage = Self.usage(reported)
+        case .turnCompleted:
+            return BotTurnResult(outcome: Self.outcome(of: event), reply: reply, events: events, usage: usage)
+        case .turnStopped, .turnCutOff: return BotTurnResult(outcome: .cancelled, reply: reply, events: events, usage: usage)
         case let .error(message, recoverable, _) where !recoverable:
-            return BotTurnResult(outcome: .failed(message), reply: reply, events: events)
+            return BotTurnResult(outcome: .failed(message), reply: reply, events: events, usage: usage)
         case .sessionStatusChanged(.failed): return ended("the agent stopped")
         default: break
         }
@@ -23,7 +26,12 @@ struct HarnessBotTurnReading {
     }
 
     func ended(_ reason: String) -> BotTurnResult {
-        BotTurnResult(outcome: .failed(reason), reply: reply, events: events + [.disconnected])
+        BotTurnResult(outcome: .failed(reason), reply: reply, events: events + [.disconnected], usage: usage)
+    }
+
+    static func usage(_ reported: HarnessProtocolUsage) -> BotTurnUsage {
+        BotTurnUsage(inputTokens: Int(clamping: reported.inputTokens ?? 0), outputTokens: Int(clamping: reported.outputTokens ?? 0),
+                     costUSD: reported.totalCostUSD)
     }
 
     static func compacted(_ events: [HarnessEventEnvelope]) -> Bool { events.contains(where: compacted) }

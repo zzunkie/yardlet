@@ -31,10 +31,12 @@ final class FakeBotRunner: BotRunner, @unchecked Sendable {
     }
 
     static func profile(vendor: String = "vendor", separate: Bool = true, compaction: Bool = true, memory: Bool = true,
-                        connectors: Bool = true, block: Bool = true) -> BotAgentProfile {
+                        connectors: Bool = true, block: Bool = true, toolFree: Bool = false,
+                        unattended: Bool = false) -> BotAgentProfile {
         BotAgentProfile(vendor: vendor, capabilities: HarnessBotCapabilities(
             separateInstructions: separate, detectsCompaction: compaction, turnsOffMemoryPerSession: memory,
-            turnsOffConnectors: connectors, blocksShellAndWebExfiltration: block))
+            turnsOffConnectors: connectors, blocksShellAndWebExfiltration: block, runsWithoutTools: toolFree,
+            unattendedRunsConfirmed: unattended))
     }
 
     func profile(for harnessID: String) -> BotAgentProfile? { profiles[harnessID] }

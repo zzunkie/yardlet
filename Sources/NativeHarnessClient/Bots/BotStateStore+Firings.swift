@@ -82,4 +82,12 @@ enum BotActivityKind {
     static let promiseMade = "promise.made"
     static let promiseCancelled = "promise.cancelled"
     static let promiseKept = "promise.kept"
+    static let promisePaused = "promise.paused"
+    static let checkedNothing = "checked.nothing"
+    static let digestUnopened = "digest.unopened"
+    static let blocked = "work.blocked"
+    static let memoryTidied = "memory.tidied"
+    static let memoryTidyUndone = "memory.tidy.undone"
+    static let scheduleRan = "schedule.ran"
+    static let eventWoke = "event.woke"
 }

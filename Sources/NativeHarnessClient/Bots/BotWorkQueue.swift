@@ -6,6 +6,11 @@ struct BotWork: Equatable, Sendable, Identifiable {
         case promise
         case completedWork
         case draftOutcome
+        case missedPromises
+        case event
+        case schedule
+
+        var mayStayQuiet: Bool { self != .person }
     }
 
     var id = UUID().uuidString
@@ -16,6 +21,10 @@ struct BotWork: Equatable, Sendable, Identifiable {
     var readsExternalContent = false
     var promiseFiringID: String?
     var receivedAt: Date?
+    var bundledFiringIDs: [String] = []
+    var scheduleRunID: String?
+
+    var firingIDs: [String] { (promiseFiringID.map { [$0] } ?? []) + bundledFiringIDs }
 
     static func person(_ text: String) -> BotWork { BotWork(kind: .person, text: text) }
 
@@ -28,6 +37,34 @@ struct BotWork: Equatable, Sendable, Identifiable {
         var work = Self.promise(promise)
         work.id = "promise-firing-" + firing.id
         work.promiseFiringID = firing.id
+        return work
+    }
+
+    static func missedPromises(_ missed: [(promise: BotPromise, firing: BotPromiseFiring)], botID: String,
+                               timeZone: TimeZone = .current) -> BotWork {
+        let formatter = ISO8601DateFormatter()
+        formatter.timeZone = timeZone
+        formatter.formatOptions = [.withFullDate, .withTime, .withColonSeparatorInTime, .withDashSeparatorInDate]
+        let lines = missed.map { entry in
+            "- \(entry.promise.title) (due \(formatter.string(from: entry.firing.slot))): "
+                + (entry.promise.task.isEmpty ? entry.promise.title : entry.promise.task)
+        }
+        let text = "Yardlet was closed or asleep when these promises came due:\n" + lines.joined(separator: "\n")
+            + "\n\nTell the person once, in one message, what was missed and ask whether each is still needed. "
+            + "Do any that is still clearly useful now."
+        var work = BotWork(kind: .missedPromises, text: text, senderID: botID, senderName: "Yardlet")
+        work.id = "missed-promises-" + missed.map(\.firing.id).sorted().joined(separator: "-")
+        work.bundledFiringIDs = missed.map(\.firing.id)
+        return work
+    }
+
+    static func event(_ text: String, botID: String, name: String, id: String) -> BotWork {
+        BotWork(id: "event-" + id, kind: .event, text: text, senderID: botID, senderName: name, readsExternalContent: true)
+    }
+
+    static func schedule(_ text: String, botID: String, name: String, runID: String) -> BotWork {
+        var work = BotWork(id: "schedule-run-" + runID, kind: .schedule, text: text, senderID: botID, senderName: name)
+        work.scheduleRunID = runID
         return work
     }
 
@@ -51,7 +88,7 @@ struct BotWork: Equatable, Sendable, Identifiable {
         switch kind {
         case .person:
             return text
-        case .promise, .draftOutcome:
+        case .promise, .draftOutcome, .missedPromises, .event, .schedule:
             return TaskMessage(senderID: senderID ?? "", senderName: senderName, body: text, relation: .itself).text(in: .yardlet)
         case .completedWork:
             return TaskMessage(senderID: senderID ?? "", senderName: senderName, body: text, relation: .task).text(in: .yardlet)

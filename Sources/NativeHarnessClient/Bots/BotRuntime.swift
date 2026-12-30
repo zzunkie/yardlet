@@ -22,6 +22,7 @@ struct BotTurnReport: Equatable, Sendable {
     var rolledBack = false
     var notices: [BotMemoryNotice] = []
     var draftDecision: BotSpokenApproval.Decision?
+    var quiet = false
 }
 
 enum BotRuntimeError: Error, Equatable, Sendable {
@@ -57,6 +58,7 @@ actor BotRuntime {
     var stopping = false
     var queue = BotWorkQueue()
     var drafts: BotDraftGate?
+    var notify: (@Sendable (BotProactiveNotice) -> Void)?
     private var drainTask: Task<Void, Never>?
     private(set) var reports: [BotTurnReport] = []
 
@@ -89,6 +91,14 @@ actor BotRuntime {
     }
 
     func hold(_ id: String) { holds.insert(id) }
+
+    func setNotify(_ notify: (@Sendable (BotProactiveNotice) -> Void)?) { self.notify = notify }
+
+    func logTurn(_ work: BotWork, sent: String, result: BotTurnResult, in session: BotRunnerSession) async {
+        guard !(result.succeeded && BotProactive.isQuiet(result.reply, for: work)) else { return }
+        try? await log.record(sent: sent, reply: result.reply, compacted: result.events.contains(.compacted),
+                              harnessID: session.harnessID, sessionID: session.sessionID, at: now())
+    }
 
     func release(_ id: String) {
         holds.remove(id)
@@ -260,8 +270,7 @@ actor BotRuntime {
         let payload = BotContextDelivery.payload(for: work, input)
         let result = await runner.send(payload.text, in: session)
         if stopping { return interrupted(work, sent: payload.text, result: result) }
-        try? await log.record(sent: payload.text, reply: result.reply, compacted: result.events.contains(.compacted),
-                              harnessID: session.harnessID, sessionID: session.sessionID, at: now())
+        await logTurn(work, sent: payload.text, result: result, in: session)
         if result.succeeded {
             try? store.markDelivered(botID: botID, taskID: link.taskID, definitionRevision: payload.marks.definitionRevision,
                                      memoryRevision: payload.marks.memoryRevision,

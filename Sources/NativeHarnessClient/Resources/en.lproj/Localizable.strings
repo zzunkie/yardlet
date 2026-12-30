@@ -2802,6 +2802,7 @@
 "Skipped: the task was busy" = "Skipped: the task was busy";
 "On schedule" = "On schedule";
 "Missed, ran late" = "Missed, ran late";
+"Started by an event" = "Started by an event";
 "Its prompt could not be read." = "Its prompt could not be read.";
 "Yardlet cannot repeat it on this rule." = "Yardlet cannot repeat it on this rule.";
 "The Codex task it continues is not in Yardlet, so each run starts a new chat." = "The Codex task it continues is not in Yardlet, so each run starts a new chat.";

@@ -18,12 +18,22 @@ struct BotRunnerLaunch: Equatable, Sendable {
     var accountID: String?
     var instructions: String?
     var policy: HarnessBotSessionPolicy
+
+    var withoutTools: Bool { policy.withoutTools }
 }
 
 enum BotRunnerEvent: Equatable, Sendable {
     case compacted
     case disconnected
     case sessionUnavailable
+}
+
+struct BotTurnUsage: Equatable, Sendable {
+    var inputTokens: Int = 0
+    var outputTokens: Int = 0
+    var costUSD: Double?
+
+    var tokens: Int { inputTokens + outputTokens }
 }
 
 struct BotTurnResult: Equatable, Sendable {
@@ -36,6 +46,7 @@ struct BotTurnResult: Equatable, Sendable {
     var outcome: Outcome
     var reply: String
     var events: [BotRunnerEvent] = []
+    var usage: BotTurnUsage? = nil
 
     var succeeded: Bool { outcome == .completed }
 }

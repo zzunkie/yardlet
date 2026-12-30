@@ -9,6 +9,7 @@ struct BotDefinitionChange: Equatable, Sendable {
         case agent
         case device
         case sendByWord
+        case memoryCleanup
         case otherField(String)
     }
 
@@ -34,6 +35,11 @@ enum BotDefinitionChangeClassifier {
         var change = classify(from: current?.definition, to: candidate.definition,
                               instructionsChanged: currentInstructions != candidateInstructions)
         guard let current else { return change }
+        if BotUnattended.explicitCleanup(candidate.root), candidate.definition.memoryCleanup == .daily,
+           !(BotUnattended.explicitCleanup(current.root) && current.definition.memoryCleanup == .daily) {
+            if !change.changedFields.contains("memory_cleanup") { change.changedFields.append("memory_cleanup") }
+            change.widenings.append(.memoryCleanup)
+        }
         let before = otherFields(current.root)
         let after = otherFields(candidate.root)
         for key in Set(before.keys).union(after.keys).sorted() where before[key] != after[key] {
@@ -91,14 +97,16 @@ enum BotDefinitionChangeClassifier {
     }
 
     private static func triggerKeys(_ triggers: [BotTrigger]) -> [String] {
-        triggers.map { "\($0.isEnabled)|\($0.contentKey)" }
+        triggers.map { "\($0.isEnabled)|\(BotUnattended.explicitlyOn($0))|\($0.contentKey)" }
     }
 
     private static func newlyEnabled(_ candidate: [BotTrigger], comparedWith current: [BotTrigger]) -> [String] {
-        var approved = current.filter(\.isEnabled).map(\.contentKey)
+        var approved = current.filter(\.isEnabled)
         var result: [String] = []
         for trigger in candidate where trigger.isEnabled {
-            if let index = approved.firstIndex(of: trigger.contentKey) {
+            if let index = approved.firstIndex(where: {
+                $0.contentKey == trigger.contentKey && (BotUnattended.explicitlyOn($0) || !BotUnattended.explicitlyOn(trigger))
+            }) {
                 approved.remove(at: index)
             } else {
                 result.append(trigger.name ?? trigger.when)

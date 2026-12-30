@@ -155,6 +155,7 @@ enum ScheduleRunPolicy {
         }
         if edited.trigger != start.trigger { result.trigger = edited.trigger }
         if edited.destination != start.destination { result.destination = edited.destination }
+        if edited.eventTriggers != start.eventTriggers { result.eventTriggers = edited.eventTriggers }
         return result
     }
 

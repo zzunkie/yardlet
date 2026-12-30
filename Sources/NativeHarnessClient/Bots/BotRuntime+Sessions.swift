@@ -128,8 +128,7 @@ extension BotRuntime {
             launchedRevision = savedLaunch
             return await rollBack(reason, work: work, role: role, previous: previous, failure: result, sent: payload.text)
         }
-        try? await log.record(sent: payload.text, reply: result.reply, compacted: result.events.contains(.compacted),
-                              harnessID: candidate.harnessID, sessionID: candidate.sessionID, at: now())
+        await logTurn(work, sent: payload.text, result: result, in: candidate)
         let link = BotSessionLink(botID: botID, taskID: UUID().uuidString, harnessID: candidate.harnessID,
                                   accountID: candidate.accountID, sessionID: candidate.sessionID,
                                   lastDeliveredDefinitionRevision: payload.marks.definitionRevision,

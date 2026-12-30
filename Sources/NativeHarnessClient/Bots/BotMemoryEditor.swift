@@ -43,7 +43,7 @@ struct BotMemoryEditor: Sendable {
     }
 
     func add(_ text: String, scope: BotMemoryScope, provenance: BotMemoryProvenance, source: BotSourceRef?,
-             anyway: Bool = false) throws -> BotMemoryWrite {
+             anyway: Bool = false, batchID: String? = nil) throws -> BotMemoryWrite {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if let refusal = check(text) { return .refused(refusal) }
         let memories = try visible()
@@ -58,7 +58,7 @@ struct BotMemoryEditor: Sendable {
         let similar = BotMemorySimilarity.similar(to: text, among: memories)
         if !anyway, !similar.isEmpty { return .similarFound(similar) }
         if let total = BotMemoryBudget.overflow(adding: text, in: memories) { return .refused(.overBudget(tokens: total)) }
-        let batch = UUID().uuidString
+        let batch = batchID ?? UUID().uuidString
         let memory: BotMemory
         do {
             memory = try store.remember(text, scope: scope, botID: botID, provenance: provenance, source: source,
@@ -75,7 +75,8 @@ struct BotMemoryEditor: Sendable {
         return .saved(memory, similar: similar, notice: kind.map { notice($0, memory, batch: batch) })
     }
 
-    func update(_ id: String, to text: String, provenance: BotMemoryProvenance) throws -> BotMemoryWrite {
+    func update(_ id: String, to text: String, provenance: BotMemoryProvenance,
+                batchID: String? = nil) throws -> BotMemoryWrite {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if let refusal = check(text) { return .refused(refusal) }
         let memories = try visible()
@@ -90,7 +91,7 @@ struct BotMemoryEditor: Sendable {
         if let total = BotMemoryBudget.overflow(adding: text, replacing: id, in: memories) {
             return .refused(.overBudget(tokens: total))
         }
-        let batch = UUID().uuidString
+        let batch = batchID ?? UUID().uuidString
         let updated: BotMemory
         do {
             updated = try store.updateMemory(id, text: text, batchID: batch)
@@ -102,12 +103,12 @@ struct BotMemoryEditor: Sendable {
                       notice: provenance == .person ? notice(.updated, updated, batch: batch) : nil)
     }
 
-    func forget(_ id: String, provenance: BotMemoryProvenance) throws -> BotMemoryWrite {
+    func forget(_ id: String, provenance: BotMemoryProvenance, batchID: String? = nil) throws -> BotMemoryWrite {
         guard let memory = try active().first(where: { $0.id == id }) else {
             return .refused(.notFound(id))
         }
         guard mayChange(memory, provenance: provenance) else { return .refused(.notFromThisTurn) }
-        let batch = UUID().uuidString
+        let batch = batchID ?? UUID().uuidString
         let forgotten = try store.forgetMemory(id, batchID: batch)
         var made = notice(.forgotten, forgotten, batch: batch)
         made.keptElsewhere = [.conversationArchive, .providerHistory]
