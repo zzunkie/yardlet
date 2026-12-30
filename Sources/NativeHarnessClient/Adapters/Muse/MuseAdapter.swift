@@ -60,6 +60,7 @@ actor MuseAdapter:
     private var handles: [UUID: HarnessSessionHandle] = [:]
     private var localSessionIDByProviderID: [String: UUID] = [:]
     private var activeTurnIDByLocalSessionID: [UUID: String] = [:]
+    private var stoppingTurnIDs: [UUID: String] = [:]
     private var itemKindsByLocalSessionID: [UUID: [String: String]] = [:]
     private var reasoningPartsByLocalSessionID: [UUID: [String: Int]] = [:]
     private var activitiesByLocalSessionID: [UUID: [String: HarnessActivity]] = [:]
@@ -273,21 +274,30 @@ actor MuseAdapter:
         try requireRegistered(session)
         let id = takeRequestID()
         let expectedTurnID = activeTurnIDByLocalSessionID[session.localSessionID]
-        let result = try await transport.request(
-            MuseProtocol.interruptTurn(
-                id: id,
-                commandID: takeCommandID(),
-                providerSessionID: session.providerSessionID,
-                turnID: expectedTurnID
-            ),
-            id: id
-        )
-        guard result["status"]?.stringValue == "accepted",
-              let interruptedTurnID = result["turnId"]?.stringValue,
-              expectedTurnID == nil || interruptedTurnID == expectedTurnID else {
-            throw HarnessAdapterError.invalidProviderEvent(
-                "MSP turn/interrupt response did not accept the active turn"
+        stoppingTurnIDs[session.localSessionID] = expectedTurnID
+        do {
+            let result = try await transport.request(
+                MuseProtocol.interruptTurn(
+                    id: id,
+                    commandID: takeCommandID(),
+                    providerSessionID: session.providerSessionID,
+                    turnID: expectedTurnID
+                ),
+                id: id
             )
+            guard result["status"]?.stringValue == "accepted",
+                  let interruptedTurnID = result["turnId"]?.stringValue,
+                  expectedTurnID == nil || interruptedTurnID == expectedTurnID else {
+                throw HarnessAdapterError.invalidProviderEvent(
+                    "MSP turn/interrupt response did not accept the active turn"
+                )
+            }
+        } catch {
+            if expectedTurnID != nil, case HarnessAdapterError.processExited = error { return }
+            if stoppingTurnIDs[session.localSessionID] == expectedTurnID {
+                stoppingTurnIDs.removeValue(forKey: session.localSessionID)
+            }
+            throw error
         }
     }
 
@@ -698,6 +708,7 @@ actor MuseAdapter:
         let wasOpen = handles.removeValue(forKey: session.localSessionID) != nil
         localSessionIDByProviderID.removeValue(forKey: session.providerSessionID)
         activeTurnIDByLocalSessionID.removeValue(forKey: session.localSessionID)
+        stoppingTurnIDs.removeValue(forKey: session.localSessionID)
         itemKindsByLocalSessionID.removeValue(forKey: session.localSessionID)
         reasoningPartsByLocalSessionID.removeValue(forKey: session.localSessionID)
         activitiesByLocalSessionID.removeValue(forKey: session.localSessionID)
@@ -771,7 +782,9 @@ actor MuseAdapter:
         let message = ending?.localizedDescription ?? L10n.format("Connection to %@ ended.", kind.displayName)
         for session in Array(handles.values) {
             let id = session.localSessionID
-            if activeTurnIDByLocalSessionID[id] != nil {
+            if let turnID = activeTurnIDByLocalSessionID[id], stoppingTurnIDs[id] == turnID {
+                emit(.turnStopped, for: id)
+            } else if activeTurnIDByLocalSessionID[id] != nil {
                 emit(.error(message: message, recoverable: true), for: id)
                 emit(.sessionStatusChanged(.failed), for: id)
             }

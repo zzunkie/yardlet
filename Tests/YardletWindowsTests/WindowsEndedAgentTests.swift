@@ -113,6 +113,35 @@ final class WindowsEndedAgentTests: XCTestCase {
         assertFailed(await payloads.value)
     }
 
+    func testMuseThatEndsWhileItIsStoppedCountsAsStopped() async throws {
+        let agent = EndingAgent()
+        await agent.holdStops()
+        let adapter = MuseAdapter(executableURL: URL(filePath: #"C:\none\muse.exe"#), transport: agent)
+        let handle = try await adapter.createSession(request)
+        let payloads = await collected(adapter, handle)
+        try await adapter.send("Build it", to: handle)
+        let stop = Task { try await adapter.interrupt(handle) }
+        try await waitUntil { await agent.stops == 1 }
+        await agent.die(ending)
+        try await stop.value
+        assertStopped(await payloads.value)
+    }
+
+    func testMuseThatEndsAfterItRefusedAStopTellsItsReason() async throws {
+        let agent = EndingAgent()
+        await agent.refuseStops()
+        let adapter = MuseAdapter(executableURL: URL(filePath: #"C:\none\muse.exe"#), transport: agent)
+        let handle = try await adapter.createSession(request)
+        let payloads = await collected(adapter, handle)
+        try await adapter.send("Build it", to: handle)
+        do {
+            try await adapter.interrupt(handle)
+            XCTFail("A refused stop is told")
+        } catch {}
+        await agent.die(ending)
+        assertFailed(await payloads.value)
+    }
+
     private var request: CreateHarnessSessionRequest {
         CreateHarnessSessionRequest(localSessionID: UUID(), workspaceURL: URL(filePath: #"C:\work\shop"#, directoryHint: .isDirectory),
                                     initialPrompt: nil)
@@ -168,6 +197,13 @@ private actor EndingAgent: ACPTransport, MuseTransport {
     private var prompts: [CheckedContinuation<JSONValue, Error>] = []
     private var ended: HarnessAdapterError?
     private var endOfStop: HarnessAdapterError?
+    private var holdsStops = false
+    private var refusesStops = false
+    private(set) var stops = 0
+
+    func holdStops() { holdsStops = true }
+
+    func refuseStops() { refusesStops = true }
 
     func start(_ configuration: ACPLaunchConfiguration) async throws {}
 
@@ -180,6 +216,10 @@ private actor EndingAgent: ACPTransport, MuseTransport {
         case "session/new": return .object(["sessionId": .string("session-1")])
         case "session/start": return .object(["session": .object(["sessionId": .string("session-1"), "status": .string("idle")])])
         case "turn/start": return .object(["status": .string("accepted"), "turnId": .string("turn-1")])
+        case "turn/interrupt":
+            stops += 1
+            if holdsStops { return try await withCheckedThrowingContinuation { prompts.append($0) } }
+            return .object(["status": .string(refusesStops ? "rejected" : "accepted"), "turnId": .string("turn-1")])
         case "session/prompt": return try await withCheckedThrowingContinuation { prompts.append($0) }
         default: return .object([:])
         }
