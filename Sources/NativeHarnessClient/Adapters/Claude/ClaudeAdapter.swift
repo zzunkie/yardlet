@@ -927,6 +927,8 @@ actor ClaudeAdapter:
                     clean: cleanLaunchIDs.remove(handle.localSessionID) != nil,
                     keepsNoHistory: historyFreeSessionIDs.contains(handle.localSessionID),
                     appendSystemPrompt: yardletInstructionsByLocalSessionID[handle.localSessionID],
+                    appendSystemPromptPath: agentToolServerByLocalSessionID[handle.localSessionID]?.writeLongInstructions(
+                        yardletInstructionsByLocalSessionID[handle.localSessionID], for: handle.localSessionID),
                     settings: launchSettings(for: handle.localSessionID),
                     botPolicy: botPolicyByLocalSessionID[handle.localSessionID]
                 )

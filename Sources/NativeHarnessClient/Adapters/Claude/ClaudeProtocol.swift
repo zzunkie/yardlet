@@ -46,6 +46,7 @@ struct ClaudeLaunchConfiguration: Equatable, Sendable {
     var clean = false
     var keepsNoHistory = false
     var appendSystemPrompt: String? = nil
+    var appendSystemPromptPath: String? = nil
     var settings: String? = nil
     var botPolicy: HarnessBotSessionPolicy? = nil
 }

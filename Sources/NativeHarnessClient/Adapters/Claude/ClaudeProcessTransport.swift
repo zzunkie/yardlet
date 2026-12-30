@@ -151,7 +151,8 @@ actor ClaudeProcessTransport: ClaudeTransport {
         if configuration.clean {
             return arguments + ["--safe-mode", "--disable-slash-commands", "--strict-mcp-config"]
         }
-        arguments.append(contentsOf: YardletInstructionsLaunch.claudeArguments(configuration.appendSystemPrompt))
+        arguments.append(contentsOf: YardletInstructionsLaunch.claudeArguments(
+            configuration.appendSystemPrompt, file: configuration.appendSystemPromptPath))
         if configuration.botPolicy?.blocksShellAndWeb == true {
             arguments.removeAll { $0 == "--allow-dangerously-skip-permissions" }
         }

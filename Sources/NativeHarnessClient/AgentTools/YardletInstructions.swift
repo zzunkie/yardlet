@@ -40,8 +40,11 @@ enum YardletInstructionsLaunch {
         return parts.isEmpty ? nil : parts.joined(separator: "\n\n")
     }
 
-    static func claudeArguments(_ text: String?) -> [String] {
+    static let longestDirectText = 8_000
+
+    static func claudeArguments(_ text: String?, file: String? = nil) -> [String] {
         guard let text, !text.isEmpty else { return [] }
+        if let file { return ["--append-system-prompt-file", file] }
         return ["--append-system-prompt=\(text)"]
     }
 
@@ -63,7 +66,7 @@ enum YardletInstructionsLaunch {
 
     static let piAgentDirectoryVariable = "PI_CODING_AGENT_DIR"
 
-    static func piArguments(_ text: String?, workspaceURL: URL, environment: [String: String],
+    static func piArguments(_ text: String?, file: String? = nil, workspaceURL: URL, environment: [String: String],
                             homeURL: URL = FileManager.default.homeDirectoryForCurrentUser,
                             fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) -> [String] {
         guard let text, !text.isEmpty else { return [] }
@@ -78,7 +81,7 @@ enum YardletInstructionsLaunch {
         let global = agentDirectory.appending(path: "APPEND_SYSTEM.md").standardizedFileURL.programPath
         var arguments: [String] = []
         if fileExists(global) { arguments += ["--append-system-prompt", global] }
-        return arguments + ["--append-system-prompt", text]
+        return arguments + ["--append-system-prompt", file ?? text]
     }
 }
 

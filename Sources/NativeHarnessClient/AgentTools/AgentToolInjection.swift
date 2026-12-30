@@ -108,6 +108,15 @@ struct AgentToolServerLaunch: Equatable, Sendable {
         "pi-\(localSessionID.uuidString.lowercased()).cjs"
     }
 
+    func writeLongInstructions(_ text: String?, for localSessionID: UUID) -> String? {
+        guard let text, text.utf16.count > YardletInstructionsLaunch.longestDirectText else { return nil }
+        return (try? writePrivateFile(Data(text.utf8), named: Self.instructionsName(for: localSessionID)))?.nativePath
+    }
+
+    static func instructionsName(for localSessionID: UUID) -> String {
+        "instructions-\(localSessionID.uuidString.lowercased()).md"
+    }
+
     private func writePrivateFile(_ data: Data, named name: String) throws -> URL {
         guard let privateDirectory else {
             throw CocoaError(.fileNoSuchFile, userInfo: [NSLocalizedDescriptionKey: "No private directory"])

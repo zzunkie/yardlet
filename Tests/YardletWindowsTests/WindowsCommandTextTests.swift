@@ -24,6 +24,31 @@ final class WindowsCommandTextTests: XCTestCase {
         }
     }
 
+    func testLongInstructionsGoThroughAFile() throws {
+        let server = AgentToolServerLaunch(command: "tools.exe", environment: [:], privateDirectory: folder)
+        let id = Foundation.UUID(), long = String(repeating: "say \"hi\" 한글\n", count: 4_000)
+        XCTAssertNil(server.writeLongInstructions("Keep it short.", for: id))
+        XCTAssertNil(server.writeLongInstructions(nil, for: id))
+        let file = try XCTUnwrap(server.writeLongInstructions(long, for: id))
+        XCTAssertEqual(try String(contentsOf: URL(filePath: file), encoding: .utf8), long)
+        func claude(_ text: String, _ file: String?) -> [String] {
+            ClaudeProcessTransport.arguments(for: ClaudeLaunchConfiguration(
+                providerSessionID: "s", workspaceURL: folder, resumesExistingSession: false,
+                agentToolConfigPath: #"C:\tools.json"#, appendSystemPrompt: text, appendSystemPromptPath: file))
+        }
+        func pi(_ text: String, _ file: String?) -> [String] {
+            YardletInstructionsLaunch.piArguments(text, file: file, workspaceURL: folder, environment: [:], homeURL: folder,
+                                                  fileExists: { _ in false })
+        }
+        for (arguments, option) in [(claude(long, file), "--append-system-prompt-file"), (pi(long, file), "--append-system-prompt")] {
+            XCTAssertLessThan(WindowsCommandLine.joined(arguments).utf16.count, 32_000)
+            let place = try XCTUnwrap(arguments.firstIndex(of: option))
+            XCTAssertEqual(arguments[place + 1], file)
+        }
+        XCTAssertTrue(claude("Keep it short.", nil).contains("--append-system-prompt=Keep it short."))
+        XCTAssertEqual(pi("Keep it short.", nil), ["--append-system-prompt", "Keep it short."])
+    }
+
     private func scalars(_ text: String) -> [Unicode.Scalar] { Array(text.unicodeScalars) }
 
     private func read(_ line: String) -> [String] {

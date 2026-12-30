@@ -295,8 +295,10 @@ final class AgentToolBroker: AgentToolLaunchProviding {
         if let token = tokens.removeValue(forKey: localSessionID) {
             recordReleasedToken(token, for: localSessionID)
         }
-        try? FileManager.default.removeItem(
-            at: environment.privateDirectory.appending(path: AgentToolServerLaunch.piExtensionName(for: localSessionID)))
+        for name in [AgentToolServerLaunch.piExtensionName(for: localSessionID),
+                     AgentToolServerLaunch.instructionsName(for: localSessionID)] {
+            try? FileManager.default.removeItem(at: environment.privateDirectory.appending(path: name))
+        }
         for id in Array((toolListWatches[localSessionID] ?? [:]).keys) {
             finishToolListWatch(id, of: localSessionID, reply: AgentToolListWatchReply(changed: false, released: true))
         }

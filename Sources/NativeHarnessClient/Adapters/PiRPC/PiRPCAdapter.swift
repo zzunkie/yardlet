@@ -86,8 +86,10 @@ actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspac
 
     func instructionArguments(for localSessionID: UUID, workspaceURL: URL) -> [String] {
         guard YardletInstructionsRoute.route(for: kind) == .piAppendSystemPrompt else { return [] }
+        let text = yardletInstructionsByLocalSessionID[localSessionID]
         return YardletInstructionsLaunch.piArguments(
-            yardletInstructionsByLocalSessionID[localSessionID], workspaceURL: workspaceURL,
+            text, file: agentToolServerByLocalSessionID[localSessionID]?.writeLongInstructions(text, for: localSessionID),
+            workspaceURL: workspaceURL,
             environment: ProcessInfo.processInfo.environment.merging(environmentOverrides) { _, new in new })
     }
 
