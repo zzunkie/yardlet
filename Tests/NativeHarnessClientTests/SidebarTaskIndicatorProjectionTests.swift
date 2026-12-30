@@ -99,7 +99,7 @@ final class SidebarTaskIndicatorProjectionTests: XCTestCase {
         let korean = try XCTUnwrap(Bundle.module.path(forResource: "Localizable", ofType: "strings", inDirectory: "ko.lproj"))
         let catalog = try XCTUnwrap(NSDictionary(contentsOfFile: korean) as? [String: String])
         XCTAssertEqual(catalog["Needs approval"], "승인 필요")
-        XCTAssertEqual(catalog["Needs answer"], "답변 필요")
+        XCTAssertEqual(catalog["Needs answer"], "답 필요")
         XCTAssertEqual(catalog["Task encountered a system error"], "작업에 시스템 오류가 발생했습니다")
         XCTAssertEqual(catalog["Running"], "실행 중")
         XCTAssertEqual(catalog["Unread response"], "읽지 않은 응답")
