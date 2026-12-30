@@ -7,20 +7,25 @@ struct WindowsPixels: Sendable {
     let width: Int
     let height: Int
 
-    nonisolated(nonsending) static func upright(_ picture: Data, longestSide: Int? = nil) async throws -> WindowsPixels? {
+    nonisolated(nonsending) static func upright(_ picture: Data, longestSide: Int? = nil,
+                                                size: (width: Int, height: Int)? = nil) async throws -> WindowsPixels? {
         guard !picture.isEmpty else { return nil }
-        return try await upright(in: WindowsStreams.stream(picture), longestSide: longestSide)
+        return try await upright(in: WindowsStreams.stream(picture), longestSide: longestSide, size: size)
     }
 
-    nonisolated(nonsending) static func upright(in stream: any IRandomAccessStream, longestSide: Int? = nil)
-        async throws -> WindowsPixels? {
+    nonisolated(nonsending) static func upright(in stream: any IRandomAccessStream, longestSide: Int? = nil,
+                                                size: (width: Int, height: Int)? = nil) async throws -> WindowsPixels? {
         guard let decoder = try await BitmapDecoder.createAsync(stream)?.get() else { return nil }
         let transform = BitmapTransform()
         var width = Int(decoder.orientedPixelWidth), height = Int(decoder.orientedPixelHeight)
+        var asked = size
         if let longestSide, max(width, height) > longestSide {
-            let isTurned = width != Int(decoder.pixelWidth), scale = Double(longestSide) / Double(max(width, height))
-            width = max(1, Int((Double(width) * scale).rounded()))
-            height = max(1, Int((Double(height) * scale).rounded()))
+            let scale = Double(longestSide) / Double(max(width, height))
+            asked = (max(1, Int((Double(width) * scale).rounded())), max(1, Int((Double(height) * scale).rounded())))
+        }
+        if let asked {
+            let isTurned = width != Int(decoder.pixelWidth)
+            (width, height) = asked
             transform.scaledWidth = UInt32(isTurned ? height : width)
             transform.scaledHeight = UInt32(isTurned ? width : height)
             transform.interpolationMode = .fant

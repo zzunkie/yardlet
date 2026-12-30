@@ -133,7 +133,7 @@ final class RemoteShrunkPages {
         settle()
     }
 
-    private func settle() {
+    func settle() {
         heldSince = nil
         hasAsked = false
     }

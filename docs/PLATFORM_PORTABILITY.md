@@ -741,6 +741,12 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   128 pixels): on a tab the agent uses, and with a Mac of 0.11.37 or older on every tab. After 0.6 seconds the host is asked
   for a page one row lower or higher, which makes it draw anew, at most every 10 seconds; one that is still small after 2.4 seconds is drawn. A whole
   picture right after a small one that shows the same page again waits for the sharper one the host sends next.
+  A host sends a coarser picture while its page moves and a sharp one once it rests; a Mac up to 0.11.37 does so as soon as two
+  pictures come within 180 ms, so the text of a page that only paints would go soft and sharp again and again. A picture whose
+  JPEG tables are coarser than those of the page shown is therefore compared with it at an eighth of its size
+  (`WinUI/RemoteSharpPage.swift`): when nothing changed it isn't drawn, and when less than 60 % did only that part of it is
+  drawn over the sharp page (`WinUI/RemotePagePictures.swift`). A picture may also leave out the page's scroll bars. The page
+  then stands where the size the host was asked for puts it, and the last picture with the bar stays below.
   A tab that was shown before shows its last picture, which takes no clicks, for up to three seconds until the host sends a new
   one. A bar over the page that waits for an answer (a handoff, a permission, a wait) doesn't change the size the host draws it
   at: the picture is drawn a little smaller while the bar is there, so all of the page can be reached and it isn't laid out

@@ -13,6 +13,7 @@ final class RemoteBrowserPage {
         var y: Double
         var isMoving = false
         var movedAt = ContinuousClock.now
+        var page: (x: Double, y: Double)?
     }
 
     private static let wheelNotch = 100.0
@@ -29,9 +30,7 @@ final class RemoteBrowserPage {
     private(set) var hasKeyboard = false
     private let browser: RemoteBrowserModel
     private let log: QAEventLog
-    private let stage = Grid()
-    private var pictures = [Image(), Image()]
-    private var sizes: [ObjectIdentifier: (width: Double, height: Double)] = [:]
+    private let pictures = RemotePagePictures()
     private let input = TextBox()
     private let secret = PasswordBox()
     private let composing = Border()
@@ -45,10 +44,10 @@ final class RemoteBrowserPage {
     private var waiting: RemoteBrowserModel.Frame?
     private var drawing: Int?
     private let shrunk = RemoteShrunkPages()
+    private let sharp = RemoteSharpPage()
     private var draws = 0
     private var shown: (width: Double, height: Double)?
-    private var sheet = RemotePageSheet()
-    private var decoding: RemoteBrowserModel.Frame?
+    private var decoding: (frame: RemoteBrowserModel.Frame, isOver: Bool)?
     private var drawnFrame: RemoteBrowserModel.Frame?
     private var reads = 0
     private var isStopped = false
@@ -58,18 +57,11 @@ final class RemoteBrowserPage {
         self.browser = browser
         self.log = log
         view.background = WindowsTheme.subtleFill.brush
-        for picture in pictures {
-            picture.stretch = .fill
-            picture.horizontalAlignment = .left
-            picture.verticalAlignment = .top
-            let id = ObjectIdentifier(picture)
-            picture.imageOpened.addHandler { [weak self] _, _ in
-                guard let self, self.pictures.first.map(ObjectIdentifier.init) == id, let drawing = self.drawing else { return }
-                self.drawn(drawing, isOpen: true)
-            }
-            stage.children.append(picture)
+        pictures.onOpen = { [weak self] in
+            guard let self, let drawing = self.drawing else { return }
+            self.drawn(drawing)
         }
-        view.children.append(stage)
+        view.children.append(pictures.view)
         makeInput()
         view.sizeChanged.addHandler { [weak self] _, _ in self?.fit() }
         view.loaded.addHandler { [weak self] _, _ in
@@ -126,7 +118,8 @@ final class RemoteBrowserPage {
         if tab != self.tab {
             if self.tab != nil { clearTyping() }
             self.tab = tab
-            sheet = RemotePageSheet()
+            drag = nil
+            pictures.leavePage()
         }
         show(frame)
     }
@@ -162,12 +155,11 @@ extension RemoteBrowserPage {
         if frame == nil {
             drawing = nil
             shrunk.forget()
+            sharp.forget()
             shown = nil
-            sheet = RemotePageSheet()
             decoding = nil
             drawnFrame = nil
-            sizes = [:]
-            for picture in pictures { picture.source = nil }
+            pictures.clear()
             clearTyping()
         }
         if had != (frame != nil) { onPicture(frame != nil) }
@@ -180,21 +172,38 @@ extension RemoteBrowserPage {
         waiting = nil
         draws += 1
         let draw = draws
-        drawing = draw
-        guard shrunk.hasPage, browser.isAgentsPage || RemoteShrunkPages.isExpected(from: browser.hostVersion) else {
-            return self.draw(frame, as: draw)
+        guard !sharp.isShown(frame) else {
+            shrunk.settle()
+            return keep()
         }
-        Task { [weak self, shrunk] in
-            let verdict = await shrunk.verdict(on: frame)
+        drawing = draw
+        let mayBeSmall = shrunk.hasPage && (browser.isAgentsPage || RemoteShrunkPages.isExpected(from: browser.hostVersion))
+        let isCoarser = sharp.isCoarser(frame), hasBars = pictures.hasBars
+        guard mayBeSmall || isCoarser else { return self.draw(frame, as: draw) }
+        Task { [weak self, shrunk, sharp] in
+            let verdict: RemoteShrunkPages.Verdict = await mayBeSmall ? shrunk.verdict(on: frame) : .draw
+            guard draw == self?.drawing else { return }
+            let change: RemoteSharpPage.Change =
+                await verdict == .draw && isCoarser ? sharp.change(in: frame, hasBars: hasBars) : .whole
             guard let self, draw == self.drawing else { return }
-            switch verdict {
-            case .draw: self.draw(frame, as: draw)
-            case .hold: self.hold(frame)
-            case .ask:
+            switch (verdict, change) {
+            case (.draw, .none): self.keep()
+            case let (.draw, .part(part)): self.draw(frame, as: draw, over: true, part: part)
+            case (.draw, .whole): self.draw(frame, as: draw, over: isCoarser)
+            case (.hold, _): self.hold(frame)
+            case (.ask, _):
                 self.browser.askForAnotherPicture()
                 self.hold(frame)
             }
         }
+    }
+
+    private func keep() {
+        log.write("host page: kept the sharp picture")
+        drawing = nil
+        pictures.dropTop()
+        if let frame = sharp.frame { stands(frame) }
+        drawNext()
     }
 
     private func hold(_ frame: RemoteBrowserModel.Frame) {
@@ -210,58 +219,58 @@ extension RemoteBrowserPage {
         }
     }
 
-    private func draw(_ frame: RemoteBrowserModel.Frame, as draw: Int) {
-        guard let picture = pictures.first else { return }
+    private func draw(_ frame: RemoteBrowserModel.Frame, as draw: Int, over isOver: Bool = false, part: RemotePagePart? = nil) {
         shrunk.shown(frame)
-        decoding = frame
-        let bitmap = BitmapImage()
-        let size = (width: frame.viewportWidth, height: frame.viewportHeight)
-        sizes[ObjectIdentifier(picture)] = size
-        sheet.take(size, area: area)
-        place(picture)
-        picture.source = bitmap
+        decoding = (frame, isOver)
+        place()
+        let bitmap = pictures.begin((frame.viewportWidth, frame.viewportHeight), of: frame.tabID, part: part)
         Task { [weak self] in
-            if await PackagedImage.read(frame.image, into: bitmap) { try? await Task.sleep(for: Self.drawLimit) }
-            self?.drawn(draw, isOpen: false)
+            guard await PackagedImage.read(frame.image, into: bitmap) else { return self?.failed(draw) ?? () }
+            try? await Task.sleep(for: Self.drawLimit)
+            self?.drawn(draw)
         }
     }
 
-    private func drawn(_ draw: Int, isOpen: Bool) {
+    private func failed(_ draw: Int) {
         guard draw == drawing else { return }
         drawing = nil
-        guard let picture = pictures.first, let size = sizes[ObjectIdentifier(picture)] else { return }
-        pictures.reverse()
-        try? stage.children.move(0, 1)
-        if shown.map({ $0 != size }) ?? true {
-            log.write("host page: \(Int(saturating: size.width)) x \(Int(saturating: size.height))")
-            if isOpen, sheet.size(for: size, area: area) == size { pictures.first?.source = nil }
-        }
-        shown = size
-        drawnFrame = decoding
-        if let decoding { browser.drew(decoding) }
+        decoding = nil
+        pictures.drop()
         drawNext()
     }
 
-    private func place(_ picture: Image) {
-        guard let size = sizes[ObjectIdentifier(picture)], let fit = fit(of: size) else { return }
-        picture.margin = Thickness(left: fit.left, top: 0, right: 0, bottom: 0)
-        picture.width = fit.width
-        picture.height = fit.height
+    private func drawn(_ draw: Int) {
+        guard draw == drawing else { return }
+        drawing = nil
+        guard let (frame, isOver) = decoding else { return }
+        decoding = nil
+        if pictures.finish(over: isOver) { sharp.shown(frame) }
+        stands(frame)
+        drawNext()
     }
 
-    private func fit(of size: (width: Double, height: Double)) -> RemotePageFit? {
-        RemotePageFit(width: size.width, height: size.height, area: area, sheet: sheet)
+    private func stands(_ frame: RemoteBrowserModel.Frame) {
+        let size = (width: frame.viewportWidth, height: frame.viewportHeight)
+        if shown.map({ $0 != size }) ?? true {
+            log.write("host page: \(Int(saturating: size.width)) x \(Int(saturating: size.height))")
+        }
+        shown = size
+        drawnFrame = frame
+        browser.drew(frame)
     }
 
-    private var area: (width: Double, height: Double) { (view.actualWidth, view.actualHeight) }
+    private func place() {
+        pictures.place(in: (view.actualWidth, view.actualHeight),
+                       asked: browser.viewport.map { (Double($0.width), Double($0.height)) })
+    }
 
     func fit() {
         guard !isStopped, view.actualWidth > 0, view.actualHeight > 0, let root = view.xamlRoot else { return }
-        for picture in pictures { place(picture) }
         let scale = InterfaceScale.shared.value, whole = heightWithoutBars()
         let height = view.actualHeight < whole * Self.leastPart ? view.actualHeight : max(view.actualHeight, whole)
         browser.setPanelSize(width: view.actualWidth * scale, height: height * scale,
                              scale: Double(root.rasterizationScale))
+        place()
     }
 }
 
@@ -299,9 +308,9 @@ extension RemoteBrowserPage {
     }
 
     private func pagePoint(_ x: Double, _ y: Double) -> (x: Double, y: Double)? {
-        guard browser.takesInput(on: drawnFrame), let shown, let fit = fit(of: shown),
+        guard browser.takesInput(on: drawnFrame), let (size, fit) = pictures.shown,
               let point = fit.point(x: x, y: y) else { return nil }
-        return browser.pagePoint(x: point.x, y: point.y, drawnWidth: fit.width, pageWidth: shown.width)
+        return browser.pagePoint(x: point.x, y: point.y, drawnWidth: fit.width, pageWidth: size.width)
     }
 
     private func moveSpot(to point: (x: Double, y: Double)) {
@@ -335,6 +344,7 @@ extension RemoteBrowserPage {
         drag.movedAt = .now
         drag.x = x
         drag.y = y
+        drag.page = page
         self.drag = drag
         browser.input(RemoteTabInput(kind: .mouse, x: page.x, y: page.y, button: "left", action: "move"))
     }
@@ -343,7 +353,7 @@ extension RemoteBrowserPage {
         guard let drag else { return }
         self.drag = nil
         if drag.isMoving {
-            guard let page = pagePoint(x, y) ?? pagePoint(drag.x, drag.y) else { return }
+            guard let page = pagePoint(x, y) ?? pagePoint(drag.x, drag.y) ?? drag.page else { return }
             browser.input(RemoteTabInput(kind: .mouse, x: page.x, y: page.y, action: "up"))
         } else if let page = pagePoint(x, y) {
             let count = clicks.count(x: x, y: y, within: .milliseconds(Int(GetDoubleClickTime())))
@@ -352,8 +362,8 @@ extension RemoteBrowserPage {
     }
 
     private func wheelTurned(_ distance: Double, isSideways: Bool, at x: Double, _ y: Double) {
-        guard let shown, let fit = fit(of: shown), let page = pagePoint(x, y),
-              let factor = browser.pagePoint(x: 1, y: 1, drawnWidth: fit.width, pageWidth: shown.width)?.x else { return }
+        guard let (size, fit) = pictures.shown, let page = pagePoint(x, y),
+              let factor = browser.pagePoint(x: 1, y: 1, drawnWidth: fit.width, pageWidth: size.width)?.x else { return }
         if isSideways {
             browser.scroll(x: page.x, y: page.y, deltaX: distance * factor, deltaY: 0)
         } else if TaskKeys.isShiftDown {
@@ -501,7 +511,7 @@ extension RemoteBrowserPage {
         let words = line.split(separator: " ")
         let numbers = words.dropFirst().compactMap { Double($0) }
         guard words.first != "count" else { return log.write("host page pictures: \(draws)") }
-        guard let shown, let fit = fit(of: shown), numbers.count >= 2 else { return log.write("host page: no \(line)") }
+        guard let fit = pictures.shown?.fit, numbers.count >= 2 else { return log.write("host page: no \(line)") }
         let place = { (x: Double, y: Double) in (x: fit.left + x * fit.width, y: y * fit.height) }
         let from = place(numbers[0], numbers[1])
         switch words.first {

@@ -389,6 +389,28 @@ final class WindowsHostBrowserTests: XCTestCase {
         XCTAssertEqual(try fit(1_265, 800, in: half, sheet), [0, 632.5, 400])
     }
 
+    func testAPageStandsWhereTheSizeThatWasAskedForPutsIt() throws {
+        var sheet = RemotePageSheet()
+        sheet.asked = (600, 900)
+        let area = (600.0, 900.0)
+        for bar in [15.0, 6, 8, 30] {
+            let fit = try XCTUnwrap(RemotePageFit(width: 600 - bar, height: 900, area: area, sheet: sheet))
+            XCTAssertEqual([fit.left, fit.width, fit.height], [0, 600 - bar, 900], "no picture with a bar came before")
+            XCTAssertEqual(fit.point(x: 598, y: 10)?.x, 598, "the bar is a part of the page")
+            XCTAssertNil(fit.point(x: 601, y: 10))
+        }
+        let narrow = try XCTUnwrap(RemotePageFit(width: 500, height: 900, area: area, sheet: sheet))
+        XCTAssertEqual([narrow.left, narrow.width], [50, 500])
+        XCTAssertNil(narrow.point(x: 560, y: 10))
+        sheet.take((600, 900), area: area)
+        sheet.asked = (585, 900)
+        let lower = try XCTUnwrap(RemotePageFit(width: 585, height: 900, area: (585, 860), sheet: sheet))
+        XCTAssertEqual(lower.left, 13, accuracy: 0.01, "a page of the new size stands in the middle")
+        sheet.asked = (600, 899)
+        let shorter = try XCTUnwrap(RemotePageFit(width: 585, height: 899, area: area, sheet: sheet))
+        XCTAssertEqual(shorter.left, 0)
+    }
+
     func testAPressCountsInThePictureThatIsShown() {
         let browser = RemoteBrowserModel()
         XCTAssertNil(browser.pagePoint(x: 10, y: 10, drawnWidth: 640, pageWidth: 1_280))

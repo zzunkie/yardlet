@@ -68,12 +68,25 @@ struct RemotePageSheet {
 
     private static let scrollBar = 10.0...20.0
     private var held: Size?
+    var asked: Size?
 
     mutating func take(_ picture: Size, area: Size) { held = size(for: picture, area: area) }
 
+    mutating func forget() { held = nil }
+
     func size(for picture: Size, area: Size) -> Size {
-        guard let held, Self.lacksOnlyBars(picture, of: held), !Self.fills(picture, area) else { return picture }
+        guard !Self.fills(picture, area) else { return picture }
+        if let asked {
+            guard !Self.areAlike(picture, asked) else { return picture }
+            let lacking = [asked.width - picture.width, asked.height - picture.height]
+            if lacking.allSatisfy({ $0 > -1 && $0 <= RemoteTabBridge.widestScrollBar }) { return asked }
+        }
+        guard let held, Self.lacksOnlyBars(picture, of: held) else { return picture }
         return held
+    }
+
+    static func areAlike(_ one: Size, _ other: Size) -> Bool {
+        abs(one.width - other.width) < 1 && abs(one.height - other.height) < 1
     }
 
     private static func lacksOnlyBars(_ picture: Size, of whole: Size) -> Bool {
@@ -90,6 +103,8 @@ struct RemotePageFit: Equatable {
     let left: Double
     let width: Double
     let height: Double
+    private let wholeWidth: Double
+    private let wholeHeight: Double
 
     init?(width: Double, height: Double, area: (width: Double, height: Double), sheet: RemotePageSheet = .init()) {
         guard width > 0, height > 0, area.width > 0, area.height > 0 else { return nil }
@@ -97,10 +112,12 @@ struct RemotePageFit: Equatable {
         let fit = min(area.width / whole.width, area.height / whole.height)
         self.width = width * fit
         self.height = height * fit
+        wholeWidth = max(whole.width, width) * fit
+        wholeHeight = max(whole.height, height) * fit
         left = (area.width - whole.width * fit) / 2
     }
 
     func point(x: Double, y: Double) -> (x: Double, y: Double)? {
-        x >= left && x <= left + width && y >= 0 && y <= height ? (x - left, y) : nil
+        x >= left && x <= left + wholeWidth && y >= 0 && y <= wholeHeight ? (x - left, y) : nil
     }
 }

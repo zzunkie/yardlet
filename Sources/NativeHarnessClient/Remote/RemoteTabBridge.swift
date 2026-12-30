@@ -652,6 +652,15 @@ final class RemoteTabBridge {
     #if canImport(IOSurface) && canImport(CoreImage) && canImport(ImageIO)
     nonisolated private static let surfaceCIContext = CIContext(options: [.useSoftwareRenderer: false])
 
+    nonisolated static func jpeg(of image: CIImage, quality: Int64) -> Data? {
+        guard let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        return surfaceCIContext.jpegRepresentation(
+            of: image, colorSpace: colorSpace,
+            options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption:
+                min(max(Double(quality) / 100.0, 0.1), 1.0)]
+        )
+    }
+
     private nonisolated static func encodeSurfaceJPEG(_ pinned: PinnedSurface, maxWidth: Int, maxHeight: Int,
                                                       quality: Int64) async -> (data: Data, width: Int, height: Int)? {
         guard maxWidth >= 1, maxHeight >= 1 else { return nil }
@@ -679,12 +688,8 @@ final class RemoteTabBridge {
                     ))
                 }
             }
-            guard !Task.isCancelled, let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
-            let compression = min(max(Double(quality) / 100.0, 0.1), 1.0)
-            guard let data = Self.surfaceCIContext.jpegRepresentation(
-                of: image, colorSpace: colorSpace,
-                options: [kCGImageDestinationLossyCompressionQuality as CIImageRepresentationOption: compression]
-            ), let pixels = Self.jpegSize(data) else { return nil }
+            guard !Task.isCancelled, let data = Self.jpeg(of: image, quality: quality),
+                  let pixels = Self.jpegSize(data) else { return nil }
             return (data, pixels.width, pixels.height)
         }
         return await withTaskCancellationHandler {
