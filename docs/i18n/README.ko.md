@@ -59,6 +59,8 @@ Yardlet은 Swift와 SwiftUI로 만든 네이티브 앱이며 웹 뷰를 쓰지 �
 
 - Apple Silicon 또는 Intel Mac의 macOS 15 이상. Intel 버전은 최근에 추가되어 별도 제한 사항이 있습니다([알려진 제한 사항](#알려진-제한-사항) 참고).
 - `codex`나 `claude` 같은 에이전트 CLI가 하나 이상 설치되어 로그인된 상태여야 합니다. Yardlet은 CLI 자체 로그인을 그대로 쓰며 다른 앱의 인증 정보를 복사하지 않습니다.
+- Windows(Preview): x64 PC의 Windows 11.
+- Linux 호스트(Preview): glibc 2.35 이상과 libcurl, SQLite가 있는 x86_64 또는 aarch64 Linux. 아직 데스크톱 앱이 없으며, 작업은 Mac 앱이나 Windows 앱, 휴대폰 앱에서 다룹니다.
 
 ## 설치
 
@@ -73,6 +75,22 @@ brew install --cask zzunkie/tap/yardlet
 `main` 브랜치는 최신 릴리스보다 앞서 있을 수 있어, 이 저장소에 적힌 기능이 아직 설치한 앱에는 없을 수 있습니다. **Yardlet > Yardlet에 관하여**(`Yardlet > About Yardlet`)에서 설치된 버전을 확인하고, 버전별 변경 내용은 [릴리스 페이지](https://github.com/zzunkie/yardlet/releases)에서 볼 수 있습니다.
 
 소스에서 직접 빌드하려면 [개발](#개발)을 참고하세요.
+
+### Windows(Preview)
+
+[릴리스 페이지](https://github.com/zzunkie/yardlet/releases/latest)에서 `YardletApp-win-Setup.exe`를 내려받으세요. 관리자 권한 없이 현재 Windows 사용자에게 Yardlet을 설치하고, 이후에는 스스로 업데이트합니다. 같은 페이지의 `YardletApp-win-Portable.zip`은 아무 폴더에서나 실행되며 스스로 업데이트하지 않습니다. Windows 앱이 하는 일과 Mac과 다른 점은 [docs/WINDOWS_APP.md](../WINDOWS_APP.md)에 있습니다.
+
+### Linux 호스트(Preview)
+
+Linux에서 Yardlet은 화면 없이 실행되며, 아직 데스크톱 앱은 없습니다. `yardlet host`가 서버나 가상 머신, 늘 켜 두는 컴퓨터에 설치된 에이전트 CLI를 실행하고, 그 작업은 Mac 앱이나 Windows 앱, 휴대폰 앱에서 다룹니다. root 권한 없이 내 계정에 설치됩니다.
+
+```sh
+curl -fsSL https://github.com/zzunkie/yardlet/releases/latest/download/yardlet-host-install.sh | sh
+yardlet host service install
+yardlet host pair
+```
+
+`yardlet host service install`은 호스트를 systemd 사용자 서비스로 계속 실행해 두고, `yardlet host pair`는 기기를 짝지을 QR 코드와 링크를 보여 줍니다. 업데이트와 제거, 다른 명령은 [docs/LINUX_HOST.md](../LINUX_HOST.md)에 있습니다.
 
 ### 업데이트
 

@@ -1506,8 +1506,15 @@ what Sparkle does on the Mac: it looks for an update when it opens and every fou
 and once it quits (Quit Yardlet in its notification area menu, or closing its window while that icon is off), hands
 the update to Velopack's updater, which waits for the process to
 end and puts the update in place without showing anything or opening the app again. A feed that is a GitHub
-repository's address is read from its newest ten releases, for the `releases.win.json` among their files, so a release
-made for the Mac alone in between does no harm. A downloaded update is offered where the Mac offers its own: a strip above the
+repository's address is read from its newest ten releases, for the `releases.win.json` among their files, and a
+pre-release among them is skipped. So a release that does not sign Windows again carries the latest Windows release's
+`releases.win.json`, `RELEASES`, full `.nupkg`, `YardletApp-win-Setup.exe` and `YardletApp-win-Portable.zip` again:
+the feed then always finds the latest Windows version however many Mac releases come between, and the installer links
+under `releases/latest/download` keep working. No release is marked as a pre-release; a Windows Preview says so in its
+title and notes. From 0.12.0 every release also carries the Linux host built from its own commit
+(`yardlet-host-install.sh`, and `yardlet-host-linux-x86_64.tar.gz` and `yardlet-host-linux-aarch64.tar.gz` with their
+`.sha256`), so the installer address and `yardlet host update`, which read the latest release, always find it
+(docs/LINUX_HOST.md, "Installing"). A downloaded update is offered where the Mac offers its own: a strip above the
 account at the foot of the sidebar (`WinUI/SidebarUpdateStrip.swift`), the account menu, the notification area's menu
 and Settings › General. With no task working, Yardlet restarts right away. Otherwise it asks
 (`YardletUpdateOffer`, `WinUI/AppQuit.swift`): Restart When Tasks Finish waits until no task has run for five seconds

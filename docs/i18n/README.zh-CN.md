@@ -59,6 +59,8 @@ Yardlet 使用 Swift 和 SwiftUI 编写，并非 Web View 套壳。首次启动�
 
 - macOS 15 或更高版本，支持 Apple 芯片或 Intel 处理器。Intel 版本为新增支持，有一些单独的限制（参见[已知限制](#已知限制)）。
 - 至少已安装并登录了一个代理 CLI，例如 `codex` 或 `claude`。Yardlet 直接使用 CLI 自身的登录态，绝不会从其他应用复制凭据。
+- Windows（Preview）：x64 PC 上的 Windows 11。
+- Linux 主机（Preview）：x86_64 或 aarch64 的 Linux，需要 glibc 2.35 或更高版本、libcurl 和 SQLite。目前还没有桌面应用，任务在 Mac 应用、Windows 应用或手机应用中操作。
 
 ## 安装
 
@@ -73,6 +75,22 @@ brew install --cask zzunkie/tap/yardlet
 `main` 分支可能领先于最新正式版，因此本仓库介绍的部分功能可能尚未进入你当前安装的版本。可在 **Yardlet › 关于 Yardlet（About Yardlet）**查看已安装版本，并在 [Releases](https://github.com/zzunkie/yardlet/releases) 查看各版本包含的内容。
 
 如需从源码构建，参见[开发](#开发)。
+
+### Windows（Preview）
+
+从 [Releases](https://github.com/zzunkie/yardlet/releases/latest) 下载 `YardletApp-win-Setup.exe`。它无需管理员权限，为当前 Windows 用户安装 Yardlet，之后会自动更新。同一页面上的 `YardletApp-win-Portable.zip` 可在任意文件夹中运行，不会自动更新。Windows 应用的功能及与 Mac 的不同之处见 [docs/WINDOWS_APP.md](../WINDOWS_APP.md)。
+
+### Linux 主机（Preview）
+
+在 Linux 上，Yardlet 以无界面方式运行，目前还没有桌面应用：`yardlet host` 运行安装在服务器、虚拟机或常开电脑上的代理 CLI，你在 Mac 应用、Windows 应用或手机应用中处理它的任务。它无需 root，安装在你自己的账户下：
+
+```sh
+curl -fsSL https://github.com/zzunkie/yardlet/releases/latest/download/yardlet-host-install.sh | sh
+yardlet host service install
+yardlet host pair
+```
+
+`yardlet host service install` 让主机作为 systemd 用户服务持续运行，`yardlet host pair` 显示用于配对设备的二维码和链接。更新、卸载和其他命令见 [docs/LINUX_HOST.md](../LINUX_HOST.md)。
 
 ### 更新
 

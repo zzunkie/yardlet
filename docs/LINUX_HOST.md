@@ -24,10 +24,11 @@ the package to install when one is missing), downloads `yardlet-host-linux-ARCH.
 latest release, checks the package against it, and puts the program in place of one installed before it in one
 rename. `YARDLET_HOST_DOWNLOAD` names another place to download from.
 
-No release carries the Linux host yet, so the address above does not answer until one does. Until then the packages
-and the installer are the artifacts of a `linux-host.yml` run (`yardlet-host-linux-x86_64` and
-`yardlet-host-linux-aarch64`), and `YARDLET_HOST_DOWNLOAD=file:///path/to/that/folder sh yardlet-host-install.sh`
-installs from the folder they were unpacked in; `yardlet host update` waits for a release too.
+Every release from 0.12.0 carries the installer and both packages, built from the release's own commit
+(docs/PLATFORM_PORTABILITY.md, "Installing and updating the Windows app"). A build between releases is in the artifacts
+of a `linux-host.yml` run (`yardlet-host-linux-x86_64` and `yardlet-host-linux-aarch64`), and
+`YARDLET_HOST_DOWNLOAD=file:///path/to/that/folder sh yardlet-host-install.sh` installs from the folder they were
+unpacked in.
 
 The package (`scripts/linux/package-host.sh`) is `yardlet` with the Swift runtime linked in (`--static-swift-stdlib`),
 built on Ubuntu 22.04 so it runs on that glibc or a later one, with its resources, its version (`YardletVersion`) and the
