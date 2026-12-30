@@ -182,6 +182,8 @@ extension ConversationTurn {
             return ConversationTurnLayout.isAnswer(item)
         case .userMessage where item.isPersonMessage || item.taskMessage != nil:
             return true
+        case .scheduledTaskMessage where NewDesign.isOn:
+            return true
         case .userMessage, .scheduledTaskMessage:
             return index >= answered
         case .taskSuggestion, .scheduleCreated, .settingChanged, .outcome:

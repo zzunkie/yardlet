@@ -33,13 +33,15 @@ struct ConversationMark: Identifiable, Equatable, Sendable {
     }
 
     static func mark(for item: ConversationItem, rowID: String) -> ConversationMark? {
-        guard !item.isNotice else { return nil }
+        guard !item.isNotice, !item.isReadByQuestionCard else { return nil }
         switch item.kind {
         case let .userMessage(text, images):
             return ConversationMark(id: item.id, rowID: rowID, kind: item.taskMessage == nil ? .person : .task,
                                     text: line(of: text), imageCount: images.count, sender: item.taskMessage)
         case let .scheduledTaskMessage(message):
-            return ConversationMark(id: item.id, rowID: rowID, kind: .scheduled, text: line(of: message.instructions))
+            let text = line(of: message.instructions)
+            return ConversationMark(id: item.id, rowID: rowID, kind: .scheduled,
+                                    text: text.isEmpty ? message.claudeSchedule?.label ?? "" : text)
         default:
             return nil
         }
@@ -230,7 +232,16 @@ struct ConversationMarkKeyboard: Equatable, Sendable {
         case handled
         case ignored
         case jump(Int)
+        case loadMore
     }
+
+    enum Focus: Hashable, Sendable {
+        case rail
+        case railMore
+        case list(Int)
+    }
+
+    static let more = -1
 
     var isOpen = false
     var choice: Int?
@@ -245,11 +256,24 @@ struct ConversationMarkKeyboard: Equatable, Sendable {
         choice = nil
     }
 
-    mutating func press(_ key: Key, count: Int, active: Int?) -> Effect {
+    mutating func focusMoved(to focus: Focus?, pointerInside: Bool) {
+        switch focus {
+        case nil:
+            if !pointerInside { close() }
+        case let .list(index):
+            if isOpen { choice = index }
+        case .rail, .railMore:
+            break
+        }
+    }
+
+    mutating func press(_ key: Key, count: Int, active: Int?, hasMore: Bool = false) -> Effect {
         switch key {
         case .escape:
             guard isOpen else { return .ignored }
             close()
+        case .enter where isOpen && choice == Self.more && hasMore:
+            return .loadMore
         case .enter where isOpen && choice != nil:
             let target = choice
             close()
@@ -257,11 +281,13 @@ struct ConversationMarkKeyboard: Equatable, Sendable {
         case .space, .enter:
             if isOpen { close() } else { open(choosing: active ?? (count > 0 ? count - 1 : nil)) }
         case .up, .down:
-            guard count > 0 else { return .handled }
             let offset = key == .up ? -1 : 1
             if isOpen {
-                choice = min(max(0, (choice ?? active ?? count - 1) + offset), count - 1)
+                let lowest = hasMore ? Self.more : 0
+                guard count > 0 || hasMore else { return .handled }
+                choice = min(max(lowest, (choice ?? active ?? count - 1) + offset), max(lowest, count - 1))
             } else {
+                guard count > 0 else { return .handled }
                 return .jump(min(max(0, (active ?? count - 1) + offset), count - 1))
             }
         }

@@ -13,14 +13,16 @@ final class ConversationMessageMarksTests: XCTestCase {
     }
 
     private func message(_ id: String, _ text: String, images: Int = 0, from sender: TaskMessage? = nil,
-                         notice: Bool = false) -> ConversationItem {
+                         notice: Bool = false, readByQuestionCard: Bool = false) -> ConversationItem {
         let attached = (0..<images).map { TranscriptImageAttachment(url: nil, name: "\($0).png") }
         return ConversationItem(id: id, kind: .userMessage(text: text, images: attached), phase: .completed,
-                                source: .transcript(entry), taskMessage: sender, isSystemNotice: notice)
+                                source: .transcript(entry), taskMessage: sender, isSystemNotice: notice,
+                                isReadByQuestionCard: readByQuestionCard)
     }
 
-    private func scheduled(_ id: String, _ text: String) -> ConversationItem {
-        ConversationItem(id: id, kind: .scheduledTaskMessage(.init(instructions: text, currentTimeISO: "")),
+    private func scheduled(_ id: String, _ text: String, claude: ClaudeScheduledPrompt.Kind? = nil) -> ConversationItem {
+        ConversationItem(id: id, kind: .scheduledTaskMessage(.init(instructions: text, currentTimeISO: "",
+                                                                   claudeSchedule: claude)),
                          phase: .completed, source: .transcript(entry))
     }
 
@@ -42,19 +44,25 @@ final class ConversationMessageMarksTests: XCTestCase {
         let rows = [
             turn("a", prompt: [message("p1", "  Fix the slow login \n and explain why")],
                  work: [message("t1", "Fixed three places", from: told), message("n1", "Compacted", notice: true),
-                        scheduled("s1", "Check the nightly build")]),
+                        message("q1", "Yes", readByQuestionCard: true), scheduled("s1", "Check the nightly build"),
+                        answer("x0", "Checking")]),
             turn("b", prompt: [message("p2", "", images: 2)]),
-            turn("c", prompt: [message("p3", "", images: 1)], answers: [answer("x", "Done")])
+            turn("c", prompt: [message("p3", "", images: 1)], answers: [answer("x", "Done")]),
+            turn("d", prompt: [scheduled("s2", "", claude: .checkIn)])
         ]
         let index = ConversationMarkIndex(rows: rows)
-        XCTAssertEqual(index.marks.map(\.id), ["p1", "t1", "s1", "p2", "p3"])
-        XCTAssertEqual(index.marks.map(\.kind), [.person, .task, .scheduled, .person, .person])
-        XCTAssertEqual(index.marks.map(\.isPinnable), [true, false, true, true, true])
+        XCTAssertEqual(index.marks.map(\.id), ["p1", "t1", "s1", "p2", "p3", "s2"])
+        XCTAssertEqual(index.marks.map(\.kind), [.person, .task, .scheduled, .person, .person, .scheduled])
+        XCTAssertEqual(index.marks.map(\.isPinnable), [true, false, true, true, true, true])
+        XCTAssertEqual(index.marks[5].title, ClaudeScheduledPrompt.Kind.checkIn.label)
+        NewDesign.isOn = true
+        XCTAssertEqual(rows[0].workKeptWhenFolded.map(\.id), ["t1", "s1", "x0"],
+                       "Every message with a mark stays in view when the work folds")
         XCTAssertEqual(index.marks[0].title, "Fix the slow login")
         XCTAssertEqual(index.marks[1].sender, told)
         XCTAssertEqual(index.marks[3].title, L10n.format("%lld images", Int64(2)))
         XCTAssertEqual(index.marks[4].title, L10n.string("Image"))
-        XCTAssertEqual(index.marks.map(\.rowID), ["a", "a", "a", "b", "c"])
+        XCTAssertEqual(index.marks.map(\.rowID), ["a", "a", "a", "b", "c", "d"])
     }
 
     private func layout(_ kinds: [ConversationMark.Kind?], height: CGFloat = 100)
@@ -127,6 +135,21 @@ final class ConversationMessageMarksTests: XCTestCase {
         XCTAssertEqual(keys.choice, 4)
         XCTAssertEqual(keys.press(.escape, count: 5, active: nil), .handled)
         XCTAssertEqual(keys, ConversationMarkKeyboard())
+
+        XCTAssertEqual(keys.press(.space, count: 2, active: 0, hasMore: true), .handled)
+        XCTAssertEqual(keys.press(.up, count: 2, active: 0, hasMore: true), .handled)
+        XCTAssertEqual(keys.press(.up, count: 2, active: 0, hasMore: true), .handled)
+        XCTAssertEqual(keys.choice, ConversationMarkKeyboard.more, "Earlier history is the first row of the list")
+        XCTAssertEqual(keys.press(.enter, count: 2, active: 0, hasMore: true), .loadMore)
+        XCTAssertTrue(keys.isOpen)
+        keys.focusMoved(to: .list(1), pointerInside: false)
+        XCTAssertEqual(keys, ConversationMarkKeyboard(isOpen: true, choice: 1), "Focus inside the list keeps it open")
+        keys.focusMoved(to: .railMore, pointerInside: false)
+        XCTAssertTrue(keys.isOpen)
+        keys.focusMoved(to: nil, pointerInside: true)
+        XCTAssertTrue(keys.isOpen)
+        keys.focusMoved(to: nil, pointerInside: false)
+        XCTAssertFalse(keys.isOpen)
     }
 
     private func longRows(_ count: Int) -> [ConversationTurn] {
@@ -252,9 +275,7 @@ final class ConversationMessageMarksTests: XCTestCase {
             ConversationMark(id: "4", rowID: "d", kind: .person, text: "", imageCount: 2)
         ]
         let host = WindowlessRender.Host(
-            ConversationDesignMarkList(marks: marks, active: 1, choice: nil, hasMoreTurns: true, maximumHeight: 600,
-                                       onLoadMore: {}, onPick: { _ in })
-                .frame(width: 360, height: 400),
+            FocusedMarkList(marks: marks).frame(width: 360, height: 400),
             size: NSSize(width: 360, height: 400), appearance: .dark)
         defer { host.close() }
         host.settle(passes: 6)
@@ -269,11 +290,15 @@ final class ConversationMessageMarksTests: XCTestCase {
         let rows = longRows(80).map { row -> ConversationTurn in
             var row = row
             row.answers = [answer("a" + row.id, String(repeating: "A long answer line that wraps the column. ", count: 150))]
+            if row.id == "r60" {
+                row.work = [answer("wa60", String(repeating: "Work that comes before the message. ", count: 60)),
+                            message("w60", "Sent while it worked")]
+            }
             return row
         }
         let tracker = ConversationMarkTracker()
         tracker.update(rows: rows)
-        try await waitUntil { tracker.marks.count == 80 }
+        try await waitUntil { tracker.marks.count == 81 }
         let reading = TranscriptReadingTracker()
         let renderState = ConversationRenderState()
         let context = ConversationItemContext(harness: .claudeCode, workspaceURL: LongConversationFixture.workspace,
@@ -286,7 +311,14 @@ final class ConversationMessageMarksTests: XCTestCase {
                 pendingRequestIDs: [], readingTracker: reading, loadEarlier: nil, earlierKey: nil, onReturnToLatest: {},
                 target: target, scroller: ConversationRowListScroller(), marks: tracker)
         }
-        let controller = ConversationRowListController()
+        var finishScroll: (() -> Void)?
+        let controller = ConversationRowListController(animateScroll: { clip, origin, done in
+            finishScroll = {
+                clip.setBoundsOrigin(origin)
+                done()
+            }
+            return true
+        })
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 300), styleMask: [.borderless],
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -315,6 +347,22 @@ final class ConversationMessageMarksTests: XCTestCase {
         controller.scrollView.contentView.scroll(to: NSPoint(x: 0, y: below))
         controller.scrollView.reflectScrolledClipView(controller.scrollView.contentView)
         try await waitUntil { tracker.pinned?.id == "m40" }
+
+        XCTAssertNil(tracker.span(of: "w60"), "The row is not drawn before the jump")
+        let deep = ConversationRowTarget(rowID: "r60", placement: .top, animated: true, token: 2, itemID: "w60",
+                                         clearance: ConversationDesignPinnedMessage.clearance)
+        controller.update(list(deep), environment: .init())
+        let finish = try XCTUnwrap(finishScroll)
+        finishScroll = nil
+        finish()
+        try await waitUntil { (tracker.span(of: "w60")?.lowerBound ?? 0) > 200 }
+        let far = try XCTUnwrap(reading.rowFrame?("r60"))
+        let deepSpan = try XCTUnwrap(tracker.span(of: "w60"))
+        try await waitUntil {
+            abs(controller.scrollView.contentView.bounds.minY
+                - (far.minY + deepSpan.lowerBound - ConversationDesignPinnedMessage.clearance)) < 1
+        }
+        try await waitUntil { tracker.marks.indices.contains(tracker.active ?? -1) && tracker.marks[tracker.active!].id == "w60" }
     }
 
     func testTheTurnRailStaysWithoutTheNewDesign() throws {
@@ -333,5 +381,15 @@ final class ConversationMessageMarksTests: XCTestCase {
             XCTAssertEqual(labels.contains(L10n.format("Turn %lld of %lld", Int64(1), Int64(6))), !isOn, "\(labels)")
             XCTAssertEqual(labels.contains(L10n.string("Messages in this conversation")), isOn, "\(labels)")
         }
+    }
+}
+
+private struct FocusedMarkList: View {
+    let marks: [ConversationMark]
+    @FocusState private var focus: ConversationMarkKeyboard.Focus?
+
+    var body: some View {
+        ConversationDesignMarkList(marks: marks, active: 1, choice: nil, hasMoreTurns: true, maximumHeight: 600,
+                                   focus: $focus, onLoadMore: {}, onPick: { _ in })
     }
 }

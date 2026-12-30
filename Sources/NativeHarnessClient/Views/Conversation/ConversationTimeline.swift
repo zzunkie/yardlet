@@ -160,7 +160,8 @@ struct ConversationTimeline: View {
             .overlay {
                 if NewDesign.isOn {
                     ConversationDesignFinding(
-                        tracker: marks, pins: placement.paintsCanvas, hasMoreTurns: hasEarlierTurns,
+                        tracker: marks, pins: placement.paintsCanvas && find?.isPresented != true,
+                        hasMoreTurns: hasEarlierTurns,
                         onJump: { jump(to: $0) },
                         onLoadMore: {
                             loadEarlierTurns(windowed.earlier, loadedTurnCount: loaded.whole.turns.count,

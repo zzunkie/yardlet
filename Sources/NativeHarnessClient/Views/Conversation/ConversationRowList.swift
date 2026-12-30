@@ -293,6 +293,7 @@ final class ConversationRowListController: NSObject {
     private var arrivedUnderGesture: CGFloat = 0
     private var isUpdating = false
     private weak var marks: ConversationMarkTracker?
+    private var itemJump: (rowID: String, itemID: String, clearance: CGFloat)?
 
     static func columnWidth(in width: CGFloat) -> CGFloat {
         ParityTheme.conversationColumnWidth(in: width)
@@ -439,6 +440,7 @@ final class ConversationRowListController: NSObject {
             go(to: .offset(y))
         case .latest:
             pendingPlace = nil
+            itemJump = nil
             setFollowing(true)
             scrollToEnd()
         case nil:
@@ -448,6 +450,7 @@ final class ConversationRowListController: NSObject {
 
     private func go(to place: Place) {
         pendingPlace = place
+        itemJump = nil
         goToPendingPlace()
     }
 
@@ -458,6 +461,7 @@ final class ConversationRowListController: NSObject {
         case let .row(id, placement, animated, itemID, clearance):
             guard let index = geometry.index(of: id) else { return }
             pendingPlace = nil
+            itemJump = placement == .top ? itemID.map { (id, $0, clearance) } : nil
             change { _ = measure(index) }
             let frame = contentFrame(ofRow: index)
             let y = placement == .center ? frame.midY - viewport / 2 : top(of: frame, itemID: itemID) - clearance
@@ -466,11 +470,6 @@ final class ConversationRowListController: NSObject {
                 let corrected = placement == .center ? frame.midY - scrollView.contentView.bounds.height / 2
                     : top(of: frame, itemID: itemID) - clearance
                 scroll(toY: corrected)
-                guard itemID != nil else { return }
-                DispatchQueue.main.async { [weak self] in
-                    guard let self, pendingPlace == nil, let frame = contentFrame(ofRowID: id) else { return }
-                    scroll(toY: top(of: frame, itemID: itemID) - clearance)
-                }
             }
         case let .offset(y):
             pendingPlace = nil
@@ -484,6 +483,7 @@ final class ConversationRowListController: NSObject {
 
     func pauseFollowing() {
         pendingPlace = nil
+        itemJump = nil
         setFollowing(false)
     }
 
@@ -497,6 +497,7 @@ final class ConversationRowListController: NSObject {
         state.isFollowing = true
         followState = state
         pendingPlace = nil
+        itemJump = nil
         scrollToEnd()
     }
 
@@ -727,7 +728,10 @@ final class ConversationRowListController: NSObject {
         let distance = geometry.distanceFromEnd(offset: visible.minY, viewportHeight: visible.height)
         if distance <= 1 { arrivedUnderGesture = 0 }
         let userDriven = readerScrolled || (animatedScrolls == 0 && moved)
-        if userDriven { pendingPlace = nil }
+        if userDriven {
+            pendingPlace = nil
+            itemJump = nil
+        }
         var state = followState
         state.observe(distance: distance - arrivedUnderGesture, userDriven: userDriven)
         if !state.isFollowing { arrivedUnderGesture = 0 }
@@ -743,6 +747,12 @@ final class ConversationRowListController: NSObject {
 
     private func reportMarks() {
         guard let marks, !isDismantled else { return }
+        if let jump = itemJump, animatedScrolls == 0, adjusting == 0, marks.span(of: jump.itemID) != nil,
+           let frame = contentFrame(ofRowID: jump.rowID) {
+            let target = min(max(0, top(of: frame, itemID: jump.itemID) - jump.clearance),
+                             geometry.maximumOffset(viewportHeight: scrollView.contentView.bounds.height))
+            if abs(scrollView.contentView.bounds.minY - target) >= 0.5 { return scroll(toY: target) }
+        }
         let visible = scrollView.contentView.bounds
         guard visible.width >= 80, visible.height >= 60 else { return }
         let distance = geometry.distanceFromEnd(offset: visible.minY, viewportHeight: visible.height)
@@ -773,7 +783,10 @@ final class ConversationRowListController: NSObject {
     private func scroll(toY y: CGFloat, animated: Bool = false, completion: (@MainActor @Sendable () -> Void)? = nil) {
         let clip = scrollView.contentView
         let target = min(max(0, y), geometry.maximumOffset(viewportHeight: clip.bounds.height))
-        guard abs(clip.bounds.minY - target) >= 0.5 else { return }
+        guard abs(clip.bounds.minY - target) >= 0.5 else {
+            completion?()
+            return
+        }
         if animated {
             animatedScrolls += 1
             if animateScroll(clip, NSPoint(x: 0, y: target), { [weak self] in

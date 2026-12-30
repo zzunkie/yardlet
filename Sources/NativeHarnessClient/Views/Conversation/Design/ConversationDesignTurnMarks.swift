@@ -15,7 +15,7 @@ struct ConversationDesignTurnMarks: View {
     @State private var keyboard = ConversationMarkKeyboard()
     @State private var isPointerInside = false
     @State private var closing: Task<Void, Never>?
-    @FocusState private var isFocused: Bool
+    @FocusState private var focus: ConversationMarkKeyboard.Focus?
 
     static func width(of mark: ConversationMark, isActive: Bool) -> CGFloat {
         isActive ? 18 : mark.kind == .task ? 7 : 12
@@ -36,15 +36,19 @@ struct ConversationDesignTurnMarks: View {
                     ConversationDesignMarkList(
                         marks: marks, active: active, choice: keyboard.choice, hasMoreTurns: hasMoreTurns,
                         maximumHeight: max(Self.rowHeight * 3, height - 2 * ConversationDesignPinnedMessage.clearance),
-                        onLoadMore: onLoadMore, onPick: pick
+                        focus: $focus, onLoadMore: onLoadMore, onPick: pick
                     )
                     .transition(.opacity)
                 }
             }
             .contentShape(Rectangle())
             .onHover(perform: hover)
-            .onChange(of: isFocused) { _, focused in
-                if !focused, !isPointerInside { update { $0.close() } }
+            .onKeyPress(keys: [.space, .return, .upArrow, .downArrow, .escape], phases: [.down, .repeat]) { press in
+                guard let key = Self.key(press.key) else { return .ignored }
+                return perform(key, marks: marks, active: active)
+            }
+            .onChange(of: focus) { _, focus in
+                update { $0.focusMoved(to: focus, pointerInside: isPointerInside) }
             }
         }
     }
@@ -63,8 +67,17 @@ struct ConversationDesignTurnMarks: View {
                 }
                 .buttonStyle(.plain)
                 .parityPointer()
+                .focused($focus, equals: .railMore)
                 .help(L10n.string("Load more history"))
+                .accessibilityLabel(L10n.string("Load more history"))
+                .padding(.horizontal, 4)
             }
+            dashes(marks, active: active, window: window)
+        }
+    }
+
+    private func dashes(_ marks: [ConversationMark], active: Int?, window: Range<Int>) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
             ForEach(window, id: \.self) { index in
                 let isActive = index == active
                 Capsule()
@@ -77,13 +90,9 @@ struct ConversationDesignTurnMarks: View {
         }
         .padding(4)
         .designFocusRing(in: RoundedRectangle(cornerRadius: ParityRadius.control, style: .continuous),
-                         isFocused: isFocused)
+                         isFocused: focus == .rail)
         .focusable()
-        .focused($isFocused)
-        .onKeyPress(keys: [.space, .return, .upArrow, .downArrow, .escape], phases: [.down, .repeat]) { press in
-            guard let key = Self.key(press.key) else { return .ignored }
-            return perform(key, marks: marks, active: active)
-        }
+        .focused($focus, equals: .rail)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(L10n.string("Messages in this conversation"))
         .accessibilityValue(active.map { L10n.format("Message %lld of %lld", Int64($0 + 1), Int64(marks.count)) } ?? "")
@@ -108,11 +117,14 @@ struct ConversationDesignTurnMarks: View {
 
     private func perform(_ key: ConversationMarkKeyboard.Key, marks: [ConversationMark], active: Int?) -> KeyPress.Result {
         var next = keyboard
-        let effect = next.press(key, count: marks.count, active: active)
+        let effect = next.press(key, count: marks.count, active: active, hasMore: hasMoreTurns)
         update { $0 = next }
         switch effect {
         case .ignored: return .ignored
         case .handled: return .handled
+        case .loadMore:
+            onLoadMore()
+            return .handled
         case let .jump(index):
             if marks.indices.contains(index) { onJump(marks[index]) }
             return .handled
@@ -135,8 +147,16 @@ struct ConversationDesignTurnMarks: View {
         }
         closing = Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(280))
-            guard !Task.isCancelled, !isPointerInside, !(isFocused && keyboard.choice != nil) else { return }
+            guard !Task.isCancelled, !isPointerInside, !keepsOpenForFocus else { return }
             update { $0.close() }
+        }
+    }
+
+    private var keepsOpenForFocus: Bool {
+        switch focus {
+        case nil: false
+        case .rail: keyboard.choice != nil
+        case .railMore, .list: true
         }
     }
 
@@ -158,6 +178,7 @@ struct ConversationDesignMarkList: View {
     let choice: Int?
     let hasMoreTurns: Bool
     let maximumHeight: CGFloat
+    let focus: FocusState<ConversationMarkKeyboard.Focus?>.Binding
     let onLoadMore: () -> Void
     let onPick: (Int) -> Void
 
@@ -172,7 +193,7 @@ struct ConversationDesignMarkList: View {
         ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 0) {
-                    if hasMoreTurns { loadMore }
+                    if hasMoreTurns { loadMore.id(ConversationMarkKeyboard.more) }
                     ForEach(marks.indices, id: \.self) { index in
                         row(index).id(index)
                     }
@@ -206,10 +227,16 @@ struct ConversationDesignMarkList: View {
             }
             .padding(.horizontal, 10)
             .frame(height: ConversationDesignTurnMarks.rowHeight * interfaceScale)
+            .background {
+                if choice == ConversationMarkKeyboard.more {
+                    RoundedRectangle(cornerRadius: ParityRadius.row, style: .continuous).fill(ParityTheme.hoverFill)
+                }
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .parityPointer()
+        .focused(focus, equals: .list(ConversationMarkKeyboard.more))
     }
 
     private func row(_ index: Int) -> some View {
@@ -240,6 +267,7 @@ struct ConversationDesignMarkList: View {
         }
         .buttonStyle(.plain)
         .parityPointer()
+        .focused(focus, equals: .list(index))
         .onHover { inside in
             if inside { hovered = index } else if hovered == index { hovered = nil }
         }
