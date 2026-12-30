@@ -19,6 +19,7 @@ struct BotFacePicker: View {
     @State private var ownCrop = BotFaceCrop.face
     @State private var drawing = BotFaceDrawing()
     @State private var agent: BotFaceDrawingAgent?
+    @State private var drawTask: Task<Void, Never>?
     @Environment(\.yardletInterfaceScale) private var interfaceScale
 
     static let width: CGFloat = 404
@@ -40,7 +41,7 @@ struct BotFacePicker: View {
         case let .image(files):
             _tab = State(initialValue: .own)
             _look = State(initialValue: .standard)
-            _own = State(initialValue: (try? Data(contentsOf: files.full)).flatMap(BotCreaturePaint.load))
+            _own = State(initialValue: BotFaceImages.image(at: files.full))
             _ownCrop = State(initialValue: files.crop)
         }
     }
@@ -51,7 +52,11 @@ struct BotFacePicker: View {
             pane.frame(height: Self.paneHeight * interfaceScale, alignment: .top)
             HStack(spacing: 8) {
                 Spacer(minLength: 0)
-                Button(L10n.string("Cancel"), action: onCancel).designButton(.secondary)
+                Button(L10n.string("Cancel")) {
+                    drawTask?.cancel()
+                    onCancel()
+                }
+                .designButton(.secondary)
                 Button(L10n.string("Use this look")) { if let choice { onUse(choice) } }
                     .designButton(.primary)
                     .disabled(tab != .pick && pendingImage == nil)
@@ -61,6 +66,7 @@ struct BotFacePicker: View {
         .padding(18)
         .frame(width: Self.width * interfaceScale)
         .designFloating(ParityRadius.surface + 4)
+        .onDisappear { drawTask?.cancel() }
     }
 
     private var header: some View {
@@ -128,10 +134,13 @@ struct BotFacePicker: View {
         guard let draw, let agent = agent ?? drawingAgents.first, drawing.canStart else { return }
         let description = drawing.description, style = look.style
         drawing.phase = .drawing
-        Task { @MainActor in
+        drawTask?.cancel()
+        drawTask = Task { @MainActor in
             do {
                 let data = try await draw(description, style, agent)
-                guard let image = BotCreaturePaint.load(data) else {
+                guard !Task.isCancelled else { return }
+                guard data.count <= BotFaceMedia.largestUpload,
+                      let image = BotCreaturePaint.thumbnail(data, longestSide: BotFaceMedia.fullSide) else {
                     drawing.phase = .failed(BotFaceDrawing.failure(BotFaceDrawerError.noPicture))
                     return
                 }
@@ -139,7 +148,7 @@ struct BotFacePicker: View {
                 drawnCrop = .face
                 drawing.phase = .idle
             } catch {
-                drawing.phase = .failed(BotFaceDrawing.failure(error))
+                if !Task.isCancelled { drawing.phase = .failed(BotFaceDrawing.failure(error)) }
             }
         }
     }

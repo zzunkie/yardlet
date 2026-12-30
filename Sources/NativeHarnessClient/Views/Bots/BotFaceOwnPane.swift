@@ -67,8 +67,7 @@ struct BotFaceOwnPane: View {
         guard Self.types.contains(where: { type?.conforms(to: $0) == true }),
               let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size <= BotFaceMedia.largestUpload,
               let data = try? Data(contentsOf: url),
-              let fitted = BotFaceImageScaler().fitted(data, longestSide: BotFaceMedia.fullSide),
-              let picture = BotCreaturePaint.load(fitted) else {
+              let picture = BotCreaturePaint.thumbnail(data, longestSide: BotFaceMedia.fullSide) else {
             refused = true
             return
         }

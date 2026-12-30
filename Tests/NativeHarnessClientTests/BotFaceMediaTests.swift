@@ -135,6 +135,52 @@ final class BotFaceMediaTests: XCTestCase {
         } catch { XCTAssertEqual(error as? BotFaceDrawerError, .noPicture) }
     }
 
+    func testOnlyLocalPathsToPlainPictureFilesAreTakenFromAReply() throws {
+        XCTAssertEqual(BotFaceDrawer.paths(in: "Saved: /Users/me/face.png, file:///tmp/a.jpg and file://localhost/tmp/b.webp"),
+                       ["/Users/me/face.png", "/tmp/a.jpg", "/tmp/b.webp"])
+        for reply in ["//attacker.example/share/face.png", "file://attacker.example/share/face.png",
+                      "relative/face.png", "/Users/me/face.txt", "smb://host/share/face.png"] {
+            XCTAssertEqual(BotFaceDrawer.paths(in: reply), [], reply)
+        }
+        XCTAssertEqual(BotFaceDrawer.paths(in: "C:/Users/alice/face.png", rules: .windows), ["C:/Users/alice/face.png"])
+        XCTAssertEqual(BotFaceDrawer.paths(in: #"C:\Users\alice\face.png"#, rules: .windows), [#"C:\Users\alice\face.png"#])
+        for reply in [#"\\host\share\face.png"#, "//host/share/face.png", #"C:\dir\secret.txt:face.png"#,
+                      #"\\?\C:\face.png"#] {
+            XCTAssertEqual(BotFaceDrawer.paths(in: reply, rules: .windows), [], reply)
+        }
+    }
+
+    func testAPictureBehindALinkedFolderOrTooLargeIsNotRead() throws {
+        let real = root.appending(path: "real", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: real, withIntermediateDirectories: true)
+        try Data("img".utf8).write(to: real.appending(path: "face.png"))
+        let linked = root.appending(path: "linked")
+        try FileManager.default.createSymbolicLink(at: linked, withDestinationURL: real)
+        XCTAssertNotNil(BotFaceDrawer.readable(real.appending(path: "face.png")))
+        XCTAssertNil(BotFaceDrawer.readable(linked.appending(path: "face.png")))
+
+        let folder = root.appending(path: "bots/one")
+        let huge = folder.appending(path: "look.png")
+        XCTAssertTrue(FileManager.default.createFile(atPath: huge.path, contents: nil))
+        let handle = try FileHandle(forWritingTo: huge)
+        try handle.truncate(atOffset: UInt64(BotFaceMedia.largestUpload + 1))
+        try handle.close()
+        XCTAssertNil(BotFaceMedia.files(named: "look.png", in: folder), "An oversized file edited into the folder is not shown")
+        XCTAssertThrowsError(try BotFaceMedia.recrop("look.png", to: .face, in: folder, root: root.appending(path: "bots"),
+                                                     imaging: Imaging()))
+        XCTAssertNil(BotFaceDrawer.readable(huge))
+    }
+
+    func testTheDrawingAccountIsShortenedUnlessThatWouldMixTwoUp() {
+        let mine = BotFaceDrawingAgent(harnessID: "a", accountID: "1", name: "Codex", account: "me@example.com")
+        let work = BotFaceDrawingAgent(harnessID: "a", accountID: "2", name: "Codex", account: "me@work.example")
+        XCTAssertEqual(BotFaceDrawing.agentLabel(mine, among: [mine]), L10n.format("Draws with %@ · %@", "Codex", "me"))
+        XCTAssertEqual(BotFaceDrawing.agentLabel(mine, among: [mine, work]),
+                       L10n.format("Draws with %@ · %@", "Codex", "me@example.com"))
+        XCTAssertEqual(BotFaceDrawing.agentLabel(BotFaceDrawingAgent(harnessID: "a", name: "Codex")),
+                       L10n.format("Draws with %@", "Codex"))
+    }
+
     func testAPictureNamedInTheReplyIsReadOnlyWhenItIsARealImageFile() throws {
         let file = root.appending(path: "made.png")
         try Data("img".utf8).write(to: file)

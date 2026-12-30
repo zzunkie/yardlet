@@ -35,12 +35,50 @@ enum BotCreaturePaint {
         }
     }
 
+    static let largestSide = 16_384
+    static let largestArea = 64_000_000
+
     static func load(_ url: URL) -> CGImage? {
-        CGImageSourceCreateWithURL(url as CFURL, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), fits(source) else { return nil }
+        return CGImageSourceCreateImageAtIndex(source, 0, nil)
     }
 
     static func load(_ data: Data) -> CGImage? {
-        CGImageSourceCreateWithData(data as CFData, nil).flatMap { CGImageSourceCreateImageAtIndex($0, 0, nil) }
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil), fits(source) else { return nil }
+        return CGImageSourceCreateImageAtIndex(source, 0, nil)
+    }
+
+    static func thumbnail(_ data: Data, longestSide: Int) -> CGImage? {
+        thumbnail(CGImageSourceCreateWithData(data as CFData, nil), longestSide: longestSide)
+    }
+
+    static func thumbnail(_ url: URL, longestSide: Int) -> CGImage? {
+        thumbnail(CGImageSourceCreateWithURL(url as CFURL, nil), longestSide: longestSide)
+    }
+
+    static func pixelSize(_ source: CGImageSource) -> (width: Int, height: Int)? {
+        guard CGImageSourceGetCount(source) > 0,
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int, width > 0, height > 0 else { return nil }
+        return (width, height)
+    }
+
+    private static func fits(_ source: CGImageSource) -> Bool {
+        guard let size = pixelSize(source) else { return false }
+        return size.width <= largestSide && size.height <= largestSide && size.width * size.height <= largestArea
+    }
+
+    private static func thumbnail(_ source: CGImageSource?, longestSide: Int) -> CGImage? {
+        guard let source, fits(source), let size = pixelSize(source) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCache: false,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: max(1, min(longestSide, max(size.width, size.height)))
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
     }
 
     static func png(_ image: CGImage) -> Data? {

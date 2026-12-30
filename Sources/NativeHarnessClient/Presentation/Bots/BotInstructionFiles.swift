@@ -26,8 +26,6 @@ enum BotInstructionFiles {
     }
 
     static func label(for path: String, home: URL) -> String {
-        let homePath = home.standardizedFileURL.path(percentEncoded: false)
-        let prefix = homePath.hasSuffix("/") ? homePath : homePath + "/"
-        return path.hasPrefix(prefix) ? "~/" + path.dropFirst(prefix.count) : path
+        ProjectSidebarPresentation.abbreviatedPath(for: URL(filePath: path), homeDirectory: home)
     }
 }

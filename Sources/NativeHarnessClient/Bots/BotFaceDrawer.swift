@@ -74,23 +74,44 @@ final class BotFaceDrawer: Sendable {
         return nil
     }
 
-    static func paths(in reply: String) -> [String] {
+    static func paths(in reply: String, rules: PathRules = .current) -> [String] {
         let separators = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "`\"'()<>[]"))
         return reply.components(separatedBy: separators).compactMap { word -> String? in
-            let path = word.hasPrefix("file://") ? URL(string: word)?.path(percentEncoded: false) ?? word : word
-            let trimmed = path.trimmingCharacters(in: CharacterSet(charactersIn: ".,;:"))
-            guard URL(filePath: trimmed).pathExtension.isEmpty == false,
-                  pictureExtensions.contains(URL(filePath: trimmed).pathExtension.lowercased()),
-                  trimmed.hasPrefix("/") || trimmed.dropFirst().hasPrefix(":\\") else { return nil }
-            return trimmed
+            let trimmed = word.trimmingCharacters(in: CharacterSet(charactersIn: ".,;"))
+            let path: String
+            if trimmed.lowercased().hasPrefix("file:") {
+                guard let url = URL(string: trimmed), url.isFileURL,
+                      (url.host(percentEncoded: false) ?? "").isEmpty || url.host(percentEncoded: false) == "localhost"
+                else { return nil }
+                path = rules.nativePath(of: url)
+            } else {
+                path = trimmed
+            }
+            let name = rules.names(path).last ?? ""
+            guard !path.hasPrefix("//"), !path.hasPrefix("\\\\"), rules.isAbsolute(path), !rules.isNetworkOrDevice(path),
+                  BotFolderNames.isPlainFileName(name),
+                  pictureExtensions.contains(URL(filePath: name).pathExtension.lowercased()) else { return nil }
+            return path
         }
     }
 
-    private static func readable(_ file: URL) -> Data? {
-        guard !BotFiles.isLink(file),
+    static func readable(_ file: URL) -> Data? {
+        guard !BotFiles.isLink(file), !passesThroughMadeLink(file),
               let attributes = try? FileManager.default.attributesOfItem(atPath: file.nativePath),
               attributes[.type] as? FileAttributeType == .typeRegular,
               let size = attributes[.size] as? Int, size > 0, size <= BotFaceMedia.largestUpload else { return nil }
         return try? Data(contentsOf: file)
+    }
+
+    static func passesThroughMadeLink(_ file: URL) -> Bool {
+        var folder = file.standardizedFileURL.deletingLastPathComponent()
+        while folder.pathComponents.count > 1 {
+            if BotFiles.isLink(folder) {
+                let owner = (try? FileManager.default.attributesOfItem(atPath: folder.nativePath))?[.ownerAccountID] as? Int
+                if owner != 0 { return true }
+            }
+            folder = folder.deletingLastPathComponent()
+        }
+        return false
     }
 }

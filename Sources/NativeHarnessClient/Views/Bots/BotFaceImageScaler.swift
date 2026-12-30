@@ -3,16 +3,11 @@ import Foundation
 
 struct BotFaceImageScaler: BotFaceImaging {
     func fitted(_ data: Data, longestSide: Int) -> Data? {
-        guard let image = BotCreaturePaint.load(data), image.width > 0, image.height > 0 else { return nil }
-        let scale = min(1, Double(longestSide) / Double(max(image.width, image.height)))
-        let width = max(1, Int((Double(image.width) * scale).rounded()))
-        let height = max(1, Int((Double(image.height) * scale).rounded()))
-        return drawn(image, in: CGRect(x: 0, y: 0, width: width, height: height), width: width, height: height)
-            .flatMap(BotCreaturePaint.png)
+        BotCreaturePaint.thumbnail(data, longestSide: longestSide).flatMap(BotCreaturePaint.png)
     }
 
     func cropped(_ data: Data, to crop: BotFaceCrop, side: Int) -> Data? {
-        guard let image = BotCreaturePaint.load(data) else { return nil }
+        guard let image = BotCreaturePaint.thumbnail(data, longestSide: BotFaceMedia.fullSide) else { return nil }
         return Self.cropped(image, to: crop, side: side).flatMap(BotCreaturePaint.png)
     }
 
@@ -31,9 +26,5 @@ struct BotFaceImageScaler: BotFaceImaging {
         context.interpolationQuality = .high
         context.draw(image, in: box)
         return context.makeImage()
-    }
-
-    private func drawn(_ image: CGImage, in box: CGRect, width: Int, height: Int) -> CGImage? {
-        Self.drawn(image, in: box, width: width, height: height)
     }
 }

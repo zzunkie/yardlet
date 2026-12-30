@@ -67,13 +67,15 @@ enum BotFaceMedia {
                        imaging: any BotFaceImaging) throws {
         try checked(folder, in: root)
         guard let full = BotFiles.regularFile(name, in: folder) else { throw BotFaceMediaError.refused(name) }
+        guard fitsUpload(full) else { throw BotFaceMediaError.tooLarge }
         try writeSmall(from: try Data(contentsOf: full), named: name, crop: crop, in: folder, imaging: imaging)
     }
 
     static func files(named name: String, in folder: URL) -> BotFaceImageFiles? {
         guard BotLook.imageExtensions.contains(URL(filePath: name).pathExtension.lowercased()),
-              !BotFiles.isLink(folder), let full = BotFiles.regularFile(name, in: folder) else { return nil }
-        return BotFaceImageFiles(full: full, small: BotFiles.regularFile(smallName(for: name), in: folder),
+              !BotFiles.isLink(folder), let full = BotFiles.regularFile(name, in: folder), fitsUpload(full) else { return nil }
+        let small = BotFiles.regularFile(smallName(for: name), in: folder).flatMap { fitsUpload($0) ? $0 : nil }
+        return BotFaceImageFiles(full: full, small: small,
                                  crop: crop(named: name, in: folder))
     }
 
@@ -85,6 +87,13 @@ enum BotFaceMedia {
     }
 
     static func picksSmall(for size: Double) -> Bool { size <= smallSlot }
+
+    static func fitsUpload(_ file: URL) -> Bool {
+        guard let size = (try? FileManager.default.attributesOfItem(atPath: file.nativePath))?[.size] as? Int else {
+            return false
+        }
+        return size <= largestUpload
+    }
 
     private static func writeSmall(from full: Data, named name: String, crop: BotFaceCrop, in folder: URL,
                                    imaging: any BotFaceImaging) throws {

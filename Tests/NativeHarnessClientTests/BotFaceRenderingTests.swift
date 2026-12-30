@@ -1,4 +1,5 @@
 import AppKit
+import ImageIO
 import SwiftUI
 import XCTest
 @testable import NativeHarnessClient
@@ -91,6 +92,42 @@ final class BotFaceRenderingTests: XCTestCase {
         XCTAssertNotNil(files.small)
         _ = try WindowlessRender.image(BotFaceView(source: .image(files), size: 18))
         _ = try WindowlessRender.image(BotFaceView(source: .image(files), size: 72))
+    }
+
+    func testAHugePictureIsRefusedBeforeItIsDecodedAndAPhotoKeepsItsOrientation() throws {
+        let bomb = pngHeader(width: 20_000, height: 20_000)
+        let scaler = BotFaceImageScaler()
+        XCTAssertNil(scaler.fitted(bomb, longestSide: 512))
+        XCTAssertNil(scaler.cropped(bomb, to: .face, side: 96))
+        XCTAssertNil(BotCreaturePaint.load(bomb))
+        let file = scratch.appending(path: "bomb.png")
+        try bomb.write(to: file)
+        XCTAssertNil(BotFaceImages.image(at: file))
+
+        let data = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(data, "public.jpeg" as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, try picture(width: 200, height: 100),
+                                   [kCGImagePropertyOrientation: 6] as CFDictionary)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        let upright = try XCTUnwrap(BotCreaturePaint.load(try XCTUnwrap(scaler.fitted(data as Data, longestSide: 512))))
+        XCTAssertEqual([upright.width, upright.height], [100, 200])
+    }
+
+    private func pngHeader(width: UInt32, height: UInt32) -> Data {
+        func chunk(_ type: String, _ body: [UInt8]) -> [UInt8] {
+            let typed = Array(type.utf8) + body
+            var crc: UInt32 = 0xFFFF_FFFF
+            for byte in typed {
+                crc ^= UInt32(byte)
+                for _ in 0..<8 { crc = crc & 1 == 1 ? (crc >> 1) ^ 0xEDB8_8320 : crc >> 1 }
+            }
+            crc ^= 0xFFFF_FFFF
+            return bigEndian(UInt32(body.count)) + typed + bigEndian(crc)
+        }
+        func bigEndian(_ value: UInt32) -> [UInt8] { [24, 16, 8, 0].map { UInt8(truncatingIfNeeded: value >> $0) } }
+        let header = bigEndian(width) + bigEndian(height) + [8, 6, 0, 0, 0]
+        return Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A] + chunk("IHDR", header) + chunk("IDAT", [0x78, 0x9C, 0x03, 0x00, 0x00, 0x00, 0x00, 0x01])
+                    + chunk("IEND", []))
     }
 
     private func picture(width: Int, height: Int) throws -> CGImage {

@@ -85,7 +85,7 @@ private struct BotImageFace: View {
         let small = BotFaceMedia.picksSmall(for: size) ? files.small : nil
         Group {
             if let image = BotFaceImages.image(at: small ?? files.full) {
-                Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fill)
+                Image(decorative: image, scale: 1).resizable().interpolation(.high).aspectRatio(contentMode: .fill)
             } else {
                 Circle().fill(ParityTheme.selectedFill)
             }
@@ -113,14 +113,20 @@ private struct BotBodyPose: ViewModifier {
 
 @MainActor
 enum BotFaceImages {
-    private static let kept = NSCache<NSString, NSImage>()
+    private static let kept: NSCache<NSString, CGImage> = {
+        let cache = NSCache<NSString, CGImage>()
+        cache.countLimit = 64
+        cache.totalCostLimit = 32 * 1_048_576
+        return cache
+    }()
 
-    static func image(at url: URL) -> NSImage? {
-        let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
-        let key = "\(url.path(percentEncoded: false))|\(modified?.timeIntervalSince1970 ?? 0)" as NSString
+    static func image(at url: URL) -> CGImage? {
+        let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
+        guard let size = values?.fileSize, size <= BotFaceMedia.largestUpload else { return nil }
+        let key = "\(url.path(percentEncoded: false))|\(values?.contentModificationDate?.timeIntervalSince1970 ?? 0)" as NSString
         if let hit = kept.object(forKey: key) { return hit }
-        guard let image = NSImage(contentsOf: url), image.size.width > 0, image.size.height > 0 else { return nil }
-        kept.setObject(image, forKey: key)
+        guard let image = BotCreaturePaint.thumbnail(url, longestSide: BotFaceMedia.fullSide) else { return nil }
+        kept.setObject(image, forKey: key, cost: image.bytesPerRow * image.height)
         return image
     }
 }

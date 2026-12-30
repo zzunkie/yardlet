@@ -72,7 +72,7 @@ struct BotFaceDrawPane: View {
         if let chosen {
             let label = HStack(spacing: 6) {
                 HarnessIdentityIcon(harness: HarnessKind(rawValue: chosen.harnessID), size: 14 * interfaceScale)
-                Text(BotFaceDrawing.agentLabel(chosen)).lineLimit(1).truncationMode(.tail)
+                Text(BotFaceDrawing.agentLabel(chosen, among: agents)).lineLimit(1).truncationMode(.tail)
                 if agents.count > 1 {
                     Image(systemName: "chevron.down").font(.system(size: 8 * interfaceScale, weight: .bold))
                 }
@@ -82,7 +82,7 @@ struct BotFaceDrawPane: View {
             if agents.count > 1 {
                 Menu {
                     ForEach(agents, id: \.self) { item in
-                        Button(BotFaceDrawing.agentLabel(item)) { agent = item }
+                        Button(BotFaceDrawing.agentLabel(item, among: agents)) { agent = item }
                     }
                 } label: { label }
                     .menuStyle(.button)

@@ -278,14 +278,19 @@ folder, keyed by the creatures file's hash so new artwork never reads an old tin
 definition folder as `look.png`, shrunk to 512 pixels on its longest side, with `look-small.png`: a 96-pixel
 square the person places and zooms, used wherever the face is 24 points or smaller, and `look-crop.json`
 with that square. Writing refuses a folder that is a link or lies outside the bots folder and replaces a
-link at the file's name instead of following it; reading takes only a regular file inside the bot's folder.
+link at the file's name instead of following it; reading takes only a regular file of up to 25 MB inside the
+bot's folder. Every picture is measured before it is decoded: one wider or taller than 16,384 pixels, or larger
+than 64 million pixels, is refused, and the rest are decoded only as a thumbnail of at most 512 pixels that
+follows the photo's orientation.
 
 Drawing is offered when any connected harness draws images, whatever harness the bot runs on, and shows
 which harness and account will draw, since it uses that account's limits. It starts only when the person
 presses Draw: `BotFaceDrawer` opens one short session through `BotRunner` in a scratch folder, which never
 appears in the task list, asks for the description in the chosen style with "square, centered, solid
 background, no text", reads the picture the agent saved there or named in its reply, then closes the
-session and removes the folder.
+session and removes the folder. A path in the reply counts only when it is a local absolute path to a plain
+PNG, JPEG or WebP file name, not a network share, device path or remote `file:` address, and not reached
+through a link the person or an agent made.
 
 ### Motion
 

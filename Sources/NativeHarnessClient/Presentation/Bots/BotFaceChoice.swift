@@ -31,11 +31,23 @@ struct BotFaceDrawing: Equatable, Sendable {
         phase != .drawing && !description.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
-    static func agentLabel(_ agent: BotFaceDrawingAgent) -> String {
-        guard let account = agent.account?.trimmingCharacters(in: .whitespacesAndNewlines), !account.isEmpty else {
-            return L10n.format("Draws with %@", agent.name)
+    static func agentLabel(_ agent: BotFaceDrawingAgent, among agents: [BotFaceDrawingAgent] = []) -> String {
+        guard let account = shown(agent.account) else { return L10n.format("Draws with %@", agent.name) }
+        let local = localPart(account)
+        let shared = agents.contains { other in
+            other != agent && other.name == agent.name && shown(other.account).flatMap(localPart) == local
         }
-        return L10n.format("Draws with %@ · %@", agent.name, account)
+        return L10n.format("Draws with %@ · %@", agent.name, shared ? account : local ?? account)
+    }
+
+    private static func shown(_ account: String?) -> String? {
+        guard let account = account?.trimmingCharacters(in: .whitespacesAndNewlines), !account.isEmpty else { return nil }
+        return account
+    }
+
+    private static func localPart(_ account: String) -> String? {
+        guard let at = account.firstIndex(of: "@"), at != account.startIndex else { return nil }
+        return String(account[..<at])
     }
 
     static func failure(_ error: any Error) -> String {
