@@ -1,6 +1,48 @@
 import Foundation
 import YardletRemote
 
+struct RemoteArchiveReading {
+    static let longestReread = 10
+    private static let mostRestarts = 3
+    private(set) var rows: [RemoteArchivedTask] = []
+    private(set) var cursor: String?
+    private(set) var pages = 0
+    private(set) var isWhole: Bool
+    private var restarts = 0
+
+    init(after cursor: String? = nil, pages: Int = 0) {
+        self.cursor = cursor
+        self.pages = cursor == nil ? 0 : pages
+        isWhole = cursor == nil
+    }
+
+    @MainActor
+    mutating func read(upTo wanted: Int, while goesOn: @MainActor () -> Bool,
+                       ask: @MainActor (String?) async -> RemoteResponse) async -> RemoteError? {
+        while true {
+            let answer = await ask(cursor)
+            if answer.error?.code == .invalidCursor, cursor != nil, restarts < Self.mostRestarts {
+                (rows, cursor, pages, isWhole) = ([], nil, 0, true)
+                restarts += 1
+                continue
+            }
+            guard answer.ok else { return answer.error ?? RemoteError(.internal) }
+            let page = answer.archivedTasks ?? [], ids = Set(page.map(\.task.id))
+            rows = rows.filter { !ids.contains($0.task.id) } + page
+            cursor = answer.cursor
+            pages += 1
+            guard cursor != nil, pages < (isWhole ? min(wanted, Self.longestReread) : wanted), goesOn() else { return nil }
+        }
+    }
+
+    func unread(of held: [ArchivedSessionRecord], live: Set<String>) -> [ArchivedSessionRecord] {
+        guard pages >= Self.longestReread, restarts == 0, let cursor,
+              let last = held.firstIndex(where: { $0.id.uuidString == cursor }) else { return [] }
+        let read = Set(rows.map(\.task.id))
+        return held[(last + 1)...].filter { !read.contains($0.id.uuidString) && !live.contains($0.id.uuidString) }
+    }
+}
+
 extension RemoteHostModel {
     func readTaskAccounts(_ taskID: String, refresh: Bool = false) async throws(RemoteError) -> [RemoteAccount] {
         let response = await response(to: .taskAccounts(taskID: taskID, refresh: refresh))
@@ -44,26 +86,38 @@ extension RemoteHostModel {
         }
         readingArchive = true
         defer { readingArchive = false }
-        var reset = reset
-        var answer: RemoteResponse
+        let held = archivePages
+        var reading: RemoteArchiveReading, refusal: RemoteError?
         repeat {
-            if dirtyArchive { reset = true }
+            reading = reset || dirtyArchive ? RemoteArchiveReading() : RemoteArchiveReading(after: archiveCursor, pages: held)
             dirtyArchive = false
-            answer = await response(to: .archivedTasks(cursor: reset ? nil : archiveCursor))
-            if !answer.ok, answer.error?.code == .invalidCursor, !reset { dirtyArchive = true }
+            refusal = await reading.read(upTo: max(1, held + (reset ? 0 : 1)), while: { !self.dirtyArchive }) {
+                await self.responseToRead(.archivedTasks(cursor: $0))
+            }
         } while dirtyArchive && isConnected
-        guard answer.ok else { commandError = Self.message(for: answer.error, host: name); return }
-        if reset { archiveProjectNames = [:] }
-        let rows = (answer.archivedTasks ?? []).compactMap { archived -> ArchivedSessionRecord? in
+        if let refusal { commandError = Self.message(for: refusal, host: name); return }
+        take(reading, pagesBefore: held)
+    }
+
+    private func take(_ reading: RemoteArchiveReading, pagesBefore held: Int) {
+        var names: [UUID: String] = [:]
+        let rows = reading.rows.compactMap { archived -> ArchivedSessionRecord? in
             guard let id = UUID(uuidString: archived.task.id) else { return nil }
-            archiveProjectNames[id] = archived.projectName
+            names[id] = archived.projectName
             let mirror = RemoteSidebarMirror(hostID: host.id, projects: projects, tasks: [archived.task])
             guard let session = mirror.sessions.first(where: { $0.id == id }) else { return nil }
             return ArchivedSessionRecord(session: session,
                 archivedAt: Date(timeIntervalSince1970: Double(archived.archivedAt) / 1000), isProviderArchived: false)
         }
-        archivedTasks = reset ? rows : (archivedTasks ?? []) + rows
-        archiveCursor = answer.cursor
+        let before = archivedTasks ?? [], fresh = Set(rows.map(\.id))
+        let rest = reading.isWhole ? reading.unread(of: before, live: Set(tasks.map(\.id))) : []
+        let earlier = reading.isWhole ? [] : before.filter { !fresh.contains($0.id) }
+        for record in rest + earlier { names[record.id] = archiveProjectNames[record.id] }
+        if archiveProjectNames != names { archiveProjectNames = names }
+        let next = earlier + rows + rest
+        if archivedTasks != next { archivedTasks = next }
+        archiveCursor = rest.last.map(\.id.uuidString) ?? reading.cursor
+        archivePages = rest.isEmpty ? reading.pages : held
     }
 
     func loadArchivedTasks(upTo pages: Int, while isMissing: @MainActor () -> Bool) async {

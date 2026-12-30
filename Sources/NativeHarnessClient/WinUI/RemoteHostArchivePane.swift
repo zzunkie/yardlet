@@ -46,6 +46,7 @@ final class RemoteHostArchivePane {
         guard isShown else { return }
         isShown = false
         generation += 1
+        model.archivePages = 0
         list.clearSearch()
     }
 

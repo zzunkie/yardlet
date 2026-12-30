@@ -92,6 +92,89 @@ final class WindowsArchivedTaskListTests: XCTestCase {
         XCTAssertEqual(model.archiveCursor, "40")
     }
 
+    private func answer(_ archived: [ArchivedSessionRecord], after cursor: String?) -> RemoteResponse {
+        guard let page = ArchivedTaskPage(of: archived, after: cursor, lists: { _ in true }) else {
+            return RemoteResponse(re: "1", ok: false, error: RemoteError(.invalidCursor))
+        }
+        var response = RemoteResponse(re: "1")
+        response.archivedTasks = page.records.map { record in
+            RemoteArchivedTask(task: RemoteTask(id: record.id.uuidString, title: record.session.title, harness: "codex",
+                                                harnessName: "Codex", projectId: nil, attention: .idle, lastActivityAt: 1),
+                               archivedAt: 1)
+        }
+        response.cursor = page.cursor
+        return response
+    }
+
+    private func archived(_ count: Int) -> [ArchivedSessionRecord] {
+        (0..<count).map { record("Task \($0)", harness: .codex) }
+    }
+
+    private func ids(_ reading: RemoteArchiveReading) -> [String] { reading.rows.map(\.task.id) }
+
+    func testReadingTheArchiveAgainKeepsThePagesHeld() async {
+        var tasks = archived(350)
+        var reading = RemoteArchiveReading()
+        var refusal = await reading.read(upTo: 3, while: { true }) { answer(tasks, after: $0) }
+        XCTAssertNil(refusal)
+        XCTAssertEqual(ids(reading), tasks.prefix(300).map(\.id.uuidString))
+        tasks.remove(at: 150)
+        tasks.insert(contentsOf: archived(1), at: 0)
+        reading = RemoteArchiveReading()
+        refusal = await reading.read(upTo: 3, while: { true }) { answer(tasks, after: $0) }
+        XCTAssertNil(refusal)
+        XCTAssertEqual(reading.pages, 3)
+        XCTAssertEqual(ids(reading), tasks.prefix(300).map(\.id.uuidString), "the one deleted is gone, the new one leads")
+        XCTAssertEqual(reading.cursor, tasks[299].id.uuidString)
+    }
+
+    func testATaskThatMovesBetweenPagesStandsThereOnce() async {
+        var tasks = archived(190)
+        var reading = RemoteArchiveReading()
+        let refusal = await reading.read(upTo: 2, while: { true }) { cursor in
+            if cursor != nil { tasks.insert(tasks.remove(at: 40), at: 150) }
+            return answer(tasks, after: cursor)
+        }
+        XCTAssertNil(refusal)
+        XCTAssertEqual(ids(reading), tasks.map(\.id.uuidString))
+        XCTAssertNil(reading.cursor)
+    }
+
+    func testMoreGoesOnFromTheStartOnceItsPlaceWasRestored() async {
+        var tasks = archived(250)
+        let place = tasks.remove(at: 99).id.uuidString
+        var reading = RemoteArchiveReading(after: place, pages: 1)
+        XCTAssertFalse(reading.isWhole)
+        let refusal = await reading.read(upTo: 2, while: { true }) { answer(tasks, after: $0) }
+        XCTAssertNil(refusal)
+        XCTAssertTrue(reading.isWhole)
+        XCTAssertEqual(ids(reading), tasks.prefix(200).map(\.id.uuidString))
+    }
+
+    func testALongArchiveKeepsWhatWasNotReadAgain() async {
+        let tasks = archived(1_300)
+        var asked = 0
+        var reading = RemoteArchiveReading()
+        let refusal = await reading.read(upTo: 13, while: { true }) {
+            asked += 1
+            return answer(tasks, after: $0)
+        }
+        XCTAssertNil(refusal)
+        XCTAssertEqual(asked, RemoteArchiveReading.longestReread)
+        let restored = tasks[1_100].id.uuidString
+        XCTAssertEqual(reading.unread(of: tasks, live: [restored]).map(\.id.uuidString),
+                       tasks.dropFirst(1_000).map(\.id.uuidString).filter { $0 != restored })
+    }
+
+    func testAReadLostWithTheLineSaysSoAndTakesNothing() async {
+        var reading = RemoteArchiveReading()
+        let refusal = await reading.read(upTo: 2, while: { true }) { _ in
+            RemoteResponse(re: "1", ok: false, error: RemoteHostModel.notConnected)
+        }
+        XCTAssertEqual(refusal, RemoteHostModel.notConnected)
+        XCTAssertEqual(reading.pages, 0)
+    }
+
     func testARowNamesItsProjectAndTheShortNameOfTheHarness() {
         let row = ArchivedTaskList.Row(title: "Notes", harness: .claudeCode, project: "Office", folder: nil)
         let short = HarnessCatalog.descriptor(for: .claudeCode)?.shortName

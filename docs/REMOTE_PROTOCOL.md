@@ -2771,7 +2771,7 @@ device, task or project ID and result, never a title or account value. These act
   is the task it was started from, as the archive draws no tree. An optional `cursor` names
   the last row; pass it to the next request. No cursor means the end. A request without a cursor reads the
   archive again; later pages go on in the list the host keeps, where a task archived meanwhile comes first. If the
-  row a cursor names was restored meanwhile the host answers `invalidCursor`, and the client reloads the first page. `taskAction.unarchive`, with `kind: "unarchive"`,
+  row a cursor names was restored meanwhile the host answers `invalidCursor`, and the client reads from the first page again. The desktop client, reading the archive again while it is open (the line is back, or a task was archived or restored), reads as many pages as it holds, at most ten, before it replaces them. `taskAction.unarchive`, with `kind: "unarchive"`,
   restores the host's archived record through its ordinary unarchive operation. Archived tasks in a project the host
   hides are neither listed nor restorable (`notFound`), as their live tasks are left out of the snapshot.
 - `setProjectPinned`: `projectId` and `pinned`; `archiveProjectChats`: `projectId` and `confirmed: true`, after

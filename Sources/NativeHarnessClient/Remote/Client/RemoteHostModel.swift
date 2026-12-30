@@ -89,6 +89,7 @@ final class RemoteHostModel: Identifiable {
     var archivedTasks: [ArchivedSessionRecord]?
     var archiveProjectNames: [UUID: String] = [:]
     var archiveCursor: String?
+    @ObservationIgnored var archivePages = 0
     var readingArchive = false
     @ObservationIgnored var dirtyArchive = false
     var restoringArchived: Set<UUID> = []
