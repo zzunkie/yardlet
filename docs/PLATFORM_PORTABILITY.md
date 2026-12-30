@@ -1127,7 +1127,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   (`RemoteHostDirectory.setAutoConnect`), and Remove computer…, which asks first, closes the host's window, leaves its
   task for Home and forgets it. An offline host starts collapsed; unfolded, it offers Offline · Reconnect and lists
   its last tasks dimmed. A connection that is gone for less than half a second changes nothing in the sidebar, the
-  composer, the new-task page or the buttons of a turn (`RemoteHostModel.looksConnected`). A new task started in it goes
+  composer, the new-task page or the buttons of a turn (`RemoteHostModel.looksConnected`), nor the words under the name in
+  the host's own window (`shownConnection`), nor does a shell or the browser panel say that it connects. A new task started in it goes
   out once the line is back, and an answer to a question that wasn't taken opens its card again
   (`CodexUnsentReplies`). A host
   that couldn't be reached stays offline there while it is tried again on its own (`RemoteHostModel.listedConnection`);

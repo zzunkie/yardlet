@@ -36,9 +36,10 @@ final class RemoteHostModel: Identifiable {
     private(set) var isListCurrent = false
     private(set) var isBehind = false
     private(set) var isOutOfReach = false
+    @ObservationIgnored private var lastPath: RemoteClientPath?
     @ObservationIgnored private var isLineInDoubt = false
     @ObservationIgnored private var behindNotice: Task<Void, Never>?
-    @ObservationIgnored private static let behindGrace: Duration = .milliseconds(500)
+    static let behindGrace: Duration = .milliseconds(500)
     @ObservationIgnored private(set) var snapshotRequests = 0
     @ObservationIgnored private(set) var snapshotRefusal: RemoteError?
     @ObservationIgnored private(set) var connectionFailure: String?
@@ -225,12 +226,19 @@ final class RemoteHostModel: Identifiable {
         connection == .connecting && isOutOfReach ? .unreachable(retryAt: nil) : connection
     }
 
+    var shownConnection: Connection {
+        if isShortlyAway, let lastPath { return .connected(lastPath) }
+        return settledConnection
+    }
+
     var listedConnection: DesktopHostConnectionState {
         let isShortLoss = hasSnapshot && !isBehind && connection != .removed && connection != .stopped
         return isShortLoss ? .connected : DesktopHostConnectionState(settledConnection)
     }
 
     var looksConnected: Bool { listedConnection == .connected }
+
+    var isShortlyAway: Bool { !isConnected && looksConnected }
 
     var awayLine: String {
         switch settledConnection {
@@ -401,6 +409,7 @@ final class RemoteHostModel: Identifiable {
             if commandError == Self.message(for: Self.notConnected, host: name) { commandError = nil }
             isListCurrent = false
             currentConversations = []
+            lastPath = path
             connection = .connected(path)
             resync()
         case let .waiting(retryAt, reason):

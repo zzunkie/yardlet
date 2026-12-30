@@ -15,7 +15,7 @@ final class RemoteTerminalHosting: TerminalHosting {
     var isReady: Bool { stream.phase == .running }
     var statusMessage: String? {
         switch stream.phase {
-        case .opening: L10n.string("Connecting…")
+        case .opening: stream.isShortlyAway ? nil : L10n.string("Connecting…")
         case let .failed(message): message
         default: nil
         }

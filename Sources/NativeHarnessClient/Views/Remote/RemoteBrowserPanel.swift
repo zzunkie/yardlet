@@ -133,7 +133,8 @@ struct RemoteBrowserPanel: View {
 
     @ViewBuilder
     private var page: some View {
-        let cover = browser.cover(isConnected: model.isConnected, hasPicture: browser.frame != nil)
+        let cover = browser.cover(isConnected: model.isConnected, isShortlyAway: model.isShortlyAway,
+                                  hasPicture: browser.frame != nil)
         switch cover {
         case .away:
             placeholder(systemName: "globe", title: model.awayLine,

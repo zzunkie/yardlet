@@ -75,15 +75,16 @@ extension RemoteBrowserModel {
         case none, loading, late, away, unlisted, noTabs, outsideFile
     }
 
-    func cover(isConnected: Bool, hasPicture: Bool) -> Cover {
+    func cover(isConnected: Bool, isShortlyAway: Bool = false, hasPicture: Bool) -> Cover {
+        let isAway = !isConnected && !isShortlyAway
         if tabs.isEmpty {
-            if !isConnected { return .away }
-            if isUnlisted { return .unlisted }
+            if isAway { return .away }
+            if isUnlisted, isConnected { return .unlisted }
             if isListed { return .noTabs }
         }
         if watchedTab?.url == "file://" { return .outsideFile }
         if hasPicture { return .none }
-        if !isConnected { return .away }
+        if isAway { return .away }
         return isPictureLate && watchedTab?.waiting == nil ? .late : .loading
     }
 

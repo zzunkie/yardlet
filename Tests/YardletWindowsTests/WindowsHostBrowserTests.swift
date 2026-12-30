@@ -367,9 +367,10 @@ final class WindowsHostBrowserTests: XCTestCase {
         browser.pictureLimit = .milliseconds(20)
         var asked: [(request: RemoteRequest, answer: ((RemoteResponse) -> Void)?)] = []
         browser.send = { asked.append(($0, $1)) }
-        func cover(isConnected: Bool = true) -> RemoteBrowserModel.Cover {
-            browser.cover(isConnected: isConnected, hasPicture: browser.frame != nil)
+        func cover(isConnected: Bool = true, isShortlyAway: Bool = false) -> RemoteBrowserModel.Cover {
+            browser.cover(isConnected: isConnected, isShortlyAway: isShortlyAway, hasPicture: browser.frame != nil)
         }
+        func goneForAMoment() -> RemoteBrowserModel.Cover { cover(isConnected: false, isShortlyAway: true) }
         func answer(_ tabs: [RemoteBrowserTab], watching: String? = nil) {
             var response = RemoteResponse(re: "watch")
             response.tabs = tabs
@@ -381,6 +382,7 @@ final class WindowsHostBrowserTests: XCTestCase {
         XCTAssertEqual(cover(isConnected: false), .away)
         asked.last?.answer?(.failure("watch", RemoteError(.unavailable, "")))
         XCTAssertEqual(cover(), .unlisted, "tabs that couldn't be read aren't called none")
+        XCTAssertEqual(goneForAMoment(), .loading, "the loss is why they couldn't be read")
         XCTAssertEqual(cover(isConnected: false), .away)
 
         browser.tryAgain()
@@ -390,11 +392,13 @@ final class WindowsHostBrowserTests: XCTestCase {
         }
         answer([])
         XCTAssertEqual(cover(), .noTabs)
+        XCTAssertEqual(goneForAMoment(), .noTabs)
         XCTAssertEqual(cover(isConnected: false), .away)
 
         browser.show(taskID: "task", tabID: "page")
         answer([RemoteBrowserTab(tabId: "page")], watching: "page")
         XCTAssertEqual(cover(), .loading)
+        XCTAssertEqual(goneForAMoment(), .loading)
         for _ in 0..<100 where cover() != .late { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertEqual(cover(), .late)
 

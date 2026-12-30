@@ -22,6 +22,8 @@ final class WindowsHostRestTests: XCTestCase {
         var answersPages = true
         var offers = false
         var attention = RemoteAttention.idle
+        var keepsTerminals = false
+        var opensTerminals = true
 
         init(sentFull: Bool? = nil, cache: RemoteHostCache? = nil, offered: Bool? = nil) {
             var saved = RemoteSavedHost(name: "Host", hostKey: Data(repeating: 7, count: 32), direct: [])
@@ -57,6 +59,7 @@ final class WindowsHostRestTests: XCTestCase {
                 response.nextSteps = true
                 (response.taskFiles, response.reviewReading) = (offers, offers)
                 (response.browserTabs, response.tabControls) = (offers, offers)
+                (response.terminals, response.terminalReattach) = (keepsTerminals, keepsTerminals)
                 response.tasks = listed.map {
                     RemoteTask(id: $0, title: $0, harness: "codex", harnessName: "Codex", projectId: nil, attention: attention,
                                unread: false, lastActivityAt: 1)
@@ -78,6 +81,11 @@ final class WindowsHostRestTests: XCTestCase {
                 response.hasOlder = true
             case let .unsubscribeTask(taskID):
                 sent.append("unsubscribe \(taskID)")
+            case let .openTerminal(_, _, _, _, terminalID, _):
+                sent.append("terminal \(terminalID ?? "new")")
+                guard opensTerminals else { return true }
+                response.ok = true
+                response.terminalId = terminalID ?? "one"
             default:
                 break
             }
@@ -132,6 +140,7 @@ final class WindowsHostRestTests: XCTestCase {
         model.handle(.state(.waiting(retryAt: Date(), reason: "Closed")))
         XCTAssertFalse(model.isConnected)
         XCTAssertEqual(model.listedConnection, .connected, "gone for a moment")
+        XCTAssertEqual(model.shownConnection, .connected(.relay))
         XCTAssertTrue(model.looksConnected)
         host.connect()
         XCTAssertEqual(model.listedConnection, .connected)
@@ -141,9 +150,42 @@ final class WindowsHostRestTests: XCTestCase {
         model.handle(.state(.waiting(retryAt: Date(), reason: "Closed")))
         try await settle { model.isBehind }
         XCTAssertEqual(model.listedConnection, .reconnecting)
+        XCTAssertEqual(model.shownConnection, .connecting)
         XCTAssertFalse(model.looksConnected)
+        for _ in 0..<2 {
+            model.handle(.state(.waiting(retryAt: Date().addingTimeInterval(60), reason: "No answer")))
+            XCTAssertEqual(RemoteConnectionText.line(model.shownConnection), L10n.string("Reconnecting…"))
+            model.handle(.state(.connecting))
+            XCTAssertEqual(RemoteConnectionText.line(model.shownConnection), L10n.string("Reconnecting…"))
+        }
         model.handle(.state(.revoked))
         XCTAssertEqual(model.listedConnection, .offline)
+        XCTAssertEqual(model.shownConnection, .removed)
+    }
+
+    func testAShellSaysThatItConnectsOnlyOnceItTakesAWhile() async throws {
+        let host = Host(), model = host.model
+        host.keepsTerminals = true
+        host.connect()
+        try await settle { model.isListCurrent }
+        let shell = RemoteTerminalHosting(stream: model.terminals.makeStream(taskID: "a"))
+        host.opensTerminals = false
+        shell.start()
+        XCTAssertEqual(shell.statusMessage, L10n.string("Connecting…"), "a new shell says so at once")
+        model.handle(.state(.waiting(retryAt: Date(), reason: "Closed")))
+        XCTAssertEqual(shell.statusMessage, L10n.string("Connecting…"))
+        host.opensTerminals = true
+        host.connect()
+        try await settle { shell.isReady }
+        XCTAssertNil(shell.statusMessage)
+        model.handle(.state(.waiting(retryAt: Date(), reason: "Closed")))
+        XCTAssertFalse(shell.isReady)
+        XCTAssertNil(shell.statusMessage, "gone for a moment")
+        host.connect()
+        try await settle { shell.isReady }
+        XCTAssertEqual(host.sent.last { $0.hasPrefix("terminal") }, "terminal one")
+        model.handle(.state(.waiting(retryAt: Date(), reason: "Closed")))
+        try await settle { shell.statusMessage == L10n.string("Connecting…") }
     }
 
     func testAShortLossLeavesTheCountOfWaitingTasksAndItsNotifications() async throws {

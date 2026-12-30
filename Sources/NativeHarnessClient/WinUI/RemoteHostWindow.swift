@@ -356,7 +356,7 @@ final class RemoteHostWindow {
 
     private func followConnection() {
         let (connection, name) = withObservationTracking {
-            (model.connection, model.name)
+            (model.shownConnection, model.name)
         } onChange: { [weak self] in
             Task { @MainActor in self?.followConnection() }
         }

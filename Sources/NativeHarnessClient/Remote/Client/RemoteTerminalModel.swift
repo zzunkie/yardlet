@@ -86,6 +86,7 @@ final class RemoteTerminalStream {
     let taskID: String
     private(set) var terminalID: String?
     private(set) var phase: Phase = .stopped
+    private(set) var isShortlyAway = false
     private(set) var foreground: RemoteTerminalStatus?
     private(set) var workspaceURL: URL?
     private(set) var closeReason: String?
@@ -103,6 +104,7 @@ final class RemoteTerminalStream {
     @ObservationIgnored private var rows = 24
     @ObservationIgnored private var sequence = 0
     @ObservationIgnored private var acknowledgement: Task<Void, Never>?
+    @ObservationIgnored private var absence: Task<Void, Never>?
 
     init(owner: RemoteTerminalModel?, taskID: String) { self.owner = owner; self.taskID = taskID }
 
@@ -227,6 +229,17 @@ final class RemoteTerminalStream {
         if wasActive { onExit?(nil) }
     }
 
+    private func goShortlyAway() {
+        guard phase == .running else { return }
+        absence?.cancel()
+        isShortlyAway = true
+        absence = Task { [weak self] in
+            try? await Task.sleep(for: RemoteHostModel.behindGrace)
+            guard !Task.isCancelled else { return }
+            self?.isShortlyAway = false
+        }
+    }
+
     func leave() {
         guard keepsRunning, phase == .opening || phase == .running || waitsForConnection else { return }
         generation += 1
@@ -246,6 +259,7 @@ final class RemoteTerminalStream {
         owner?.unregister(terminalID)
         foreground = nil
         if waits, keepsRunning {
+            goShortlyAway()
             phase = .opening
             waitsForConnection = true
             if terminalID == nil { resumes = true }

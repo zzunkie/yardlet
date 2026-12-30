@@ -109,7 +109,7 @@ final class RemoteHostFooter {
 
     private func follow() {
         let (connection, title) = withObservationTracking {
-            (model.connection, model.name)
+            (model.shownConnection, model.name)
         } onChange: { [weak self] in
             Task { @MainActor in self?.follow() }
         }

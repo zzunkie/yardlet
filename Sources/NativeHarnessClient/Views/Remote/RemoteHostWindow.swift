@@ -264,7 +264,7 @@ struct RemoteHostView: View {
             if shell.section == .calendar { shell.section = .tasks }
         }
         .navigationTitle(model.name)
-        .navigationSubtitle(RemoteConnectionText.line(model.connection))
+        .navigationSubtitle(RemoteConnectionText.line(model.shownConnection))
         .modifier(RemotePresence(model: model, isCovered: showsMail || showsCalendar))
         .onChange(of: model.reveals, initial: true) { _, reveals in
             guard shell.reveals != reveals else { return }
@@ -1102,7 +1102,7 @@ struct RemoteHostFooter: View {
                         .font(.system(size: 13 * interfaceScale))
                         .foregroundStyle(isHovering ? AnyShapeStyle(.primary) : .secondaryText)
                         .lineLimit(1)
-                    let line = RemoteConnectionText.line(model.connection)
+                    let line = RemoteConnectionText.line(model.shownConnection)
                     if !line.isEmpty {
                         Text(line)
                             .font(.system(size: 11 * interfaceScale))
@@ -1125,7 +1125,7 @@ struct RemoteHostFooter: View {
         .menuIndicator(.hidden)
         .parityPointer()
         .onHover { isHovering = $0 }
-        .accessibilityLabel(L10n.format("%@, %@", model.name, RemoteConnectionText.line(model.connection)))
+        .accessibilityLabel(L10n.format("%@, %@", model.name, RemoteConnectionText.line(model.shownConnection)))
         .confirmationDialog(L10n.format("Remove %@ from this Mac?", model.name), isPresented: $confirmsRemoval) {
             Button(L10n.string("Remove from This Mac"), role: .destructive) { Task { await directory.forget(model.id) } }
             Button(L10n.string("Cancel"), role: .cancel) {}
