@@ -403,46 +403,47 @@ private final class PasswordCodeLinks {
 
 @MainActor
 private final class PasswordItemList {
+    private enum Row: Equatable {
+        case words(String)
+        case signIn(VaultItem, lastUsed: String, isFirst: Bool, scale: WindowsTextScale)
+    }
+
     let view = StackPanel()
     var onOpen: @MainActor (VaultItem) -> Void = { _ in }
     private static let batch = 60
     private static let leastWidthForUse: Double = 420
-    private let list = Border()
     private let more = ConversationStyle.compactButton()
-    private var group = SettingsGroup()
     private var items: [VaultItem] = []
-    private var rows: [UUID: Button] = [:]
+    private var isSearching = false
+    private var buttons: [UUID: Button] = [:]
     private var listed = 0
+    private lazy var rows = KeyedRows<Row>(spacing: 0) { [unowned self] in self.make($0.row) }
 
     init() {
         view.spacing = 8
         more.horizontalAlignment = .center
         more.click.addHandler { [weak self] _, _ in self?.showMore() }
-        view.children.append(list)
+        let group = SettingsGroup()
+        group.append(rows.view, padding: 0)
+        view.children.append(group.view)
         view.children.append(more)
     }
 
     func show(_ items: [VaultItem], isSearching: Bool, keepsLength: Bool) {
         let count = keepsLength ? max(listed, Self.batch) : Self.batch
-        let held = rows.first { $0.value.focusState != .unfocused }?.key
+        let held = buttons.first { $0.value.focusState != .unfocused }?.key
         self.items = items
-        rows = [:]
+        self.isSearching = isSearching
         listed = 0
-        group = SettingsGroup()
-        if items.isEmpty {
-            let words = L10n.string(isSearching ? "No matching passwords" : "No saved passwords")
-            group.append(SettingsGroup.text(words), padding: 14)
-        }
         add(count)
-        list.child = group.view
-        if let held { focus(held) }
+        if let held, buttons[held]?.focusState == .unfocused { focus(held) }
     }
 
     @discardableResult
     func focus(_ id: UUID) -> Bool {
-        guard let row = rows[id] else { return false }
+        guard let button = buttons[id] else { return false }
         try? view.updateLayout()
-        return (try? row.focus(.programmatic)) == true
+        return (try? button.focus(.programmatic)) == true
     }
 
     private func showMore() {
@@ -452,23 +453,47 @@ private final class PasswordItemList {
     }
 
     private func add(_ count: Int) {
-        let now = Date()
-        for item in items.dropFirst(listed).prefix(count) {
-            let row = row(for: item, now: now)
-            rows[item.id] = row
-            group.append(row, padding: 0)
-        }
+        let now = Date(), scale = TextScale.shared.value
         listed = min(listed + count, items.count)
+        var entries = items.prefix(listed).enumerated().map { place, item in
+            let lastUsed = item.lastUsedAt.map { RelativeTime.ago($0, relativeTo: now, named: true) } ?? "—"
+            return KeyedRows<Row>.Entry(id: item.id.uuidString,
+                                        row: .signIn(item, lastUsed: lastUsed, isFirst: place == 0, scale: scale))
+        }
+        if entries.isEmpty {
+            let words = L10n.string(isSearching ? "No matching passwords" : "No saved passwords")
+            entries.append(.init(id: "words", row: .words(words)))
+        }
+        rows.show(entries)
+        let shown = Set(items.prefix(listed).map(\.id))
+        buttons = buttons.filter { shown.contains($0.key) }
         let rest = items.count - listed
         more.content = L10n.format("Show %lld more", Int64(min(Self.batch, rest)))
         ConnectorSetupParts.show(more, when: rest > 0)
     }
 
-    private func row(for item: VaultItem, now: Date) -> Button {
-        let lastUsed = item.lastUsedAt.map { RelativeTime.ago($0, relativeTo: now, named: true) } ?? "—"
+    private func make(_ row: Row) -> FrameworkElement {
+        let cell = Border()
+        switch row {
+        case let .words(words):
+            cell.padding = Thickness(left: 0, top: 14, right: 0, bottom: 14)
+            cell.child = SettingsGroup.text(words)
+        case let .signIn(item, lastUsed, isFirst, scale):
+            if !isFirst {
+                cell.borderBrush = WindowsTheme.separator.brush
+                cell.borderThickness = Thickness(left: 0, top: 1, right: 0, bottom: 0)
+            }
+            let button = button(for: item, lastUsed: lastUsed, scale: scale)
+            buttons[item.id] = button
+            cell.child = button
+        }
+        return cell
+    }
+
+    private func button(for item: VaultItem, lastUsed: String, scale: WindowsTextScale) -> Button {
         let policy = PasswordParts.small(item.policy.title), used = PasswordParts.small(lastUsed)
-        policy.width = TextScale.shared.value.width(104, holding: 12)
-        used.width = TextScale.shared.value.width(84, holding: 12)
+        policy.width = scale.width(104, holding: 12)
+        used.width = scale.width(84, holding: 12)
         let leastWidth = Self.leastWidthForUse - 104 - 84 + policy.width + used.width
         used.horizontalTextAlignment = .right
         let line = PasswordParts.line(PasswordParts.key,
