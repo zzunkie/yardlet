@@ -17,11 +17,14 @@ final class WindowsHostRestTests: XCTestCase {
         var arrived: [[String]] = []
         var answersLighter = false
         var misnames = false
+        var listed = ["a", "b", "c"]
+        var answersPages = true
 
-        init(sentFull: Bool? = nil) {
+        init(sentFull: Bool? = nil, cache: RemoteHostCache? = nil) {
             var saved = RemoteSavedHost(name: "Host", hostKey: Data(repeating: 7, count: 32), direct: [])
             saved.fullConversation = sentFull
-            model = RemoteHostModel(host: saved, clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)
+            model = RemoteHostModel(host: saved, clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil,
+                                    cache: cache)
             model.deliver = { [weak self] id, request in await self?.take(id, request) ?? false }
             model.onConversationFollowed = { [weak self] taskID, isFollowed in
                 self?.followed.append("\(isFollowed ? "taken" : "let go") \(taskID)")
@@ -46,7 +49,7 @@ final class WindowsHostRestTests: XCTestCase {
                 asked.append("list")
                 response.taskControls = true
                 response.fullConversation = true
-                response.tasks = ["a", "b", "c"].map {
+                response.tasks = listed.map {
                     RemoteTask(id: $0, title: $0, harness: "codex", harnessName: "Codex", projectId: nil, attention: .idle,
                                unread: false, lastActivityAt: 1)
                 }
@@ -56,6 +59,7 @@ final class WindowsHostRestTests: XCTestCase {
                 asked.append("\(detail) \(taskID)")
                 sent.append("subscribe \(taskID)")
                 have.append(marks)
+                guard answersPages else { return true }
                 let page = (max(1, turns - 2)...turns).map { item($0, texts[$0] ?? "") }
                 let lighter = answersLighter ? RemoteItemMark.lighter(page, have: marks) : nil
                 response.items = lighter?.items ?? page
@@ -228,6 +232,62 @@ final class WindowsHostRestTests: XCTestCase {
         try await takeAgain()
         XCTAssertEqual(host.arrived.last, ["i29", "i30", "i31"])
         XCTAssertEqual(conversation.newestItems.map(\.text), ["", "", "older host"])
+    }
+
+    func testATaskBeyondTheKeptOnesOpensWithWhatWasThereAndTakesTheHostsAnswer() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "yardlet-left-\(UUID().uuidString)")
+        let host = Host(sentFull: true, cache: RemoteHostCache(folder: folder)), model = host.model, pane = UUID()
+        host.listed = (1...8).map { "task \($0)" }
+        host.texts = [3: "from before"]
+        host.connect()
+        for taskID in host.listed {
+            model.showTask(taskID, in: pane)
+            try await settle { model.currentConversations.contains(taskID) }
+        }
+        XCTAssertEqual(model.conversations.count, RemoteHostModel.keptSubscriptions)
+        XCTAssertNil(model.conversations["task 1"])
+
+        host.answersPages = false
+        model.showTask("task 1", in: pane)
+        let again = try XCTUnwrap(model.conversations["task 1"])
+        XCTAssertTrue(again.isLoaded)
+        XCTAssertEqual(again.newestItems.last?.text, "from before")
+        XCTAssertTrue(again.hasOlder)
+        XCTAssertFalse(model.currentConversations.contains("task 1"), "it isn't taken for the host's answer")
+        try await settle { host.sent.last == "subscribe task 1" }
+        XCTAssertEqual(host.have.last??.count, 3)
+
+        host.answersPages = true
+        host.texts = [3: "from now"]
+        model.letGo("task 1")
+        model.takeAgain("task 1")
+        try await settle { model.currentConversations.contains("task 1") }
+        XCTAssertEqual(again.newestItems.last?.text, "from now")
+    }
+
+    func testWhatIsKeptOfTasksThatWereLeftIsBounded() {
+        func page(_ taskID: String, _ bytes: Int) -> RemoteHostCache.Page {
+            var item = RemoteItem(id: "i", turnId: "t", kind: .assistant)
+            item.text = String(repeating: "a", count: bytes)
+            return .init(taskID: taskID, items: [item], cursor: nil, hasOlder: false)
+        }
+        var left = RemoteLeftPages()
+        for number in 1...20 { left.keep(page("small \(number)", 100)) }
+        XCTAssertEqual(left.taskIDs, (9...20).map { "small \($0)" }, "the ones left last")
+        left.keep(page("small 9", 200))
+        XCTAssertEqual(left.taskIDs.count, 12)
+        XCTAssertEqual(left.taskIDs.last, "small 9")
+        for number in 1...8 {
+            left.keep(page("large \(number)", 900 * 1024))
+            XCTAssertLessThanOrEqual(left.bytes, RemoteLeftPages.maxBytes)
+        }
+        XCTAssertEqual(left.taskIDs, (5...8).map { "large \($0)" })
+        left.keep(page("large 8", RemoteLeftPages.maxPageBytes))
+        XCTAssertNil(left.take("large 8"), "an older page doesn't stand in for one that is too large")
+        XCTAssertNotNil(left.take("large 7"))
+        XCTAssertNil(left.take("large 7"))
+        left.retain(["large 6"])
+        XCTAssertEqual(left.taskIDs, ["large 6"])
     }
 
     func testTheShownConversationIsAskedForOnceAndBeforeTheList() async throws {

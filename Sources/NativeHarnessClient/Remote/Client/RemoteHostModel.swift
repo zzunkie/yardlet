@@ -826,7 +826,7 @@ final class RemoteHostModel: Identifiable {
         while subscribed.count > Self.keptSubscriptions,
               let index = subscribed.firstIndex(where: { !isShowingTask($0) }) {
             let dropped = subscribed.remove(at: index)
-            conversations[dropped] = nil
+            if let conversation = conversations.removeValue(forKey: dropped) { cache?.leave(conversation) }
             taskSettings[dropped] = nil
             taskRailFacts[dropped] = nil
             composerStates[dropped] = nil

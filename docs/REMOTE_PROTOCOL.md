@@ -210,9 +210,11 @@ A client may unsubscribe a conversation nobody looks at and subscribe to it agai
 in line (§4.3), so nothing of the earlier subscription comes after the new page. `tasksChanged` and `attention` do not
 depend on a subscription. Unsubscribing also ends `taskRailChanged` and `taskSettingsChanged` for the task, so read
 `taskRail`, `taskSettings` and `composerState` again after subscribing. The desktop client keeps the last six
-conversations it showed, and unsubscribes one that no window has shown, or whose windows could not be seen, for 30
-seconds; after a reconnect it subscribes only to those that are shown and were not let go. Each time, also with a
-conversation from its saved copy, it sends `have` for the newest page it holds. The phone apps keep their subscriptions.
+conversations it showed (of those before it holds the newest page in memory, at most 12 pages, 1 MiB each and 4 MiB
+together, and shows it until the host answers), and unsubscribes one that no window has shown, or whose windows could
+not be seen, for 30 seconds; after a reconnect it subscribes only to those that are shown and were not let go. Each
+time, also with a conversation from its saved copy, it sends `have` for the newest page it holds. The phone apps keep
+their subscriptions.
 
 ### 4.3 `ping`
 

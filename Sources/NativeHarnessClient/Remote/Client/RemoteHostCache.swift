@@ -25,6 +25,7 @@ final class RemoteHostCache {
     private let limits = RemoteConversationWindow.Limits()
     private weak var model: RemoteHostModel?
     private var saved: [String: Page] = [:]
+    private var left = RemoteLeftPages()
     private var written: List?
     private var writtenRevisions: [String: Int] = [:]
     private var isRead = false
@@ -77,9 +78,23 @@ final class RemoteHostCache {
     }
 
     func show(_ taskID: String, in conversation: RemoteConversationModel) {
-        guard let page = saved.removeValue(forKey: taskID) else { return }
+        let kept = saved.removeValue(forKey: taskID)
+        if let page = left.take(taskID) { return conversation.load(page.items, cursor: page.cursor, hasOlder: page.hasOlder) }
+        guard let page = kept else { return }
         conversation.load(page.items, cursor: page.cursor, hasOlder: page.hasOlder)
         writtenRevisions[taskID] = conversation.revision
+    }
+
+    func leave(_ conversation: RemoteConversationModel) {
+        guard !isClosed, conversation.isLoaded else { return }
+        writtenRevisions[conversation.taskID] = nil
+        left.keep(page(of: conversation))
+    }
+
+    private func page(of conversation: RemoteConversationModel) -> Page {
+        let latest = conversation.latestItems(within: limits)
+        return Page(taskID: conversation.taskID, items: latest.items, cursor: latest.isWhole ? conversation.cursor : nil,
+                    hasOlder: conversation.hasOlder || !latest.isWhole)
     }
 
     func changed() {
@@ -102,6 +117,7 @@ final class RemoteHostCache {
         if !isRead { adopt(Self.disk.sync { [folder] in Self.read(folder) }) }
         write()
         isClosed = true
+        left = RemoteLeftPages()
         model = nil
     }
 
@@ -123,6 +139,7 @@ final class RemoteHostCache {
         if model.hasSnapshot {
             let listed = Set(model.tasks.map(\.id))
             kept = kept.filter(listed.contains)
+            left.retain(listed)
             if list.projects != model.projects || list.tasks != model.tasks || list.savedAt == nil { list.savedAt = Date() }
             list.projects = model.projects
             list.tasks = model.tasks
@@ -135,9 +152,7 @@ final class RemoteHostCache {
         var pages: [Page] = []
         for taskID in list.conversations {
             guard let conversation = open[taskID], writtenRevisions[taskID] != conversation.revision else { continue }
-            let latest = conversation.latestItems(within: limits)
-            pages.append(Page(taskID: taskID, items: latest.items, cursor: latest.isWhole ? conversation.cursor : nil,
-                              hasOlder: conversation.hasOlder || !latest.isWhole))
+            pages.append(page(of: conversation))
             writtenRevisions[taskID] = conversation.revision
         }
         let gone = Set(previous).subtracting(list.conversations)
