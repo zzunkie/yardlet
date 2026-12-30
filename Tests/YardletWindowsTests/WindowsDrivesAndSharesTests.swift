@@ -19,6 +19,19 @@ final class WindowsDrivesAndSharesTests: XCTestCase {
         XCTAssertEqual(PathRules.windows.withoutTrailingSlash("//server/share/"), "//server/share")
     }
 
+    func testARepositoryOnAMappedDriveKeepsItsLetter() {
+        func root(_ answered: String, _ cdup: String, from workspace: String) -> String {
+            GitDiffService.root(answered: folder(answered), cdup: cdup, from: folder(workspace)).nativePath
+        }
+        XCTAssertEqual(root("//server/share/repo", "../", from: "Z:/repo/src"), "Z:\\repo")
+        XCTAssertEqual(root("//server/share/repo", "../../", from: "Z:/repo/src/app/"), "Z:\\repo")
+        XCTAssertEqual(root("//server/share/repo", "", from: "Z:/repo"), "Z:\\repo")
+        XCTAssertEqual(root("//server/share", "../", from: "Z:/src"), "Z:\\")
+        XCTAssertEqual(root("//server/share/repo", "../../", from: "Z:/src"), "\\\\server\\share\\repo")
+        XCTAssertEqual(root("//server/share/repo", "../", from: "//server/share/repo/src"), "\\\\server\\share\\repo")
+        XCTAssertEqual(root("C:/work/repo", "../", from: "C:/work/repo/src"), "C:\\work\\repo")
+    }
+
     private func shareOfThisPC(_ local: URL) throws -> URL {
         guard ProcessInfo.processInfo.environment["YARDLET_SHARE_QA"] == "1" else {
             throw XCTSkip("Set YARDLET_SHARE_QA=1 to open this PC's own drive as a share")

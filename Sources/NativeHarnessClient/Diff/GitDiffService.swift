@@ -552,7 +552,26 @@ actor GitDiffService {
         let result = try await read(workspaceURL: workspaceURL, arguments: ["rev-parse", "--show-toplevel"], deadline: deadline)
         if result.status == 128 { throw Self.refusal(result.errorText) }
         try check(result, allowed: [0])
-        return URL(filePath: result.text.hasSuffix("\n") ? String(result.text.dropLast()) : result.text)
+        let answered = URL(filePath: result.text.hasSuffix("\n") ? String(result.text.dropLast()) : result.text)
+        guard Self.isShareOfDrive(answered, from: workspaceURL) else { return answered }
+        let up = try await read(workspaceURL: workspaceURL, arguments: ["rev-parse", "--show-cdup"], deadline: deadline)
+        let root = up.status == 0 ? Self.root(answered: answered, cdup: firstLine(up.text), from: workspaceURL) : answered
+        return FileManager.default.fileExists(atPath: root.appending(path: ".git").nativePath) ? root : answered
+    }
+
+    static func root(answered: URL, cdup: String, from workspaceURL: URL, rules: PathRules = .current) -> URL {
+        let steps = cdup.split(separator: "/")
+        guard isShareOfDrive(answered, from: workspaceURL, rules: rules), steps.allSatisfy({ $0 == ".." }) else { return answered }
+        var folder = rules.path(of: workspaceURL)
+        for _ in steps {
+            guard let parent = rules.parent(of: folder) else { return answered }
+            folder = parent
+        }
+        return URL(filePath: folder, directoryHint: .isDirectory)
+    }
+
+    private static func isShareOfDrive(_ answered: URL, from workspaceURL: URL, rules: PathRules = .current) -> Bool {
+        rules.isNetworkOrDevice(rules.path(of: answered)) && !rules.isNetworkOrDevice(rules.path(of: workspaceURL))
     }
 
     static func refusal(_ words: String) -> GitDiffServiceError {
