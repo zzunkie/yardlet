@@ -285,6 +285,33 @@ final class WindowsHostWaitsTests: XCTestCase {
         XCTAssertEqual(start.settings, ["effort": "b"])
     }
 
+    func testAnAccountThatWentIsLeftOutAndTheOtherChoicesStay() async throws {
+        let host = Host(), form = form(host), settings = [setting("effort", "a", role: "effort"), setting("mode", "b", role: "mode")]
+        form.chooseAccount("work")
+        form.choose(.providerOption(id: "mode", value: "b"))
+        form.choose(.providerOption(id: "effort", value: "a"))
+        let read = Task { await form.readOptions() }
+        try await settle { host.options.count == 1 }
+        host.model.handle(.response(.failure(host.options[0], RemoteError(.notAllowed, "The account is unavailable", reason: .account))))
+        try await settle { host.options.count == 2 }
+        XCTAssertNil(form.accountID)
+        XCTAssertEqual(form.picks, ["mode": "b", "effort": "a"])
+        let gone = RemoteError(.notAllowed, "effort has no such choice now", reason: .setting, setting: "effort")
+        host.model.handle(.response(.failure(host.options[1], gone)))
+        try await settle { host.options.count == 3 }
+        XCTAssertEqual(form.picks, ["mode": "b"])
+        host.answer(host.options[2], settings)
+        await read.value
+        XCTAssertEqual(host.model.commandError,
+                       RemoteHostModel.message(for: RemoteError(.notAllowed, "", reason: .account), host: host.model.name))
+        XCTAssertEqual(host.options.count, 3)
+        XCTAssertTrue(host.starts.isEmpty)
+        form.start()
+        try await settle { host.starts.count == 1 }
+        guard case let .createTask(start) = host.asked.last?.request else { return XCTFail("no start") }
+        XCTAssertNil(start.accountID)
+    }
+
     func testARefusedAccountReadsTheListAgain() async throws {
         let host = Host(), accounts = HostTaskAccounts(model: host.model, taskID: "A")
         func list(_ id: String, _ names: [String]) {

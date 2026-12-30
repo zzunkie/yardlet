@@ -212,15 +212,8 @@ final class RemoteNewTaskForm {
         var response = await model.response(to: .newTaskOptions(projectID: projectID, harness: harness, settings: picks,
                                                                 accountID: accountID, composer: model.composerExtensions))
         guard !Task.isCancelled, optionReadID == requestID else { return false }
-        if !response.ok, response.error?.reason == .setting, !picks.isEmpty {
-            refused = response.error
-            if let named = response.error?.setting, picks[named] != nil {
-                picks[named] = nil
-                confirmedChoices[named] = nil
-            } else {
-                picks = [:]
-                confirmedChoices = [:]
-            }
+        while !response.ok, let error = response.error, drop(refusedIn: error) {
+            refused = refused ?? error
             askedKeys.append(optionsKey)
             response = await model.response(to: .newTaskOptions(projectID: projectID, harness: harness, settings: picks,
                                                                 accountID: accountID, composer: model.composerExtensions))
@@ -240,6 +233,22 @@ final class RemoteNewTaskForm {
         if commandContext != commandKey { commands = []; commandContext = nil }
         if worktree == nil || response.worktree == nil { worktree = response.worktree }
         return starts
+    }
+
+    private func drop(refusedIn error: RemoteError) -> Bool {
+        if error.reason == .account, accountID != nil {
+            accountID = nil
+            return true
+        }
+        guard error.reason == .setting, !picks.isEmpty else { return false }
+        if let named = error.setting, picks[named] != nil {
+            picks[named] = nil
+            confirmedChoices[named] = nil
+        } else {
+            picks = [:]
+            confirmedChoices = [:]
+        }
+        return true
     }
 
     private var commandKey: String {
