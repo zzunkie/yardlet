@@ -307,7 +307,7 @@ means the Mac accepted the command; what happens next arrives as events.
   `/clear` or `/model` — commands stay on the Mac, but for those `runComposerCommand` runs, §15.23), `busy` (the Mac is editing a message in this task,
   reason `editing`; switching its account or otherwise changing the task, `changing`; or another app holds the
   conversation, `otherApp`), `unavailable` (the task's folder is gone, `folderMissing`), `notAllowed` (pictures or files
-  the task does not take, `attachments`), `notFound`.
+  the task does not take, `attachments`), `notFound` (no such task, or with reason `upload` a file of the message, §15.20).
 - `ok: true` means the Mac took the message. Its own composer then sends it, and what goes wrong after that shows
   where the Mac shows it: the message stays in the conversation with the turn's `error` item (§6.7), or waits as a
   `queueFailed` item with Retry (§6.2, §15.33), and the error the Mac's window shows above its composer is the task's
@@ -1114,8 +1114,8 @@ relay: a Mac names its relay itself, and no other relay can push to the app.
 ### 15.1 Snapshot
 
 - `newTask: {"harness": "claude-code", "harnessName": "Claude Code"}`: what a task started from the phone
-  runs on, the Mac's new-task composer as it is now (harness, its model and account, worktree or not).
-  Absent when the Mac cannot start a task.
+  runs on, the Mac's new-task composer as it is now (harness, its model and account, worktree or not), or the first
+  harness that can start a task when the composer's is gone or none is chosen. Absent when the Mac cannot start a task.
 - Projects carry `canCreateTask: true` where `createTask` may start one (projects with a folder, and
   Chats).
 - A waiting task carries `pendingSummary` (the newest request's line, as the `attention` event's `summary`)
@@ -1125,8 +1125,8 @@ relay: a Mac names its relay itself, and no other relay can push to the app.
 - `newTask` comes with `snapshot`, and with `tasksChanged` when it changed (older versions: only with `snapshot`, so a
   phone about to start a task asks for one again when it needs the Mac's current choice).
 - An app that has just opened may answer `snapshot` before it has found its harnesses, so without `newTask`. A client
-  asks for a `snapshot` again after 3, 10 and 30 s until one brings `newTask`. A desktop client takes only that field
-  from it, and keeps an earlier `newTask` until the last of them has none.
+  asks for a `snapshot` again after 3, 10 and 30 s until one brings `newTask`, and takes only that field from it. A
+  desktop client keeps an earlier `newTask` meanwhile and drops it after the last ask, if one was answered without it.
 
 ### 15.2 Approval items
 
@@ -1193,7 +1193,8 @@ characters). Errors as §15.3.
   with the `taskId` the first one made, as long as the Mac still lists that task; no second task is made. The Mac keeps
   it as `sendMessage`'s (§4.4), with the task it made. A start the Mac refused is not remembered. An older Mac ignores
   the field and makes a task each time; the snapshot's `clientMessageIds` speaks for `sendMessage` only.
-- A command (§7). Errors: `notFound` (no such project, or it cannot take tasks), `emptyMessage`,
+- A command (§7). Errors: `notFound` (no such project, or it cannot take tasks; with reason `upload` a file of the
+  message, §15.20), `emptyMessage`,
   `tooLarge`, `unsupportedCommand`, `unavailable` (no harness, reason `harness`, or the project's folder is gone,
   `folderMissing`), `busy`, `internal` (the task did not start; with reason `failed`, `message` says why).
 
@@ -1366,7 +1367,7 @@ that does not know them ignores them.
 - A task carries `steers: true` when a message sent while its turn runs can go into that turn now (Codex adds it
   to the running turn; Claude Code reads it at its next step). Every other harness holds it until the turn ends.
 - The snapshot carries `followUp`: `"steer"` or `"queue"`, what Return does on the Mac while a turn runs
-  (Settings). A phone's own choice starts from it. A Mac that takes §15.13–§15.18 always sends it on v2, so a
+  (Settings), and `tasksChanged` brings it again when it changed. A phone's own choice starts from it. A Mac that takes §15.13–§15.18 always sends it on v2, so a
   phone may read its presence as that Mac taking everything in §15.13–§15.18 (a denial's `note` above all, which an
   older Mac would drop without a word).
 - `sendMessage` takes `followUp`: `"steer"` sends the message into the running turn, `"queue"` holds it until
@@ -1397,7 +1398,7 @@ that does not know them ignores them.
  "worktree": false}
 ```
 
-- `harness` (optional): the harness to describe; absent, the one the Mac's new-task composer has chosen.
+- `harness` (optional): the harness to describe; absent, the snapshot's `newTask` (§15.1).
   `harnesses`: what that composer offers, in its order. `settings` (optional, as `createTask` takes them): the picks
   made so far, so a setting that depends on another (an effort on its model) answers as it would after them; a pick
   the menus do not offer is `notAllowed`.
@@ -1630,7 +1631,7 @@ in parts first, then a message or a new task names it.
   file: an image the harness can carry as an image, any other file as a reference to its path (Claude Code's `@`
   path, a Codex mention). Nothing on the Mac opens or runs it. A file stays through the message that names it, past the
   30 minutes if need be, and when that message fails it waits for the next one for another 30 minutes. Errors: `notFound`
-  (an upload that is not finished or has expired), `busy` (a message still being sent names the file), `notAllowed`
+  (an upload that is not finished or has expired, reason `upload`), `busy` (a message still being sent names the file), `notAllowed`
   (the harness takes no files).
 - Over the relay each part is ordinary encrypted chunks (§13.2): the relay sees only their size and timing.
 

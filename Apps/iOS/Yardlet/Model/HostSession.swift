@@ -313,7 +313,9 @@ final class HostSession: Identifiable {
             for wait in [3, 10, 30] {
                 try? await Task.sleep(for: .seconds(wait))
                 guard !Task.isCancelled, let self, newTask == nil, isConnected, number == connectionNumber else { return }
-                await refresh()
+                let answer = await self.response(to: .snapshot)
+                guard !Task.isCancelled, number == connectionNumber else { return }
+                if newTask == nil, let offered = answer.newTask { newTask = offered }
             }
         }
     }
@@ -999,7 +1001,9 @@ final class HostSession: Identifiable {
             commandError = String(localized: "The file is too large to send.")
         case let .failure(.refused(error)):
             commandError = Self.message(for: error, host: name)
-        case .failure(.unreadable), .failure(.cancelled):
+        case .failure(.unreadable):
+            commandError = String(localized: "The file can't be read any more. Remove it from the message.")
+        case .failure(.cancelled):
             break
         }
         return nil
@@ -1174,7 +1178,7 @@ final class HostSession: Identifiable {
         case .account: String(localized: "\(host) can't move this task to that account now.")
         case .worktree: String(localized: "This project isn't in a Git repository, so it can't start in a new worktree.")
         case .attachments: String(localized: "This task doesn't take pictures or files.")
-        case .upload: String(localized: "\(host) no longer has this message's files. They are being uploaded again.")
+        case .upload: String(localized: "\(host) no longer has this message's files. They are being uploaded again; then send the message again.")
         case .signIn: String(localized: "Sign in to the harness on \(host) first.")
         case .folderMissing: String(localized: "This task's folder is no longer on \(host).")
         case .notConnected: String(localized: "This task isn't connected to its harness on \(host).")

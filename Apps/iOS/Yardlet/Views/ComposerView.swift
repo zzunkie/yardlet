@@ -20,6 +20,7 @@ struct ComposerView: View {
     @State private var pickerItems: [PhotosPickerItem] = []
     @State private var files: [AttachedFile] = []
     @State private var followUp: RemoteFollowUpMode?
+    @State private var unanswered: UnansweredMessage?
     @State private var isSending = false
     @State private var isPickingPhotos = false
     @State private var isTakingPhoto = false
@@ -36,7 +37,7 @@ struct ComposerView: View {
     private var canSend: Bool {
         if editing != nil { return session.isConnected && !isSending && !trimmedDraft.isEmpty }
         if queues && wordsOnly && !trimmedDraft.isEmpty && !isSending { return true }
-        return session.isConnected && !isSending && !files.contains { $0.state == .uploading }
+        return session.isConnected && !isSending && !files.contains { $0.state != .ready }
             && (!trimmedDraft.isEmpty || !images.isEmpty || !files.isEmpty)
     }
     private var trimmedDraft: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -92,6 +93,7 @@ struct ComposerView: View {
         }
         .onAppear { draft = UserDefaults.standard.string(forKey: draftKey) ?? "" }
         .onChange(of: draft) { _, text in
+            unanswered = nil
             guard editing == nil else { return }
             if text.isEmpty { UserDefaults.standard.removeObject(forKey: draftKey) } else {
                 UserDefaults.standard.set(text, forKey: draftKey)
@@ -450,6 +452,7 @@ struct ComposerView: View {
             return
         }
         isSending = true
+        let clientMessageID = messageID()
         Task {
             if controlsUp, attached.isEmpty, uploads.isEmpty, text.hasPrefix("/") {
                 if commands == nil { commands = await session.composerCommands(taskID) }
@@ -467,9 +470,11 @@ struct ComposerView: View {
                     return
                 }
             }
-            let refusal = await session.refusal(of: .sendMessage(taskID: taskID, text: text, images: attached,
-                                                                 followUp: mode, files: uploads))
+            let message = RemoteRequest.sendMessage(taskID: taskID, text: text, images: attached, followUp: mode,
+                                                    files: uploads, clientMessageID: clientMessageID)
+            let refusal = await session.refusal(of: message)
             if refusal == nil {
+                unanswered = nil
                 draft = ""
                 images = []
                 files = []
@@ -478,6 +483,14 @@ struct ComposerView: View {
             }
             isSending = false
         }
+    }
+
+    private func messageID() -> String {
+        let attached = images.map(\.id) + files.map(\.id)
+        if let unanswered, unanswered.attached == attached { return unanswered.id }
+        let made = UnansweredMessage(id: UUID().uuidString, attached: attached)
+        unanswered = made
+        return made.id
     }
 
     private func queue(_ text: String, followUp: RemoteFollowUpMode?) async {
@@ -562,6 +575,11 @@ struct ComposerView: View {
         files.removeAll { $0.id == id }
         uploadNext()
     }
+}
+
+private struct UnansweredMessage {
+    let id: String
+    let attached: [UUID]
 }
 
 struct AttachedFile: Identifiable {
