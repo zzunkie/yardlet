@@ -1125,6 +1125,7 @@
 "Virus protection blocked “%@”. If you trust it, allow it in Windows Security or your antivirus app." = "病毒防护阻止了“%@”。如果您信任它，请在 Windows 安全中心或您的杀毒应用中允许它。";
 "This program can't run on this PC. It is damaged or made for another kind of processor." = "此程序无法在这台电脑上运行。它已损坏，或是为其他类型的处理器制作的。";
 "“%@” can't run on this PC. It is damaged or made for another kind of processor." = "“%@”无法在这台电脑上运行。它已损坏，或是为其他类型的处理器制作的。";
+"Windows can't hand this much text to “%@” when it starts. Shorten the message, or put the long part in a file and name that file." = "Windows 无法在启动“%@”时传递这么长的文本。请缩短消息，或将较长的部分放入文件并指明该文件。";
 "“%@” is read-only. Turn off Read-only in its properties in File Explorer, then save again." = "“%@”是只读文件。请在文件资源管理器的属性中取消“只读”，然后重新保存。";
 "“%@” is kept in the cloud and couldn't be downloaded. Check your internet connection and the app that syncs it, such as OneDrive." = "无法下载保存在云端的“%@”。请检查网络连接以及负责同步的应用（例如 OneDrive）。";
 "“%@” is only in the cloud, and the app that syncs it, such as OneDrive, isn't running. Start that app, then try again." = "“%@”只在云端，而负责同步的应用（例如 OneDrive）没有运行。请启动该应用，然后重试。";

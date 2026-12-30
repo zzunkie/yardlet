@@ -28,7 +28,7 @@ enum WindowsSystemErrorWords {
         return path.map { URL(filePath: $0).lastPathComponent }.flatMap { $0.isEmpty ? nil : $0 }
     }
 
-    private static func code(_ error: NSError) -> DWORD? {
+    static func code(_ error: NSError) -> DWORD? {
         guard let cause = (error.userInfo[NSUnderlyingErrorKey] as? any Error).map({ $0 as NSError }),
               cause.domain == WindowsFileOpening.errorDomain || cause.domain == "NSWin32ErrorDomain" else { return nil }
         return DWORD(truncatingIfNeeded: cause.code)

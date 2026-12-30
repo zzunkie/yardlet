@@ -1125,6 +1125,7 @@
 "Virus protection blocked “%@”. If you trust it, allow it in Windows Security or your antivirus app." = "ウイルス対策機能が「%@」をブロックしました。信頼できるファイルなら、Windows セキュリティかお使いのウイルス対策アプリで許可してください。";
 "This program can't run on this PC. It is damaged or made for another kind of processor." = "このプログラムはこの PC では実行できません。ファイルが壊れているか、別の種類のプロセッサ用です。";
 "“%@” can't run on this PC. It is damaged or made for another kind of processor." = "「%@」はこの PC では実行できません。ファイルが壊れているか、別の種類のプロセッサ用です。";
+"Windows can't hand this much text to “%@” when it starts. Shorten the message, or put the long part in a file and name that file." = "Windows では「%@」の起動時にこれほど長いテキストを渡せません。メッセージを短くするか、長い部分をファイルに入れてそのファイルを指定してください。";
 "“%@” is read-only. Turn off Read-only in its properties in File Explorer, then save again." = "「%@」は読み取り専用です。エクスプローラーのプロパティで読み取り専用をオフにしてから、もう一度保存してください。";
 "“%@” is kept in the cloud and couldn't be downloaded. Check your internet connection and the app that syncs it, such as OneDrive." = "クラウドにある「%@」をダウンロードできませんでした。インターネット接続と、OneDrive などの同期アプリを確認してください。";
 "“%@” is only in the cloud, and the app that syncs it, such as OneDrive, isn't running. Start that app, then try again." = "「%@」はクラウドにしかなく、OneDrive などの同期アプリが動いていません。そのアプリを起動してから、もう一度お試しください。";

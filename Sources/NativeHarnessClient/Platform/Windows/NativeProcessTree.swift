@@ -3,7 +3,7 @@ import WinSDK
 
 enum NativeProcessTree {
     static func run(_ process: Process, asAgent: Bool = false) throws {
-        let lookup = ExecutableLookup.current
+        let lookup = ExecutableLookup.current, program = process.executableURL
         let environment = lookup.normalized(process.environment ?? ProcessInfo.processInfo.environment)
         if process.environment != nil { process.environment = environment }
         if let executable = process.executableURL,
@@ -13,7 +13,9 @@ enum NativeProcessTree {
             process.arguments = launch.arguments
         }
         process.arguments = process.arguments.map(WindowsCommandLine.keepingEmptyValues)
-        try EndedProcesses.shared.run(process)
+        do { try EndedProcesses.shared.run(process) } catch {
+            throw WindowsProgramStart.failure(error, of: program, running: process.executableURL, arguments: process.arguments ?? [])
+        }
         ProcessJobs.shared.contain(process.processIdentifier)
     }
 

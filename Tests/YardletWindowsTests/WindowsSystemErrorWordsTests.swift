@@ -44,6 +44,26 @@ final class WindowsSystemErrorWordsTests: XCTestCase {
         XCTAssertEqual(words(refusal(0x2FFF_FFFF)), L10n.format("Windows couldn't do this (error %lld).", Int64(0x2FFF_FFFF)))
     }
 
+    func testARefusedStartNamesTheProgramThatWasRefused() {
+        let program = URL(filePath: #"C:\Tools\cursor-agent.cmd"#), executable = URL(filePath: #"C:\Node\node.exe"#)
+        func told(_ code: Int, _ arguments: [String] = ["--print"]) -> String {
+            let error = CocoaError(.fileReadUnknown, userInfo: [
+                NSUnderlyingErrorKey: NSError(domain: WindowsFileOpening.errorDomain, code: code)])
+            let failure = WindowsProgramStart.failure(error, of: program, running: executable, arguments: arguments)
+            return words(failure) ?? failure.localizedDescription
+        }
+        for code in [5, 225, 226, 1260, 4551] {
+            XCTAssertEqual(told(code), WindowsErrorWords.known(UInt32(code), about: "node.exe"), "\(code)")
+            XCTAssertTrue(told(code).contains("node.exe"), "\(code)")
+        }
+        let long = String(repeating: "가", count: 40_000)
+        XCTAssertEqual(told(206, ["--print", long]), L10n.format(
+            "Windows can't hand this much text to “%@” when it starts. Shorten the message, or put the long part in a file and name that file.",
+            "cursor-agent.cmd"))
+        XCTAssertFalse(told(206).contains("cursor-agent.cmd"))
+        XCTAssertFalse(told(2).contains(".exe"))
+    }
+
     func testACauseIsSaidEvenWhenTheErrorOnlyNamesTheFile() {
         func failure(_ code: Int32) -> String? {
             words(WindowsFileOpening.failure(UInt32(code), .fileReadUnknown, at: #"C:\Work\메모.txt"#))
