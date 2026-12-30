@@ -313,9 +313,11 @@ final class SessionStoreTests: XCTestCase {
 
         let rename = Task { try await store.renameSession(id: task.id, title: "Fix the parser", titleOrigin: .provider) }
         while !(await repository.isWaiting) { await Task.yield() }
-        try await store.updateSession(id: task.id, status: .completed)
+        let finish = Task { try await store.updateSession(id: task.id, status: .completed) }
+        for _ in 0..<20 { await Task.yield() }
         await repository.release()
         try await rename.value
+        try await finish.value
 
         let current = try XCTUnwrap(store.sessions.first)
         XCTAssertEqual(current.title, "Fix the parser")

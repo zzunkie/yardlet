@@ -186,6 +186,9 @@ read nothing in it, whatever mode the files inside have.
   state with the restored tasks (continuing cut-off turns, armed continues, schedules, following the session list) does
   not run, and the window says why until Yardlet is restarted. None of those records on disk change, so the next launch
   that opens the index finds them as they were. Settings and sign-ins are used as usual.
+- **Saves of one task take turns** (`SessionStore.inTurn`): a save, archive, restore or deletion of a task begins once
+  the one before it has ended, so of two changes that come close together the later one is the one the next launch
+  finds. Different tasks do not wait for each other.
 - **Idle compactions:** `sessions.idle_compactions TEXT`, nullable: the boundary or failed command output UUIDs for
   the latest 50 compactions Yardlet made while a Claude Code task was idle (Settings › General › Idle compaction), kept
   with the task's fields (`SessionRecord.idleCompactions`) and cleared when the task is deleted. Claude Code's records

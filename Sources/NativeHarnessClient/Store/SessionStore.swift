@@ -27,6 +27,7 @@ final class SessionStore {
     @ObservationIgnored var onSelectionChange: ((SessionRecord.ID?) -> Void)?
     @ObservationIgnored var onStatusChange: ((SessionRecord.ID) -> Void)?
     @ObservationIgnored private var temporaryIDs: Set<UUID> = []
+    @ObservationIgnored private var writesInTurn: [UUID: [CheckedContinuation<Void, Never>]] = [:]
     @ObservationIgnored private var archiveReads = 0
     @ObservationIgnored private var changesDuringArchiveReads: [ArchiveChange] = []
     private let repository: any SessionRepository
@@ -74,7 +75,9 @@ final class SessionStore {
             interrupted.append(sessions[index].id)
         }
         for id in interrupted {
-            if let session = sessions.first(where: { $0.id == id }) { try? await repository.upsert(session) }
+            try? await inTurn(id) {
+                if let session = sessions.first(where: { $0.id == id }) { try await repository.upsert(session) }
+            }
         }
         if let selectedSessionID,
            sessions.contains(where: { $0.id == selectedSessionID }) {
@@ -213,8 +216,9 @@ final class SessionStore {
         updatesRecency: Bool = true
     ) async throws {
         let now = Date()
-        let statusBefore = sessions.first { $0.id == id }?.status
+        var statusBefore: SessionStatus?
         try await modify(id) { updated in
+            if statusBefore == nil { statusBefore = updated.status }
             if setInheritedContext { updated.inheritedContext = inheritedContext }
             if let inheritedContextDelivered { updated.inheritedContext?.isDelivered = inheritedContextDelivered }
             if let status {
@@ -354,52 +358,50 @@ final class SessionStore {
 
     @discardableResult
     func updateRuntimeExecutable(id: UUID, to url: URL) async throws -> SessionRecord? {
-        guard let index = sessions.firstIndex(where: { $0.id == id }) else { return nil }
-        var updated = sessions[index]
-        updated.runtimeExecutableURL = url.standardizedFileURL
-        guard updated.runtimeExecutableURL != sessions[index].runtimeExecutableURL else { return updated }
-        try await save(updated)
-        guard let currentIndex = sessions.firstIndex(where: { $0.id == id }) else { return updated }
-        sessions[currentIndex].runtimeExecutableURL = updated.runtimeExecutableURL
-        return sessions[currentIndex]
+        guard let current = sessions.first(where: { $0.id == id }) else { return nil }
+        let url = url.standardizedFileURL
+        guard current.runtimeExecutableURL != url else { return current }
+        return try await modify(id) { $0.runtimeExecutableURL = url }
     }
 
     func updateConnection(id: UUID, connection: ProviderConnection?) async throws {
-        guard let index = sessions.firstIndex(where: { $0.id == id }) else { throw ProviderConnectionError.invalidBinding }
-        try connection?.validate(for: sessions[index].harness)
-        var updated = sessions[index]
-        updated.connection = connection
-        try await save(updated)
-        guard let currentIndex = sessions.firstIndex(where: { $0.id == id }) else { return }
-        sessions[currentIndex].connection = connection
+        guard let current = sessions.first(where: { $0.id == id }) else { throw ProviderConnectionError.invalidBinding }
+        try connection?.validate(for: current.harness)
+        try await modify(id) { $0.connection = connection }
     }
 
     func updateArchivedConnection(id: UUID, connection: ProviderConnection?) async throws {
-        guard let archived = archivedSessions?.first(where: { $0.id == id }) else {
-            throw ProviderConnectionError.invalidBinding
+        try await inTurn(id) {
+            guard let archived = archivedSessions?.first(where: { $0.id == id }) else {
+                throw ProviderConnectionError.invalidBinding
+            }
+            try connection?.validate(for: archived.session.harness)
+            var updated = archived.session
+            updated.connection = connection
+            try await repository.upsert(updated)
+            changeArchive(.replaced(ArchivedSessionRecord(session: updated, archivedAt: archived.archivedAt,
+                                                          isProviderArchived: archived.isProviderArchived)))
         }
-        try connection?.validate(for: archived.session.harness)
-        var updated = archived.session
-        updated.connection = connection
-        try await repository.upsert(updated)
-        changeArchive(.replaced(ArchivedSessionRecord(session: updated, archivedAt: archived.archivedAt,
-                                                      isProviderArchived: archived.isProviderArchived)))
     }
 
     func archiveSession(id: UUID, providerArchived: Bool = false) async throws {
         guard !isTemporary(id) else { return try await discardSession(id: id) }
-        let record = sessions.first { $0.id == id }
-        try await repository.archive(id: id, providerArchived: providerArchived)
-        removeFromIndex(id)
-        if let record {
-            changeArchive(.added(ArchivedSessionRecord(session: record, archivedAt: Date(),
-                                                       isProviderArchived: providerArchived)))
+        try await inTurn(id) {
+            let record = sessions.first { $0.id == id }
+            try await repository.archive(id: id, providerArchived: providerArchived)
+            removeFromIndex(id)
+            if let record {
+                changeArchive(.added(ArchivedSessionRecord(session: record, archivedAt: Date(),
+                                                           isProviderArchived: providerArchived)))
+            }
         }
     }
 
     func discardSession(id: UUID) async throws {
-        if temporaryIDs.remove(id) == nil { try await repository.discard(id: id) }
-        removeFromIndex(id)
+        try await inTurn(id) {
+            if temporaryIDs.remove(id) == nil { try await repository.discard(id: id) }
+            removeFromIndex(id)
+        }
     }
 
     func loadArchivedSessions() async throws {
@@ -439,19 +441,21 @@ final class SessionStore {
 
     @discardableResult
     func unarchiveSession(id: UUID) async throws -> SessionRecord? {
-        guard var restored = try await repository.unarchive(id: id) else {
+        try await inTurn(id) {
+            guard var restored = try await repository.unarchive(id: id) else {
+                changeArchive(.removed(id))
+                return nil
+            }
+            if restored.status == .running || restored.status == .waitingForApproval {
+                restored.status = .ready
+                try await repository.upsert(restored)
+            }
             changeArchive(.removed(id))
-            return nil
+            sessions.removeAll { $0.id == id }
+            let index = sessions.firstIndex { $0.updatedAt < restored.updatedAt } ?? sessions.endIndex
+            sessions.insert(restored, at: index)
+            return restored
         }
-        if restored.status == .running || restored.status == .waitingForApproval {
-            restored.status = .ready
-            try await repository.upsert(restored)
-        }
-        changeArchive(.removed(id))
-        sessions.removeAll { $0.id == id }
-        let index = sessions.firstIndex { $0.updatedAt < restored.updatedAt } ?? sessions.endIndex
-        sessions.insert(restored, at: index)
-        return restored
     }
 
     private func removeFromIndex(_ id: UUID) {
@@ -495,14 +499,33 @@ final class SessionStore {
 
     @discardableResult
     private func modify(_ id: UUID, _ change: (inout SessionRecord) -> Void) async throws -> SessionRecord? {
-        guard var updated = sessions.first(where: { $0.id == id }) else { return nil }
-        change(&updated)
-        try await save(updated)
-        guard let index = sessions.firstIndex(where: { $0.id == id }) else { return nil }
-        change(&sessions[index])
-        let current = sessions[index]
-        if current != updated { try await save(current) }
-        return current
+        guard let before = sessions.first(where: { $0.id == id }) else { return nil }
+        return try await inTurn(id) {
+            var updated = sessions.first { $0.id == id } ?? archivedSessions?.first { $0.id == id }?.session ?? before
+            change(&updated)
+            try await save(updated)
+            guard let index = sessions.firstIndex(where: { $0.id == id }) else { return nil }
+            change(&sessions[index])
+            let current = sessions[index]
+            if current != updated { try await save(current) }
+            return current
+        }
+    }
+
+    private func inTurn<Value>(_ id: UUID, _ write: @MainActor () async throws -> Value) async throws -> Value {
+        if writesInTurn[id] == nil {
+            writesInTurn[id] = []
+        } else {
+            await withCheckedContinuation { writesInTurn[id]?.append($0) }
+        }
+        defer {
+            if writesInTurn[id]?.isEmpty == false {
+                writesInTurn[id]?.removeFirst().resume()
+            } else {
+                writesInTurn[id] = nil
+            }
+        }
+        return try await write()
     }
 }
 
