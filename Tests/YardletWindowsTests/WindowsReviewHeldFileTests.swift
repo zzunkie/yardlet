@@ -74,6 +74,28 @@ final class WindowsReviewHeldFileTests: XCTestCase {
         XCTAssertEqual(during, before)
     }
 
+    func testDiscardingBesideAHeldFileNamesItAndPutsTheRestBack() async throws {
+        try write("하나\n", to: "two.txt")
+        try git("add", "--all")
+        try git("commit", "-q", "-m", "둘")
+        let paths = ["one.txt", "two.txt", "글 [1].txt"]
+        for path in paths { try write("하나\n둘\n", to: path) }
+        let seen = try await service.load(workspaceURL: root)
+        XCTAssertEqual(seen.files.map(\.path), paths)
+        try hold("two.txt", sharing: FILE_SHARE_READ)
+        do {
+            try await service.mutate(.discard, workspaceURL: root, expected: seen)
+            XCTFail("A held file can't be put back")
+        } catch let GitDiffServiceError.commandFailed(code, message) {
+            XCTAssertTrue(message.contains("two.txt"), message)
+            XCTAssertEqual(GitDiffServiceError.commandFailed(code: code, message: message).errorDescription,
+                           L10n.format("Git may not read or change a file here, or another program has it open: %@", message))
+        }
+        let left = try await service.load(workspaceURL: root)
+        XCTAssertEqual(left.files.map(\.path), ["two.txt"])
+        XCTAssertEqual(try Data(contentsOf: root.appending(path: "two.txt")), Data("하나\n둘\n".utf8))
+    }
+
     private func hold(_ path: String, sharing: Int32 = 0) throws {
         let handle = root.appending(path: path).nativePath.withCString(encodedAs: UTF16.self) {
             CreateFileW($0, DWORD(GENERIC_READ), DWORD(sharing), nil, DWORD(OPEN_EXISTING), DWORD(FILE_ATTRIBUTE_NORMAL), nil)

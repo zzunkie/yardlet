@@ -57,6 +57,8 @@ final class WindowsReviewTests: XCTestCase {
         let refused = "error: unable to unlink old '글.txt': Permission denied"
         XCTAssertEqual(words(refused),
                        L10n.format("Git may not read or change a file here, or another program has it open: %@", refused))
+        let held = "error: unable to unlink old '글.txt': Invalid argument"
+        XCTAssertEqual(words(held), L10n.format("Git may not read or change a file here, or another program has it open: %@", held))
         let sshKey = "git@host.test: Permission denied (publickey)."
         XCTAssertEqual(words(sshKey), L10n.format("Git failed (%d): %@", 128, sshKey))
         XCTAssertEqual(words("fatal: bad object"), L10n.format("Git failed (%d): %@", 128, "fatal: bad object"))

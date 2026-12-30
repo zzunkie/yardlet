@@ -398,7 +398,7 @@ struct DiffPane: View {
             do {
                 try await reading.mutate(action, workspaceURL: root, expected: expected)
                 await reload()
-            } catch { mutationError = error.localizedDescription }
+            } catch { let words = error.localizedDescription; await reload(); mutationError = words }
         }
     }
 

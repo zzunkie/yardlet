@@ -12,7 +12,7 @@ enum GitFailureWords {
         }
         if text.contains("not a git repository") { return L10n.string("This folder isn't in a Git repository.") }
         if text.contains("No space left on device") { return L10n.string("There isn't enough space on the disk.") }
-        if text.contains(/: Permission denied(?! \()/) {
+        if text.contains(/: Permission denied(?! \()/) || text.contains(/unable to unlink old '.+': Invalid argument/) {
             return L10n.format("Git may not read or change a file here, or another program has it open: %@", shown)
         }
         if text.contains(/(?:hook declined|hook exited with|error in a hook)/) || text.contains("cannot exec '.git/hooks/") {

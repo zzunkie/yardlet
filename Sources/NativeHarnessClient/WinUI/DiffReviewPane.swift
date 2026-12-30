@@ -598,11 +598,8 @@ final class DiffReviewPane {
             guard !isStopped else { return }
             let isSameRepository = review.repositoryPath == repository
             if let words {
-                if isSameRepository, review.scope == scope, !isLoading {
-                    showProblem(words)
-                } else {
-                    missedProblem = (scope, repository, words)
-                }
+                missedProblem = (scope, repository, words)
+                if isSameRepository, review.scope == scope { return load() }
             } else if isSameRepository, review.scope != .commit, review.scope != .lastTurn {
                 return load()
             }
