@@ -12,7 +12,6 @@ final class RemoteNewTaskForm {
     private(set) var harness: String?
     private(set) var picks: [String: String] = [:]
     var worktree: Bool?
-    private(set) var isStarting = false
     private(set) var accountID: String?
     private(set) var confirmedChoices: [String: String] = [:]
     var startConfirmation: RemoteSetting?
@@ -54,6 +53,8 @@ final class RemoteNewTaskForm {
     }
 
     var isReadingOptions: Bool { optionReadID != nil || settledKey.map { $0 != optionsKey } == true }
+
+    var isStarting: Bool { draft.isStartingTask }
 
     var isStartHeld: Bool { heldStart.map { $0 == startNow } == true }
 
@@ -295,9 +296,9 @@ final class RemoteNewTaskForm {
         let confirmed = !asking.isEmpty && asking.allSatisfy { confirmedChoices[$0.id] == settings[$0.id] }
         let messageID = draft.messageID(with: Self.choices(projectID: projectID, harness: harness, picks: picks,
                                                            accountID: accountID, worktree: worktree))
-        isStarting = true
+        draft.isStartingTask = true
         Task {
-            defer { isStarting = false }
+            defer { draft.isStartingTask = false }
             guard let parts = await RemoteAttachments.prepare(attachments, for: model, acceptsImages: acceptsImages,
                                                              acceptsFiles: acceptsFiles, telling: draft) else { return }
             let response = await model.response(to: .createTask(RemoteTaskStart(

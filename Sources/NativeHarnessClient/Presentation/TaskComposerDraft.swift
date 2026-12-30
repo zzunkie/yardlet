@@ -26,6 +26,7 @@ final class TaskComposerDraft {
     var blockedAction: CodexComposerAction?
     private(set) var isCheckingFiles = false
     private(set) var isReadingEdit = false
+    var isStartingTask = false
     var editState: ConversationEditState? { didSet { if editState != oldValue { onChange?() } } }
     var isBashMode = false { didSet { if isBashMode != oldValue { onChange?() } } }
     var diffComments: [DiffComment] = [] { didSet { if diffComments != oldValue { onChange?() } } }

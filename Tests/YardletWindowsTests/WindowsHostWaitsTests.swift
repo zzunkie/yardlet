@@ -194,6 +194,36 @@ final class WindowsHostWaitsTests: XCTestCase {
         try await settle { host.starts.count == 1 }
     }
 
+    func testAPageOpenedAgainKnowsTheStartThatIsUnderWay() async throws {
+        for isRefused in [false, true] {
+            let host = Host(), first = form(host)
+            first.projectID = "A"
+            var opened: String?
+            first.openTask = { opened = $0 }
+            first.start()
+            try await settle { host.starts.count == 1 }
+            let again = RemoteNewTaskForm(model: host.model, draft: first.draft)
+            again.projectID = "B"
+            XCTAssertTrue(again.isStarting)
+            XCTAssertFalse(again.canStart)
+            again.start()
+            try await Task.sleep(for: .milliseconds(50))
+            XCTAssertEqual(host.starts.count, 1)
+            if isRefused {
+                host.refuse(host.starts[0])
+            } else {
+                var response = RemoteResponse(re: host.starts[0])
+                response.taskId = "new"
+                host.model.handle(.response(response))
+            }
+            try await settle { !again.isStarting }
+            XCTAssertEqual(opened, isRefused ? nil : "new")
+            XCTAssertEqual(again.draft.text.isEmpty, !isRefused)
+            XCTAssertEqual(host.model.commandError != nil, isRefused)
+            XCTAssertEqual(again.canStart, isRefused)
+        }
+    }
+
     func testAnEnterIsForgottenWhenSomethingChangesTheReadFailsOrThePageIsLeft() async throws {
         for step in 0..<3 {
             let host = Host(), form = form(host)
