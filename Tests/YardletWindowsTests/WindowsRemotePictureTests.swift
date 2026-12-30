@@ -81,7 +81,10 @@ final class WindowsRemotePictureTests: XCTestCase {
         XCTAssertEqual(names(conversation), ["a", "b"], "one preview is made before the other")
         XCTAssertEqual(conversation.newestItems, [message(["a", "b"], count: 2)], "nothing more is held than before")
 
-        conversation.load([RemoteItem(id: "later", turnId: "t2", kind: .assistant)], cursor: "t:t2", hasOlder: true)
+        let later = RemoteItem(id: "later", turnId: "t2", kind: .assistant)
+        conversation.load([message(nil, count: 2), later], cursor: nil, hasOlder: false)
+        conversation.load([later], cursor: "t:t2", hasOlder: true)
+        XCTAssertEqual(names(conversation), ["a", "b"], "the turn before the page is kept")
         conversation.prepend([message(nil, count: 2)], cursor: nil, hasOlder: false)
         XCTAssertEqual(names(conversation), ["a", "b"])
     }
