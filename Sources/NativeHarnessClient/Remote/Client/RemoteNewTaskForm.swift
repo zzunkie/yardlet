@@ -211,16 +211,20 @@ final class RemoteNewTaskForm {
         if starts { start() }
     }
 
+    private var askedHarness: String? {
+        harness ?? (picks.isEmpty && accountID == nil ? nil : options?.harness)
+    }
+
     private func readOptions(_ requestID: UUID) async -> Bool {
         var refused: RemoteError?
         askedKeys.append(optionsKey)
-        var response = await model.response(to: .newTaskOptions(projectID: projectID, harness: harness, settings: picks,
+        var response = await model.response(to: .newTaskOptions(projectID: projectID, harness: askedHarness, settings: picks,
                                                                 accountID: accountID, composer: model.composerExtensions))
         guard !Task.isCancelled, optionReadID == requestID else { return false }
         while !response.ok, let error = response.error, drop(refusedIn: error) {
             refused = refused ?? error
             askedKeys.append(optionsKey)
-            response = await model.response(to: .newTaskOptions(projectID: projectID, harness: harness, settings: picks,
+            response = await model.response(to: .newTaskOptions(projectID: projectID, harness: askedHarness, settings: picks,
                                                                 accountID: accountID, composer: model.composerExtensions))
             guard !Task.isCancelled, optionReadID == requestID else { return false }
         }
@@ -241,6 +245,12 @@ final class RemoteNewTaskForm {
     }
 
     private func drop(refusedIn error: RemoteError) -> Bool {
+        if case .harness? = error.reason, case nil = harness, askedHarness != nil {
+            accountID = nil
+            picks = [:]
+            confirmedChoices = [:]
+            return true
+        }
         if error.reason == .account, accountID != nil {
             accountID = nil
             return true

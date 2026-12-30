@@ -299,6 +299,78 @@ final class WindowsHostWaitsTests: XCTestCase {
         XCTAssertNotEqual(form.optionsKey, before, "the choices were refused while it still looked for its agents")
     }
 
+    func testAnotherAgentFoundSoonAfterTheConnectionIsReadIntoAnUntouchedForm() async throws {
+        let host = Host(), model = host.model
+        model.newTaskWaits = []
+        try await settle { host.snapshots.count == 1 }
+        var first = RemoteResponse(re: host.snapshots[0])
+        first.newTask = RemoteNewTask(harness: "pi", harnessName: "Pi")
+        model.handle(.response(first))
+        let form = RemoteNewTaskForm(model: model, draft: TaskComposerDraft())
+        let before = form.optionsKey
+        var found = RemoteEvent(.tasksChanged)
+        found.newTask = RemoteNewTask(harness: "codex", harnessName: "Codex")
+        model.handle(.event(found))
+        let after = form.optionsKey
+        XCTAssertNotEqual(after, before)
+        model.handle(.event(found))
+        XCTAssertEqual(form.optionsKey, after, "the same agent told again changes nothing")
+    }
+
+    func testAnAgentChosenLaterOnTheComputerLeavesAnOpenFormAlone() async throws {
+        let host = Host(), model = host.model
+        model.newTaskWaits = []
+        model.newTaskSettling = 0
+        try await settle { host.snapshots.count == 1 }
+        var first = RemoteResponse(re: host.snapshots[0])
+        first.newTask = RemoteNewTask(harness: "codex", harnessName: "Codex")
+        model.handle(.response(first))
+        let form = RemoteNewTaskForm(model: model, draft: TaskComposerDraft())
+        let before = form.optionsKey
+        var chosen = RemoteEvent(.tasksChanged)
+        chosen.newTask = RemoteNewTask(harness: "pi", harnessName: "Pi")
+        model.handle(.event(chosen))
+        XCTAssertEqual(model.newTask?.harness, "pi")
+        XCTAssertEqual(form.optionsKey, before)
+    }
+
+    func testPicksAreAskedForWithTheAgentTheyWereMadeOnUntilItIsGone() async throws {
+        let host = Host(), model = host.model
+        model.newTaskWaits = []
+        try await settle { host.snapshots.count == 1 }
+        model.handle(.response(RemoteResponse(re: host.snapshots[0])))
+        let form = RemoteNewTaskForm(model: model, draft: TaskComposerDraft())
+        func asked(_ id: String) -> (harness: String?, settings: [String: String])? {
+            for one in host.asked where one.id == id {
+                if case let .newTaskOptions(_, harness, settings, _, _, _) = one.request { return (harness, settings) }
+            }
+            return nil
+        }
+        let first = Task { await form.readOptions() }
+        try await settle { host.options.count == 1 }
+        XCTAssertNil(asked(host.options[0])?.harness)
+        var described = RemoteResponse(re: host.options[0])
+        described.harness = "pi"
+        described.settings = [setting("model", "a", role: "model")]
+        model.handle(.response(described))
+        await first.value
+        form.pick("model", "b")
+        let second = Task { await form.readOptions() }
+        try await settle { host.options.count == 2 }
+        XCTAssertEqual(asked(host.options[1])?.harness, "pi")
+        XCTAssertEqual(asked(host.options[1])?.settings, ["model": "b"])
+        model.handle(.response(.failure(host.options[1], RemoteError(.notAllowed, "gone", reason: .harness))))
+        try await settle { host.options.count == 3 }
+        XCTAssertNil(asked(host.options[2])?.harness)
+        XCTAssertEqual(asked(host.options[2])?.settings, [:])
+        described = RemoteResponse(re: host.options[2])
+        described.harness = "codex"
+        model.handle(.response(described))
+        await second.value
+        XCTAssertEqual(form.harnessID, "codex")
+        XCTAssertTrue(form.picks.isEmpty)
+    }
+
     func testANewTaskAndAWayOfWaitingMessagesThatAreToldLaterAreTaken() async throws {
         let host = Host(), model = host.model
         model.newTaskWaits = []

@@ -151,6 +151,8 @@ final class RemoteHostModel: Identifiable {
     @ObservationIgnored private var snapshotRetry: Task<Void, Never>?
     @ObservationIgnored private var newTaskAsk: Task<Void, Never>?
     @ObservationIgnored var newTaskWaits: [Duration] = [.seconds(3), .seconds(10), .seconds(30)]
+    @ObservationIgnored private var newTaskSettlesUntil = Date.distantPast
+    @ObservationIgnored var newTaskSettling: TimeInterval = 60
     @ObservationIgnored private let store: RemoteHostStore?
     @ObservationIgnored private let cache: RemoteHostCache?
     @ObservationIgnored private let discovery: RemoteHostDiscovery?
@@ -496,7 +498,9 @@ final class RemoteHostModel: Identifiable {
             tasks = (response.tasks ?? []).sorted { $0.lastActivityAt > $1.lastActivityAt }
             listedAt = Date()
             resetAttentionTasks(from: tasks)
+            newTaskSettlesUntil = .distantPast
             takeNewTask(response.newTask)
+            newTaskSettlesUntil = Date().addingTimeInterval(newTaskSettling)
             followUp = response.followUp
             offersSubtasks = response.subtasks == true
             offersFileRewind = response.fileRewind == true
@@ -571,8 +575,9 @@ final class RemoteHostModel: Identifiable {
         newTaskAsk?.cancel()
         newTaskAsk = nil
         if let offered {
+            let isAnother = newTask != nil && newTask != offered
             newTask = offered
-            if hadNone { newTaskReturns += 1 }
+            if hadNone || isAnother && Date() < newTaskSettlesUntil { newTaskReturns += 1 }
             return
         }
         newTaskAsk = Task { [weak self, newTaskWaits] in
