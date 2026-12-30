@@ -729,7 +729,7 @@ final class RemoteHostModel: Identifiable {
     func reviewFollowedTask() {
         if let taskID = taskInOwnWindow { return browser.follow(taskID) }
         guard let followed = browser.followedTaskID, !viewers.values.contains(followed) else { return }
-        browser.follow(viewers.values.first)
+        browser.follow(viewers.values.first ?? selection.taskID)
     }
 
     func letGo(_ taskID: String, tellsHost: Bool = true) {
@@ -747,9 +747,8 @@ final class RemoteHostModel: Identifiable {
             stopWatchingRail(previous)
             dropRefusal(leaving: previous)
         }
-        if taskInOwnWindow == nil, browser.followedTaskID == nil || browser.followedTaskID == previous {
-            browser.follow(taskID)
-        }
+        let isFollowedElsewhere = browser.followedTaskID.map { $0 != previous && viewers.values.contains($0) } ?? false
+        if taskInOwnWindow == nil, !isFollowedElsewhere { browser.follow(taskID) }
         if let previous, browser.taskID == previous, !isShowingTask(previous) { browser.hide() }
         openConversation(taskID)
         reviewConversations()
@@ -761,7 +760,7 @@ final class RemoteHostModel: Identifiable {
         stopWatchingRail(previous)
         reviewConversations()
         guard !isShowingTask(previous) else { return }
-        if browser.followedTaskID == previous { browser.follow(taskInOwnWindow ?? viewers.values.first) }
+        if browser.followedTaskID == previous { browser.follow(taskInOwnWindow ?? viewers.values.first ?? selection.taskID) }
         if browser.taskID == previous { browser.hide() }
     }
 

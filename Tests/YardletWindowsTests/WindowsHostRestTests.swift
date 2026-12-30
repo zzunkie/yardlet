@@ -182,6 +182,25 @@ final class WindowsHostRestTests: XCTestCase {
         XCTAssertEqual(model.shownConnection, .removed)
     }
 
+    func testTheBrowserFollowsTheChosenTaskWhileNoWindowShowsAnother() {
+        let own = UUID(), pane = UUID(), other = UUID(), model = Host().model
+        model.setSight(false, for: own)
+        model.select(.task("b"))
+        XCTAssertEqual(model.browser.followedTaskID, "b")
+        model.setSight(true, for: own)
+        model.setSight(false, for: own)
+        XCTAssertEqual(model.browser.followedTaskID, "b", "a window that is covered keeps its task's pages")
+        model.showTask("c", in: pane)
+        XCTAssertEqual(model.browser.followedTaskID, "c")
+        model.showTask("a", in: other)
+        XCTAssertEqual(model.browser.followedTaskID, "c", "a second pane leaves the followed task alone")
+        model.hideTasks(in: other)
+        model.hideTasks(in: pane)
+        XCTAssertEqual(model.browser.followedTaskID, "b")
+        model.select(.none)
+        XCTAssertNil(model.browser.followedTaskID)
+    }
+
     func testTheBrowserFollowsTheMainWindowAgainOnceTheOwnOneIsAway() async throws {
         let pane = UUID(), own = UUID()
         let host = try await shown("a", in: pane), model = host.model
