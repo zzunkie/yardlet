@@ -77,7 +77,8 @@ struct HermesGatewayCLIAttach: HermesGatewayAttaching {
         if let profile, !HermesProfileFolders.isProfileName(profile) { return .notRunning }
         let arguments = (profile.map { ["-p", $0] } ?? []) + ["gateway", "attach", "--json"] + mode.flags
         let result = await HermesCLIRun.run(executable, arguments: arguments,
-                                            timeout: mode == .discover ? .seconds(15) : timeout)
+                                            timeout: mode == .discover ? .seconds(15) : timeout,
+                                            startsGateway: mode != .discover)
         return HermesGatewayAttachReply.outcome(exitCode: result.exitCode, stdout: result.stdout)
     }
 }
@@ -88,8 +89,11 @@ enum HermesCLIRun {
         let output = Pipe.childOutput()
         private let lock = NSLock()
         private let ended = DispatchSemaphore(value: 0)
+        private let startsGateway: Bool
         private var data = Data()
         private var stopped = false
+
+        init(startsGateway: Bool) { self.startsGateway = startsGateway }
 
         func start() -> ProcessExit? {
             output.fileHandleForReading.readabilityHandler = { [weak self] handle in
@@ -104,17 +108,21 @@ enum HermesCLIRun {
             }
             let exit = lock.withLock { () -> ProcessExit? in
                 guard !stopped else { return nil }
-                return try? ProcessExit(of: process) { try $0.runChild() }
+                let runsAlone = startsGateway || process.executableURL.map(ExecutableLookup.current.isBatchFile) == true
+                return try? ProcessExit(of: process) { try runsAlone ? $0.runChild() : NativeProcessTree.run($0) }
             }
             if exit == nil { output.fileHandleForReading.readabilityHandler = nil }
             return exit
         }
 
         func stop() {
-            lock.withLock {
+            let isRunning = lock.withLock {
                 stopped = true
-                if process.isRunning { process.terminate() }
+                return process.isRunning
             }
+            guard isRunning else { return }
+            guard !startsGateway else { return process.terminate() }
+            DispatchQueue.global(qos: .utility).async { [self] in NativeProcessTree.terminate(process: process) }
         }
 
         func collected() -> Data {
@@ -124,8 +132,9 @@ enum HermesCLIRun {
         }
     }
 
-    static func run(_ executable: URL, arguments: [String], timeout: Duration) async -> (exitCode: Int32, stdout: String) {
-        let running = Running()
+    static func run(_ executable: URL, arguments: [String], timeout: Duration,
+                    startsGateway: Bool = false) async -> (exitCode: Int32, stdout: String) {
+        let running = Running(startsGateway: startsGateway)
         let process = running.process
         process.executableURL = executable
         process.arguments = arguments

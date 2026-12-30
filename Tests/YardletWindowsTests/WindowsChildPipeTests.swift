@@ -243,6 +243,20 @@ final class WindowsChildPipeTests: XCTestCase {
         assertQuick(start)
     }
 
+    func testAPersonalAgentsCommandThatTakesTooLongEndsWithItsChildren() async throws {
+        let before = Set(NativeProcessTree.contained.keys), start = ContinuousClock.now
+        let run = Task {
+            await HermesCLIRun.run(Self.shell, arguments: ["/d", "/c", "ping -n 40 127.0.0.1"], timeout: .seconds(10))
+        }
+        func own() -> [Int32] { NativeProcessTree.contained.filter { !before.contains($0.key) }.flatMap(\.value) }
+        while own().count < 2, ContinuousClock.now - start < .seconds(10) { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertGreaterThanOrEqual(own().count, 2)
+        let result = await run.value
+        XCTAssertEqual(result.exitCode, -1)
+        XCTAssertTrue(own().isEmpty)
+        assertQuick(start)
+    }
+
     func testHowAProgramEndedIsKnown() async throws {
         for (code, status, endedItself) in [(0, 0, true), (7, 7, true), (-1, -1, true), (3, 3, false), (-1_073_741_819, 5, false)] {
             let exit = try ProcessExit(running: command("exit \(code)"))
