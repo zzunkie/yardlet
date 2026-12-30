@@ -74,6 +74,11 @@ final class RemoteScheduleOptions {
         response = nil
     }
 
+    func readAgain() {
+        read = nil
+        refused = nil
+    }
+
     func disconnected() {
         generation += 1
         reading = nil
@@ -83,7 +88,7 @@ final class RemoteScheduleOptions {
     }
 
     func follow(_ target: Target) async -> Found? {
-        let wanted = Key(target: target, settings: settings)
+        var wanted = Key(target: target, settings: settings)
         guard wanted != read, wanted != reading, wanted != refused else { return nil }
         generation += 1
         let current = generation
@@ -92,11 +97,18 @@ final class RemoteScheduleOptions {
         refused = nil
         read = nil
         problem = nil
-        let projectID = if case let .project(id) = target.place { id.uuidString } else { RemoteTaskProjection.chatsProjectID }
-        let response = await ask(.scheduledTaskOptions(
-            projectID: projectID, harness: target.harness?.rawValue, settings: settings,
-            scheduleID: existing?.id.uuidString, accountID: target.accountID))
+        var response = await ask(request(wanted))
         guard current == generation else { return nil }
+        var refusal: String?
+        if !settings.isEmpty, response.refusesSetting {
+            refusal = explain(response.error)
+            settings = [:]
+            hasPicked = false
+            wanted.settings = [:]
+            reading = wanted
+            response = await ask(request(wanted))
+            guard current == generation else { return nil }
+        }
         reading = nil
         guard response.ok else {
             refused = wanted
@@ -115,7 +127,14 @@ final class RemoteScheduleOptions {
         var answered = wanted
         answered.target.harness = found.harness
         read = answered
+        problem = refusal
         return found
+    }
+
+    private func request(_ key: Key) -> RemoteRequest {
+        let projectID = if case let .project(id) = key.target.place { id.uuidString } else { RemoteTaskProjection.chatsProjectID }
+        return .scheduledTaskOptions(projectID: projectID, harness: key.target.harness?.rawValue, settings: key.settings,
+                                     scheduleID: existing?.id.uuidString, accountID: key.target.accountID)
     }
 
     func choose(_ id: String, _ value: String, for target: Target) {
@@ -155,5 +174,12 @@ final class RemoteScheduleOptions {
             }
             if let value, offered.contains(value) { settings[setting.id] = value }
         }
+    }
+}
+
+extension RemoteResponse {
+    var refusesSetting: Bool {
+        guard !ok, let error, error.code == .notAllowed else { return false }
+        return error.reason == nil || error.reason == .setting
     }
 }

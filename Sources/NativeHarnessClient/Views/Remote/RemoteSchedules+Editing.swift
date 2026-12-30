@@ -186,6 +186,7 @@ private struct RemoteScheduleDestination: View {
     let existing: RemoteSchedule?
     let loadsOptions: Bool
     @State private var seeded = false
+    @State private var refusal: String?
 
     private var projectID: String { if case let .project(id) = draft.place { return id.uuidString }; return RemoteTaskProjection.chatsProjectID }
 
@@ -264,7 +265,8 @@ private struct RemoteScheduleDestination: View {
             guard loadsOptions else { return }
             validatedOptions = nil
             guard model.isConnected else { return }
-            editorError = nil
+            editorError = refusal
+            refusal = nil
             let requestKey = RemoteScheduleOptionsKey(draft, settings: settings, connected: model.isConnected)
             let response = await model.response(to: .scheduledTaskOptions(projectID: projectID, harness: draft.harness?.rawValue, settings: settings, scheduleID: existing?.id, accountID: draft.accountID))
             guard !Task.isCancelled else { return }
@@ -297,6 +299,11 @@ private struct RemoteScheduleDestination: View {
             } else {
                 editorError = RemoteHostModel.message(for: response.error, host: model.name)
                 model.schedules.refused(response)
+                if !settings.isEmpty, response.refusesSetting {
+                    refusal = editorError
+                    settings = [:]
+                    hasPicked = false
+                }
             }
         }
     }

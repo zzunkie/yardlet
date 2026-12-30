@@ -144,10 +144,15 @@ extension AppModelRemoteBridge {
             let offered = scheduleSettings(ComposerSessionOptionsProjection.newTask(
                 harness: harness, choice: choice, catalogs: model.modelCatalogs, connection: connection, workspaceURL: folder))
             guard let setting = offered.first(where: { remaining[$0.id] != nil }),
-                  let value = remaining.removeValue(forKey: setting.id), setting.choices.contains(where: { $0.value == value }),
+                  let value = remaining.removeValue(forKey: setting.id) else {
+                return .failure(RemoteError(.notAllowed, "The \(HostWords.kind) does not offer that setting now",
+                                            reason: .setting, setting: remaining.keys.sorted().first))
+            }
+            guard setting.choices.contains(where: { $0.value == value }),
                   let selected = NewTaskModelProjection.choosing(setting.id, value: value, harness: harness, choice: choice,
                       catalogs: model.modelCatalogs, connection: connection, workspaceURL: folder) else {
-                return .failure(RemoteError(.notAllowed, "The \(HostWords.kind) does not offer that choice now"))
+                return .failure(RemoteError(.notAllowed, "The \(HostWords.kind) does not offer that choice now",
+                                            reason: .setting, setting: setting.id))
             }
             choice = selected
         }
@@ -179,7 +184,7 @@ extension AppModelRemoteBridge {
             let sameHarness = existing?.destination.harness == harness
             let accounts = model.connections.choices(for: [harness]).filter(\.canSelect)
             if let requestedAccountID, !accounts.contains(where: { $0.id == requestedAccountID }) {
-                return .failure(RemoteError(.notAllowed, "The \(HostWords.kind) does not offer that account now"))
+                return .failure(RemoteError(.notAllowed, "The \(HostWords.kind) does not offer that account now", reason: .account))
             }
             let savedAccountID = sameHarness ? existing?.destination.accountID : nil
             let accountID = requestedAccountID ?? savedAccountID
@@ -259,7 +264,7 @@ extension AppModelRemoteBridge {
                 let defaultAccountID = model.connections.selection[harness] ?? AccountChoice.nativeID(for: harness)
                 let requestedAccountID = supplied.destination.accountID
                 if let requestedAccountID, !model.connections.choices(for: [harness]).contains(where: { $0.id == requestedAccountID && $0.canSelect }) {
-                    return .failure(RemoteError(.notAllowed, "The \(HostWords.kind) does not offer that account now"))
+                    return .failure(RemoteError(.notAllowed, "The \(HostWords.kind) does not offer that account now", reason: .account))
                 }
                 destination.accountID = requestedAccountID ?? savedAccountID ?? (existing?.destination.harness == harness ? nil : model.connections.selection[harness])
                 let changedAccount = requestedAccountID.map { $0 != (savedAccountID ?? defaultAccountID) } ?? false

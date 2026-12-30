@@ -161,6 +161,64 @@ final class WindowsHostScheduleTests: XCTestCase {
         XCTAssertNil(gone.first?.runs.first?.taskID)
     }
 
+    func testAChoiceThatWentIsDroppedAndTheChoicesAreReadAgain() async {
+        for reason in [nil, RemoteRefusal.setting] {
+            requests = []
+            answer = { [offer = offered()] _ in offer }
+            let options = options(), target = RemoteScheduleOptions.Target(place: .chat, harness: .codex, accountID: nil)
+            _ = await options.follow(target)
+            options.choose("effort", "high", for: target)
+            answer = { [offer = offered()] request in
+                guard case let .scheduledTaskOptions(_, _, settings, _, _) = request, settings.isEmpty else {
+                    return RemoteResponse(re: "1", ok: false, error: RemoteError(.notAllowed, "gone", reason: reason))
+                }
+                return offer
+            }
+            _ = await options.follow(target)
+            XCTAssertEqual(requests.map { sent($0)?.settings }, [[:], ["effort": "high"], [:]])
+            XCTAssertTrue(options.isCurrent(target))
+            XCTAssertEqual(options.problem, "gone")
+            XCTAssertEqual(options.picks["effort"], "low")
+            XCTAssertFalse(options.hasPicked)
+            _ = await options.follow(target)
+            XCTAssertEqual(requests.count, 3)
+            options.choose("model", "b", for: target)
+            answer = { [offer = offered()] _ in offer }
+            _ = await options.follow(target)
+            XCTAssertNil(options.problem)
+        }
+    }
+
+    func testARefusedAccountIsAskedForOnlyOnceAndKeepsTheChoices() async {
+        answer = { [offer = offered()] _ in offer }
+        let options = options()
+        var target = RemoteScheduleOptions.Target(place: .chat, harness: .codex, accountID: nil)
+        _ = await options.follow(target)
+        options.choose("effort", "high", for: target)
+        target.accountID = "work"
+        answer = { _ in RemoteResponse(re: "1", ok: false, error: RemoteError(.notAllowed, "no account", reason: .account)) }
+        _ = await options.follow(target)
+        _ = await options.follow(target)
+        XCTAssertEqual(requests.count, 2)
+        XCTAssertEqual(options.problem, "no account")
+        XCTAssertEqual(options.picks["effort"], "high")
+    }
+
+    func testChoicesReadAgainAreAskedForWithTheSamePicks() async {
+        answer = { [offer = offered()] _ in offer }
+        let options = options(), target = RemoteScheduleOptions.Target(place: .chat, harness: .codex, accountID: nil)
+        _ = await options.follow(target)
+        options.choose("effort", "high", for: target)
+        _ = await options.follow(target)
+        options.readAgain()
+        XCTAssertFalse(options.isCurrent(target))
+        _ = await options.follow(target)
+        XCTAssertEqual(requests.count, 3)
+        XCTAssertEqual(sent(requests.last)?.settings, ["effort": "high"])
+        XCTAssertTrue(options.isCurrent(target))
+        XCTAssertNil(options.problem)
+    }
+
     func testARefusalIsSaidOnceAndALostConnectionAsksAgain() async {
         answer = { _ in RemoteResponse(re: "1", ok: false, error: RemoteError(.notAllowed, "no")) }
         let options = options(), target = RemoteScheduleOptions.Target(place: .chat, harness: .codex, accountID: nil)

@@ -1158,6 +1158,7 @@ final class RemoteBridgeTests: XCTestCase {
             settings: [:], confirmed: false)
         guard case let .failure(accountError) = forgedAccount else { return XCTFail("An unlisted account was accepted") }
         XCTAssertEqual(accountError.code, .notAllowed)
+        XCTAssertEqual(accountError.reason, .account)
         supplied.destination.accountID = nil
         let saved = try await bridge.saveScheduledTask(scheduleID: original.id.uuidString, definition: JSONEncoder().encode(supplied),
             settings: [:], confirmed: false).get()
@@ -1208,6 +1209,7 @@ final class RemoteBridgeTests: XCTestCase {
             harness: HarnessKind.claudeCode.rawValue, settings: [:], scheduleID: original.id.uuidString, accountID: "unlisted-account")
         guard case let .failure(optionError) = unknownAccount else { return XCTFail("An unlisted account's catalogs were offered") }
         XCTAssertEqual(optionError.code, .notAllowed)
+        XCTAssertEqual(optionError.reason, .account)
         supplied.destination.accountID = selectable.id
         _ = try await bridge.saveScheduledTask(scheduleID: original.id.uuidString, definition: JSONEncoder().encode(supplied),
             settings: [:], confirmed: false).get()

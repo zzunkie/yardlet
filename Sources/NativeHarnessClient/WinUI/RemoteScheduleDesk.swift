@@ -60,7 +60,10 @@ final class RemoteScheduleDesk: ScheduleEditorDesk {
         let response = await model.response(to: .saveScheduledTask(
             scheduleID: existing?.id.uuidString, definition: definition, settings: isNewTask ? picks : [:],
             confirmed: question != nil))
-        guard response.ok else { return .failed(RemoteHostModel.message(for: response.error, host: model.name)) }
+        guard response.ok else {
+            if response.error?.code == .notAllowed { options.readAgain() }
+            return .failed(RemoteHostModel.message(for: response.error, host: model.name))
+        }
         model.schedules.load()
         return .saved(response.scheduleId.flatMap(UUID.init(uuidString:)) ?? schedule.id)
     }
