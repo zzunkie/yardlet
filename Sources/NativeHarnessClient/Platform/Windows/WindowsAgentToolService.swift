@@ -275,14 +275,30 @@ enum WindowsProcessAncestry {
         }
     }
 
+    static func newestConsoleChild(_ process: Int32) -> (process: Int32, program: String)? {
+        let parent = DWORD(bitPattern: process)
+        guard let parentCreated = creationTime(of: parent) else { return nil }
+        let children = snapshot().compactMap { child, of -> (process: DWORD, created: UInt64)? in
+            guard of == parent, let created = creationTime(of: child), created >= parentCreated, !hasOwnWindows(child) else { return nil }
+            return (child, created)
+        }
+        guard let newest = children.max(by: { $0.created < $1.created }), let program = program(of: newest.process) else { return nil }
+        return (Int32(bitPattern: newest.process), program)
+    }
+
     private static func hasOwnWindows(_ process: DWORD) -> Bool {
-        guard let handle = OpenProcess(DWORD(PROCESS_QUERY_LIMITED_INFORMATION), false, process) else { return false }
+        guard let program = program(of: process) else { return false }
+        let kind = program.withCString(encodedAs: UTF16.self) { SHGetFileInfoW($0, 0, nil, 0, UINT(SHGFI_EXETYPE)) }
+        return kind != 0 && kind >> 16 != 0
+    }
+
+    private static func program(of process: DWORD) -> String? {
+        guard let handle = OpenProcess(DWORD(PROCESS_QUERY_LIMITED_INFORMATION), false, process) else { return nil }
         defer { CloseHandle(handle) }
         var path = [WCHAR](repeating: 0, count: 32_768)
         var length = DWORD(path.count)
-        guard QueryFullProcessImageNameW(handle, 0, &path, &length) else { return false }
-        let kind = SHGetFileInfoW(path, 0, nil, 0, UINT(SHGFI_EXETYPE))
-        return kind != 0 && kind >> 16 != 0
+        guard QueryFullProcessImageNameW(handle, 0, &path, &length) else { return nil }
+        return String(decoding: path.prefix(Int(length)), as: UTF16.self)
     }
 
     private static func snapshot() -> [DWORD: DWORD] {

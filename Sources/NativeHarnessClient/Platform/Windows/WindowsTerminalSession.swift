@@ -120,6 +120,12 @@ final class NativeTerminalSession: NativeSurfaceResource {
         return WindowsProcessAncestry.hasConsoleChild(console.processID)
     }
 
+    var shellInFront: TerminalShell? {
+        guard hosting == nil else { return nil }
+        return .inFront(of: launch.executable, process: isRunning ? console?.processID : nil,
+                        newestChild: WindowsProcessAncestry.newestConsoleChild)
+    }
+
     var isAtPrompt: Bool {
         if let hosting { return isRunning && hosting.isAtPrompt == true }
         return isRunning && screen.terminal.getCursorLocation().x > 0 && !isRunningProgram

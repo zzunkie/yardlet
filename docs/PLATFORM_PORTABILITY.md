@@ -701,7 +701,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   window goes to the shell as xterm sends it. Ctrl+Shift+C and Ctrl+Shift+V copy and paste, Ctrl+C copies while
   something is selected. A program that asked for bracketed paste gets every paste in its marks; for any other, several
   lines are asked about first, because each would run at once, and control characters are left out of every paste
-  (`Platform/Windows/TerminalPaste.swift`). A program that asked for the mouse gets every button and the wheel, unless
+  (`Platform/Windows/TerminalPaste.swift`). Files copied in File Explorer are pasted into a terminal of this PC as their
+  paths, quoted for the shell that runs in it (`Platform/Windows/TerminalShell.swift`). A program that asked for the mouse gets every button and the wheel, unless
   Shift is held or the view is scrolled back. ConPTY places text by row and column, so Clear sends Ctrl+L to PowerShell
   at its prompt and otherwise empties only the rows above the cursor, which stays where the program has it.
   Shift+Page Up and Page Down scroll, Ctrl+click opens a link, and Attach Selection to Message (Ctrl+Shift+L) puts the selection in the message box. Agents read the task's tabs with `read_terminal` while Settings › General ›

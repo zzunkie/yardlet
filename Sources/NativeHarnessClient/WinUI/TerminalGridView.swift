@@ -452,7 +452,8 @@ final class TerminalGridView {
     private var takesPaste: Bool { session.isRunning || session.isStarting }
 
     private func paste() {
-        guard takesPaste, let text = WindowsClipboard.text(window: windowHandle()) else { return WindowsBeep.refuse() }
+        guard takesPaste else { return WindowsBeep.refuse() }
+        guard let text = WindowsClipboard.text(window: windowHandle()) else { return pasteFiles() }
         let paste = TerminalPaste(text)
         guard let confirmPaste, paste.runsLines(bracketed: terminal.bracketedPasteMode) else { return send(paste) }
         let generation = session.generation
@@ -461,6 +462,12 @@ final class TerminalGridView {
             self.send(paste)
             self.focus()
         }
+    }
+
+    private func pasteFiles() {
+        let files = session.hosting == nil ? WindowsClipboard.files(window: windowHandle()) : []
+        guard !files.isEmpty, let shell = session.shellInFront else { return WindowsBeep.refuse() }
+        send(TerminalPaste(shell.words(for: files)))
     }
 
     private func send(_ paste: TerminalPaste) {

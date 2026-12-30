@@ -41,6 +41,37 @@ final class WindowsTerminalTextTests: XCTestCase {
         XCTAssertEqual(pasted("x\u{3}\u{4}\u{1A}\u{1B}[A\ty", bracketed: false), "x[A\ty")
     }
 
+    func testCopiedFilesArePastedAsPathsOfTheShell() {
+        let files = [URL(filePath: "C:/work/a b.txt", directoryHint: .notDirectory),
+                     URL(filePath: "C:/it's/사진", directoryHint: .isDirectory)]
+        XCTAssertEqual(TerminalShell.powerShell.words(for: files), #"'C:\work\a b.txt' 'C:\it''s\사진'"#)
+        XCTAssertEqual(TerminalShell.commandPrompt.words(for: files), #""C:\work\a b.txt" "C:\it's\사진""#)
+        XCTAssertEqual(TerminalShell.gitBash.words(for: files), #"'C:/work/a b.txt' 'C:/it'\''s/사진'"#)
+        XCTAssertEqual(TerminalShell.linux.words(for: files), #"'/mnt/c/work/a b.txt' '/mnt/c/it'\''s/사진'"#)
+        let inside = URL(filePath: "//wsl.localhost/Ubuntu/home/me/a.txt", directoryHint: .notDirectory)
+        XCTAssertEqual(TerminalShell.linux.words(for: [inside]), "'/home/me/a.txt'")
+        XCTAssertFalse(TerminalPaste(TerminalShell.powerShell.words(for: files)).runsLines(bracketed: false))
+    }
+
+    func testTheShellInFrontIsTheOneStartedLast() {
+        let powerShell = #"C:\Program Files\PowerShell\7\pwsh.exe"#, bash = #"C:\Program Files\Git\usr\bin\bash.exe"#
+        func shell(_ programs: String...) -> TerminalShell? {
+            .inFront(of: programs[0], process: 0) { process in
+                let next = Int(process) + 1
+                return next < programs.count ? (Int32(next), programs[next]) : nil
+            }
+        }
+        XCTAssertEqual(shell(powerShell), .powerShell)
+        XCTAssertEqual(shell("powershell.exe"), .powerShell)
+        XCTAssertEqual(shell(powerShell, #"C:\Windows\System32\cmd.exe"#), .commandPrompt)
+        XCTAssertEqual(shell(powerShell, bash, bash), .gitBash)
+        XCTAssertEqual(shell(powerShell, #"C:\Windows\System32\wsl.exe"#, #"C:\Windows\System32\cmd.exe"#), .linux)
+        XCTAssertEqual(shell(powerShell, #"C:\Windows\System32\bash.exe"#), .linux)
+        XCTAssertEqual(shell(powerShell, #"C:\tools\claude.exe"#, bash), .powerShell)
+        XCTAssertNil(shell(#"C:\tools\claude.exe"#))
+        XCTAssertEqual(TerminalShell.inFront(of: powerShell, process: nil) { _ in nil }, .powerShell)
+    }
+
     func testSeveralLinesAreAskedAboutWhereEachWouldRun() {
         let lines = TerminalPaste("one\r\ntwo\n\nfour\nfive\n")
         XCTAssertTrue(lines.runsLines(bracketed: false))

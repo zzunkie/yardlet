@@ -21,18 +21,8 @@ enum WindowsClipboard {
     static func attachment(window: UInt64) -> Attachment? {
         guard open(for: HWND(bitPattern: UInt(window))) else { return nil }
         defer { CloseClipboard() }
-        if IsClipboardFormatAvailable(UINT(CF_HDROP)), let handle = GetClipboardData(UINT(CF_HDROP)) {
-            let drop = HDROP(OpaquePointer(handle))
-            let count = DragQueryFileW(drop, 0xFFFF_FFFF, nil, 0)
-            var urls: [URL] = []
-            for index in 0..<count {
-                let length = DragQueryFileW(drop, index, nil, 0)
-                var buffer = [WCHAR](repeating: 0, count: Int(length) + 1)
-                guard DragQueryFileW(drop, index, &buffer, length + 1) > 0 else { continue }
-                urls.append(URL(filePath: String(decodingCString: buffer, as: UTF16.self)))
-            }
-            if !urls.isEmpty { return .files(urls) }
-        }
+        let files = copiedFiles()
+        if !files.isEmpty { return .files(files) }
         if IsClipboardFormatAvailable(UINT(CF_UNICODETEXT)) { return nil }
         let pngFormat = "PNG".withCString(encodedAs: UTF16.self) { RegisterClipboardFormatW($0) }
         if pngFormat != 0, IsClipboardFormatAvailable(pngFormat), let png = bytes(of: GetClipboardData(pngFormat)) {
@@ -44,6 +34,24 @@ enum WindowsClipboard {
         let virtual = format(virtualFiles)
         guard IsClipboardFormatAvailable(virtual) else { return nil }
         return .unsaved(names(inDescriptors: bytes(of: GetClipboardData(virtual)) ?? Data()))
+    }
+
+    @MainActor
+    static func files(window: UInt64) -> [URL] {
+        guard open(for: HWND(bitPattern: UInt(window))) else { return [] }
+        defer { CloseClipboard() }
+        return copiedFiles()
+    }
+
+    private static func copiedFiles() -> [URL] {
+        guard IsClipboardFormatAvailable(UINT(CF_HDROP)), let handle = GetClipboardData(UINT(CF_HDROP)) else { return [] }
+        let drop = HDROP(OpaquePointer(handle))
+        return (0..<DragQueryFileW(drop, 0xFFFF_FFFF, nil, 0)).compactMap { index in
+            let length = DragQueryFileW(drop, index, nil, 0)
+            var buffer = [WCHAR](repeating: 0, count: Int(length) + 1)
+            guard DragQueryFileW(drop, index, &buffer, length + 1) > 0 else { return nil }
+            return URL(filePath: String(decodingCString: buffer, as: UTF16.self))
+        }
     }
 
     @MainActor
