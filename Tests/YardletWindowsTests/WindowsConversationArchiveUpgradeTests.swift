@@ -119,6 +119,35 @@ final class WindowsConversationArchiveUpgradeTests: XCTestCase {
         await next.close()
     }
 
+    func testAnArchiveThatCannotBeUpgradedSaysThatItIsNotOpen() async throws {
+        let holder = try holdAgainstRenaming()
+        defer { CloseHandle(holder) }
+        let store = SQLiteConversationArchiveStore(databaseURL: file, upgradeWaits: ConversationArchiveUpgradeWaits(forTheMove: 0))
+        for _ in 0..<2 {
+            do {
+                _ = try await store.taskMetadata(for: taskID)
+                XCTFail("The archive is held")
+            } catch ConversationArchiveStoreError.openFailed {}
+        }
+        XCTAssertFalse(store.isUpgrading)
+    }
+
+    func testTheArchiveSaysThatItIsBeingUpgraded() async throws {
+        let holder = try holdAgainstRenaming()
+        let store = SQLiteConversationArchiveStore(databaseURL: file, upgradeWaits: ConversationArchiveUpgradeWaits(forTheMove: 60))
+        XCTAssertFalse(store.isUpgrading)
+        let taskID = taskID
+        let reading = Task { try await store.loadItems(for: taskID).count }
+        let last = ContinuousClock.now + .seconds(30)
+        while !store.isUpgrading, ContinuousClock.now < last { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(store.isUpgrading)
+        CloseHandle(holder)
+        let count = try await reading.value
+        XCTAssertEqual(count, 2)
+        XCTAssertFalse(store.isUpgrading)
+        await store.close()
+    }
+
     func testOnlyAHeldFileMayPass() {
         XCTAssertTrue(ConversationArchiveMigration.canPass(ConversationArchiveMigrationError.stillWriting))
         XCTAssertTrue(ConversationArchiveMigration.canPass(ConversationArchiveMigrationError.sqlite(SQLITE_BUSY, "")))

@@ -18,6 +18,7 @@ struct ConversationArchiveSyncResult: Equatable, Sendable {
 }
 
 protocol ConversationArchiveStore: Sendable {
+    var isUpgrading: Bool { get }
     func enrollTask(_ identity: ConversationArchiveTaskIdentity) async throws
     func isTaskEnrolled(_ taskID: UUID) async throws -> Bool
     func syncItems(
@@ -47,6 +48,8 @@ protocol ConversationArchiveStore: Sendable {
 }
 
 extension ConversationArchiveStore {
+    var isUpgrading: Bool { false }
+
     func loadItems(for taskID: UUID) async throws -> [ConversationArchiveItem] {
         try await loadItems(for: taskID, limit: nil, afterSequence: nil)
     }
@@ -103,6 +106,10 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
     private var hasCheckedDamage = false
     private var nextUpgrade: Date?
     private let upgradeWaits: ConversationArchiveUpgradeWaits
+    private let upgradeLock = NSLock()
+    private var upgradeRuns = false
+
+    var isUpgrading: Bool { upgradeLock.withLock { upgradeRuns } }
 
     init(databaseURL: URL, upgradeWaits: ConversationArchiveUpgradeWaits = ConversationArchiveUpgradeWaits(),
          log: @escaping @Sendable (String) -> Void = { _ in }) {
@@ -351,6 +358,18 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
     func ensureOpenLocked() throws {
         if isNewer { throw ConversationArchiveStoreError.newerVersion }
         if database != nil { return }
+        do { try openPatientlyLocked() } catch { throw Self.openFailure(error) }
+    }
+
+    private static func openFailure(_ error: any Error) -> ConversationArchiveStoreError {
+        switch error as? ConversationArchiveStoreError {
+        case let .statementFailed(message), let .invalidRow(message): .openFailed(message)
+        case let failure?: failure
+        case nil: .openFailed(error.localizedDescription)
+        }
+    }
+
+    private func openPatientlyLocked() throws {
         guard !isInMemory, !gaveUpOpening else {
             try openLocked()
             gaveUpOpening = false
@@ -440,6 +459,8 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
         if let nextUpgrade, started < nextUpgrade {
             throw ConversationArchiveStoreError.openFailed("The archive could not be upgraded")
         }
+        upgradeLock.withLock { upgradeRuns = true }
+        defer { upgradeLock.withLock { upgradeRuns = false } }
         log("conversation archive: upgrading \((try? ConversationArchiveMigration.size(of: databasePath)) ?? 0) bytes")
         do {
             let report = try ConversationArchiveMigration(path: databasePath, moveLimit: upgradeWaits.forTheMove).run()

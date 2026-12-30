@@ -115,7 +115,11 @@ extension AppModel {
         case let .archived(record): record
         }
 
+        var unopened: AgentToolResult?
         do {
+            if conversationArchive.store.isUpgrading {
+                throw ConversationArchiveStoreError.openFailed("The archive is being upgraded")
+            }
             if archivedRecord == nil, try await conversationArchive.isEnrolled(id) {
                 syncCurrentConversationToArchive(for: id)
             }
@@ -150,11 +154,13 @@ extension AppModel {
                 }
             }
         } catch {
-            return .failure(
+            let failure = AgentToolResult.failure(
                 "Not read: could not read the local conversation archive (\(Self.archiveErrorSummary(error))).",
                 .unreachable,
                 retry: .later
             )
+            guard case .openFailed = error as? ConversationArchiveStoreError else { return failure }
+            unopened = failure
         }
 
         let records: [ConversationArchiveRecordInput]
@@ -178,6 +184,7 @@ extension AppModel {
             }
         }
 
+        if records.isEmpty, let unopened { return unopened }
         let head = readTaskDetailsJSON(for: session, archivedRecord: archivedRecord, caller: caller)
         let projected = SessionToolArchive.inMemoryItems(taskID: id, records: records)
         switch request {

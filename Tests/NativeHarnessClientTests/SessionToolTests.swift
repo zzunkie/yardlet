@@ -2635,6 +2635,35 @@ final class SessionToolTests: XCTestCase {
         await failingModel.shutdown()
     }
 
+    func testReadTaskSearchesTheTasksOwnRecordsWhenTheArchiveCannotBeOpened() async throws {
+        let folder = FileManager.default.temporaryDirectory
+            .appending(path: "yardlet-read-unopened-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        func task(_ title: String) -> SessionRecord {
+            SessionRecord(id: UUID(), harness: .claudeCode, workspaceURL: folder,
+                          runtimeExecutableURL: URL(filePath: "/usr/bin/true"), title: title)
+        }
+        let told = task("Told"), untold = task("Untold")
+        let model = AppModel(
+            store: SessionStore(sessions: [told, untold]),
+            runtimeSelections: RuntimeSelectionStore(),
+            initialTranscripts: [told.id: [TranscriptEntry(content: .user(text: "Saved unopened_archive_token"))]],
+            conversationArchiveStore: SQLiteConversationArchiveStore(databaseURL: folder),
+            restoresIndexOnLaunch: false
+        )
+        let found = await call(model, "read_task", ["task_id": "self", "query": "unopened_archive_token"], from: told)
+        XCTAssertFalse(found.isError, found.text)
+        XCTAssertTrue(found.text.contains("Saved unopened_archive_token"), found.text)
+        let around = await call(model, "read_task", ["task_id": "self", "around_position": 0], from: told)
+        XCTAssertFalse(around.isError, around.text)
+        XCTAssertTrue(around.text.contains("Saved unopened_archive_token"), around.text)
+        let nothing = await call(model, "read_task", ["task_id": "self", "query": "unopened_archive_token"], from: untold)
+        XCTAssertTrue(nothing.isError, nothing.text)
+        XCTAssertEqual(nothing.failure?.kind, .unreachable)
+        await model.shutdown()
+    }
+
     func testReadTaskReadsASubagentsConversation() async throws {
         let fixture = try Fixture()
         defer { fixture.tearDown() }
