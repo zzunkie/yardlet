@@ -1,5 +1,12 @@
 import Foundation
 
+private extension JSONValue {
+    func leavingOut(_ key: String) -> JSONValue {
+        guard case var .object(fields) = self, fields.removeValue(forKey: key) != nil else { return self }
+        return .object(fields)
+    }
+}
+
 struct CodexTaskDecoder: Sendable {
     func thread(from value: JSONValue) -> CodexThreadState? {
         guard let id = value["id"]?.stringValue else { return nil }
@@ -24,7 +31,7 @@ struct CodexTaskDecoder: Sendable {
             turnsNextCursor: nil,
             turnsBackwardsCursor: nil,
             itemsBackwardsCursor: nil,
-            raw: value
+            raw: value.leavingOut("turns")
         )
     }
 
@@ -49,7 +56,7 @@ struct CodexTaskDecoder: Sendable {
             plan: nil,
             tokenUsage: nil,
             error: value["error"],
-            raw: value
+            raw: value.leavingOut("items")
         )
     }
 

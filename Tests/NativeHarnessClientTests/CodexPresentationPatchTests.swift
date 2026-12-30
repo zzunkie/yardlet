@@ -276,6 +276,26 @@ final class CodexPresentationPatchTests: XCTestCase {
         mutateTurn(in: &state, turn: turn) { body(&$0.items[item]) }
     }
 
+    func testAThreadCarriesEachItemOnce() throws {
+        let output = "line 1 of the build"
+        let command = JSONValue.object([
+            "id": .string("command"), "type": .string("commandExecution"), "command": .string("swift build"),
+            "cwd": .string("/work"), "status": .string("completed"), "aggregatedOutput": .string(output), "exitCode": .integer(0)
+        ])
+        let turn = JSONValue.object(["id": .string("turn"), "status": .string("completed"), "items": .array([command])])
+        let thread = try XCTUnwrap(CodexTaskDecoder().thread(from: .object([
+            "id": .string("thread"), "path": .string("/rollout.jsonl"), "turns": .array([turn])
+        ])))
+        XCTAssertEqual(thread.raw, .object(["id": .string("thread"), "path": .string("/rollout.jsonl")]))
+        XCTAssertEqual(thread.turns.first?.raw, .object(["id": .string("turn"), "status": .string("completed")]))
+        XCTAssertEqual(thread.turns.first?.items.first?.raw, command)
+
+        let sent = try JSONEncoder().encode(CodexPresentationWire.thread(thread))
+        XCTAssertEqual(String(decoding: sent, as: UTF8.self).components(separatedBy: output).count, 2)
+        let received = try JSONDecoder().decode(HarnessProtocolCodexThread.self, from: sent)
+        XCTAssertEqual(CodexYHPProjection.thread(received).turns.first?.items.first?.raw, command)
+    }
+
     private static func answerable(_ state: CodexTaskState) -> [String] {
         state.serverRequestsByID.values.filter { $0.resolution == .pending }.map(\.id).sorted()
     }
