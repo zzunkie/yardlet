@@ -1045,7 +1045,7 @@
 "This task" = "此任务";
 "Tasks that edited or read this file" = "编辑或读取过此文件的任务";
 "Enter a local app address or an HTTPS URL above." = "在上方输入本地应用地址或 HTTPS URL。";
-"Exited (%d)" = "已退出 (%d)";
+"Exited (%@)" = "已退出 (%@)";
 "Restart terminal?" = "确定要重启终端吗？";
 "Restart terminal" = "重启终端";
 "This stops the terminal's running processes and clears its output." = "这将停止终端中正在运行的进程并清除其输出。";

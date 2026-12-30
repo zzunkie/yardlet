@@ -1045,7 +1045,7 @@
 "This task" = "이 작업";
 "Tasks that edited or read this file" = "이 파일을 고치거나 읽은 작업";
 "Enter a local app address or an HTTPS URL above." = "위에 로컬 앱 주소 또는 HTTPS 주소를 입력하세요.";
-"Exited (%d)" = "종료됨 (%d)";
+"Exited (%@)" = "종료됨 (%@)";
 "Restart terminal?" = "터미널을 다시 시작할까요?";
 "Restart terminal" = "터미널 다시 시작";
 "This stops the terminal's running processes and clears its output." = "터미널에서 실행 중인 프로세스를 중지하고 출력을 지웁니다.";

@@ -780,7 +780,7 @@ final class NativeTerminalSession: NSObject, @MainActor TerminalViewDelegate, Na
         if let status = hosting.statusMessage { return status }
         if isRunning { return L10n.string("Running") }
         if let terminationSignal { return L10n.format("Stopped by signal %d", terminationSignal) }
-        if let exitCode { return L10n.format("Exited (%d)", exitCode) }
+        if let exitCode { return L10n.format("Exited (%@)", HarnessAdapterError.shown(exitCode)) }
         return L10n.string("Stopped")
     }
 

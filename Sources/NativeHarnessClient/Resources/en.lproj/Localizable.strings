@@ -1055,7 +1055,7 @@
 "This task" = "This task";
 "Tasks that edited or read this file" = "Tasks that edited or read this file";
 "Enter a local app address or an HTTPS URL above." = "Enter a local app address or an HTTPS URL above.";
-"Exited (%d)" = "Exited (%d)";
+"Exited (%@)" = "Exited (%@)";
 "Restart terminal?" = "Restart terminal?";
 "Restart terminal" = "Restart terminal";
 "This stops the terminal's running processes and clears its output." = "This stops the terminal's running processes and clears its output.";

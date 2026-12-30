@@ -110,7 +110,7 @@ final class NativeTerminalSession: NativeSurfaceResource {
         if isRunning { return L10n.string("Running") }
         if isStarting { return L10n.string("Starting…") }
         if let terminationSignal { return L10n.format("Stopped by signal %d", terminationSignal) }
-        if let exitCode { return L10n.format("Exited (%d)", exitCode) }
+        if let exitCode { return L10n.format("Exited (%@)", HarnessAdapterError.shown(exitCode)) }
         return L10n.string("Stopped")
     }
 

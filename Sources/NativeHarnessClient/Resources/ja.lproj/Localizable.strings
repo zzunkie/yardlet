@@ -1045,7 +1045,7 @@
 "This task" = "このタスク";
 "Tasks that edited or read this file" = "このファイルを編集または読み取ったタスク";
 "Enter a local app address or an HTTPS URL above." = "上にローカルアプリのアドレスまたは HTTPS URL を入力してください。";
-"Exited (%d)" = "終了 (%d)";
+"Exited (%@)" = "終了 (%@)";
 "Restart terminal?" = "ターミナルを再起動しますか？";
 "Restart terminal" = "ターミナルを再起動";
 "This stops the terminal's running processes and clears its output." = "ターミナルで実行中のプロセスが停止し、出力が消去されます。";
