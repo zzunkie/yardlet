@@ -207,6 +207,12 @@ final class WindowsLateAnswerTests: XCTestCase {
         host.picture = third
         await readAgain(state)
         XCTAssertEqual(state.media?.url, third)
+        try Data(count: WorkspaceFilesState.mediaReadAgainBytes + 1).write(to: third)
+        var settled = 0
+        host.picture = first
+        await readAgain(state) { settled += 1 }
+        XCTAssertEqual(state.media?.url, third, "a film isn't fetched whole again after each loss")
+        XCTAssertEqual(settled, 1)
 
         await state.loadIndex(in: folder)
         host.isAway = true

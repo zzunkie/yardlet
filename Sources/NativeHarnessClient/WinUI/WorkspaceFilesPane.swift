@@ -629,11 +629,14 @@ final class WorkspaceFilesPane {
         }, copy: { [source] path, place in
             guard case let .remote(model, taskID) = source else { return }
             model.openCopy(of: path, taskID: taskID, in: place, doors: .thisPC)
-        }, picture: { [weak self] picture in
-            guard let self, self.drawn == shown, !RemoteFileReference.isAbsolute(picture) else { return nil }
-            let read = try? await self.state.provider.read(WorkspaceFileLocation(relativePath: picture), in: self.workspace)
-            guard case let .media(media)? = read, media.kind == .image else { return nil }
-            return media.url
+        }, picture: { [weak self, source] picture in
+            guard case let .remote(model, _) = source else { return nil }
+            return await model.pictureOnceBack {
+                guard let self, self.drawn == shown, !RemoteFileReference.isAbsolute(picture) else { return nil }
+                let read = try await self.state.provider.read(WorkspaceFileLocation(relativePath: picture), in: self.workspace)
+                guard case let .media(media) = read, media.kind == .image else { return nil }
+                return media.url
+            }
         })
     }
 

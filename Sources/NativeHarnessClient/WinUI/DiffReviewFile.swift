@@ -160,14 +160,17 @@ extension DiffReviewPane {
         return .onHost(RemoteMarkdownDocument(path: path, workspace: nil), open: open, copy: { path, place in
             model.openCopy(of: path, taskID: taskID, in: place, doors: .thisPC)
         }) { [weak self] picture in
-            guard let self, self.markdownPage?.file == page,
-                  !RemoteFileReference.isAbsolute(RemoteFileReference.path(picture, in: root)),
-                  case let .success(copy) = await model.files.copy(taskID: taskID, path: picture) else { return nil }
-            guard WorkspaceFileMedia(copy)?.kind == .image else {
-                RemoteHostFiles.discard(copy)
+            await model.pictureOnceBack {
+                guard let self, self.markdownPage?.file == page,
+                      !RemoteFileReference.isAbsolute(RemoteFileReference.path(picture, in: root)) else { return nil }
+                switch await model.files.copy(taskID: taskID, path: picture) {
+                case let .success(copy) where WorkspaceFileMedia(copy)?.kind == .image: return copy
+                case let .success(copy): RemoteHostFiles.discard(copy)
+                case .failure(.unavailable(RemoteHostModel.notConnected)): throw WorkspaceFileError.unreached
+                case .failure: break
+                }
                 return nil
             }
-            return copy
         }
     }
 

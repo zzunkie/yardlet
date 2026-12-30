@@ -284,6 +284,8 @@ final class WorkspaceFilesState {
         }
     }
 
+    static let mediaReadAgainBytes = 4 * 1_048_576
+
     func readAgain(in workspace: URL, settle: @escaping @MainActor () -> Void = {}) {
         guard let path = preferences.selectedPath else { return }
         let location = WorkspaceFileLocation(relativePath: path)
@@ -294,6 +296,12 @@ final class WorkspaceFilesState {
         isLoading = true
         let provider = provider, digest = document?.sourceDigest, held = media
         loadTask = Task { [weak self] in
+            if let held, await held.isLarger(than: Self.mediaReadAgainBytes) {
+                guard let self, !Task.isCancelled, self.loadID == id else { return }
+                settle()
+                self.isLoading = false
+                return
+            }
             let read: Result<WorkspaceFileContent, any Error>
             do { read = .success(try await provider.read(location, in: workspace)) } catch { read = .failure(error) }
             var isSameMedia = false

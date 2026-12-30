@@ -22,6 +22,7 @@ final class HostPictures {
             _ = await last?.value
             let copy = await read(path)
             self?.copies[path] = copy
+            if copy == nil { self?.asked[path] = nil }
             return copy
         }
         asked[path] = task
@@ -30,6 +31,19 @@ final class HostPictures {
     }
 
     func loaded(_ link: URL) -> URL? { Self.path(link).flatMap { copies[$0] } }
+}
+
+extension RemoteHostModel {
+    func pictureOnceBack(_ read: @MainActor () async throws -> URL?) async -> URL? {
+        for round in 0...Self.readsAgain {
+            do { return try await read() } catch WorkspaceFileError.unreached {
+                guard round < Self.readsAgain, await returns(within: .seconds(300)) else { return nil }
+            } catch {
+                return nil
+            }
+        }
+        return nil
+    }
 }
 
 extension ConversationLinks {

@@ -111,6 +111,13 @@ struct WorkspaceFileMedia: Equatable, Sendable {
         self.url = url
     }
 
+    func isLarger(than bytes: Int) async -> Bool {
+        await DiskLook.answer(at: url) { [url] in
+            let size = try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber
+            return (size?.intValue ?? 0) > bytes
+        }
+    }
+
     func isSame(as other: Self) async -> Bool {
         guard kind == other.kind else { return false }
         return await Task.detached(priority: .utility) { [url, other = other.url] in
