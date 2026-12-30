@@ -186,6 +186,7 @@ struct TaskSidebar: View {
     var onShowSchedules: (() -> Void)? = nil
     var section: ShellSection = .tasks
     var isHomeSelected = false
+    var homeCount = 0
     var onSelectSection: ((ShellSection) -> Void)? = nil
     let onActivate: (WindowItem) -> Void
     let onNewTaskInProject: (URL) -> Void
@@ -246,7 +247,7 @@ struct TaskSidebar: View {
     var body: some View {
         VStack(spacing: 0) {
             SidebarPlacesHeader(onHome: onNewTask, onShowSchedules: onShowSchedules, section: section,
-                                isHomeSelected: isHomeSelected, onSelectSection: onSelectSection)
+                                isHomeSelected: isHomeSelected, homeCount: homeCount, onSelectSection: onSelectSection)
 
             if let personalAgents { personalAgents }
 
@@ -1422,9 +1423,11 @@ struct SidebarPlacesHeader: View {
     var onShowSchedules: (() -> Void)?
     var section: ShellSection = .tasks
     var isHomeSelected = false
+    var homeCount = 0
     var onSelectSection: ((ShellSection) -> Void)?
 
     @Environment(\.mailbox) private var mailbox
+    @Environment(\.yardletInterfaceScale) private var interfaceScale
     @Environment(\.calendarCenter) private var calendar
 
     private var showsMail: Bool { mailbox?.isEnabled == true || section == .mail }
@@ -1433,14 +1436,27 @@ struct SidebarPlacesHeader: View {
     var body: some View {
         VStack(spacing: 1.5) {
             Button(action: onHome) {
-                SidebarActionRow(systemName: isHomeSelected ? "house.fill" : "house",
-                                 title: L10n.string("Home"),
-                                 symbolWeight: .semibold, titleWeight: .medium, height: 28,
-                                 isSelected: isHomeSelected, accentsSymbol: NewDesign.isOn)
+                if NewDesign.isOn, homeCount > 0 {
+                    SidebarActionRow(systemName: isHomeSelected ? "house.fill" : "house",
+                                     title: L10n.string("Home"),
+                                     symbolWeight: .semibold, titleWeight: .medium, height: 28,
+                                     isSelected: isHomeSelected, accentsSymbol: true) {
+                        Text(homeCount, format: .number)
+                            .font(.parity(.caption, weight: .medium, scale: interfaceScale))
+                            .monospacedDigit()
+                            .foregroundStyle(ParityTheme.text2)
+                    }
+                } else {
+                    SidebarActionRow(systemName: isHomeSelected ? "house.fill" : "house",
+                                     title: L10n.string("Home"),
+                                     symbolWeight: .semibold, titleWeight: .medium, height: 28,
+                                     isSelected: isHomeSelected, accentsSymbol: NewDesign.isOn)
+                }
             }
             .buttonStyle(.borderless)
             .parityPointer()
-            .accessibilityLabel(L10n.string("Home"))
+            .accessibilityLabel(NewDesign.isOn && homeCount > 0
+                ? L10n.string("Home") + ", " + L10n.format("%lld need attention", homeCount) : L10n.string("Home"))
             .accessibilityAddTraits(isHomeSelected ? .isSelected : [])
             .accessibilitySortPriority(ParityAccessibility.sidebarPrimary)
 

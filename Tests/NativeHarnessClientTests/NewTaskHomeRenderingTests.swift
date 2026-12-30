@@ -612,6 +612,37 @@ final class NewTaskHomeRenderingTests: XCTestCase {
         XCTAssertFalse(shows("first-run-1040", L10n.string("Now")), report["first-run-1040"]!)
     }
 
+    func testTheNewHomeNamesWhatNeedsYouWithoutAVisibleTitle() throws {
+        NewDesign.isOn = true
+        defer { NewDesign.isOn = false }
+        let runtimes = try runtimes()
+        let size = NSSize(width: 1_040, height: 820)
+        var now = Date()
+        func elements(_ day: DeskDay) -> [WindowlessRender.AccessibilityElement] {
+            let fixture = deskFixture(day).fixture
+            now = fixture.activity.now
+            let host = WindowlessRender.Host(home(fixture: fixture, size: size, scheme: .light,
+                                                  runtimes: runtimes), size: size, appearance: .light)
+            defer { host.close() }
+            host.settle(passes: 10)
+            return host.accessibilityElements()
+        }
+        func shows(_ elements: [WindowlessRender.AccessibilityElement], _ text: String) -> Bool {
+            elements.contains { $0.label == text || $0.value == text }
+        }
+        let busy = elements(.busy)
+        let report = busy.map(\.description).joined(separator: "\n")
+        XCTAssertTrue(shows(busy, L10n.string("Needs your attention (home)")), report)
+        XCTAssertTrue(shows(busy, L10n.string("New replies (home)")), report)
+        XCTAssertFalse(shows(busy, L10n.string("Waiting on you (home)")), report)
+        XCTAssertFalse(shows(busy, L10n.string("Now")), "No view switch")
+        XCTAssertTrue(busy.contains { $0.role == "AXHeading" && $0.label == HomeDay.spoken(now, locale: .current) },
+                      report)
+        XCTAssertEqual(busy.filter { $0.role == "AXMenuButton" && $0.label == L10n.string("New task") }.count, 1, report)
+        let quiet = elements(.cleared)
+        XCTAssertFalse(shows(quiet, L10n.string("Needs your attention (home)")))
+    }
+
     private func deskCalendar() throws -> (center: CalendarCenter, service: FakeCalendarService) {
         let w = Self.words
         let day = DeskProjection.today(of: Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: 9, hour: 15, minute: 25))!)

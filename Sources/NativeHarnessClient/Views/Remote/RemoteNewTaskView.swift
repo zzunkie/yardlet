@@ -48,11 +48,18 @@ struct RemoteNewTaskView: View {
 
     private var showsViewSwitch: Bool { !isFirstRun }
 
-    private var showsDesk: Bool { showsViewSwitch && homeView == .now }
+    private var showsDesk: Bool { NewDesign.isOn || (showsViewSwitch && homeView == .now) }
 
     var body: some View {
         GeometryReader { viewport in
-            if showsDesk {
+            if NewDesign.isOn {
+                DesignHome(
+                    activity: activity, size: viewport.size, onAction: perform,
+                    keyboard: $listKeyboard, focus: $listFocus,
+                    onListed: { listKeyboard.list($0) }, onReturnToComposer: { isFocused = true },
+                    bottom: { newTask },
+                    quietExtra: { if isFirstRun { homeLists(viewport: viewport, columns: 1) } })
+            } else if showsDesk {
                 DeskHome(
                     activity: activity, size: viewport.size, onAction: perform,
                     keyboard: $listKeyboard, focus: $listFocus,
@@ -124,18 +131,27 @@ struct RemoteNewTaskView: View {
             let activity = activity
             NewTaskHomeNoticeLine { activity.notices(besides: [], showsUsage: activity.usage == nil || showsDesk) }
                 .padding(.bottom, 10)
-            NewTaskHeroTitle(
-                kind: form.heroKind,
-                onClearProject: isChat ? nil : { form.projectID = RemoteTaskProjection.chatsProjectID }
-            ) { destinationMenuItems }
-            if isChat {
-                NewTaskDestinationButton(title: L10n.string("Chat (no project)"), systemName: "bubble.left") {
+            if NewDesign.isOn {
+                DesignHomeDestination(place: isChat ? L10n.string("Chat (no project)")
+                                      : form.heroKind.parts.project ?? L10n.string("Choose project"), isChat: isChat) {
                     destinationMenuItems
                 }
-                .padding(.top, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.bottom, ParitySpace.s8)
+            } else {
+                NewTaskHeroTitle(
+                    kind: form.heroKind,
+                    onClearProject: isChat ? nil : { form.projectID = RemoteTaskProjection.chatsProjectID }
+                ) { destinationMenuItems }
+                if isChat {
+                    NewTaskDestinationButton(title: L10n.string("Chat (no project)"), systemName: "bubble.left") {
+                        destinationMenuItems
+                    }
+                    .padding(.top, 8)
+                }
             }
             composer
-                .padding(.top, 20)
+                .padding(.top, NewDesign.isOn ? 0 : 20)
         }
     }
 
