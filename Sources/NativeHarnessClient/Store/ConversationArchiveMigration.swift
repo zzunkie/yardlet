@@ -14,6 +14,11 @@ enum ConversationArchiveMigrationError: Error, Equatable {
     case stillWriting
 }
 
+struct ConversationArchiveUpgradeWaits: Sendable {
+    var forTheMove: TimeInterval = 10
+    var beforeAnotherTry: TimeInterval = 600
+}
+
 struct ConversationArchiveMigration {
     static let stagingMark = ".upgrading"
     private static let sidecars = ["-journal", "-wal", "-shm"]
@@ -21,9 +26,11 @@ struct ConversationArchiveMigration {
 
     let path: String
     let stagingPath: String
+    private let moveLimit: TimeInterval
 
-    init(path: String) {
+    init(path: String, moveLimit: TimeInterval = ConversationArchiveUpgradeWaits().forTheMove) {
         self.path = path
+        self.moveLimit = moveLimit
         self.stagingPath = "\(path)\(Self.stagingMark)-\(UUID().uuidString)"
     }
 
@@ -79,7 +86,16 @@ struct ConversationArchiveMigration {
         }
     }
 
-    private static func size(of path: String) throws -> Int64? {
+    static func canPass(_ error: any Error) -> Bool {
+        switch error as? ConversationArchiveMigrationError {
+        case .stillWriting: true
+        case let .sqlite(code, _): [SQLITE_BUSY, SQLITE_LOCKED, SQLITE_CANTOPEN, SQLITE_READONLY, SQLITE_IOERR, SQLITE_PERM].contains(code)
+        case .mismatch, .notStaged: false
+        case nil: true
+        }
+    }
+
+    static func size(of path: String) throws -> Int64? {
         let file = URL(filePath: path)
         guard StateFile.exists(file) else { return nil }
         let attributes = try FileManager.default.attributesOfItem(atPath: file.path(percentEncoded: false))
@@ -269,11 +285,19 @@ struct ConversationArchiveMigration {
         let version = try staged.count("PRAGMA user_version;")
         staged.close()
         guard version == ConversationArchiveSchema.version else { throw ConversationArchiveMigrationError.notStaged }
-        guard !StateFile.exists(URL(filePath: path + "-journal")),
-              try Self.size(of: path + "-wal") ?? 0 == 0 else {
-            throw ConversationArchiveMigrationError.stillWriting
+        let last = Date().addingTimeInterval(moveLimit)
+        while true {
+            guard !StateFile.exists(URL(filePath: path + "-journal")),
+                  try Self.size(of: path + "-wal") ?? 0 == 0 else {
+                throw ConversationArchiveMigrationError.stillWriting
+            }
+            do {
+                try StateFile.move(URL(filePath: stagingPath), onto: URL(filePath: path))
+                break
+            } catch where Date() < last {
+                Thread.sleep(forTimeInterval: 0.25)
+            }
         }
-        try StateFile.move(URL(filePath: stagingPath), onto: URL(filePath: path))
         for suffix in ["-wal", "-shm"] { try? StateFile.remove(URL(filePath: path + suffix)) }
         for suffix in Self.sidecars { try? StateFile.remove(URL(filePath: stagingPath + suffix)) }
     }

@@ -1,0 +1,129 @@
+import CSQLite
+import Foundation
+import WinSDK
+import XCTest
+@testable import NativeHarnessClient
+
+final class WindowsConversationArchiveUpgradeTests: XCTestCase {
+    private let taskID = Foundation.UUID()
+    private var folder = FileManager.default.temporaryDirectory
+    private var file: URL { folder.appending(path: "conversation-archive.sqlite3") }
+
+    override func setUpWithError() throws {
+        folder = FileManager.default.temporaryDirectory
+            .appending(path: "yardlet 옮김 \(Foundation.UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try makeOldArchive()
+    }
+
+    override func tearDown() {
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    private func makeOldArchive() throws {
+        var database: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(file.path(percentEncoded: false), &database), SQLITE_OK)
+        defer { sqlite3_close(database) }
+        func run(_ sql: String) { XCTAssertEqual(sqlite3_exec(database, sql, nil, nil, nil), SQLITE_OK, sql) }
+        run("""
+            PRAGMA journal_mode = WAL;
+            CREATE TABLE archive_tasks (
+                task_id TEXT PRIMARY KEY, harness TEXT NOT NULL, provider_session_id TEXT, enrolled_reason TEXT NOT NULL,
+                created_at REAL NOT NULL, updated_at REAL NOT NULL, min_order_key REAL NOT NULL DEFAULT 0,
+                max_order_key REAL NOT NULL DEFAULT 0, item_count INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE TABLE archive_items (
+                seq INTEGER PRIMARY KEY AUTOINCREMENT, task_id TEXT NOT NULL, item_key TEXT NOT NULL,
+                version INTEGER NOT NULL DEFAULT 1, order_key REAL NOT NULL, kind TEXT NOT NULL, timestamp REAL NOT NULL,
+                is_final INTEGER NOT NULL DEFAULT 1, content_hash TEXT NOT NULL, payload_json TEXT NOT NULL,
+                searchable_text TEXT NOT NULL, searchable_norm TEXT NOT NULL,
+                FOREIGN KEY (task_id) REFERENCES archive_tasks(task_id) ON DELETE CASCADE
+            );
+            CREATE TABLE archive_ngrams (
+                gram TEXT NOT NULL, task_id TEXT NOT NULL, item_seq INTEGER NOT NULL, PRIMARY KEY (gram, task_id, item_seq)
+            ) WITHOUT ROWID;
+            PRAGMA user_version = 1;
+            INSERT INTO archive_tasks VALUES ('\(taskID.uuidString)', 'claude-code', NULL, 'started', 1, 2, 1, 2, 2);
+            """)
+        for (place, kind, words) in [(1, "userMessage", "송장 정리"), (2, "assistantMessage", "정리했습니다")] {
+            let norm = ConversationArchiveSearchTokenizer.normalize(words)
+            run("""
+                INSERT INTO archive_items (task_id, item_key, order_key, kind, timestamp, content_hash, payload_json, searchable_text, searchable_norm)
+                VALUES ('\(taskID.uuidString)', 'k\(place)', \(place), '\(kind)', \(place), 'h\(place)', '{"text":"\(words)"}', '\(words)', '\(norm)');
+                """)
+            for pair in ConversationArchiveSearchTokenizer.bigrams(of: norm) {
+                run("INSERT INTO archive_ngrams VALUES ('\(pair)', '\(taskID.uuidString)', \(place));")
+            }
+        }
+    }
+
+    private func holdAgainstRenaming() throws -> HANDLE {
+        let handle = file.nativePath.withCString(encodedAs: UTF16.self) {
+            CreateFileW($0, DWORD(GENERIC_READ), DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE), nil, DWORD(OPEN_EXISTING), 0, nil)
+        }
+        return try XCTUnwrap(handle == INVALID_HANDLE_VALUE ? nil : handle)
+    }
+
+    private func texts(_ store: SQLiteConversationArchiveStore) async throws -> [String?] {
+        try await store.loadItems(for: taskID).map(\.payload.text)
+    }
+
+    private var namesBeside: [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: folder.nativePath)) ?? []).filter { $0.contains("upgrading") }
+    }
+
+    func testAnOldArchiveIsUpgradedAndFoundIn() async throws {
+        let store = SQLiteConversationArchiveStore(databaseURL: file)
+        let kept = try await texts(store)
+        XCTAssertEqual(kept, ["송장 정리", "정리했습니다"])
+        let hits = try await store.search(ConversationArchiveSearchQuery(query: "송장", scope: .task(taskID)))
+        XCTAssertEqual(hits.count, 1)
+        XCTAssertEqual(namesBeside, [])
+        await store.close()
+    }
+
+    func testTheUpgradeWaitsForAProgramThatHoldsTheOldFileForAMoment() async throws {
+        let holder = UInt(bitPattern: try holdAgainstRenaming())
+        DispatchQueue.global().asyncAfter(deadline: .now() + 1.5) { CloseHandle(HANDLE(bitPattern: holder)) }
+        let store = SQLiteConversationArchiveStore(databaseURL: file, upgradeWaits: ConversationArchiveUpgradeWaits(forTheMove: 30))
+        let kept = try await texts(store)
+        XCTAssertEqual(kept, ["송장 정리", "정리했습니다"])
+        XCTAssertEqual(namesBeside, [])
+        await store.close()
+    }
+
+    func testAnUpgradeThatWasHeldUpIsTriedAgain() async throws {
+        let holder = try holdAgainstRenaming()
+        let store = SQLiteConversationArchiveStore(
+            databaseURL: file, upgradeWaits: ConversationArchiveUpgradeWaits(forTheMove: 0, beforeAnotherTry: 0))
+        let before = try? await texts(store)
+        XCTAssertNil(before)
+        XCTAssertEqual(namesBeside, [])
+        CloseHandle(holder)
+        let kept = try await texts(store)
+        XCTAssertEqual(kept, ["송장 정리", "정리했습니다"])
+        await store.close()
+    }
+
+    func testAnUpgradeRestsBeforeItTriesAgain() async throws {
+        let holder = try holdAgainstRenaming()
+        let store = SQLiteConversationArchiveStore(databaseURL: file, upgradeWaits: ConversationArchiveUpgradeWaits(forTheMove: 0))
+        let before = try? await texts(store)
+        XCTAssertNil(before)
+        CloseHandle(holder)
+        let after = try? await texts(store)
+        XCTAssertNil(after)
+        let next = SQLiteConversationArchiveStore(databaseURL: file)
+        let kept = try await texts(next)
+        XCTAssertEqual(kept, ["송장 정리", "정리했습니다"])
+        await next.close()
+    }
+
+    func testOnlyAHeldFileMayPass() {
+        XCTAssertTrue(ConversationArchiveMigration.canPass(ConversationArchiveMigrationError.stillWriting))
+        XCTAssertTrue(ConversationArchiveMigration.canPass(ConversationArchiveMigrationError.sqlite(SQLITE_BUSY, "")))
+        XCTAssertFalse(ConversationArchiveMigration.canPass(ConversationArchiveMigrationError.sqlite(SQLITE_FULL, "")))
+        XCTAssertFalse(ConversationArchiveMigration.canPass(ConversationArchiveMigrationError.mismatch("items")))
+        XCTAssertTrue(ConversationArchiveMigration.canPass(CocoaError(.fileWriteNoPermission)))
+    }
+}

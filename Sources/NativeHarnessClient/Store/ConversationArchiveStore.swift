@@ -101,16 +101,20 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
     private var gaveUpOpening = false
     private var isNewer = false
     private var hasCheckedDamage = false
-    private var upgradeFailed = false
+    private var nextUpgrade: Date?
+    private let upgradeWaits: ConversationArchiveUpgradeWaits
 
-    init(databaseURL: URL, log: @escaping @Sendable (String) -> Void = { _ in }) {
+    init(databaseURL: URL, upgradeWaits: ConversationArchiveUpgradeWaits = ConversationArchiveUpgradeWaits(),
+         log: @escaping @Sendable (String) -> Void = { _ in }) {
         self.log = log
+        self.upgradeWaits = upgradeWaits
         self.databasePath = databaseURL.standardizedFileURL.path(percentEncoded: false)
         self.isInMemory = false
     }
 
     init(inMemory: Bool = true) {
         self.log = { _ in }
+        self.upgradeWaits = ConversationArchiveUpgradeWaits()
         self.databasePath = ":memory:"
         self.isInMemory = inMemory
     }
@@ -432,14 +436,17 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
     }
 
     private func upgradeLocked() throws {
-        guard !upgradeFailed else { throw ConversationArchiveStoreError.openFailed("The archive could not be upgraded") }
         let started = Date()
+        if let nextUpgrade, started < nextUpgrade {
+            throw ConversationArchiveStoreError.openFailed("The archive could not be upgraded")
+        }
+        log("conversation archive: upgrading \((try? ConversationArchiveMigration.size(of: databasePath)) ?? 0) bytes")
         do {
-            let report = try ConversationArchiveMigration(path: databasePath).run()
+            let report = try ConversationArchiveMigration(path: databasePath, moveLimit: upgradeWaits.forTheMove).run()
             let seconds = Int(Date().timeIntervalSince(started).rounded())
             log("conversation archive: upgraded \(report.itemCount) items of \(report.taskCount) tasks in \(seconds) s")
         } catch {
-            upgradeFailed = true
+            nextUpgrade = ConversationArchiveMigration.canPass(error) ? Date().addingTimeInterval(upgradeWaits.beforeAnotherTry) : .distantFuture
             if case let .sqlite(code, _) = error as? ConversationArchiveMigrationError { lastErrorCode = code }
             log("conversation archive: upgrade stopped, the earlier archive is kept (\(error))")
             throw error

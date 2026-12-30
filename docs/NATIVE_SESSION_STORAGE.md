@@ -224,8 +224,10 @@ read nothing in it, whatever mode the files inside have.
   name of its own (`conversation-archive.sqlite3.upgrading-<id>`), compared with the old one task by task and item
   by item (order, payload, edit history, the index of what stays indexed, and any text not kept), and moved over it
   only after the comparison passes and only while no rollback journal or unwritten log remains beside the old file.
-  An upgrade cut short, refused or found unequal leaves the old file and its companion files as they were, and is
-  begun again from the start at the next launch.
+  The move waits up to ten seconds for a program that holds the old file for a moment, such as a virus scanner on
+  Windows. An upgrade cut short, refused or found unequal leaves the old file and its companion files as they were,
+  and is begun again from the start at the next launch; one that failed only because a file was held also when the
+  archive is next needed, ten minutes later at the earliest.
   What could not be written, for example while another program holds the file on Windows, is written whole with the
   conversation's next message. Quitting waits only briefly for the archive and closes it. An archive of a newer schema
   version is neither read nor changed. A file SQLite finds damaged on a second look is set aside once and a new
