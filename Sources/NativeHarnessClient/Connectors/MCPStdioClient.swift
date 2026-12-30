@@ -1,4 +1,3 @@
-import Dispatch
 import Foundation
 import YardletAgentTools
 
@@ -269,7 +268,6 @@ struct ProcessMCPStdioLauncher: MCPStdioLaunching {
 final class ProcessMCPStdioChannel: MCPStdioChannel, @unchecked Sendable {
     let lines: AsyncStream<String>
     private let channel: LineDelimitedProcessChannel
-    private let writes = DispatchQueue(label: "Yardlet connector program input")
     private static let errorLimit = 4_096
 
     init(executable: URL, arguments: [String], environment: [String: String]? = nil, directory: URL? = nil) throws {
@@ -291,10 +289,7 @@ final class ProcessMCPStdioChannel: MCPStdioChannel, @unchecked Sendable {
     }
 
     func send(_ message: Data) throws {
-        guard channel.isRunning else { throw MCPStdioError.exited("") }
-        writes.async { [channel] in
-            do { try channel.write(message + Data("\n".utf8)) } catch { channel.end(after: .seconds(1)) }
-        }
+        do { try channel.write(message + Data("\n".utf8)) } catch { throw MCPStdioError.exited("") }
     }
 
     func errorTail() -> String {

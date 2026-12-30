@@ -123,6 +123,23 @@ final class LineDelimitedProcessChannelTests: XCTestCase {
                              .line(Data(#"{"last":2}"#.utf8)), .exited(code: 0, stderr: "")])
     }
 
+    func testAProgramThatNeverReadsCanStillBeStopped() async throws {
+        let executable = try script("#!/bin/sh\nexec sleep 60\n")
+        defer { try? FileManager.default.removeItem(at: executable.deletingLastPathComponent()) }
+        weak var left: LineDelimitedProcessChannel?
+        func run() throws {
+            let channel = try LineDelimitedProcessChannel(.init(executableURL: executable), stderrLimit: 64, waitingLimit: 1_024)
+            left = channel
+            try channel.write(Data(repeating: 65, count: 1 << 20))
+            XCTAssertThrowsError(try channel.write(Data("too much waits\n".utf8)))
+            channel.stop()
+            XCTAssertFalse(channel.isRunning)
+            XCTAssertThrowsError(try channel.write(Data("late\n".utf8)))
+        }
+        try run()
+        try await waitUntil { left == nil }
+    }
+
     private actor Received {
         private(set) var events: [Event] = []
 

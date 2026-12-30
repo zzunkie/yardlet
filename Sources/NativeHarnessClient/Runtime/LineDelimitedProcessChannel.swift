@@ -22,8 +22,15 @@ final class LineDelimitedProcessChannel: @unchecked Sendable {
     private let exit: ProcessExit
     private let input: FileHandle
     private let output: Output
+    private let writes = DispatchQueue(label: "Yardlet process channel input")
+    private let lock = NSLock()
+    private let waitingLimit: Int
+    private var waiting: [Data] = []
+    private var waitingBytes = 0
+    private var isInputClosed = false
 
-    init(_ launch: Launch, stderrLimit: Int, lineLimit: Int? = nil, drainGrace: Duration = .seconds(1)) throws {
+    init(_ launch: Launch, stderrLimit: Int, lineLimit: Int? = nil, waitingLimit: Int = 64 * 1024 * 1024,
+         drainGrace: Duration = .seconds(1)) throws {
         let process = Process()
         let stdinPipe = Pipe.childInput()
         let stdoutPipe = Pipe.childOutput()
@@ -44,6 +51,7 @@ final class LineDelimitedProcessChannel: @unchecked Sendable {
         self.process = process
         input = stdinPipe.fileHandleForWriting
         self.output = output
+        self.waitingLimit = waitingLimit
 
         output.startReading()
         do { exit = try ProcessExit(running: process, asAgent: true) } catch {
@@ -53,6 +61,7 @@ final class LineDelimitedProcessChannel: @unchecked Sendable {
         let processID = process.processIdentifier
         output.processStarted(processID)
         exit.whenEnded { [exit] in output.processExited(processID, code: exit.status, drainGrace: drainGrace) }
+        exit.whenEnded { [weak self] in self?.closeInput(droppingWaiting: true) }
     }
 
     var isRunning: Bool { !exit.hasEnded }
@@ -64,13 +73,41 @@ final class LineDelimitedProcessChannel: @unchecked Sendable {
     var stderrText: String { output.stderrText }
 
     func write(_ data: Data) throws {
-        try input.write(contentsOf: data)
+        try lock.withLock {
+            guard isRunning, !isInputClosed else {
+                throw HarnessAdapterError.processExited(code: exitCode ?? -1, message: stderrText)
+            }
+            guard waitingBytes <= waitingLimit else {
+                throw HarnessAdapterError.processExited(code: -1, message: L10n.string("Timed out"))
+            }
+            waiting.append(data)
+            waitingBytes += data.count
+            writes.async { [self] in writeNext() }
+        }
+    }
+
+    private func writeNext() {
+        guard let data = lock.withLock({ waiting.isEmpty ? nil : waiting.removeFirst() }) else { return }
+        do { try input.write(contentsOf: data) } catch {
+            closeInput(droppingWaiting: true)
+            end(after: .seconds(1))
+        }
+        lock.withLock { waitingBytes -= data.count }
+    }
+
+    private func closeInput(droppingWaiting: Bool) {
+        lock.withLock {
+            if droppingWaiting { waiting = [] }
+            guard !isInputClosed else { return }
+            isInputClosed = true
+            writes.async { [input] in try? input.close() }
+        }
     }
 
     @discardableResult
     func stop() -> Int32 {
         output.stopReading()
-        try? input.close()
+        closeInput(droppingWaiting: true)
         let code = NativeProcessTree.terminate(process: process)
         output.processStopped(process.processIdentifier)
         return code
@@ -81,7 +118,7 @@ final class LineDelimitedProcessChannel: @unchecked Sendable {
         Self.endings.asyncAfter(deadline: .now() + grace / .seconds(1)) {
             NativeProcessTree.terminate(process: process)
         }
-        try? input.close()
+        closeInput(droppingWaiting: false)
     }
 
     private static let endings = DispatchQueue(label: "Yardlet process channel endings", attributes: .concurrent)

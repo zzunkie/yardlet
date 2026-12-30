@@ -184,6 +184,39 @@ final class WindowsChildPipeTests: XCTestCase {
         assertQuick(start)
     }
 
+    func testAProgramThatNeverReadsCanStillBeStopped() async throws {
+        weak var left: LineDelimitedProcessChannel?
+        func run() throws {
+            let channel = try LineDelimitedProcessChannel(
+                .init(executableURL: Self.shell, arguments: ["/d", "/c", "ping -n 60 127.0.0.1"]), stderrLimit: 64, waitingLimit: 1024)
+            left = channel
+            let start = ContinuousClock.now
+            try channel.write(Data(repeating: 65, count: 1 << 20))
+            XCTAssertLessThan(ContinuousClock.now - start, .seconds(5))
+            XCTAssertThrowsError(try channel.write(Data("too much waits\n".utf8)))
+            XCTAssertTrue(channel.isRunning)
+            channel.stop()
+            XCTAssertLessThan(ContinuousClock.now - start, .seconds(10))
+            XCTAssertFalse(channel.isRunning)
+            XCTAssertThrowsError(try channel.write(Data("late\n".utf8)))
+        }
+        try run()
+        let start = ContinuousClock.now
+        while left != nil, ContinuousClock.now - start < .seconds(20) { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertNil(left)
+    }
+
+    func testTheInputEndsAfterWhatWasWritten() async throws {
+        let channel = try LineDelimitedProcessChannel(
+            .init(executableURL: URL(filePath: #"C:\Windows\System32\sort.exe"#)), stderrLimit: 64)
+        for index in (0..<2_000).reversed() { try channel.write(Data("\(10_000 + index)\r\n".utf8)) }
+        channel.end(after: .seconds(30))
+        XCTAssertThrowsError(try channel.write(Data("late\r\n".utf8)))
+        var events: [LineDelimitedProcessChannel.Event] = []
+        for await event in channel.events { events.append(event) }
+        XCTAssertEqual(events, (0..<2_000).map { .line(Data("\(10_000 + $0)".utf8)) } + [.exited(code: 0, stderr: "")])
+    }
+
     func testAPersonalAgentsCommandEndsWithItsProgram() async {
         let start = ContinuousClock.now
         let result = await HermesCLIRun.run(Self.shell, arguments: Self.leavesAnother, timeout: .seconds(60))
