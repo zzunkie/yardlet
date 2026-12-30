@@ -19,6 +19,10 @@ struct ConversationArchiveUpgradeWaits: Sendable {
     var forTheMove: TimeInterval = 10
     var beforeAnotherTry: TimeInterval = 600
     var freeSpace: @Sendable (URL) -> Int64? = { StateFile.freeSpace(at: $0) }
+
+    func rest(afterCopies copies: Int) -> TimeInterval {
+        beforeAnotherTry * Double(1 << min(max(copies - 1, 0), 5))
+    }
 }
 
 struct ConversationArchiveMigration {

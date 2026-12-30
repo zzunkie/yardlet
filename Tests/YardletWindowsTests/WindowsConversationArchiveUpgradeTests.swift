@@ -236,6 +236,11 @@ final class WindowsConversationArchiveUpgradeTests: XCTestCase {
         await store.close()
     }
 
+    func testEachCopyMadeInVainDoublesTheRestBeforeTheNext() {
+        let waits = ConversationArchiveUpgradeWaits()
+        XCTAssertEqual([0, 1, 2, 3, 6, 40].map { waits.rest(afterCopies: $0) / 60 }, [10, 10, 20, 40, 320, 320])
+    }
+
     func testOnlyAHeldFileMayPass() {
         XCTAssertTrue(ConversationArchiveMigration.canPass(ConversationArchiveMigrationError.stillWriting))
         XCTAssertTrue(ConversationArchiveMigration.canPass(ConversationArchiveMigrationError.sqlite(SQLITE_BUSY, "")))

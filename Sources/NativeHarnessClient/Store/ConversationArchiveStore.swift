@@ -112,6 +112,7 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
     private var isNewer = false
     private var hasCheckedDamage = false
     private var nextUpgrade: Date?
+    private var copiesInVain = 0
     private let upgradeWaits: ConversationArchiveUpgradeWaits
     private let upgradeLock = NSLock()
     private var upgradeRuns = false
@@ -488,13 +489,15 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
             let seconds = Int(Date().timeIntervalSince(started).rounded())
             log("conversation archive: upgraded \(report.itemCount) items of \(report.taskCount) tasks in \(seconds) s")
         } catch {
-            nextUpgrade = ConversationArchiveMigration.canPass(error) ? Date().addingTimeInterval(upgradeWaits.beforeAnotherTry) : .distantFuture
             if case let .sqlite(code, _) = error as? ConversationArchiveMigrationError { lastErrorCode = code }
             if case let .noRoom(needed, free) = error as? ConversationArchiveMigrationError {
                 log("conversation archive: upgrade put off, it needs \(needed) bytes and \(free) are free")
             } else {
+                copiesInVain += 1
                 log("conversation archive: upgrade stopped, the earlier archive is kept (\(error))")
             }
+            nextUpgrade = ConversationArchiveMigration.canPass(error)
+                ? Date().addingTimeInterval(upgradeWaits.rest(afterCopies: copiesInVain)) : .distantFuture
             throw error
         }
     }

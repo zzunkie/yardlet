@@ -227,7 +227,8 @@ read nothing in it, whatever mode the files inside have.
   The move waits up to ten seconds for a program that holds the old file for a moment, such as a virus scanner on
   Windows. An upgrade cut short, refused or found unequal leaves the old file and its companion files as they were,
   and is begun again from the start at the next launch; one that failed only because a file was held also when the
-  archive is next needed, ten minutes later at the earliest.
+  archive is next needed, ten minutes later at the earliest and twice as long after each further failure, up to about
+  five hours.
   An upgrade begins only with free space for three times the old file on its volume (the new file, and the working copy
   and rollback journal of its `VACUUM`); with less it is put off in the same way, and when the free space is not known
   it goes on.
