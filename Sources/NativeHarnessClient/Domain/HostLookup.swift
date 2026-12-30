@@ -7,6 +7,7 @@ enum HostLookup {
     private static let looksAtOnce = 2
 
     private struct Lookup {
+        let id = UUID()
         var answer: Bool?
         var waiting: [CheckedContinuation<Bool, Never>] = []
     }
@@ -23,29 +24,33 @@ enum HostLookup {
         await resolves(host, within: patience) { !RemoteAddressSelection.resolvedAddresses(of: $0).isEmpty }
     }
 
+    private enum Join {
+        case answered(Bool)
+        case joined
+        case started(UUID)
+    }
+
     static func resolves(_ host: String, within patience: Duration,
                          lookUp: @escaping @Sendable (String) -> Bool) async -> Bool {
         await withCheckedContinuation { continuation in
-            let known: Bool?? = lookups.withLock { lookups in
+            let join: Join = lookups.withLock { lookups in
                 if let running = lookups[host] {
-                    if let answer = running.answer { return .some(answer) }
+                    if let answer = running.answer { return .answered(answer) }
                     lookups[host]?.waiting.append(continuation)
-                    return .some(nil)
+                    return .joined
                 }
-                lookups[host] = Lookup(waiting: [continuation])
-                return nil
+                let lookup = Lookup(waiting: [continuation])
+                lookups[host] = lookup
+                return .started(lookup.id)
             }
-            switch known {
-            case let .some(.some(answer)): return continuation.resume(returning: answer)
-            case .some(.none): return
-            case .none: break
-            }
-            let timeout = DispatchWorkItem { finish(host, found: false, isDone: false) }
-            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + seconds(patience), execute: timeout)
-            queue.addOperation {
-                let found = lookUp(host)
-                timeout.cancel()
-                finish(host, found: found, isDone: true)
+            switch join {
+            case let .answered(answer): continuation.resume(returning: answer)
+            case .joined: break
+            case let .started(id):
+                DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + seconds(patience)) {
+                    finish(host, id, found: false, isDone: false)
+                }
+                queue.addOperation { finish(host, id, found: lookUp(host), isDone: true) }
             }
         }
     }
@@ -54,9 +59,9 @@ enum HostLookup {
         lookups.withLock { $0[host]?.waiting.count ?? 0 }
     }
 
-    private static func finish(_ host: String, found: Bool, isDone: Bool) {
+    private static func finish(_ host: String, _ id: UUID, found: Bool, isDone: Bool) {
         let waiting = lookups.withLock { lookups -> [CheckedContinuation<Bool, Never>] in
-            guard let lookup = lookups[host] else { return [] }
+            guard let lookup = lookups[host], lookup.id == id, isDone || lookup.answer == nil else { return [] }
             if isDone {
                 lookups[host] = nil
             } else {
