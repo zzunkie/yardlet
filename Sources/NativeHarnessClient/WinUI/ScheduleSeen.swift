@@ -76,11 +76,18 @@ struct ScheduleSeen: Equatable {
 final class HostScheduleDefinitions {
     private var list: [RemoteSchedule] = []
     private var definitions: [ScheduledTask] = []
+    private(set) var unread: [UUID: RemoteSchedule] = [:]
 
     func read(_ next: [RemoteSchedule]) -> [ScheduledTask] {
         if next != list {
             list = next
-            definitions = next.compactMap(\.localDefinition)
+            unread = [:]
+            definitions = next.compactMap { item in
+                if let definition = item.localDefinition { return definition }
+                guard let standIn = item.standIn else { return nil }
+                unread[standIn.id] = item
+                return standIn
+            }
         }
         return definitions
     }

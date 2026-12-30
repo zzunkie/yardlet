@@ -67,7 +67,9 @@ struct ScheduleSource {
             read: {
                 let list = host.list, isOlder = !host.canEdit
                 let schedules = isOlder ? (list ?? []).compactMap(\.standIn) : definitions.read(list ?? [])
-                let older = isOlder ? (list ?? []).compactMap { item in UUID(uuidString: item.id).map { ($0, item) } } : []
+                let older = isOlder ? Dictionary(
+                    (list ?? []).compactMap { item in UUID(uuidString: item.id).map { ($0, item) } },
+                    uniquingKeysWith: { first, _ in first }) : definitions.unread
                 let nextRuns = (list ?? []).compactMap { item in
                     UUID(uuidString: item.id).flatMap { id in
                         item.nextRunAt.map { (id, Date(timeIntervalSince1970: Double($0) / 1000)) }
@@ -79,8 +81,8 @@ struct ScheduleSource {
                              nextRuns: Dictionary(nextRuns, uniquingKeysWith: { first, _ in first }),
                              note: list == nil ? L10n.string("Loading…") : nil,
                              problem: model.commandError, canEdit: host.canEdit,
-                             older: Dictionary(older, uniquingKeysWith: { first, _ in first }),
-                             elsewhere: isOlder ? L10n.format(
+                             older: older,
+                             elsewhere: !older.isEmpty ? L10n.format(
                                  "See its instructions and runs, or edit or delete it, on %@.", model.name) : nil)
             },
             nextRun: { host.nextRun($0) },

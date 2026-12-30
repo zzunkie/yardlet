@@ -136,12 +136,13 @@ final class SchedulesPane {
         create.visibility = canEdit ? .visible : .collapsed
         drawList(state)
         let schedule = schedules.first { $0.id == selection }
+        let older = schedule.flatMap { state.older[$0.id] }, canChange = older == nil
         page.show(.init(
             schedule: schedule, hasSchedules: !schedules.isEmpty, isLoading: state.note != nil, problem: state.problem,
             nextRun: schedule.flatMap { source.nextRun($0) }, isStarting: selection.map(state.starting.contains) ?? false,
-            canEdit: canEdit, canDelete: state.canEdit, canImport: source.makeImport != nil, now: state.now,
+            canEdit: canEdit && canChange, canDelete: state.canEdit && canChange, canImport: source.makeImport != nil, now: state.now,
             calendar: source.calendar(), context: source.context(),
-            older: schedule.flatMap { state.older[$0.id] }, elsewhere: state.elsewhere))
+            older: older, elsewhere: state.elsewhere))
     }
 
     private func choose(in state: ScheduleSource.State) {

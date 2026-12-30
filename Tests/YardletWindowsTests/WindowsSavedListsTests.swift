@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+import YardletRemote
 @testable import NativeHarnessClient
 
 @MainActor
@@ -93,6 +94,20 @@ final class WindowsSavedListsTests: XCTestCase {
         let read = try JSONDecoder().decode(ScheduledTask.self, from: JSONSerialization.data(withJSONObject: map))
         XCTAssertEqual(read.name, "one")
         XCTAssertEqual(read.state.runs, [schedule.state.runs[1]])
+    }
+
+    func testAPairedComputersScheduleThatThisVersionCannotReadStandsInTheHostsWords() throws {
+        let known = ScheduledTask(name: "known", prompt: "-", trigger: .daily([ScheduleTime(hour: 9, minute: 0)]),
+                                  destination: ScheduleDestination(harness: .codex))
+        var one = RemoteSchedule(id: known.id.uuidString, name: "known", when: "-", enabled: true, harnessName: "Codex")
+        one.definition = try JSONEncoder().encode(known)
+        var other = RemoteSchedule(id: second.uuidString, name: "of a later version", when: "-", enabled: true, harnessName: "Codex")
+        other.definition = Data("{}".utf8)
+        let definitions = HostScheduleDefinitions()
+        XCTAssertEqual(definitions.read([one, other]).map(\.id), [known.id, second])
+        XCTAssertEqual(definitions.unread, [second: other])
+        XCTAssertEqual(definitions.read([one]).map(\.name), ["known"])
+        XCTAssertEqual(definitions.unread, [:])
     }
 
     func testAConversationEntryOfALaterVersionLeavesTheOthersAndWhatWasCut() async throws {
