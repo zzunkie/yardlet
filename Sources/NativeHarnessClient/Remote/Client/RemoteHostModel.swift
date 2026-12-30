@@ -528,6 +528,7 @@ final class RemoteHostModel: Identifiable {
                 return
             }
             projects = response.projects ?? []
+            let before = hasSnapshot ? tasks : nil
             noteReadMarks(in: response.tasks ?? [])
             readMarks.setPace(isQuick: response.quickReadMarks == true)
             tasks = (response.tasks ?? []).sorted { $0.lastActivityAt > $1.lastActivityAt }
@@ -603,6 +604,7 @@ final class RemoteHostModel: Identifiable {
             if offersHostAccounts, watchingHostAccountsCount > 0 { Task { await loadHostAccounts() } }
             readShown()
             sendReadMarks()
+            if let before { tellWaits(begunSince: before) }
         }
     }
 
@@ -763,6 +765,25 @@ final class RemoteHostModel: Identifiable {
         attentionTaskIDs = next
         if attentionBadgeCount != next.count { attentionBadgeCount = next.count }
         for id in previous.subtracting(next) { onWithdrawTaskNotification?(id) }
+    }
+
+    private func tellWaits(begunSince before: [RemoteTask]) {
+        let before = Dictionary(before.map { ($0.id, $0.attention) }, uniquingKeysWith: { first, _ in first })
+        for task in tasks where task.attention == .waiting && before[task.id] != .waiting {
+            var event = RemoteEvent(.attention)
+            event.taskId = task.id
+            event.title = task.title
+            event.projectName = task.projectId.flatMap { id in projects.first { $0.id == id }?.name }
+            event.harnessName = task.harnessName
+            event.state = .waiting
+            event.previousState = before[task.id]
+            event.indicator = task.indicator
+            event.pendingRequest = task.pendingRequest
+            event.summary = task.pendingSummary
+            event.pendingKind = task.pendingKind
+            event.codeField = task.codeField
+            onAttention?(event)
+        }
     }
 
     private func clearAttentionTasks() {

@@ -167,6 +167,34 @@ final class WindowsHostRestTests: XCTestCase {
         XCTAssertEqual(model.shownConnection, .removed)
     }
 
+    func testAWaitThatBeganWhileTheLineWasDownIsAnnouncedOnce() async throws {
+        let host = Host(), model = host.model
+        var told: [String] = []
+        model.onAttention = { event in told.append("\(event.taskId ?? "") \(event.state?.rawValue ?? "")") }
+        func reconnect() async throws {
+            model.handle(.state(.waiting(retryAt: Date(), reason: "Closed")))
+            host.connect()
+            try await settle { model.isListCurrent }
+        }
+        host.listed = ["a"]
+        host.attention = .waiting
+        host.connect()
+        try await settle { model.isListCurrent }
+        XCTAssertEqual(told, [], "what waited before the app started is only counted")
+        try await reconnect()
+        XCTAssertEqual(told, [], "it was told before the loss")
+        host.attention = .idle
+        try await reconnect()
+        host.attention = .waiting
+        try await reconnect()
+        XCTAssertEqual(told, ["a waiting"])
+        host.listed = ["a", "b"]
+        try await reconnect()
+        XCTAssertEqual(told, ["a waiting", "b waiting"])
+        try await reconnect()
+        XCTAssertEqual(told.count, 2)
+    }
+
     func testAFileIsToldToBeReadOnlyWhenSomebodyAskedForItAndItTakesAWhile() async throws {
         let host = Host(), model = host.model
         defer { model.files.removeAll() }
