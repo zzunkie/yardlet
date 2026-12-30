@@ -6,6 +6,22 @@ enum ClaudeSessionJobs {
     static let markers = [#""humanSchedule""#, #""session_cron_carry""#, #""clampedDelaySeconds""#,
                           #""turnOrigin":"scheduled""#].map { Data($0.utf8) }
 
+    static func reads(_ record: JSONValue) -> Bool {
+        switch record["type"]?.stringValue {
+        case "assistant":
+            return (record["message"]?["content"]?.arrayValue ?? []).contains {
+                $0["type"]?.stringValue == "tool_use" && $0["name"]?.stringValue.map(toolNames.contains) == true
+            }
+        case "user":
+            let result = record["toolUseResult"]
+            return isTurnStop(record) || ["id", "jobs", "scheduledFor"].contains { result?[$0] != nil }
+        case "attachment":
+            return record["attachment"]?["type"]?.stringValue == "session_cron_carry"
+        default:
+            return false
+        }
+    }
+
     static func broughtBack(from records: [JSONValue], now: Date) -> [ClaudeSessionJob] {
         held(in: records, now: now, runningSince: nil)
     }

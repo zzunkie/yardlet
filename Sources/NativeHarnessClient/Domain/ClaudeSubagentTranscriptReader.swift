@@ -347,7 +347,7 @@ struct ClaudeSubagentTranscriptReader: Sendable {
             }
             guard ClaudeSessionJobs.markers.contains(where: { loaded.data.range(of: $0) != nil }) else { return [] }
             let active = try walkActiveChain(loaded.data, sessionID: sessionID, truncated: loaded.truncated,
-                                             maximumLines: nil)
+                                             maximumLines: nil, keeping: ClaudeSessionJobs.reads)
             guard loaded.truncated, active.parentIsBeforeData, budget < Self.resumedReadLimit else { return active.chain }
             budget = Self.resumedReadLimit
         }
@@ -487,9 +487,9 @@ struct ClaudeSubagentTranscriptReader: Sendable {
     }
 
     private func walkActiveChain(_ data: Data, sessionID: String, truncated: Bool, crossesCompactions: Bool = false,
-                                 maximumLines: Int? = 20_000) throws
+                                 maximumLines: Int? = 20_000, keeping: (JSONValue) -> Bool = { _ in true }) throws
         -> (chain: [JSONValue], wasTruncated: Bool, parentIsBeforeData: Bool) {
-        let scan = try self.scan(data, at: 0, sessionID: sessionID, maximumLines: maximumLines)
+        let scan = try self.scan(data, at: 0, sessionID: sessionID, maximumLines: maximumLines, keeping: keeping)
         let walk = try Self.walk(from: scan.leaf, in: scan.records, crossesCompactions: crossesCompactions,
                                  failure: unavailable())
         let chain = Self.restoringParallelToolResults(walk.chain, records: scan.records).compactMap { scan.values[$0] }
@@ -502,7 +502,8 @@ struct ClaudeSubagentTranscriptReader: Sendable {
         var leaf: String?
     }
 
-    private func scan(_ data: Data, at offset: Int64, sessionID: String, maximumLines: Int? = nil) throws -> Scan {
+    private func scan(_ data: Data, at offset: Int64, sessionID: String, maximumLines: Int? = nil,
+                      keeping: (JSONValue) -> Bool = { _ in true }) throws -> Scan {
         var scan = Scan()
         var lines = 0
         let session = sessionID.lowercased()
@@ -525,7 +526,7 @@ struct ClaudeSubagentTranscriptReader: Sendable {
                     if value["isMeta"]?.boolValue != true { scan.leaf = id }
                 }
                 scan.records[id] = Self.record(value, offset: offset + Int64(lineStart), length: lineEnd - lineStart)
-                scan.values[id] = value
+                scan.values[id] = keeping(value) ? value : nil
             }
         }
         return scan

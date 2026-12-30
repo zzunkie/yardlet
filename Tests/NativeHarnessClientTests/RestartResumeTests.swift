@@ -275,6 +275,8 @@ final class RestartResumeTests: XCTestCase {
             conversation: UUID().uuidString.lowercased()
         ).compactMap { ClaudeSubagentTranscriptReader.parseLine(Data($0.utf8)) }
         XCTAssertEqual(ClaudeSessionJobs.broughtBack(from: records, now: now).map(\.id), ["recent", "ahead", "carried"])
+        XCTAssertEqual(ClaudeSessionJobs.broughtBack(from: records.filter(ClaudeSessionJobs.reads), now: now),
+                       ClaudeSessionJobs.broughtBack(from: records, now: now))
 
         func wakeup(_ call: String, in seconds: TimeInterval, at date: Date) -> [[String: Any]] {
             [jobCall(call, name: "ScheduleWakeup", input: ["delaySeconds": seconds, "prompt": "/loop check", "reason": "r",
@@ -314,6 +316,10 @@ final class RestartResumeTests: XCTestCase {
             ClaudeSubagentTranscriptReader.parseLine(Data($0.utf8))
         }
         XCTAssertEqual(ClaudeSessionJobs.held(in: stopped, now: now, runningSince: started).map(\.id), ["80000000", "quarter"])
+        for read in [running, stopped] {
+            XCTAssertEqual(ClaudeSessionJobs.held(in: read.filter(ClaudeSessionJobs.reads), now: now, runningSince: started),
+                           ClaudeSessionJobs.held(in: read, now: now, runningSince: started))
+        }
 
         XCTAssertEqual(ClaudeCron("*/15 9-17 * * 1-5")?.minutes, [0, 15, 30, 45])
         XCTAssertEqual(ClaudeCron("0 0 * * 7")?.daysOfWeek, [0], "7 is Sunday too")

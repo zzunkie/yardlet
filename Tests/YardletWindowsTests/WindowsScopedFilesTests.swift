@@ -168,6 +168,41 @@ final class WindowsScopedFilesTests: XCTestCase {
         XCTAssertFalse(newest.replaces(newest.window.bytes, keeping: []))
     }
 
+    func testTheJobsOfAConversationComeFromItsActiveChainAlone() throws {
+        let config = folder.appending(path: "config", directoryHint: .isDirectory)
+        let project = config.appending(path: "projects/C--work-app", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        func job(_ call: String, parent: String) -> [[String: JSONValue]] {
+            var asked = Self.assistant("", uuid: "a-\(call)", parent: parent)
+            asked["timestamp"] = .string("2026-01-05T09:00:00.000Z")
+            asked["message"] = .object(["role": .string("assistant"), "content": .array([.object([
+                "type": .string("tool_use"), "id": .string(call), "name": .string("CronCreate"),
+                "input": .object(["cron": .string("0 9 * * *"), "prompt": .string("Look at \(call)")])])])])
+            var made = Self.user("", uuid: "r-\(call)", parent: "a-\(call)")
+            made["message"] = .object(["role": .string("user"), "content": .array([.object([
+                "type": .string("tool_result"), "tool_use_id": .string(call), "content": .string("Scheduled.")])])])
+            made["toolUseResult"] = .object(["id": .string("job-\(call)"), "humanSchedule": .string("Every day"),
+                                             "recurring": .bool(true)])
+            return [asked, made]
+        }
+        var records = [Self.user("Look every day", uuid: "u-0", parent: nil)]
+        records += job("left", parent: "u-0") + job("kept", parent: "u-0")
+        var parent = "r-kept"
+        for index in 1...20 {
+            records.append(Self.user("Request \(index)", uuid: "u-\(index)", parent: parent))
+            records.append(Self.assistant("Answer \(index).", uuid: "a-\(index)", parent: "u-\(index)"))
+            parent = "a-\(index)"
+        }
+        var data = Data()
+        for record in records { data.append(try JSONEncoder().encode(JSONValue.object(record)) + Data([10])) }
+        try data.write(to: project.appending(path: "\(Self.sessionID).jsonl"))
+
+        let read = try ClaudeSubagentTranscriptReader(configDirectory: config).recordsNamingSessionJobs(sessionID: Self.sessionID)
+        XCTAssertEqual(read.compactMap { $0["uuid"]?.stringValue }, ["a-kept", "r-kept"])
+        let now = try XCTUnwrap(ClaudeSubagentTranscriptReader.timestamp("2026-01-06T12:00:00.000Z"))
+        XCTAssertEqual(ClaudeSessionJobs.broughtBack(from: read, now: now).map(\.id), ["job-kept"])
+    }
+
     func testSavesAReviewedFileAndRefusesLinks() throws {
         let root = folder.appending(path: "work", directoryHint: .isDirectory)
         let sources = root.appending(path: "Sources", directoryHint: .isDirectory)
