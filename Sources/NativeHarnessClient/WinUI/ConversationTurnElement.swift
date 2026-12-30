@@ -100,6 +100,7 @@ final class ConversationTurnElement {
     private let pieces = ConversationPieces()
     private var folds: [String: ConversationWorkFold] = [:]
     private var drawnFolds: Set<String> = []
+    private var turnedFold: (ConversationWorkFold, ConversationWorkFold.Keyboard)?
     private var foldToggles: [String: ToggleButton] = [:]
     private var lines: [String: ToggleButton] = [:]
     private var redrawnLine: (toggle: ToggleButton, state: FocusState)?
@@ -188,7 +189,7 @@ final class ConversationTurnElement {
         let left = pieces.left()
         moving.pieces.merge(left) { _, left in left }
         moving.lines.merge(lines.filter { left["item:" + $0.key] != nil }) { _, left in left }
-        moving.folds.merge(folds.filter { !drawnFolds.contains($0.key) && !$0.key.hasPrefix("live:") }) { _, left in left }
+        moving.folds.merge(folds.filter { !drawnFolds.contains($0.key) }) { _, left in left }
         moving.suggestionCards.merge(suggestionCards.filter { !drawnSuggestions.contains($0.key) }) { _, left in left }
         moving.agentCards.merge(agentCards.filter { !drawnAgents.contains($0.key) }) { _, left in left }
         moving.shellRows.merge(shellRows.filter { !drawnShellRows.contains($0.key) }) { _, left in left }
@@ -329,6 +330,7 @@ final class ConversationTurnElement {
         for held in heldFocus { held.restore() }
         heldFocus = []
         handOver?()
+        turnedFold = nil
         folds = folds.filter { drawnFolds.contains($0.key) }
         lines = lines.filter { showsLine($0.key) }
         suggestionCards = suggestionCards.filter { drawnSuggestions.contains($0.key) }
@@ -619,7 +621,8 @@ final class ConversationTurnElement {
                     workWasOpened: foldsWork && (showsWork || stretchWasOpened), choice: choice
                 )
             }
-            let fold = fold(key ?? "run", isRaised: true), opensItself = startsOpen(nil)
+            let fold = fold(key ?? "run"), opensItself = startsOpen(nil)
+            stand(fold, as: nil)
             fold.onToggle = { open in choices.record(key, isOpen: open) }
             keepLines(of: fold, key: key)
             if !fold.shows(items, opensItself: opensItself) {
@@ -641,14 +644,19 @@ final class ConversationTurnElement {
         if let goal = memory.shownLines[key] { fold.reach(goal) }
     }
 
-    private func fold(_ id: String, isRaised: Bool) -> ConversationWorkFold {
+    private func fold(_ id: String) -> ConversationWorkFold {
         var id = id
         while drawnFolds.contains(id) { id += "+" }
         drawnFolds.insert(id)
-        let fold = folds[id] ?? ConversationWorkFold(context: lineContext, isRaised: isRaised)
+        let fold = folds[id] ?? ConversationWorkFold(context: lineContext)
         fold.linesArrived = { [weak selection = context.selection] in selection?.contentChanged() }
         folds[id] = fold
         return fold
+    }
+
+    private func stand(_ fold: ConversationWorkFold, as live: ConversationLiveWork?) {
+        if fold.isLive != (live != nil), let keyboard = fold.keyboard { turnedFold = (fold, keyboard) }
+        fold.stand(as: live)
     }
 
     private func keyboardOfTurnedRun(foldedUnder header: ToggleButton?) -> (@MainActor () -> Void)? {
@@ -659,10 +667,9 @@ final class ConversationTurnElement {
             }
         }
         if let redrawnLine { return give(.init(state: redrawnLine.state), to: redrawnLine.toggle) }
+        if let (fold, keyboard) = turnedFold { return { if fold.keyboard == nil { fold.take(keyboard) } } }
         for (id, fold) in folds where !drawnFolds.contains(id) {
             guard let keyboard = fold.keyboard else { continue }
-            let other = WorkFoldID.turned(id)
-            if drawnFolds.contains(other), let next = folds[other] { return { next.take(keyboard) } }
             let line = ([keyboard.line].compactMap(\.self) + fold.itemIDs).first { showsLine($0) && lines[$0] != nil }
                 .flatMap { lines[$0] }
             return (line ?? header).map { give(keyboard, to: $0) }
@@ -828,7 +835,8 @@ final class ConversationTurnElement {
             }
         }
         if let key = ConversationDisclosureChoices.runKey(live.items) {
-            let fold = fold(WorkFoldID.live(key), isRaised: false), choices = self.choices
+            let fold = fold(key), choices = self.choices
+            stand(fold, as: live)
             let single = live.items.count == 1 ? live.items[0].id : nil
             fold.onToggle = { open in
                 choices.record(key, isOpen: open)
@@ -838,7 +846,6 @@ final class ConversationTurnElement {
             let hasFailure = ConversationWorkDisclosure.groupHasFailure(live.items)
             if liveActivity != live.activity || !fold.shows(live.items, opensItself: hasFailure) {
                 let startsOpen = ConversationWorkDisclosure.liveLineStartsOpen(live.items, choice: choices.choice(key))
-                fold.surround(with: live)
                 fold.show(live.items, context: context, source: ConversationWorkLines.LiveFace(live, context: context),
                           opensItself: hasFailure, startsOpen: startsOpen, head: head)
             }

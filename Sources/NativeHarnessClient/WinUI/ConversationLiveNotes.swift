@@ -45,7 +45,7 @@ final class ConversationLiveNotes {
         return previewLines * max(ConversationStyle.proseLineHeight(size), scale.size(size) * 4 / 3)
     }
 
-    func show(_ live: ConversationLiveWork) {
+    func show(_ live: ConversationLiveWork?) {
         self.live = live
     }
 

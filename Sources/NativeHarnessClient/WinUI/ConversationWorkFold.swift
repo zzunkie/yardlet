@@ -25,14 +25,6 @@ struct WorkFoldLines: Equatable {
     }
 }
 
-enum WorkFoldID {
-    private static let mark = "live:"
-
-    static func live(_ key: String) -> String { mark + key }
-
-    static func turned(_ id: String) -> String { id.hasPrefix(mark) ? String(id.dropFirst(mark.count)) : live(id) }
-}
-
 @MainActor
 final class ConversationWorkFold {
     struct Keyboard {
@@ -54,6 +46,7 @@ final class ConversationWorkFold {
         let toggle: ToggleButton?
         let output: CommandOutputBox
         let texts: FindableTexts
+        let isLiveThought: Bool
     }
 
     let view = StackPanel()
@@ -72,6 +65,7 @@ final class ConversationWorkFold {
     private var paint: @MainActor (Bool) -> Void = { _ in }
     private var opensItself: Bool?
     private var isOpen = false
+    private(set) var isLive = false
     private var items: [ConversationItem] = []
     private var context: ConversationLineContext
     private var cells: [Cell] = []
@@ -85,7 +79,7 @@ final class ConversationWorkFold {
     private var notes: ConversationLiveNotes?
     private var liveThought: String?
 
-    init(context: ConversationLineContext, isRaised: Bool) {
+    init(context: ConversationLineContext) {
         self.context = context
         let header = Grid()
         for width in [GridLength(value: 1, gridUnitType: .star), GridLength(value: 0, gridUnitType: .auto)] {
@@ -101,7 +95,7 @@ final class ConversationWorkFold {
         frame.cornerRadius = ConversationStyle.corners(10)
         frame.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
         frame.borderBrush = WindowsTheme.separator.brush
-        if isRaised { frame.background = WindowsTheme.elevated.brush }
+        raise()
         frame.margin = Thickness(left: 0, top: 0, right: 0, bottom: 4)
         steps.margin = Thickness(left: -1, top: -1, right: -1, bottom: -1)
         frame.child = steps
@@ -116,7 +110,7 @@ final class ConversationWorkFold {
 
     func show<Source: Equatable>(_ items: [ConversationItem], context: ConversationLineContext, source: Source,
                                  opensItself: Bool, startsOpen: Bool, head: () -> Head) {
-        if isOpen { lines.follow(from: self.items.count, made: cells.count, to: items.count, isLive: notes != nil) }
+        if isOpen { lines.follow(from: self.items.count, made: cells.count, to: items.count, isLive: isLive) }
         self.items = items
         self.context = context
         if self.opensItself != opensItself {
@@ -124,7 +118,7 @@ final class ConversationWorkFold {
             isOpen = startsOpen
             toggle.isChecked = startsOpen
         }
-        if isOpen, notes != nil { lines.reach(items.count) }
+        if isOpen, isLive { lines.reach(items.count) }
         if self.source as? Source != source {
             self.source = source
             let head = head()
@@ -138,12 +132,18 @@ final class ConversationWorkFold {
         apply()
     }
 
-    func surround(with live: ConversationLiveWork) {
-        liveThought = live.thoughtID
-        let notes = notes ?? makeNotes()
-        self.notes = notes
-        notes.show(live)
+    func stand(as live: ConversationLiveWork?) {
+        if isLive != (live != nil) {
+            isLive = live != nil
+            opensItself = nil
+            raise()
+        }
+        liveThought = live?.thoughtID
+        if live != nil, notes == nil { notes = makeNotes() }
+        notes?.show(live)
     }
+
+    private func raise() { frame.background = isLive ? nil : WindowsTheme.elevated.brush }
 
     private func makeNotes() -> ConversationLiveNotes {
         let notes = ConversationLiveNotes { [weak self] in
@@ -195,7 +195,7 @@ final class ConversationWorkFold {
     private func toggled(_ open: Bool) {
         guard open != isOpen else { return }
         isOpen = open
-        if notes != nil { lines.reach(items.count) }
+        if isLive { lines.reach(items.count) }
         onToggle(open)
         apply()
     }
@@ -225,7 +225,8 @@ final class ConversationWorkFold {
                 frames += 1
                 return cell
             }
-            cells.append(Cell(item: item, frame: cell, toggle: next.toggle, output: next.output, texts: next.texts))
+            cells.append(Cell(item: item, frame: cell, toggle: next.toggle, output: next.output, texts: next.texts,
+                              isLiveThought: item.id == liveThought))
         }
         let hasMore = lines.hasMore(of: items.count)
         if hasMore { more.show(lines.next(of: items.count)) }
@@ -263,12 +264,15 @@ final class ConversationWorkFold {
     }
 
     private func update(_ index: Int) -> Bool {
-        let cell = cells[index], item = items[index]
-        guard cell.item != item else { return true }
-        if cell.item.differsOnlyInOutput(from: item) {
-            cell.output.show(item)
-            cells[index] = Cell(item: item, frame: cell.frame, toggle: cell.toggle, output: cell.output, texts: cell.texts)
-            return true
+        let cell = cells[index], item = items[index], isLiveThought = item.id == liveThought
+        if cell.isLiveThought == isLiveThought {
+            guard cell.item != item else { return true }
+            if cell.item.differsOnlyInOutput(from: item) {
+                cell.output.show(item)
+                cells[index] = Cell(item: item, frame: cell.frame, toggle: cell.toggle, output: cell.output, texts: cell.texts,
+                                    isLiveThought: isLiveThought)
+                return true
+            }
         }
         let next = make(item, texts: cell.texts.renewed())
         switch (cell.frame, next.line) {
@@ -282,7 +286,8 @@ final class ConversationWorkFold {
         case (nil, nil): break
         default: return false
         }
-        cells[index] = Cell(item: item, frame: cell.frame, toggle: next.toggle, output: next.output, texts: next.texts)
+        cells[index] = Cell(item: item, frame: cell.frame, toggle: next.toggle, output: next.output, texts: next.texts,
+                            isLiveThought: isLiveThought)
         return true
     }
 
