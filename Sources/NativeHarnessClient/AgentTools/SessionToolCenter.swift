@@ -416,7 +416,7 @@ final class SessionToolCenter {
         self.defaults = defaults
         loadTurnEndReportState()
         if let data = defaults.data(forKey: heldRepliesKey) {
-            heldReplies = (try? JSONDecoder().decode([HeldReply].self, from: data)) ?? []
+            heldReplies = SavedEntry<HeldReply>.readable(in: data)
         }
     }
 
@@ -675,11 +675,8 @@ final class SessionToolCenter {
     }
 
     private func loadTurnEndReportState() {
-        if let data = defaults.data(forKey: pendingTurnReportsKey),
-           let decoded = try? JSONDecoder().decode([String: PendingTurnReport].self, from: data) {
-            pendingTurnReports = Dictionary(uniqueKeysWithValues: decoded.compactMap { key, value in
-                UUID(uuidString: key).map { ($0, value) }
-            })
+        if let data = defaults.data(forKey: pendingTurnReportsKey) {
+            pendingTurnReports = SavedEntry<PendingTurnReport>.readable(byTask: data)
         }
         if let data = defaults.data(forKey: deliveredTurnIDsKey),
            let decoded = try? JSONDecoder().decode([String: String].self, from: data) {

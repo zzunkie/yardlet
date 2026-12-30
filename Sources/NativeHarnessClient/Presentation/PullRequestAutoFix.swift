@@ -136,11 +136,8 @@ final class PullRequestAutoFixStore {
 
     init(defaults: UserDefaults? = .yardlet) {
         self.defaults = defaults
-        let stored = defaults?.data(forKey: Self.defaultsKey)
-            .flatMap { try? JSONDecoder().decode([String: PullRequestAutoFixRecord].self, from: $0) } ?? [:]
-        records = Dictionary(uniqueKeysWithValues: stored.compactMap { key, value in
-            UUID(uuidString: key).map { ($0, value) }
-        })
+        records = defaults?.data(forKey: Self.defaultsKey)
+            .map { SavedEntry<PullRequestAutoFixRecord>.readable(byTask: $0) } ?? [:]
     }
 
     func record(for taskID: UUID) -> PullRequestAutoFixRecord? { records[taskID] }

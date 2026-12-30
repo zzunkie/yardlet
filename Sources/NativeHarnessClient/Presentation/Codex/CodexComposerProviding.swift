@@ -471,7 +471,7 @@ struct UserDefaultsCodexPendingServerRequestRepository: CodexPendingServerReques
 
     func load(for sessionID: UUID) -> [CodexPendingServerRequest] {
         guard let data = defaults.data(forKey: keyPrefix + sessionID.uuidString) else { return [] }
-        return (try? JSONDecoder().decode([CodexPendingServerRequest].self, from: data)) ?? []
+        return SavedEntry<CodexPendingServerRequest>.readable(in: data)
     }
 
     func save(_ requests: [CodexPendingServerRequest], for sessionID: UUID) {

@@ -152,6 +152,28 @@ struct TaskWorkspaceSnapshot: Codable, Equatable {
     }
 }
 
+extension TaskWorkspaceSnapshot {
+    init(from decoder: any Decoder) throws {
+        let saved = try decoder.container(keyedBy: CodingKeys.self)
+        func part<Value: Decodable>(_ key: CodingKeys) -> Value? { try? saved.decode(Value.self, forKey: key) }
+        self.init()
+        version = try saved.decode(Int.self, forKey: .version)
+        panels = part(.panels) ?? panels
+        layout = part(.layout) ?? layout
+        transcript = part(.transcript) ?? transcript
+        codex = part(.codex) ?? codex
+        review = part(.review)
+        files = part(.files)
+        browser = part(.browser)
+        railFolds = part(.railFolds)
+        showsSessionRail = part(.showsSessionRail)
+        panelsRevision = part(.panelsRevision)
+        simulators = part(.simulators)
+        simulator = part(.simulator)
+        unsavedReviewComments = part(.unsavedReviewComments)
+    }
+}
+
 @MainActor
 enum TerminalTabTitle {
     static func defaultTitle(of shell: NativeTerminalSession) -> String {

@@ -31,9 +31,7 @@ struct UsageLimitAutoContinue: Codable, Equatable, Sendable {
     static let preferenceKey = "Yardlet.usageLimitAutoContinue"
 
     static func load(from defaults: UserDefaults) -> [UUID: Self] {
-        guard let data = defaults.data(forKey: preferenceKey),
-              let saved = try? JSONDecoder().decode([String: Self].self, from: data) else { return [:] }
-        return Dictionary(uniqueKeysWithValues: saved.compactMap { key, value in UUID(uuidString: key).map { ($0, value) } })
+        defaults.data(forKey: preferenceKey).map { SavedEntry<Self>.readable(byTask: $0) } ?? [:]
     }
 
     static func save(_ armed: [UUID: Self], to defaults: UserDefaults) {

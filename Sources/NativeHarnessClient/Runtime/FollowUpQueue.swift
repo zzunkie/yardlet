@@ -166,16 +166,6 @@ extension CodexQueueRepository {
     @MainActor func settle() async {}
 }
 
-private struct SavedEntry<Entry: Decodable>: Decodable {
-    let entry: Entry?
-
-    init(from decoder: any Decoder) throws { entry = try? Entry(from: decoder) }
-
-    static func readable(in list: Data) -> [Entry] {
-        ((try? JSONDecoder().decode([Self].self, from: list)) ?? []).compactMap(\.entry)
-    }
-}
-
 struct UserDefaultsCodexQueueRepository: CodexQueueRepository {
     let defaults: UserDefaults
     let keyPrefix: String
