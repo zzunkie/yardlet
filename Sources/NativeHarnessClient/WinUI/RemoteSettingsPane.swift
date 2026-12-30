@@ -34,6 +34,7 @@ final class RemoteSettingsPane {
     private var shownPairing: RemoteControlService.Pairing?
     private var shownOffer: PairOffer?
     private var countdown: TextBlock?
+    private var codeWatch: (box: Border, root: XamlRoot, watch: EventCleanup)?
     private var countdownTask: Task<Void, Never>?
     private var copiedNote: TextBlock?
     private var shownDevices: [String]?
@@ -246,7 +247,7 @@ final class RemoteSettingsPane {
         row.columnSpacing = 18
         SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.star])
         let link = pairing.url?.absoluteString ?? ""
-        row.children.append(Self.qrCode(link))
+        row.children.append(qrCode(link))
         let words = StackPanel()
         words.spacing = 8
         let phone = StackPanel()
@@ -341,19 +342,37 @@ final class RemoteSettingsPane {
         return (module, module * 4)
     }
 
-    private static func qrCode(_ text: String) -> UIElement {
+    private func qrCode(_ text: String) -> UIElement {
         let box = Border()
         box.background = SolidColorBrush(UWP.Color(a: 0xFF, r: 0xFF, g: 0xFF, b: 0xFF))
         box.cornerRadius = CornerRadius(topLeft: 10, topRight: 10, bottomRight: 10, bottomLeft: 10)
         box.verticalAlignment = .top
         try? AutomationProperties.setName(box, L10n.string("Pairing QR code"))
         guard let code = try? QRCode.encode(text: text, ecl: .medium) else { return box }
-        drawQRCode(code, in: box, scale: 1)
-        box.loaded.addHandler { sender, _ in
-            guard let box = sender as? Border, let scale = box.xamlRoot?.rasterizationScale else { return }
-            drawQRCode(code, in: box, scale: Double(scale))
+        Self.drawQRCode(code, in: box, scale: 1)
+        box.loaded.addHandler { [weak self] sender, _ in
+            if let box = sender as? Border { self?.followScale(of: code, in: box) }
+        }
+        box.unloaded.addHandler { [weak self] sender, _ in
+            guard let self, let box = sender as? Border, !box.isLoaded, self.codeWatch?.box == box else { return }
+            self.codeWatch?.watch.dispose()
+            self.codeWatch = nil
         }
         return box
+    }
+
+    private func followScale(of code: QRCode, in box: Border) {
+        guard let root = box.xamlRoot else { return }
+        var drawn = DisplayScale.atLeastOne(Double(root.rasterizationScale))
+        Self.drawQRCode(code, in: box, scale: drawn)
+        codeWatch?.watch.dispose()
+        codeWatch = (box, root, root.changed.addHandler { root, _ in
+            guard let root else { return }
+            let scale = DisplayScale.atLeastOne(Double(root.rasterizationScale))
+            guard scale != drawn else { return }
+            drawn = scale
+            Self.drawQRCode(code, in: box, scale: scale)
+        })
     }
 
     private static func drawQRCode(_ code: QRCode, in box: Border, scale: Double) {

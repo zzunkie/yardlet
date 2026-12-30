@@ -11,6 +11,7 @@ struct DesktopWindowPlacement: Codable, Equatable {
     var frame: Frame
     var isMaximized: Bool
     var countsPixels: Bool?
+    var scale: Double?
 
     static let mainWindowKey = "WindowsMainWindowPlacement"
     static func mainWindowKey(number: Int) -> String { number > 1 ? "\(mainWindowKey)-\(number)" : mainWindowKey }
@@ -34,7 +35,16 @@ struct DesktopWindowPlacement: Codable, Equatable {
 
     func beside(_ offset: Int) -> DesktopWindowPlacement {
         DesktopWindowPlacement(frame: Frame(x: frame.x + offset, y: frame.y + offset, width: frame.width, height: frame.height),
-                               isMaximized: false, countsPixels: countsPixels)
+                               isMaximized: false, countsPixels: countsPixels, scale: scale)
+    }
+
+    func resized(for new: Double) -> DesktopWindowPlacement {
+        guard let scale, scale > 0, new > 0, new != scale else { return self }
+        var resized = self
+        resized.frame.width = Int(saturating: (Double(frame.width) * new / scale).rounded())
+        resized.frame.height = Int(saturating: (Double(frame.height) * new / scale).rounded())
+        resized.scale = new
+        return resized
     }
 
     func inPixels(scale: Double) -> DesktopWindowPlacement {

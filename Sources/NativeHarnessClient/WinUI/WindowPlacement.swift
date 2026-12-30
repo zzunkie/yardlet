@@ -68,11 +68,11 @@ final class WindowPlacement {
         }
         let monitor = keepsPosition ? Self.monitor(near: frame) : MonitorFromWindow(handle, DWORD(MONITOR_DEFAULTTONEAREST))
         guard let area = Self.workArea(of: monitor) else { return }
-        var placement = DesktopWindowPlacement(frame: frame, isMaximized: saved?.isMaximized ?? false)
-            .fitted(into: area, minimumWidth: 0, minimumHeight: 0)
+        let kept = DesktopWindowPlacement(frame: frame, isMaximized: saved?.isMaximized ?? false, scale: saved?.scale)
+        var placement = kept.fitted(into: area, minimumWidth: 0, minimumHeight: 0)
         Self.move(window, handle, to: placement.frame)
         let minimum = minimumSize(in: area)
-        let fitted = placement.fitted(into: area, minimumWidth: minimum.width, minimumHeight: minimum.height)
+        let fitted = kept.resized(for: scale).fitted(into: area, minimumWidth: minimum.width, minimumHeight: minimum.height)
         if fitted != placement {
             placement = fitted
             Self.move(window, handle, to: placement.frame)
@@ -176,11 +176,12 @@ final class WindowPlacement {
            shown.right - shown.left == normal.right - normal.left, shown.bottom - shown.top == normal.bottom - normal.top {
             (normal, offset) = (shown, (0, 0))
         }
-        let place = DesktopWindowPlacement(
-            frame: .init(x: Int(normal.left) + offset.x, y: Int(normal.top) + offset.y,
-                         width: Int(normal.right - normal.left), height: Int(normal.bottom - normal.top)),
-            isMaximized: isMaximized, countsPixels: true
-        )
+        let frame = DesktopWindowPlacement.Frame(
+            x: Int(normal.left) + offset.x, y: Int(normal.top) + offset.y,
+            width: Int(normal.right - normal.left), height: Int(normal.bottom - normal.top))
+        let isOnItsScreen = Self.monitor(near: frame) == MonitorFromWindow(handle, DWORD(MONITOR_DEFAULTTONEAREST))
+        let place = DesktopWindowPlacement(frame: frame, isMaximized: isMaximized, countsPixels: true,
+                                           scale: isOnItsScreen ? scale : nil)
         let kept = keepsPosition ? place : place.inPoints(scale: scale)
         guard kept != DesktopWindowPlacement.saved(key) else { return }
         kept.save(key)

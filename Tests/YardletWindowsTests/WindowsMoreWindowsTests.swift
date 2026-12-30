@@ -319,6 +319,19 @@ final class WindowsMoreWindowsTests: XCTestCase {
         XCTAssertEqual(kept.inPoints(scale: 2), kept)
     }
 
+    func testAWindowWhoseScreenIsGoneKeepsItsSizeOnAScreenOfAnotherScale() {
+        let kept = DesktopWindowPlacement(frame: .init(x: 4000, y: 20, width: 1500, height: 951), isMaximized: true,
+                                          countsPixels: true, scale: 1)
+        let larger = kept.resized(for: 1.5)
+        XCTAssertEqual(larger.frame, .init(x: 4000, y: 20, width: 2250, height: 1427))
+        XCTAssertTrue(larger.isMaximized)
+        XCTAssertEqual(larger.resized(for: 1).frame, kept.frame)
+        XCTAssertEqual(kept.resized(for: 1), kept)
+        XCTAssertEqual(kept.beside(32).scale, 1)
+        let older = DesktopWindowPlacement(frame: kept.frame, isMaximized: false, countsPixels: true)
+        XCTAssertEqual(older.resized(for: 1.5), older)
+    }
+
     func testNewWindowHasItsOwnKey() {
         XCTAssertTrue(WindowsShortcut.all.contains(.newWindow))
         XCTAssertEqual(WindowsShortcutTable.standard.displayText(for: .newWindow), "Ctrl+Shift+N")

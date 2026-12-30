@@ -59,6 +59,7 @@ final class ImageViewer {
     private var data: Data?
     private var isSaving = false
     private var size: CGSize?
+    private var screenPixels: ImagePixelSize?
     private var zoom: ImageZoom?
     private var asked: Asked?
     private var fitsWindow = true
@@ -342,6 +343,14 @@ final class ImageViewer {
         frame.height = Double(root.size.height)
         let titleHeight = titleBar.map { Double($0.height) / DisplayScale.atLeastOne(Double(root.rasterizationScale)) } ?? 0
         frame.padding = Thickness(left: 0, top: titleHeight, right: 0, bottom: 0)
+        guard let screenPixels, size != size(of: screenPixels) else { return }
+        size = size(of: screenPixels)
+        fit()
+    }
+
+    private func size(of pixels: ImagePixelSize, scale: Double? = nil) -> CGSize {
+        let scale = scale ?? DisplayScale.atLeastOne(Double(root.rasterizationScale))
+        return CGSize(width: Double(pixels.width) / scale, height: Double(pixels.height) / scale)
     }
 
     private func turn(by step: Int) {
@@ -361,6 +370,7 @@ final class ImageViewer {
         Self.enable(nextButton, index < items.count - 1)
         data = nil
         size = nil
+        screenPixels = nil
         zoom = nil
         asked = nil
         fitsWindow = true
@@ -394,9 +404,9 @@ final class ImageViewer {
             return
         }
         let scale = drawing.map { Double(shown.width) / Double($0.size.width) } ?? item.pixelsPerPoint
-            ?? DisplayScale.atLeastOne(Double(root.rasterizationScale))
         self.data = data
-        size = CGSize(width: Double(shown.width) / scale, height: Double(shown.height) / scale)
+        size = size(of: shown, scale: scale)
+        screenPixels = scale == nil ? shown : nil
         image.source = bitmap
         image.visibility = .visible
         try? AutomationProperties.setName(image, item.name)
