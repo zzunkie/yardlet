@@ -310,7 +310,7 @@ struct AccountAssignment: Codable, Equatable, Sendable {
     }
 
     static func usedLine(_ label: String, _ usedFraction: Double) -> String {
-        "\(label) \(Int(saturating: (usedFraction * 100).rounded()))% used"
+        "\(label) \(AccountLimitWindow.wholeUsedPercent(ofShare: usedFraction))% used"
     }
 
     static func iso(_ date: Date) -> String {

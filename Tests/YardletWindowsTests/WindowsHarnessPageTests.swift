@@ -96,6 +96,8 @@ final class WindowsHarnessPageTests: XCTestCase {
         }
         XCTAssertEqual([0, 0.004, 0.42, 0.994, 0.996, 0.99999, 1, 1.2].map(used), [0, 0, 42, 99, 99, 99, 100, 100])
         XCTAssertNil(used(nil))
+        XCTAssertEqual([0.42, 0.996, 1, 1.2].map { AccountAssignment.usedLine("Weekly", $0) },
+                       ["Weekly 42% used", "Weekly 99% used", "Weekly 100% used", "Weekly 100% used"])
     }
 
     private func window(resetsAt: Date?) -> AccountLimitWindow {

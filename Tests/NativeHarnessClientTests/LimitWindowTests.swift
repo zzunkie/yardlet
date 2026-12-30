@@ -62,7 +62,7 @@ final class LimitWindowTests: XCTestCase {
                                                                      knownLabel: "Work"),
                                                origin: .automatic, headroom: room, at: now)
             XCTAssertTrue(assignment.reasonLine(now: now).hasSuffix("\(label) \(text)"), assignment.reasonLine(now: now))
-            XCTAssertTrue(assignment.toolLine.contains("\(label) \(Int((reading.used * 100).rounded()))% used"),
+            XCTAssertTrue(assignment.toolLine.contains("\(label) \(AccountLimitWindow.wholeUsedPercent(ofShare: reading.used))% used"),
                           assignment.toolLine)
 
             let session = L10n.string("Session limit")

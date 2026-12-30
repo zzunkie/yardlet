@@ -69,7 +69,12 @@ extension AccountLimitWindow {
     }
 
     var wholeUsedPercent: Int? {
-        usedPercent.map { $0 < 100 ? min(Int($0.rounded()), 99) : 100 }
+        usedPercent.map { Self.wholeUsedPercent(ofShare: $0 / 100) }
+    }
+
+    static func wholeUsedPercent(ofShare used: Double) -> Int {
+        guard used < 1 else { return 100 }
+        return min(max(Int(saturating: (used * 100).rounded()), 0), 99)
     }
 
     var isNearlySpent: Bool { (remainingPercent ?? 100) <= 10 }
