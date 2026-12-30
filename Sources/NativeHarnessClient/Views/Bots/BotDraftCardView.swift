@@ -3,7 +3,7 @@ import SwiftUI
 struct BotDraftCardView: View {
     let card: BotDraftCard
     let center: BotCenter
-    var takesReturn = false
+    var takesConfirm = false
     var takesEscape = true
     var edit: () -> Void = {}
     @Environment(\.yardletInterfaceScale) private var scale
@@ -103,9 +103,14 @@ struct BotDraftCardView: View {
                     .designButton(.secondary)
                     .disabled(card.isAnswering)
                 Button { center.send(card) } label: {
-                    if takesReturn { DesignKeyLabel(L10n.string("Send"), key: "↩") } else { Text(L10n.string("Send")) }
+                    if takesConfirm, let key = MacShortcut.confirmBotCard.binding {
+                        DesignKeyLabel(L10n.string("Send"), key: key.displayText)
+                    } else {
+                        Text(L10n.string("Send"))
+                    }
                 }
                 .designButton(.primary)
+                .keyboardShortcut(takesConfirm ? MacShortcut.confirmBotCard.binding : nil)
                 .disabled(card.isAnswering)
             }
         }

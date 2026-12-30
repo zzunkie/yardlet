@@ -5,7 +5,6 @@ struct BotSayComposer: View {
     let name: String
     @Binding var text: String
     let send: () -> Void
-    var sendEmpty: (() -> Void)?
     @FocusState private var isFocused: Bool
     @Environment(\.yardletInterfaceScale) private var scale
 
@@ -33,7 +32,7 @@ struct BotSayComposer: View {
     }
 
     private func submit() {
-        if hasWords { send() } else { sendEmpty?() }
+        if hasWords { send() }
     }
 
     private func addFiles() {

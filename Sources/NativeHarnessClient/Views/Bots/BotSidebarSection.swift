@@ -71,7 +71,7 @@ private struct BotSidebarRow: View {
                     .lineLimit(1)
                 Spacer(minLength: 4)
                 if !bot.isOnline {
-                    Text(L10n.string("Offline")).font(.system(size: 11 * scale)).foregroundStyle(ParityTheme.warningText)
+                    Text(L10n.string("Offline")).font(.system(size: 11 * scale)).foregroundStyle(ParityTheme.text2)
                 } else if replies > 0 {
                     Circle().fill(ParityTheme.text).frame(width: 7 * scale, height: 7 * scale)
                         .accessibilityLabel(L10n.string("New reply"))

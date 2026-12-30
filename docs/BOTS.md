@@ -103,8 +103,10 @@ tidy, and fields Yardlet does not show. The person can apply all of it, cancel, 
 `BotRuleProposal.narrowed` puts every widening back to the active value and offers the choice only when
 what remains widens nothing. Applying saves the definition through `BotDefinitionStore.save`, so a
 widening part is approved with the hash of what the card showed, exactly as an edit of the file would be.
-A card made against a definition that has changed since is dropped instead of applied. Return applies the
-card on top: the rule card first, then the oldest draft that is waiting. Escape cancels a draft that is
+A card made against a definition that has changed since is dropped instead of applied. Command-Return
+(`MacShortcut.confirmBotCard`) applies the card on top: the rule card first, then the oldest draft that is
+waiting. Return alone in the empty composer does nothing, so a second press after a message, or a card that
+appears just as the key goes down, never sends mail or changes rules. Escape cancels a draft that is
 counting down first, then the rule card, and closes About only when neither is shown. A second Send while
 the first answer is on its way does nothing.
 

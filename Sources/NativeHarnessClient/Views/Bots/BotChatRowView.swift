@@ -58,7 +58,7 @@ struct BotChatRowView: View {
                     Text(L10n.string("Not sent. It goes out when the device is back."))
                 }
                 .font(.parity(.caption, scale: scale))
-                .foregroundStyle(ParityTheme.warningText)
+                .foregroundStyle(ParityTheme.text2)
             }
             .padding(.leading, 64)
             .frame(maxWidth: .infinity, alignment: .trailing)

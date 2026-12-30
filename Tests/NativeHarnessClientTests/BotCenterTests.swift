@@ -209,7 +209,7 @@ final class BotCenterTests: XCTestCase {
         XCTAssertNil(center.sketch?.picture)
     }
 
-    func testReturnAndEscapeGoToTheCardOnTopAndAnsweringTwiceIsIgnored() throws {
+    func testConfirmAndEscapeGoToTheCardOnTopAndAnsweringTwiceIsIgnored() throws {
         let center = try fixture().center
         let id = try makeBot(center)
         let now = Date()
@@ -218,7 +218,7 @@ final class BotCenterTests: XCTestCase {
                                                                          body: "Thursday works."),
                              createdAt: now, updatedAt: now, shownAt: now, sendID: "s1", tainted: false)
         center.received(.shown(draft, offerSendByWord: true), botID: id)
-        XCTAssertEqual(center.returnTarget(id), .draft("d1"))
+        XCTAssertEqual(center.confirmTarget(id), .draft("d1"))
         XCTAssertNil(center.escapeTarget(id))
         let card = try XCTUnwrap(center.drafts[id]?.first)
         center.allowWord(true, on: card)
@@ -228,19 +228,19 @@ final class BotCenterTests: XCTestCase {
         let proposal = try XCTUnwrap(BotRuleProposal.make(botID: id, active: active.document, instructions: active.instructions,
                                                           edits: BotRuleEdits(job: "Only weekdays")))
         XCTAssertTrue(center.proposed(proposal))
-        XCTAssertEqual(center.returnTarget(id), .rule)
+        XCTAssertEqual(center.confirmTarget(id), .rule)
         XCTAssertEqual(center.escapeTarget(id), .rule)
-        center.pressReturn(id)
+        center.approve(proposal)
         XCTAssertNil(center.rules[id])
         XCTAssertEqual(try center.services.definitions.active(botID: id)?.instructions, "Only weekdays")
-        XCTAssertEqual(center.returnTarget(id), .draft("d1"))
+        XCTAssertEqual(center.confirmTarget(id), .draft("d1"))
 
         center.send(card)
         XCTAssertEqual(center.drafts[id]?.first?.isAnswering, true)
-        XCTAssertNil(center.returnTarget(id))
+        XCTAssertNil(center.confirmTarget(id))
         center.received(.countingDown(draft, until: now.addingTimeInterval(BotLimits.sendUndoSeconds)), botID: id)
         XCTAssertEqual(center.escapeTarget(id), .draft("d1"))
-        XCTAssertNil(center.returnTarget(id))
+        XCTAssertNil(center.confirmTarget(id))
     }
 
     func testABotProposesRuleChangesOnlyInThePersonsTurnAndChangesNothingItself() async throws {
