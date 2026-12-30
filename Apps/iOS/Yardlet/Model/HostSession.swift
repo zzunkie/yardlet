@@ -1118,9 +1118,14 @@ final class HostSession: Identifiable {
 
     @discardableResult
     func perform(_ request: RemoteRequest) async -> Bool {
+        await refusal(of: request) == nil
+    }
+
+    func refusal(of request: RemoteRequest) async -> RemoteError? {
         let response = await response(to: request)
-        if !response.ok { commandError = Self.message(for: response.error, host: name) }
-        return response.ok
+        guard !response.ok else { return nil }
+        commandError = Self.message(for: response.error, host: name)
+        return response.error ?? RemoteError(.internal)
     }
 
     private func fail(_ id: String) {
@@ -1169,6 +1174,7 @@ final class HostSession: Identifiable {
         case .account: String(localized: "\(host) can't move this task to that account now.")
         case .worktree: String(localized: "This project isn't in a Git repository, so it can't start in a new worktree.")
         case .attachments: String(localized: "This task doesn't take pictures or files.")
+        case .upload: String(localized: "\(host) no longer has this message's files. They are being uploaded again.")
         case .signIn: String(localized: "Sign in to the harness on \(host) first.")
         case .folderMissing: String(localized: "This task's folder is no longer on \(host).")
         case .notConnected: String(localized: "This task isn't connected to its harness on \(host).")

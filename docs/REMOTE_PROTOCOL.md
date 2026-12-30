@@ -667,6 +667,7 @@ reason words the refusal by its `code`.
 | `account` | an account the Mac cannot start or move the task on now (§15.16, §15.33) |
 | `worktree` | a new worktree asked for outside a Git repository (§15.16, §15.35) |
 | `attachments` | pictures or files the harness or the task does not take (§4.4, §15.16) |
+| `upload` | a file named by its upload is not finished or has expired, as after the Mac's app started anew (§15.20) |
 | `signIn` | the harness's login on the Mac needs signing in first (§15.16) |
 | `folderMissing` | the task's or the project's folder no longer exists on the Mac |
 | `notConnected` | the task is not connected to its harness on the Mac now |

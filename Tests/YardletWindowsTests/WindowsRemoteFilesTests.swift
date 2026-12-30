@@ -542,6 +542,20 @@ final class WindowsRemoteFilesTests: XCTestCase {
         XCTAssertEqual(store.uploads.values.first.flatMap { try? Data(contentsOf: $0.file) }, Data("hi".utf8))
     }
 
+    @MainActor
+    func testAFileOfAMessageThatIsGoneIsRefusedAsOne() {
+        var store = RemoteUploadStore(directory: workspace.appending(path: "uploads", directoryHint: .isDirectory))
+        guard case let .failure(refusal) = store.claim([Foundation.UUID().uuidString], from: "phone") else {
+            return XCTFail("a file nobody sent was taken")
+        }
+        XCTAssertEqual(refusal.code, .notFound)
+        XCTAssertEqual(refusal.reason, .upload)
+        XCTAssertEqual(RemoteHostModel.message(for: refusal, host: "Studio"),
+                       L10n.format("%@ no longer has this message's files. Send it again.", "Studio"))
+        XCTAssertEqual(RemoteHostModel.message(for: RemoteError(.notFound), host: "Studio"),
+                       L10n.format("%@ no longer lists this task.", "Studio"))
+    }
+
     func testAFileSentFromADeviceIsMarkedAsDownloadedUnderANameWindowsKeeps() throws {
         var store = RemoteUploadStore(directory: workspace.appending(path: "uploads", directoryHint: .isDirectory))
         store.freeSpace = { _ in nil }

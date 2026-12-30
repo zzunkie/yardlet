@@ -2230,6 +2230,7 @@
 "To change files from here, allow full access for this device in Settings › Remote › Paired devices on %@." = "ここからファイルを変更するには、%@ の「設定」›「リモート接続」›「ペアリング済みデバイス」でこのデバイスの「フルアクセス」を許可してください。";
 "That account can't be used on %@ now." = "そのアカウントは現在 %@ で使用できません。";
 "This harness doesn't take these pictures or files." = "このハーネスはこれらの画像やファイルに対応していません。";
+"%@ no longer has this message's files. Send it again." = "%@ にこのメッセージのファイルはもうありません。もう一度送信してください。";
 "%@ didn't accept the connection." = "%@ が接続を受け入れませんでした。";
 "%@ is changing this task. Try again in a moment." = "%@ がこのタスクを変更しています。しばらくしてからもう一度お試しください。";
 "%@ no longer lists this task." = "%@ の一覧にこのタスクはもうありません。";

@@ -467,12 +467,14 @@ struct ComposerView: View {
                     return
                 }
             }
-            let sent = await session.perform(.sendMessage(taskID: taskID, text: text, images: attached, followUp: mode,
-                                                          files: uploads))
-            if sent {
+            let refusal = await session.refusal(of: .sendMessage(taskID: taskID, text: text, images: attached,
+                                                                 followUp: mode, files: uploads))
+            if refusal == nil {
                 draft = ""
                 images = []
                 files = []
+            } else if refusal?.reason == .upload {
+                uploadAgain(uploads)
             }
             isSending = false
         }
@@ -530,6 +532,14 @@ struct ComposerView: View {
     private func retry(_ id: UUID) {
         guard let index = files.firstIndex(where: { $0.id == id }) else { return }
         files[index].state = .uploading
+        uploadNext()
+    }
+
+    private func uploadAgain(_ uploads: [String]) {
+        for index in files.indices where files[index].uploadID.map(uploads.contains) == true {
+            files[index].uploadID = nil
+            files[index].state = .uploading
+        }
         uploadNext()
     }
 

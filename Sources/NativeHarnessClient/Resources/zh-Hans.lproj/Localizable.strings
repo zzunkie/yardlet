@@ -2230,6 +2230,7 @@
 "To change files from here, allow full access for this device in Settings › Remote › Paired devices on %@." = "若要从此处更改文件，请在 %@ 的“设置”›“远程连接”›“已配对设备”中为此设备允许“完全访问”。";
 "That account can't be used on %@ now." = "该账户当前无法在 %@ 上使用。";
 "This harness doesn't take these pictures or files." = "此引擎不支持接收这些图片或文件。";
+"%@ no longer has this message's files. Send it again." = "%@ 上已不再有此消息的文件。请重新发送。";
 "%@ didn't accept the connection." = "%@ 未接受连接。";
 "%@ is changing this task. Try again in a moment." = "%@ 正在更改此任务。请稍后再试。";
 "%@ no longer lists this task." = "%@ 的列表中已不再包含此任务。";

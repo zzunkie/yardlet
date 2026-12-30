@@ -90,6 +90,7 @@ public enum RemoteRefusal: String, Codable, Sendable, CaseIterable {
     case account
     case worktree
     case attachments
+    case upload
     case signIn
     case folderMissing
     case notConnected

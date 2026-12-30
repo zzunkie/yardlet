@@ -1034,6 +1034,7 @@ final class RemoteHostModel: Identifiable {
         case .account: L10n.format("That account can't be used on %@ now.", host)
         case .worktree: L10n.string("The folder isn't in a Git repository, so it can't have a worktree.")
         case .attachments: L10n.string("This harness doesn't take these pictures or files.")
+        case .upload: L10n.format("%@ no longer has this message's files. Send it again.", host)
         }
     }
 

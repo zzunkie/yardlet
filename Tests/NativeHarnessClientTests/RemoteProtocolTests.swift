@@ -747,7 +747,7 @@ final class RemoteProtocolTests: XCTestCase {
                                              from: "phone", now: now).get(), 2)
         }
         let file = try store.claim([taken], from: "phone").get()[0]
-        XCTAssertEqual(store.claim([taken], from: "other").map { _ in true }, .failure(RemoteError(.notFound, "An upload is not finished or has expired")))
+        XCTAssertEqual(store.claim([taken], from: "other").map { _ in true }, .failure(RemoteError(.notFound, "An upload is not finished or has expired", reason: .upload)))
         store.release([taken])
         let reuse = store.receive(RemoteUploadPart(uploadID: taken, name: "a.txt", size: 2, offset: 0, data: Data("no".utf8)),
                                   from: "other", now: now)

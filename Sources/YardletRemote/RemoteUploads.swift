@@ -106,7 +106,7 @@ struct RemoteUploadStore {
         var files: [RemoteFile] = []
         for id in ids {
             guard let upload = uploads[id.uppercased()], upload.deviceID == deviceID, upload.isFinished else {
-                return .failure(RemoteError(.notFound, "An upload is not finished or has expired"))
+                return .failure(RemoteError(.notFound, "An upload is not finished or has expired", reason: .upload))
             }
             guard !upload.isClaimed else { return .failure(RemoteError(.busy, "Another message is sending this file")) }
             files.append(RemoteFile(url: upload.file, name: upload.name, mediaType: upload.mediaType))

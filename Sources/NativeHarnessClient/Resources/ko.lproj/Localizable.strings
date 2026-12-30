@@ -2230,6 +2230,7 @@
 "To change files from here, allow full access for this device in Settings › Remote › Paired devices on %@." = "여기서 파일을 바꾸려면 %@의 설정 › 원격 연결 › 연결된 기기에서 이 기기에 “전체 접근”을 허용하세요.";
 "That account can't be used on %@ now." = "지금 %@에서는 그 계정을 쓸 수 없습니다.";
 "This harness doesn't take these pictures or files." = "이 하네스는 이 그림이나 파일을 받지 않습니다.";
+"%@ no longer has this message's files. Send it again." = "%@에 이 메시지의 파일이 더 이상 없습니다. 다시 보내세요.";
 "%@ didn't accept the connection." = "%@에서 연결을 받지 않았습니다.";
 "%@ is changing this task. Try again in a moment." = "%@에서 이 작업을 바꾸는 중입니다. 잠시 뒤 다시 시도하세요.";
 "%@ no longer lists this task." = "%@에 이 작업이 더 이상 없습니다.";
