@@ -36,6 +36,8 @@ protocol ConversationArchiveStore: Sendable {
         rewoundToKey: String?
     ) async throws
     func deleteTask(_ taskID: UUID) async throws
+    func noteDeletion(of taskID: UUID)
+    func withdrawDeletion(of taskID: UUID)
     func loadItems(for taskID: UUID, limit: Int?, afterSequence: Int64?) async throws -> [ConversationArchiveItem]
     func loadItems(for taskID: UUID, range: Range<Int>) async throws -> [ConversationArchiveItem]
     func loadLog(for taskID: UUID) async throws -> [ConversationArchiveItem]
@@ -49,6 +51,10 @@ protocol ConversationArchiveStore: Sendable {
 
 extension ConversationArchiveStore {
     var isUpgrading: Bool { false }
+
+    func noteDeletion(of taskID: UUID) {}
+
+    func withdrawDeletion(of taskID: UUID) {}
 
     func loadItems(for taskID: UUID) async throws -> [ConversationArchiveItem] {
         try await loadItems(for: taskID, limit: nil, afterSequence: nil)
@@ -93,6 +99,7 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
 
     private let databasePath: String
     private let isInMemory: Bool
+    private let deletions: ConversationArchiveDeletions?
     private let queue = DispatchQueue(label: "Yardlet.ConversationArchive", qos: .utility)
     private var database: OpaquePointer?
     private var taskStates: [UUID: TaskState] = [:]
@@ -117,6 +124,7 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
         self.upgradeWaits = upgradeWaits
         self.databasePath = databaseURL.standardizedFileURL.path(percentEncoded: false)
         self.isInMemory = false
+        self.deletions = ConversationArchiveDeletions(beside: databaseURL.standardizedFileURL)
     }
 
     init(inMemory: Bool = true) {
@@ -124,6 +132,7 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
         self.upgradeWaits = ConversationArchiveUpgradeWaits()
         self.databasePath = ":memory:"
         self.isInMemory = inMemory
+        self.deletions = nil
     }
 
     deinit {
@@ -185,6 +194,10 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
             try self.deleteTaskLocked(taskID)
         }
     }
+
+    func noteDeletion(of taskID: UUID) { deletions?.add(taskID) }
+
+    func withdrawDeletion(of taskID: UUID) { deletions?.remove(taskID) }
 
     func loadItems(for taskID: UUID, limit: Int? = nil, afterSequence: Int64? = nil) async throws -> [ConversationArchiveItem] {
         try await runOnQueue(whenNewer: []) {
@@ -359,6 +372,13 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
         if isNewer { throw ConversationArchiveStoreError.newerVersion }
         if database != nil { return }
         do { try openPatientlyLocked() } catch { throw Self.openFailure(error) }
+        deleteWaitingLocked()
+    }
+
+    private func deleteWaitingLocked() {
+        for taskID in deletions?.all() ?? [] {
+            do { try deleteTaskLocked(taskID) } catch { return }
+        }
     }
 
     private static func openFailure(_ error: any Error) -> ConversationArchiveStoreError {
@@ -1149,6 +1169,7 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
             bindText(taskKey, to: 1, in: deleteTaskStmt)
             try stepDoneLocked(deleteTaskStmt)
         }
+        deletions?.remove(taskID)
         dropLocked(taskID)
     }
 

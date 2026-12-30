@@ -204,6 +204,21 @@ final class ConversationArchiveMigrationTests: XCTestCase {
         await store.close()
     }
 
+    func testADeletionThatWaitedIsDoneOnceTheArchiveIsUpgraded() async throws {
+        let url = makeDatabaseURL()
+        try makeVersionOneArchive(at: url)
+        let note = ConversationArchiveDeletions(beside: url).file
+        try JSONEncoder().encode([firstTask.uuidString, UUID().uuidString]).write(to: note)
+        let store = SQLiteConversationArchiveStore(databaseURL: url)
+        let deleted = try await store.loadItems(for: firstTask)
+        XCTAssertTrue(deleted.isEmpty)
+        let kept = try await store.loadItems(for: secondTask)
+        XCTAssertEqual(kept.count, 1)
+        await StateFileWriter.shared.flushed()
+        XCTAssertFalse(StateFile.exists(note))
+        await store.close()
+    }
+
     func testAnUpgradeStoppedHalfwayLeavesTheOldFileAndStartsAgain() async throws {
         let url = makeDatabaseURL()
         try makeVersionOneArchive(at: url)

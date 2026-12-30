@@ -176,6 +176,7 @@ final class ConversationArchiveCoordinator {
         enrollmentCache[taskID] = true
         probingEnrollment.removeValue(forKey: taskID)
         progress.enroll(identity)
+        store.withdrawDeletion(of: taskID)
         enqueueWrite(for: taskID) { _ in .nothing }
     }
 
@@ -290,6 +291,7 @@ final class ConversationArchiveCoordinator {
         let tracker = self.codexDiffTracker
         let progress = self.progress
         progress.forget(taskID)
+        store.noteDeletion(of: taskID)
         enqueue(for: taskID) {
             await tracker.reset(taskID: taskID)
             do { try await store.deleteTask(taskID) } catch { progress.didNotDelete(taskID) }

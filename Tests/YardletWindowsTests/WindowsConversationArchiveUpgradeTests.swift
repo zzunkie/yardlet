@@ -148,6 +148,65 @@ final class WindowsConversationArchiveUpgradeTests: XCTestCase {
         await store.close()
     }
 
+    private var note: URL { ConversationArchiveDeletions(beside: file).file }
+
+    private func noted() async throws -> [String] {
+        await StateFileWriter.shared.flushed()
+        guard StateFile.exists(note) else { return [] }
+        return try JSONDecoder().decode([String].self, from: Data(contentsOf: note))
+    }
+
+    private func heldCoordinator() async -> ConversationArchiveCoordinator {
+        await ConversationArchiveCoordinator(store: SQLiteConversationArchiveStore(
+            databaseURL: file, upgradeWaits: ConversationArchiveUpgradeWaits(forTheMove: 0)))
+    }
+
+    func testATaskDeletedWhileTheArchiveIsHeldIsDeletedAtTheNextStart() async throws {
+        let holder = try holdAgainstRenaming()
+        let coordinator = await heldCoordinator()
+        await coordinator.deleteTask(taskID)
+        await coordinator.close(within: .seconds(30))
+        let waiting = try await noted()
+        XCTAssertEqual(waiting, [taskID.uuidString])
+        CloseHandle(holder)
+        let next = SQLiteConversationArchiveStore(databaseURL: file)
+        let kept = try await texts(next)
+        XCTAssertEqual(kept, [])
+        let left = try await noted()
+        XCTAssertEqual(left, [])
+        XCTAssertFalse(StateFile.exists(note))
+        await next.close()
+    }
+
+    func testATaskThatComesBackIsNotDeletedAtTheNextStart() async throws {
+        let other = Foundation.UUID()
+        try JSONEncoder().encode([taskID.uuidString, other.uuidString]).write(to: note)
+        let holder = try holdAgainstRenaming()
+        let coordinator = await heldCoordinator()
+        await coordinator.enroll(ConversationArchiveTaskIdentity(
+            taskID: taskID, harness: HarnessKind.claudeCode.rawValue, enrolledReason: .opened))
+        await coordinator.close(within: .seconds(30))
+        let waiting = try await noted()
+        XCTAssertEqual(waiting, [other.uuidString])
+        CloseHandle(holder)
+        let next = SQLiteConversationArchiveStore(databaseURL: file)
+        let kept = try await texts(next)
+        XCTAssertEqual(kept, ["송장 정리", "정리했습니다"])
+        let left = try await noted()
+        XCTAssertEqual(left, [])
+        await next.close()
+    }
+
+    func testADamagedListOfDeletionsIsPassedOver() async throws {
+        try Data("[\"half".utf8).write(to: note)
+        let store = SQLiteConversationArchiveStore(databaseURL: file)
+        let kept = try await texts(store)
+        XCTAssertEqual(kept, ["송장 정리", "정리했습니다"])
+        let left = try await noted()
+        XCTAssertEqual(left, [])
+        await store.close()
+    }
+
     func testOnlyAHeldFileMayPass() {
         XCTAssertTrue(ConversationArchiveMigration.canPass(ConversationArchiveMigrationError.stillWriting))
         XCTAssertTrue(ConversationArchiveMigration.canPass(ConversationArchiveMigrationError.sqlite(SQLITE_BUSY, "")))
