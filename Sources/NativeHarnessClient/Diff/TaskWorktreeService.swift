@@ -127,6 +127,7 @@ actor TaskWorktreeService {
                 if FileManager.default.fileExists(atPath: worktreeURL.path(percentEncoded: false)) { return false }
                 tries -= 1
                 guard tries > 0 else { throw TaskWorktreeError.gitFailed(error.localizedDescription) }
+                Thread.sleep(forTimeInterval: 0.03)
             }
         }
     }
