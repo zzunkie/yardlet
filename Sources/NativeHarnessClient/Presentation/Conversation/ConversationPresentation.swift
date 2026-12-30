@@ -235,6 +235,8 @@ struct ConversationTurn: Identifiable, Equatable, Sendable, CustomReflectable {
 
     static let comparedPropertyCount = 16
 
+    func sharesStorage(with other: ConversationTurn) -> Bool { storage === other.storage }
+
     func isUnchanged(from earlier: ConversationTurn) -> Bool {
         let left = storage, right = earlier.storage
         if left === right { return true }

@@ -14,6 +14,8 @@ enum ViewBodyCensus {
         case conversationRowLaidOut
         case personalAgentAvatar
         case conversationTimeline
+        case conversationPinnedMessage
+        case conversationTurnMarks
         case conversationPlanDock
         case conversationLayout
         case sidebarRowPlaced

@@ -90,6 +90,7 @@ final class ConversationTurnHosting {
                     self?.contentHeightChanged(height)
                 }
                 .frame(maxWidth: .infinity, alignment: .topLeading)
+                .coordinateSpace(.named(ConversationMarkTracker.rowSpace))
                 .modifier(ConversationControlEnvironment(controls: controls))
                 .environment(\.self, environment)
         )
@@ -297,6 +298,7 @@ struct ConversationTurnLook: @MainActor Equatable {
     let find: ObjectIdentifier?
     let shellCommandTask: UUID?
     let modelNames: HarnessModelNames?
+    let marks: ObjectIdentifier?
 
     @MainActor
     init(_ environment: EnvironmentValues) {
@@ -321,6 +323,7 @@ struct ConversationTurnLook: @MainActor Equatable {
         find = environment.conversationFind.map(ObjectIdentifier.init)
         shellCommandTask = environment.claudeShellCommands?.task?.id
         modelNames = environment.harnessModelNames
+        marks = environment.conversationMarkTracker.map(ObjectIdentifier.init)
     }
 }
 

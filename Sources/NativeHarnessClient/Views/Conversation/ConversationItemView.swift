@@ -20,10 +20,12 @@ struct ConversationItemView: View {
             ConversationSentMessage(itemID: item.id, text: text, images: images, attachments: item.promptAttachments,
                                     sentFromTask: item.taskMessage, backgroundTaskNotice: item.backgroundTaskNotice,
                                     isSystemNotice: item.isSystemNotice, phase: item.phase, isHistoryMatch: item.isHistoryMatch, recordedAt: item.recordedAt)
+                .modifier(ConversationMarkFrame(itemID: item.id))
         case let .scheduledTaskMessage(message):
             ConversationSentMessage(itemID: item.id, text: message.instructions, images: [],
                                     isSentByScheduledTask: true, claudeSchedule: message.claudeSchedule,
                                     phase: item.phase, isHistoryMatch: item.isHistoryMatch, recordedAt: item.recordedAt)
+                .modifier(ConversationMarkFrame(itemID: item.id))
         case let .shellCommand(message, entryID):
             ClaudeBashCommandRow(entryID: entryID, message: message, runInTerminal: context.actions.runInTerminal)
         case let .answer(text, isStreaming):
