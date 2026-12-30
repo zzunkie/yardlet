@@ -964,13 +964,15 @@ final class RemoteHostModelTests: XCTestCase {
         XCTAssertFalse(directory.host(host.id)?.direct.contains(address) ?? true)
 
         withdrawnTaskIDs.removeAll()
+        second.awayGrace = .zero
+        second.noticeGrace = .zero
         moved.stop()
         try await waitUntil {
             if case .unreachable = second.connection { return second.attentionBadgeCount == 0 }
             return false
         }
         XCTAssertEqual(directory.attentionBadgeCount, 0)
-        XCTAssertTrue(withdrawnTaskIDs.contains(approval))
+        try await waitUntil { withdrawnTaskIDs.contains(approval) }
         second.send(.markRead(taskID: idle))
         try await waitUntil { second.commandError == RemoteHostModel.message(for: RemoteHostModel.notConnected, host: second.name) }
 

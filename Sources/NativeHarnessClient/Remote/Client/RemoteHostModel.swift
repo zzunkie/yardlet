@@ -35,6 +35,8 @@ final class RemoteHostModel: Identifiable {
     private(set) var hasSnapshot = false
     private(set) var isListCurrent = false
     private(set) var isBehind = false
+    private(set) var isLongAway = false
+    @ObservationIgnored var awayGrace: Duration = .milliseconds(6500)
     private(set) var isOutOfReach = false
     @ObservationIgnored private var lastPath: RemoteClientPath?
     @ObservationIgnored private var isLineInDoubt = false
@@ -153,6 +155,9 @@ final class RemoteHostModel: Identifiable {
     @ObservationIgnored var onWithdrawTaskNotification: ((String) -> Void)?
     private(set) var attentionBadgeCount = 0
     @ObservationIgnored private(set) var attentionTaskIDs = Set<String>()
+    @ObservationIgnored var noticeGrace: Duration = .seconds(60)
+    @ObservationIgnored private var heldNotices = Set<String>()
+    @ObservationIgnored private var noticeEnd: Task<Void, Never>?
     @ObservationIgnored var isWindowInFront = false
     private(set) var reveals = 0
     @ObservationIgnored var readMarks = RemoteReadMarks()
@@ -233,20 +238,26 @@ final class RemoteHostModel: Identifiable {
     }
 
     var settledConnection: Connection {
-        connection == .connecting && isOutOfReach ? .unreachable(retryAt: nil) : connection
+        switch connection {
+        case .connecting where isOutOfReach: hasSnapshot && !isLongAway ? .connecting : .unreachable(retryAt: nil)
+        case .unreachable where hasSnapshot && !isLongAway: .connecting
+        default: connection
+        }
     }
 
     var shownConnection: Connection {
         if isShortlyAway, let lastPath { return .connected(lastPath) }
-        return settledConnection
+        let settled = settledConnection
+        return hasSnapshot && settled == .connecting ? .unreachable(retryAt: nil) : settled
     }
 
     var listedConnection: DesktopHostConnectionState {
-        let isShortLoss = hasSnapshot && !isBehind && connection != .removed && connection != .stopped
-        return isShortLoss ? .connected : DesktopHostConnectionState(settledConnection)
+        isPassingLoss && !isLongAway ? .connected : DesktopHostConnectionState(settledConnection)
     }
 
-    var looksConnected: Bool { listedConnection == .connected }
+    var looksConnected: Bool { isConnected || isPassingLoss && !isBehind }
+
+    private var isPassingLoss: Bool { hasSnapshot && connection != .removed && connection != .stopped }
 
     var isShortlyAway: Bool { !isConnected && looksConnected }
 
@@ -359,15 +370,27 @@ final class RemoteHostModel: Identifiable {
             behindNotice?.cancel()
             behindNotice = nil
             if isBehind { isBehind = false }
+            if isLongAway { isLongAway = false }
             return
         }
         guard behindNotice == nil else { return }
-        behindNotice = Task { [weak self] in
+        behindNotice = Task { [weak self, awayGrace] in
             try? await Task.sleep(for: Self.behindGrace)
-            guard !Task.isCancelled, let self else { return }
-            isBehind = true
-            if !isConnected { clearAttentionTasks() }
+            guard !Task.isCancelled else { return }
+            self?.isBehind = true
+            try? await Task.sleep(for: awayGrace)
+            guard !Task.isCancelled else { return }
+            self?.noteLongLoss()
         }
+    }
+
+    private func noteLongLoss() {
+        if !isLongAway { isLongAway = true }
+        if !isConnected { clearAttentionTasks(withdraws: false) }
+    }
+
+    private static func isTold(_ reason: String?) -> Bool {
+        ["disabled", "quitting", RemoteRelayClient.proxyWantsSignIn].contains(reason)
     }
 
     func pauseReconnecting() {
@@ -402,7 +425,7 @@ final class RemoteHostModel: Identifiable {
         switch state {
         case .idle, .connecting:
             if !isConnected {
-                if !hasSnapshot || isBehind { clearAttentionTasks() }
+                if !hasSnapshot || isLongAway { clearAttentionTasks(withdraws: false) }
                 connection = .connecting
             }
         case let .connected(path, reply):
@@ -426,8 +449,12 @@ final class RemoteHostModel: Identifiable {
             connectionFailure = reason
             terminals.disconnected(final: false)
             failPending()
-            if !hasSnapshot || isBehind { clearAttentionTasks() }
             connection = !isReconnectPaused && retryAt <= Date() ? .connecting : .unreachable(retryAt: isReconnectPaused ? nil : retryAt)
+            if !hasSnapshot {
+                clearAttentionTasks(withdraws: false)
+            } else if isLongAway || isReconnectPaused || Self.isTold(closingReason ?? reason) {
+                noteLongLoss()
+            }
         case .revoked:
             terminals.disconnected(final: true)
             failPending()
@@ -710,7 +737,10 @@ final class RemoteHostModel: Identifiable {
         let previous = viewers[viewer]
         guard previous != taskID else { return }
         viewers[viewer] = taskID
-        if let previous { stopWatchingRail(previous) }
+        if let previous {
+            stopWatchingRail(previous)
+            dropRefusal(leaving: previous)
+        }
         if taskInOwnWindow == nil, browser.followedTaskID == nil || browser.followedTaskID == previous {
             browser.follow(taskID)
         }
@@ -775,10 +805,13 @@ final class RemoteHostModel: Identifiable {
 
     private func resetAttentionTasks(from list: [RemoteTask]) {
         guard isConnected else {
-            clearAttentionTasks()
+            clearAttentionTasks(withdraws: false)
             return
         }
-        let previous = attentionTaskIDs
+        noticeEnd?.cancel()
+        noticeEnd = nil
+        let previous = attentionTaskIDs.union(heldNotices)
+        heldNotices = []
         var next = Set<String>()
         for task in list where RemoteSidebarMirror.needsAttention(task) {
             next.insert(task.id)
@@ -789,15 +822,17 @@ final class RemoteHostModel: Identifiable {
     }
 
     private func tellWaits(begunSince before: [RemoteTask]) {
-        let before = Dictionary(before.map { ($0.id, $0.attention) }, uniquingKeysWith: { first, _ in first })
-        for task in tasks where task.attention == .waiting && before[task.id] != .waiting {
+        let before = Dictionary(before.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        for task in tasks where task.attention == .waiting {
+            if let known = before[task.id], known.attention == .waiting, known.pendingRequest == task.pendingRequest,
+               known.pendingSummary == task.pendingSummary { continue }
             var event = RemoteEvent(.attention)
             event.taskId = task.id
             event.title = task.title
             event.projectName = task.projectId.flatMap { id in projects.first { $0.id == id }?.name }
             event.harnessName = task.harnessName
             event.state = .waiting
-            event.previousState = before[task.id]
+            event.previousState = before[task.id]?.attention
             event.indicator = task.indicator
             event.pendingRequest = task.pendingRequest
             event.summary = task.pendingSummary
@@ -807,13 +842,25 @@ final class RemoteHostModel: Identifiable {
         }
     }
 
-    private func clearAttentionTasks() {
-        let withdrawn = Set(tasks.map(\.id)).union(attentionTaskIDs)
-        let hadAttention = !attentionTaskIDs.isEmpty || attentionBadgeCount != 0
+    private func clearAttentionTasks(withdraws: Bool = true) {
+        heldNotices.formUnion(attentionTaskIDs)
         attentionTaskIDs.removeAll()
         if attentionBadgeCount != 0 { attentionBadgeCount = 0 }
-        if hadAttention {
-            for id in withdrawn { onWithdrawTaskNotification?(id) }
+        guard withdraws else { return withdrawHeldNoticesLater() }
+        noticeEnd?.cancel()
+        noticeEnd = nil
+        guard !heldNotices.isEmpty else { return }
+        let withdrawn = Set(tasks.map(\.id)).union(heldNotices)
+        heldNotices = []
+        for id in withdrawn { onWithdrawTaskNotification?(id) }
+    }
+
+    private func withdrawHeldNoticesLater() {
+        guard noticeEnd == nil, !heldNotices.isEmpty else { return }
+        noticeEnd = Task { [weak self, noticeGrace] in
+            try? await Task.sleep(for: noticeGrace)
+            guard !Task.isCancelled, let self else { return }
+            clearAttentionTasks()
         }
     }
 
@@ -986,14 +1033,18 @@ final class RemoteHostModel: Identifiable {
     }
 
     func request(_ request: RemoteRequest, onResponse: ((RemoteResponse) -> Void)? = nil) {
-        switch request {
-        case let .archiveTask(taskID): putAwayHere.insert(taskID)
-        case let .taskAction(taskID, action) where action.kind == .delete: putAwayHere.insert(taskID)
-        default: break
+        let putAway: String? = switch request {
+        case let .archiveTask(taskID): taskID
+        case let .taskAction(taskID, action) where action.kind == .delete: taskID
+        default: nil
         }
+        if let putAway { putAwayHere.insert(putAway) }
         nextRequest += 1
         let id = "c\(nextRequest)"
-        pending[id] = { onResponse?($0) }
+        pending[id] = { [weak self] response in
+            if let putAway, !response.ok, response.error != Self.notConnected { self?.putAwayHere.remove(putAway) }
+            onResponse?(response)
+        }
         Task { [deliver] in
             let sent = await deliver(id, request)
             if !sent { self.fail(id) }

@@ -68,15 +68,15 @@ final class RemoteConnectionBanner {
     private func follow() {
         generation += 1
         let current = generation
-        let (connection, reason, isBehind) = withObservationTracking {
-            (model.settledConnection, model.closingReason ?? model.connectionFailure, model.isBehind)
+        let (connection, reason, isLongAway) = withObservationTracking {
+            (model.settledConnection, model.closingReason ?? model.connectionFailure, model.isLongAway)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
                 self.follow()
             }
         }
-        let isTrying = isBehind || connection == .connecting && shown != nil
+        let isTrying = isLongAway || connection == .connecting && shown != nil
         let text = Self.text(connection, reason: reason, host: model.name) ?? (isTrying ? model.behindLine : nil)
         guard text != shown else { return }
         shown = text

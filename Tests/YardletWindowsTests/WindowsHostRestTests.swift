@@ -16,12 +16,14 @@ final class WindowsHostRestTests: XCTestCase {
         var have: [[String: String]?] = []
         var arrived: [[String]] = []
         var isAway = false
+        var refuses = false
         var answersLighter = false
         var misnames = false
         var listed = ["a", "b", "c"]
         var answersPages = true
         var offers = false
         var attention = RemoteAttention.idle
+        var summary: String?
         var keepsTerminals = false
         var opensTerminals = true
         var holdsFiles = false
@@ -51,6 +53,10 @@ final class WindowsHostRestTests: XCTestCase {
 
         private func take(_ id: String, _ request: RemoteRequest) -> Bool {
             guard !isAway else { return false }
+            if refuses {
+                model.handle(.response(.failure(id, RemoteError(.notAllowed))))
+                return true
+            }
             var response = RemoteResponse(re: id)
             switch request {
             case .snapshot:
@@ -62,8 +68,10 @@ final class WindowsHostRestTests: XCTestCase {
                 (response.browserTabs, response.tabControls) = (offers, offers)
                 (response.terminals, response.terminalReattach) = (keepsTerminals, keepsTerminals)
                 response.tasks = listed.map {
-                    RemoteTask(id: $0, title: $0, harness: "codex", harnessName: "Codex", projectId: nil, attention: attention,
-                               unread: false, lastActivityAt: 1)
+                    var task = RemoteTask(id: $0, title: $0, harness: "codex", harnessName: "Codex", projectId: nil,
+                                          attention: attention, unread: false, lastActivityAt: 1)
+                    task.pendingSummary = summary
+                    return task
                 }
             case let .taskSettings(taskID, _, _):
                 asked.append("settings \(taskID)")
@@ -151,11 +159,18 @@ final class WindowsHostRestTests: XCTestCase {
         try await settle { model.isListCurrent }
         model.handle(.state(.connecting))
         XCTAssertEqual(model.listedConnection, .connected, "a new line is no loss")
-        model.handle(.state(.waiting(retryAt: Date(), reason: "Closed")))
+        try await settle { model.isListCurrent && !model.isBehind }
+        model.awayGrace = .milliseconds(400)
+        model.handle(.state(.waiting(retryAt: Date().addingTimeInterval(5), reason: "Closed")))
         try await settle { model.isBehind }
-        XCTAssertEqual(model.listedConnection, .reconnecting)
-        XCTAssertEqual(model.shownConnection, .connecting)
+        XCTAssertEqual(model.listedConnection, .connected, "the first try is still to come")
+        XCTAssertEqual(RemoteConnectionText.line(model.shownConnection), L10n.string("Reconnecting…"))
         XCTAssertFalse(model.looksConnected)
+        model.handle(.state(.connecting))
+        try await settle { model.isLongAway }
+        XCTAssertEqual(model.listedConnection, .offline)
+        model.reconnectNow()
+        XCTAssertEqual(model.listedConnection, .reconnecting)
         for _ in 0..<2 {
             model.handle(.state(.waiting(retryAt: Date().addingTimeInterval(60), reason: "No answer")))
             XCTAssertEqual(RemoteConnectionText.line(model.shownConnection), L10n.string("Reconnecting…"))
@@ -264,6 +279,27 @@ final class WindowsHostRestTests: XCTestCase {
         XCTAssertEqual(told, ["a waiting", "b waiting"])
         try await reconnect()
         XCTAssertEqual(told.count, 2)
+        host.summary = "Run the tests"
+        try await reconnect()
+        XCTAssertEqual(told.count, 4, "they wait for something else now")
+        try await reconnect()
+        XCTAssertEqual(told.count, 4)
+    }
+
+    func testAPutAwayTaskIsTakenAsGoneAgainWhenItWasRefused() async throws {
+        let host = Host(), model = host.model
+        host.connect()
+        try await settle { model.isListCurrent }
+        model.select(.task("a"))
+        host.refuses = true
+        model.send(.archiveTask(taskID: "a"))
+        try await settle { model.commandError != nil }
+        host.refuses = false
+        host.listed = ["b", "c"]
+        model.handle(.state(.waiting(retryAt: Date(), reason: "Closed")))
+        host.connect()
+        try await settle { model.isListCurrent }
+        XCTAssertTrue(model.hasLostTask)
     }
 
     func testAFileIsToldToBeReadOnlyWhenSomebodyAskedForItAndItTakesAWhile() async throws {
@@ -312,6 +348,7 @@ final class WindowsHostRestTests: XCTestCase {
         let host = Host(), model = host.model
         var withdrawn: [String] = []
         model.onWithdrawTaskNotification = { withdrawn.append($0) }
+        model.awayGrace = .milliseconds(20)
         host.attention = .waiting
         host.connect()
         try await settle { model.attentionBadgeCount == 3 }
@@ -326,8 +363,16 @@ final class WindowsHostRestTests: XCTestCase {
         model.handle(.state(.waiting(retryAt: Date().addingTimeInterval(60), reason: "Closed")))
         XCTAssertEqual(model.attentionBadgeCount, 2)
         try await settle { model.attentionBadgeCount == 0 }
-        XCTAssertTrue(model.isBehind)
-        XCTAssertEqual(Set(withdrawn), ["a", "b", "c"])
+        XCTAssertTrue(model.isLongAway)
+        XCTAssertEqual(withdrawn, ["c"], "a notification outlasts a loss of a minute")
+        host.listed = ["a"]
+        host.connect()
+        try await settle { model.attentionBadgeCount == 1 }
+        XCTAssertEqual(withdrawn, ["c", "b"])
+        model.noticeGrace = .milliseconds(20)
+        model.handle(.state(.waiting(retryAt: Date().addingTimeInterval(60), reason: "Closed")))
+        try await settle { withdrawn == ["c", "b", "a"] }
+        host.listed = ["a", "b"]
         host.connect()
         try await settle { model.attentionBadgeCount == 2 }
         model.handle(.state(.revoked))
@@ -384,6 +429,12 @@ final class WindowsHostRestTests: XCTestCase {
         model.handle(.state(.waiting(retryAt: later, reason: "Closed")))
         XCTAssertEqual(model.listedConnection, .connected, "gone for a moment")
         try await settle { model.isBehind }
+        XCTAssertEqual(model.listedConnection, .connected, "gone for a few seconds")
+        XCTAssertEqual(model.settledConnection, .connecting)
+        host.connect()
+        try await settle { model.isListCurrent }
+        model.handle(.state(.waiting(retryAt: later, reason: "quitting")))
+        XCTAssertTrue(model.isLongAway, "it said why it is away")
         XCTAssertEqual(model.listedConnection, .offline)
         model.stop()
         XCTAssertFalse(model.isOutOfReach)

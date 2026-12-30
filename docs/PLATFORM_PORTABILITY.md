@@ -1131,7 +1131,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   composer, the new-task page, the buttons of a turn, of Files, Review and the archive (`RemoteHostModel.looksConnected`), nor the words under the name in
   the host's own window (`shownConnection`), nor does a shell or the browser panel say that it connects. A new task started in it goes
   out once the line is back, and an answer to a question that wasn't taken opens its card again
-  (`CodexUnsentReplies`). A host
+  (`CodexUnsentReplies`). The section in the sidebar, the count on the taskbar and the bar over the conversation, which
+  would move what stands around them, wait seven seconds (`isLongAway`), so that the first try, after five, can bring the
+  line back before; a host that says why it goes is shown as away at once. A host
   that couldn't be reached stays offline there while it is tried again on its own (`RemoteHostModel.listedConnection`);
   Reconnect shows the attempt. While a host isn't connected, its tasks' menu shows Pin, Rename…, Choose account…, Mark as
   read or unread, Archive and Delete task off and leaves out moving, their keys do nothing, and so do a project's Pin and

@@ -3431,8 +3431,10 @@ connect on their own at launch and after sleep unless the person turns that off 
   `answerApproval` `allowOnce` (§4.4): the host answers with its card's narrowest allow, as its own notification does,
   and where it does not take it the notification opens the task. When the host disconnects or removes this Mac, or when
   the host window closes, its tasks are cleared from this Mac's Dock badge and menu bar and its notifications are
-  withdrawn; reconnecting and resyncing counts its live tasks again, and a task that began to wait while the line was
-  down posts its notification then, without "Allow once" (the list names no request).
+  withdrawn, after a lost line only once it has been down for a minute. Reconnecting and resyncing counts its live tasks
+  again, withdraws the notifications of tasks that no longer need attention, and a task that began to wait while the
+  line was down, or waits for something else since, posts its notification then, without "Allow once" (the list names
+  no request).
 - **In use:** a host whose snapshot carries `presence: true` takes `{"type": "presence", "active": true}` (or `false`);
   the answer is `ok`. The client says `true` while the host's window is in front and the person typed, clicked or
   moved the pointer in the last two minutes, and `false` once not, telling only a change and again after each new
