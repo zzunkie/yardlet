@@ -12,7 +12,9 @@ final class AppBrowser {
     private(set) weak var host: WebPageHost?
     weak var notifications: (any SystemNotificationCenter)?
     var openSettings: (@MainActor (SettingsDestination) -> Void)?
-    let searchSuggest = BrowserSearchSuggestService()
+    let searchSuggest = WindowsHTTPTransport.live().map { transport in
+        BrowserSearchSuggestService(ask: { try await transport.send($0) })
+    } ?? BrowserSearchSuggestService()
     private var started: BrowserHostClient?
     private var preferences: (any NSObjectProtocol)?
     private var tidying: Task<Void, Never>?

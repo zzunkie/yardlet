@@ -1,4 +1,5 @@
 import Foundation
+import FoundationNetworking
 import XCTest
 @testable import NativeHarnessClient
 
@@ -19,6 +20,15 @@ final class WindowsLocaleTests: XCTestCase {
         XCTAssertEqual(WindowsLocale.identifier(computer: "zh-SG", shown: "zh-Hans"), "zh-SG")
         XCTAssertEqual(WindowsLocale.identifier(computer: "zh-TW", shown: "ko"), "ko-TW")
         XCTAssertEqual(WindowsLocale.identifier(computer: "en-GB", shown: "en"), "en-GB")
+    }
+
+    func testSuggestionsAskInTheShownLanguage() throws {
+        for (shown, code) in [("ko", "ko"), ("en", "en"), ("ja", "en"), (nil, "en")] as [(String?, String)] {
+            let request = try XCTUnwrap(BrowserSearchSuggestService.request(
+                for: "날씨", korean: BrowserAddressAutocomplete.asksInKorean(shown: shown)))
+            let items = try XCTUnwrap(request.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?.queryItems)
+            XCTAssertEqual(items.first { $0.name == "hl" }?.value, code, shown ?? "")
+        }
     }
 
     func testAClockChosenInWindowsIsKept() {

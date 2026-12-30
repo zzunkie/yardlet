@@ -6,7 +6,11 @@ import WinUI
 @MainActor
 enum ConnectorIcon {
     private static let loader = ConnectorIconLoader<ImageSource>(files: .live(
-        in: (try? AppModel.windowsStorageRootURL())?.appending(path: "ConnectorIcons", directoryHint: .isDirectory))) {
+        in: (try? AppModel.windowsStorageRootURL())?.appending(path: "ConnectorIcons", directoryHint: .isDirectory),
+        fetch: { url in
+            guard let transport = WindowsHTTPTransport.live() else { return try await ConnectorIconFiles.download(url) }
+            return try await ConnectorIconFiles.download(url) { try await transport.send($0) }
+        })) {
             await PackagedImage.icon($0)
         }
 

@@ -17,11 +17,15 @@ final class BrowserSearchSuggestService {
     nonisolated static let endpoint = "https://www.google.com/complete/search"
     static let minimumInterval: Duration = .milliseconds(100)
 
-    private let session: URLSession
+    private let ask: @Sendable (URLRequest) async throws -> (Data, URLResponse)
     private var lastRequest: ContinuousClock.Instant?
 
-    init(session: URLSession = BrowserSearchSuggestService.makeSession()) {
-        self.session = session
+    init(ask: @escaping @Sendable (URLRequest) async throws -> (Data, URLResponse)) {
+        self.ask = ask
+    }
+
+    convenience init(session: URLSession = BrowserSearchSuggestService.makeSession()) {
+        self.init { try await session.data(for: $0) }
     }
 
     nonisolated static func makeSession() -> URLSession {
@@ -29,7 +33,6 @@ final class BrowserSearchSuggestService {
         configuration.httpCookieAcceptPolicy = .never
         configuration.httpShouldSetCookies = false
         configuration.urlCache = nil
-        configuration.timeoutIntervalForRequest = 5
         return URLSession(configuration: configuration)
     }
 
@@ -41,7 +44,7 @@ final class BrowserSearchSuggestService {
             URLQueryItem(name: "q", value: query)
         ]
         guard let url = components.url else { return nil }
-        var request = URLRequest(url: url)
+        var request = URLRequest(url: url, timeoutInterval: 5)
         request.setValue(korean ? "ko-KR,ko,en-US,en" : "en-US,en,ko", forHTTPHeaderField: "Accept-Language")
         return request
     }
@@ -70,7 +73,7 @@ final class BrowserSearchSuggestService {
         }
         guard !Task.isCancelled, let request = Self.request(for: query, korean: korean) else { return nil }
         lastRequest = .now
-        guard let (data, response) = try? await session.data(for: request),
+        guard let (data, response) = try? await ask(request),
               (response as? HTTPURLResponse)?.statusCode == 200, !Task.isCancelled else { return nil }
         return BrowserSearchSuggestions.parse(data)
     }
@@ -93,12 +96,20 @@ final class BrowserAddressAutocomplete {
 
     init(history: @escaping () -> BrowserAddressHistory, service: BrowserSearchSuggestService,
          suggestsSearches: @escaping () -> Bool = { SearchSuggestionPreference.isOn() },
-         korean: Bool = Locale.preferredLanguages.first?.hasPrefix("ko") == true, now: @escaping () -> Date = Date.init) {
+         korean: Bool = BrowserAddressAutocomplete.asksInKorean(), now: @escaping () -> Date = Date.init) {
         self.history = history
         self.service = service
         self.suggestsSearches = suggestsSearches
         self.korean = korean
         self.now = now
+    }
+
+    nonisolated static func asksInKorean(shown: String? = L10n.shownLocalization) -> Bool {
+        #if os(Windows)
+        shown?.lowercased().hasPrefix("ko") == true
+        #else
+        Locale.preferredLanguages.first?.hasPrefix("ko") == true
+        #endif
     }
 
     var isOpen: Bool { !rows.isEmpty }

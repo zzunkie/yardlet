@@ -12,11 +12,12 @@ struct ConnectorIconFiles: Sendable {
     static let retryAfter: TimeInterval = 24 * 60 * 60
     static let maximumBytes = 1_000_000
 
-    static func live(in directory: URL?) -> ConnectorIconFiles {
+    static func live(in directory: URL?,
+                     fetch: @escaping @Sendable (URL) async throws -> Data = { try await ConnectorIconFiles.download($0) }) -> ConnectorIconFiles {
         guard NSClassFromString("XCTestCase") == nil else {
             return ConnectorIconFiles(fetch: { _ in throw URLError(.notConnectedToInternet) }, directory: nil, now: { Date() })
         }
-        return ConnectorIconFiles(fetch: { try await download($0) }, directory: directory, now: { Date() })
+        return ConnectorIconFiles(fetch: fetch, directory: directory, now: { Date() })
     }
 
     func saved(_ url: URL) -> Data? {
@@ -71,10 +72,14 @@ struct ConnectorIconFiles: Sendable {
 
     @Sendable
     static func download(_ url: URL) async throws -> Data {
+        try await download(url) { try await session.data(for: $0) }
+    }
+
+    static func download(_ url: URL, ask: @Sendable (URLRequest) async throws -> (Data, URLResponse)) async throws -> Data {
         guard url.scheme?.lowercased() == "https" else { throw URLError(.unsupportedURL) }
         var request = URLRequest(url: url, timeoutInterval: 15)
         request.setValue("image/avif,image/webp,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5", forHTTPHeaderField: "Accept")
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await ask(request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
               http.url?.scheme?.lowercased() == "https" else { throw URLError(.badServerResponse) }
         return data

@@ -22,9 +22,9 @@ What each feature does is in the document [FEATURES](FEATURES.md) names for it. 
 - **Remote:** Settings › Remote serves this computer's tasks to a phone or another computer, and connects to another
   computer's Yardlet. Windows Defender Firewall asks once whether Yardlet may take connections.
 - **Mailbox and Calendar** are off until you turn them on in Settings › General.
-- **Behind a proxy**, connectors and the pictures in a conversation go through the one `HTTPS_PROXY`, or else
-  `ALL_PROXY`, names (not to the addresses in `NO_PROXY`), or else the one in Windows' settings. The remote goes by
-  Windows' settings.
+- **Behind a proxy**, connectors with their icons, the browser's search suggestions and the pictures in a conversation go
+  through the one `HTTPS_PROXY`, or else `ALL_PROXY`, names (not to the addresses in `NO_PROXY`), or else the one in
+  Windows' settings. The remote goes by Windows' settings.
 
 ### Notification area
 
