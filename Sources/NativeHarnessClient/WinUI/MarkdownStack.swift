@@ -95,6 +95,10 @@ final class MarkdownList {
         view.rowDefinitions.append(row)
         let mark = ConversationStyle.text(entry.mark, tone: .secondary, selectable: false, wraps: false)
         ConversationStyle.steadyDigits(mark)
+        if entry.item.checked != nil {
+            mark.fontFamily = FontFamily("Segoe UI Symbol")
+            mark.isColorFontEnabled = false
+        }
         mark.lineHeight = ConversationStyle.proseLineHeight(ConversationStyle.bodySize)
         mark.margin = Thickness(left: 0, top: 0, right: 9, bottom: 0)
         mark.horizontalAlignment = .right
