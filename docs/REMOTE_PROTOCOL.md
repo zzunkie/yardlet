@@ -2756,7 +2756,8 @@ device, task or project ID and result, never a title or account value. These act
   successful usage reading in milliseconds since the epoch, displayed by the shared freshness line. Only an account the host still marks
   `available` can be chosen. Tokens, credentials, account folders, other paths and routing internals never travel.
 - `archivedTasks` reads at most 100 archived tasks in the host's archived-list order. `archivedTasks` in its response
-  holds `{task, archivedAt, projectName}`; `task` has the shape of §4.1, without paths. An optional `cursor` names
+  holds `{task, archivedAt, projectName}`; `task` has the shape of §4.1, without paths, and its `parentTaskId`
+  is the task it was started from, as the archive draws no tree. An optional `cursor` names
   the last row; pass it to the next request. No cursor means the end. A request without a cursor reads the
   archive again; later pages go on in the list the host keeps, where a task archived meanwhile comes first. If the
   row a cursor names was restored meanwhile the host answers `invalidCursor`, and the client reloads the first page. `taskAction.unarchive`, with `kind: "unarchive"`,

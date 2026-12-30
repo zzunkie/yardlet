@@ -102,7 +102,11 @@ final class RemoteBridgeTests: XCTestCase {
         }
         let hidden = SessionRecord(harness: .claudeCode, workspaceURL: URL(filePath: "/tmp/hidden-archive-fixture"),
             runtimeExecutableURL: URL(filePath: "/tmp/claude"), title: "Hidden", updatedAt: Date(timeIntervalSince1970: 50.5))
-        let model = try Self.model(sessions: [], transcripts: [:], archived: records + [hidden])
+        let starter = UUID()
+        let started = SessionRecord(harness: .codex, workspaceURL: URL(filePath: "/tmp/archive-fixture"),
+            runtimeExecutableURL: URL(filePath: "/tmp/codex"), title: "Started", updatedAt: Date(timeIntervalSince1970: 200),
+            parentTaskID: starter)
+        let model = try Self.model(sessions: [], transcripts: [:], archived: records + [hidden, started])
         let hiddenProject = model.projects.ensureProject(forRoot: hidden.workspaceURL)
         model.projects.hide(hiddenProject.id)
         let bridge = AppModelRemoteBridge(model: model)
@@ -111,9 +115,13 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(first.tasks.count, 100)
         let cursor = try XCTUnwrap(first.cursor)
         let second = try await bridge.archivedTasks(cursor: cursor).get()
-        XCTAssertEqual(second.tasks.count, 1)
+        XCTAssertEqual(second.tasks.count, 2)
         XCTAssertNil(second.cursor)
-        XCTAssertEqual(Set((first.tasks + second.tasks).map { $0.task.id }).count, 101)
+        XCTAssertEqual(Set((first.tasks + second.tasks).map { $0.task.id }).count, 102)
+        let startedRow = try XCTUnwrap((first.tasks + second.tasks).first { $0.task.id == started.id.uuidString })
+        XCTAssertEqual(startedRow.task.parentTaskId, starter.uuidString)
+        let mirrored = RemoteSidebarMirror(hostID: "host", projects: [], tasks: [startedRow.task])
+        XCTAssertEqual(mirrored.sessions.first?.startedFromTaskID, starter)
         let hiddenRestore = await bridge.perform(.taskAction(taskID: hidden.id.uuidString, action: .init(.unarchive)))
         XCTAssertEqual(hiddenRestore?.code, .notFound, "A hidden project's archived task is neither listed nor restored")
         XCTAssertTrue(try XCTUnwrap(model.projects.project(id: hiddenProject.id)).isHidden)

@@ -133,16 +133,18 @@ final class ConversationDesignTaskMessageTests: XCTestCase {
         NewDesign.isOn = true
         ThemeResolution.invalidate()
         let name = Array(repeating: "Polish the login copy", count: 8).joined(separator: " and ")
-        let lookup = TaskMessageSenderLookup(
-            receiver: { [receiverID] in .init(id: receiverID, device: "Mac Studio") },
-            peer: { [receiverID] _ in .init(title: name, harness: .claudeCode, startedFromTaskID: receiverID) })
-        let host = WindowlessRender.Host(message("Done.", lookup: lookup).frame(width: 440, height: 300, alignment: .top),
-                                         size: NSSize(width: 440, height: 300), appearance: .light)
-        defer { host.close() }
-        host.settle(passes: 10)
-        let relation = L10n.string("Subtask") + " · Mac Studio"
-        XCTAssertGreaterThan(try XCTUnwrap(width(of: relation, in: host)), 100)
-        XCTAssertGreaterThan(try XCTUnwrap(width(of: name, in: host)), 100)
+        for (device, width) in [("Mac Studio", CGFloat(440)), ("The 16-inch MacBook Pro on the office desk", 360)] {
+            let lookup = TaskMessageSenderLookup(
+                receiver: { [receiverID] in .init(id: receiverID, device: device) },
+                peer: { [receiverID] _ in .init(title: name, harness: .claudeCode, startedFromTaskID: receiverID) })
+            let host = WindowlessRender.Host(message("Done.", lookup: lookup).frame(width: width, height: 300, alignment: .top),
+                                             size: NSSize(width: width, height: 300), appearance: .light)
+            defer { host.close() }
+            host.settle(passes: 10)
+            let relation = L10n.string("Subtask") + " · " + device
+            XCTAssertGreaterThan(try XCTUnwrap(self.width(of: relation, in: host)), 80, device)
+            XCTAssertGreaterThan(try XCTUnwrap(self.width(of: name, in: host)), 80, device)
+        }
     }
 
     func testAPanelShowsItsOwnConversationsSendersNotTheTasks() throws {

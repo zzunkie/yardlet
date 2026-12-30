@@ -46,7 +46,6 @@ struct ConversationDesignTaskMessage: View {
                     .foregroundStyle(ParityTheme.text2)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                    .layoutPriority(1)
             }
         }
         .frame(maxWidth: Self.maximumWidth, alignment: .leading)
