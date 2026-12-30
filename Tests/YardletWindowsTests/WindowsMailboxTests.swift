@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+import YardletRemote
 @testable import NativeHarnessClient
 
 private struct StillMailbox: MailAccountTransport {
@@ -33,16 +34,19 @@ private struct StillMailbox: MailAccountTransport {
 }
 
 private actor ShakyMailbox: MailAccountTransport {
-    private let listed: [MailFolder]
-    private let threads: [MailThreadSummary]
+    private let known: [MailFolder]
+    private var threads: [MailThreadSummary]
     private var isOffline = false
+    private(set) var asked = 0
+    private(set) var listed = 0
 
     init(listed: [MailFolder], threads: [MailThreadSummary]) {
-        self.listed = listed
+        known = listed
         self.threads = threads
     }
 
     func goOffline(_ offline: Bool) { isOffline = offline }
+    func take(_ thread: MailThreadSummary) { threads.insert(thread, at: 0) }
 
     private func page(_ token: String?) throws -> MailPage {
         if isOffline { throw MailFailure(kind: .unavailable, message: "No connection.") }
@@ -50,19 +54,31 @@ private actor ShakyMailbox: MailAccountTransport {
                         nextPageToken: token == nil ? "2" : nil)
     }
 
-    func folders() async throws -> [MailFolder] { listed }
+    func folders() async throws -> [MailFolder] { known }
     func inbox(pageToken: String?) async throws -> MailPage { try page(pageToken) }
-    func list(_ folder: MailFolder, pageToken: String?) async throws -> MailPage { try page(pageToken) }
+    func list(_ folder: MailFolder, pageToken: String?) async throws -> MailPage {
+        listed += 1
+        return try page(pageToken)
+    }
     func search(_ query: String, pageToken: String?) async throws -> MailPage { try page(pageToken) }
-    func thread(_ threadID: String) async throws -> MailThread { throw OAuthAPISession.Failure.signInRequired }
+    func thread(_ threadID: String) async throws -> MailThread {
+        if isOffline { throw MailFailure(kind: .unavailable, message: "No connection.") }
+        throw OAuthAPISession.Failure.signInRequired
+    }
     func change(_ threadID: String, _ change: MailThreadChange) async throws {}
     func saveDraft(_ composition: MailComposition) async throws -> String { "draft" }
     func sendDraft(_ draftID: String) async throws -> MailSentDraft { MailSentDraft(draftKept: false) }
     func discardDraft(_ draftID: String) async throws {}
     func draftID(forMessage messageID: String) async throws -> String { messageID }
-    func changeCursor() async throws -> String { "1" }
+    func changeCursor() async throws -> String {
+        asked += 1
+        if isOffline { throw MailFailure(kind: .unavailable, message: "No connection.") }
+        return "1"
+    }
     func changes(since cursor: String) async throws -> MailChanges {
-        MailChanges(cursor: cursor, changed: false, arrivedThreadIDs: [])
+        asked += 1
+        if isOffline { throw MailFailure(kind: .unavailable, message: "No connection.") }
+        return MailChanges(cursor: cursor, changed: false, arrivedThreadIDs: [])
     }
 }
 
@@ -318,6 +334,55 @@ final class WindowsMailboxTests: XCTestCase {
         await center.loadMore(.allInboxes)
         XCTAssertNil(MailListText.ending(in: center, window: window))
         XCTAssertEqual(center.threads.map(\.subject), ["one", "lost", "three", "four"])
+    }
+
+    func testMailCatchesUpOnceTheLineIsBack() async throws {
+        let mailbox = ShakyMailbox(listed: folders, threads: [thread("one"), thread("two", minutesAgo: 2)])
+        let center = await center([(first, mailbox)]), window = MailWindowState()
+        let junk = MailboxSelection.folder(accountID: first.id, folderID: "Junk")
+        let projects = MailboxSelection.folder(accountID: first.id, folderID: "Projects")
+        window.mailbox = junk
+        await center.load(junk)
+        await center.loadMore(junk)
+        XCTAssertEqual(center.threads(for: junk).map(\.subject), ["one", "two"])
+        center.watchInterval = .seconds(60)
+        await mailbox.goOffline(true)
+        center.startWatching()
+        defer { center.stopWatching() }
+        try await settle { await mailbox.asked > 0 }
+        await center.load(projects)
+        await center.load(junk)
+        await center.refresh()
+        await center.loadMore(.allInboxes)
+        window.select(thread("one").id, in: center)
+        try await settle { window.failure?.kind == .unavailable }
+        XCTAssertNotNil(center.listFailures[junk])
+        XCTAssertNotNil(center.failures[first.id])
+        XCTAssertFalse(center.hasMore(.allInboxes))
+
+        await mailbox.goOffline(false)
+        await mailbox.take(thread("new", minutesAgo: 0))
+        let asked = await mailbox.asked, listed = await mailbox.listed
+        await center.catchUp()
+        try await settle { center.failures.isEmpty && window.failure?.kind == .signInRequired }
+        XCTAssertTrue(center.listFailures.isEmpty)
+        XCTAssertTrue(center.hasMore(.allInboxes))
+        XCTAssertEqual(center.threads(for: junk).map(\.subject), ["new", "one", "two"], "The pages read before stay")
+        let askedAfter = await mailbox.asked, listedAfter = await mailbox.listed
+        XCTAssertLessThanOrEqual(askedAfter - asked, 1)
+        XCTAssertEqual(listedAfter - listed, 2, "The folder shown and the other one that failed, each once")
+    }
+
+    func testAReadLostWithTheLineIsRemembered() async {
+        let model = RemoteHostModel(host: RemoteSavedHost(name: "Host", hostKey: Data(repeating: 7, count: 32), direct: []),
+                                    clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)
+        XCTAssertFalse(model.missedMail)
+        XCTAssertFalse(model.missedCalendar)
+        _ = try? await model.mailCall("inbox", nil)
+        XCTAssertTrue(model.missedMail)
+        XCTAssertFalse(model.missedCalendar)
+        _ = try? await model.calendarCall("calendars", nil)
+        XCTAssertTrue(model.missedCalendar)
     }
 
     func testASearchThatFailsNamesTheAccountAndKeepsWhatWasFound() async throws {

@@ -42,6 +42,7 @@ final class MailboxCenter {
     @ObservationIgnored private var openedOrder: [MailThreadKey] = []
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var watches: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private var delayedWatches: Set<UUID> = []
     @ObservationIgnored private var isWatching = false
     @ObservationIgnored private var visibleWindows: Set<UUID> = []
     @ObservationIgnored private let defaults: UserDefaults?
@@ -50,6 +51,8 @@ final class MailboxCenter {
     @ObservationIgnored var watchInterval: Duration = .seconds(60)
     @ObservationIgnored let writing = MailWritingStore()
     @ObservationIgnored private var writers: [Writer] = []
+    @ObservationIgnored private var readers: [Writer] = []
+    @ObservationIgnored private var lastChosen: MailboxSelection?
 
     private struct Writer {
         weak var window: MailWindowState?
@@ -80,6 +83,11 @@ final class MailboxCenter {
         writers.append(Writer(window: window))
     }
 
+    func noteReading(in window: MailWindowState) {
+        readers.removeAll { $0.window == nil || $0.window === window }
+        readers.append(Writer(window: window))
+    }
+
     func putWritingAside(exceptFor staying: Set<UUID> = []) {
         for writer in writers { writer.window?.putAside(in: self, exceptFor: staying) }
     }
@@ -108,6 +116,7 @@ final class MailboxCenter {
         for key in openedOrder where !kept.contains(key.accountID) { opened[key] = nil }
         openedOrder.removeAll { !kept.contains($0.accountID) }
         for (id, watch) in watches { watch.cancel(); watches[id] = nil }
+        delayedWatches = []
         if isWatching { for (id, transport) in transports { watches[id] = watch(id, transport) } }
         merge()
         keepUnseen { kept.contains($0.accountID) }
@@ -159,6 +168,11 @@ final class MailboxCenter {
     }
 
     func load(_ selection: MailboxSelection) async {
+        lastChosen = selection
+        await read(selection)
+    }
+
+    private func read(_ selection: MailboxSelection, keepsPages: Bool = false) async {
         moreFailures[selection] = nil
         for id in inboxAccounts(of: selection) ?? [] { moreInboxFailures[id] = nil }
         guard let folder = folder(selection), folder.role != .inbox, let accountID = selection.accountID,
@@ -169,8 +183,10 @@ final class MailboxCenter {
         do {
             let page = try await transport.list(folder, pageToken: nil)
             guard generation == self.generation else { return }
-            folderLists[selection] = page.threads
-            folderNextPages[selection] = page.nextPageToken
+            let kept = keepsPages ? folderLists[selection] ?? [] : []
+            let list = Self.joined(page, to: kept, next: folderNextPages[selection])
+            folderLists[selection] = list.threads
+            folderNextPages[selection] = list.next
             listFailures[selection] = nil
         } catch {
             guard generation == self.generation else { return }
@@ -275,15 +291,36 @@ final class MailboxCenter {
     private func takeFirstPage(_ page: MailPage, for id: UUID) {
         moreInboxFailures[id] = nil
         for selection in moreFailures.keys where selection.accountID == id { moreFailures[selection] = nil }
-        let existing = inboxes[id] ?? []
-        guard existing.count > page.threads.count, page.nextPageToken != nil, inboxNextPages[id] != page.nextPageToken,
-              let oldest = page.threads.last?.date else {
-            inboxes[id] = page.threads
-            inboxNextPages[id] = page.nextPageToken
-            return
-        }
+        let list = Self.joined(page, to: inboxes[id] ?? [], next: inboxNextPages[id])
+        inboxes[id] = list.threads
+        inboxNextPages[id] = list.next
+    }
+
+    private static func joined(_ page: MailPage, to existing: [MailThreadSummary],
+                               next: String?) -> (threads: [MailThreadSummary], next: String?) {
+        guard existing.count > page.threads.count, page.nextPageToken != nil, next != page.nextPageToken,
+              let oldest = page.threads.last?.date else { return (page.threads, page.nextPageToken) }
         let fresh = Set(page.threads.map(\.id))
-        inboxes[id] = page.threads + existing.filter { !fresh.contains($0.id) && $0.date < oldest }
+        return (page.threads + existing.filter { !fresh.contains($0.id) && $0.date < oldest }, next)
+    }
+
+    func catchUp() async {
+        moreFailures = moreFailures.filter { $0.value.kind != .unavailable }
+        moreInboxFailures = moreInboxFailures.filter { $0.value.kind != .unavailable }
+        let delayed = delayedWatches, failed = failures.filter { $0.value.kind == .unavailable && !delayed.contains($0.key) }
+        delayedWatches = []
+        if isWatching {
+            for (id, transport) in transports where delayed.contains(id) {
+                watches[id]?.cancel()
+                watches[id] = watch(id, transport)
+            }
+        }
+        for reader in readers { reader.window?.readMissed(in: self) }
+        let lists = Set(listFailures.filter { $0.value.kind == .unavailable }.keys).union(lastChosen.map { [$0] } ?? [])
+        await withTaskGroup(of: Void.self) { group in
+            for selection in lists { group.addTask { await self.read(selection, keepsPages: true) } }
+            for id in failed.keys { group.addTask { await self.readMissed(id) } }
+        }
     }
 
     func search(_ query: String, accountID: UUID? = nil) async -> (threads: [MailThreadSummary], failures: [UUID: MailFailure]) {
@@ -348,7 +385,7 @@ final class MailboxCenter {
             case .starred: if let previous { update(key, with: .starred(previous.isStarred)) }
             case .archived, .notSpam, .untrash:
                 _ = await reread(key.accountID, arrived: [])
-                for selection in folderLists.keys where selection.accountID == key.accountID { await load(selection) }
+                for selection in folderLists.keys where selection.accountID == key.accountID { await read(selection) }
                 await recount(key.accountID)
             }
             throw Self.failure(error)
@@ -438,6 +475,7 @@ final class MailboxCenter {
 
     func forget() {
         stopWatching()
+        lastChosen = nil
         setAccounts([])
         unseenThreads = []
         hasUnseenMail = false
@@ -461,6 +499,7 @@ final class MailboxCenter {
         isWatching = false
         for watch in watches.values { watch.cancel() }
         watches = [:]
+        delayedWatches = []
     }
 
     private func watch(_ id: UUID, _ transport: any MailAccountTransport) -> Task<Void, Never> {
@@ -482,14 +521,17 @@ final class MailboxCenter {
                         self.setCursor(cursor, for: id)
                     }
                     wait = interval
+                    self.delayedWatches.remove(id)
                     await self.readMissed(id)
                 } catch {
                     guard let self, !Task.isCancelled else { return }
                     if Self.isSignInRefusal(error) {
                         self.failures[id] = Self.failure(error)
                         self.watches[id] = nil
+                        self.delayedWatches.remove(id)
                         return
                     }
+                    self.delayedWatches.insert(id)
                     wait = min(wait * 2, Self.longestWatchWait)
                 }
                 try? await Task.sleep(for: wait)
@@ -1038,6 +1080,7 @@ final class MailWindowState {
 
     func select(_ key: MailThreadKey?, in center: MailboxCenter) {
         guard key != selection || (key != nil && !isOpening) else { return }
+        center.noteReading(in: self)
         opening?.cancel()
         selection = key
         failure = nil
@@ -1080,7 +1123,13 @@ final class MailWindowState {
         }
     }
 
+    func readMissed(in center: MailboxCenter) {
+        if let selection, thread == nil, failure?.kind == .unavailable { select(selection, in: center) }
+        if searchFailures.values.contains(where: { $0.kind == .unavailable }) { runSearch(in: center) }
+    }
+
     func runSearch(in center: MailboxCenter) {
+        center.noteReading(in: self)
         searching?.cancel()
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { clearSearch(); return }

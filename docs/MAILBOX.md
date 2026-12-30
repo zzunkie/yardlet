@@ -62,6 +62,9 @@ the service does not have yet is kept on disk (see "What is kept").
   label; All Mail with no label; Spam and Trash with `includeSpamTrash`). A list reads 50 threads at a
   time; as its end comes into view the next page is read from the page token Gmail gave. Reading the
   first page again after new mail keeps the threads read further down.
+- An account that can't be reached is asked again after 2 minutes, then ever later, up to 10. A paired computer's
+  mailbox doesn't wait that long once the line to it is back: when a read was lost with the line, its accounts are
+  asked at once, and the folder chosen last, lists that failed and a message or search that failed are read again.
 - Typing in **Search mail** narrows the list at once; a pause of 0.4 seconds, or Return, asks Gmail's own
   search (Gmail's search syntax) of the account listed, or of every account for All inboxes. Older mail is
   found this way rather than kept here.

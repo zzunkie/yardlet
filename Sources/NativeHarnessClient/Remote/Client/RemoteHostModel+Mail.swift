@@ -15,6 +15,8 @@ extension RemoteHostModel {
         let answer = await response(to: .mail(action: "accounts", data: nil))
         guard current == mailCalendarReads, mailbox.isEnabled else { return }
         guard let read = mailAccounts(in: answer) else { return }
+        let missed = missedMail
+        missedMail = false
         if read.accounts != mailbox.accounts {
             mailbox.setAccounts(read.accounts.map { account in
                 (account, RemoteMailTransport(accountID: account.id) { [weak self] action, data, files in
@@ -26,6 +28,7 @@ extension RemoteHostModel {
             guard current == mailCalendarReads else { return }
         }
         mailbox.startWatching()
+        if missed { await mailbox.catchUp() }
     }
 
     func mailAccounts(in answer: RemoteResponse) -> RemoteMailWire.Accounts? {
@@ -49,6 +52,7 @@ extension RemoteHostModel {
         }
         let answer = await response(to: .mail(action: action, data: data, files: uploads))
         if answer.ok { return answer.data ?? Data() }
+        if answer.error == Self.notConnected { missedMail = true }
         switch answer.error?.reason {
         case .signIn?:
             throw MailFailure(kind: .signInRequired,
