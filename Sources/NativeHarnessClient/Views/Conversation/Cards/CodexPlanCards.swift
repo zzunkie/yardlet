@@ -171,6 +171,17 @@ struct CodexQuestionOptions: View {
         .onChange(of: isUnsent) {
             if isUnsent { (sent, sentReply) = (nil, nil) }
         }
+        .onChange(of: questions.map(\.itemID)) { asked, ids in follow(from: asked, to: ids) }
+    }
+
+    private func follow(from asked: [String], to ids: [String]) {
+        var start = ConversationRequestFormInput()
+        start.preselect(steps)
+        let next = sent == nil ? input.carried(from: asked, to: ids, start: start) : nil
+        let shown = asked.indices.contains(index) ? ids.firstIndex(of: asked[index]) : nil
+        index = next == nil ? 0 : shown ?? min(index, max(ids.count - 1, 0))
+        input = next ?? start
+        (sent, sentReply) = (nil, nil)
     }
 
     private var isUnsent: Bool { sentReply.map(CodexUnsentReplies.shared.replies.contains) == true }

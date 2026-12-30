@@ -329,7 +329,6 @@ struct ConversationTurnView: View, Equatable {
         let waiting = CodexQuestionSkips.shared.unskipped(turn.actions.questionsToAnswer)
         if !waiting.isEmpty {
             CodexQuestionOptions(questions: waiting, onAnswer: handlers.answerQuestion)
-                .id(waiting.map(\.itemID))
         }
     }
 

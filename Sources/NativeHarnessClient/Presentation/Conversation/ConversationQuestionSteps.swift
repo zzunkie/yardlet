@@ -83,6 +83,18 @@ extension ConversationRequestFormInput {
         answer(for: step)?.custom != nil
     }
 
+    func carried(from asked: [String], to ids: [String], start: ConversationRequestFormInput) -> ConversationRequestFormInput? {
+        let kept = Set(asked).intersection(ids)
+        guard !kept.isEmpty else { return nil }
+        var next = start
+        for id in kept {
+            next.selections[id] = selections[id]
+            next.text[id] = text[id]
+        }
+        next.skipped.formUnion(skipped.intersection(kept))
+        return next
+    }
+
     mutating func preselect(_ steps: [ConversationQuestionStep]) {
         for step in steps where !step.allowsMultipleSelections && selections[step.id] == nil
             && (text[step.id] ?? "").isEmpty && !skipped.contains(step.id) {

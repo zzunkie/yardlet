@@ -221,6 +221,59 @@ final class QuestionCardRenderingTests: XCTestCase {
         }
     }
 
+    func testACardKeepsWhatWasPickedForTheQuestionsThatStay() throws {
+        let asked = Asked("Which tabs?", ["All", "Pinned"])
+        let host = WindowlessRender.Host(AskedCard(asked: asked), size: NSSize(width: 640, height: 320), appearance: .light)
+        defer { host.close() }
+        host.settle()
+        XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: "Pinned"))
+        host.settle(passes: 2)
+        asked.ask("Which theme?", ["Dark", "Light"])
+        host.settle(passes: 2)
+        asked.questions.removeLast()
+        host.settle(passes: 2)
+        XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Send")))
+        host.settle(passes: 2)
+        XCTAssertEqual(asked.replies.count, 1)
+        XCTAssertTrue(asked.replies.first?.contains("Pinned") == true, "the first option is picked in a new card")
+    }
+
+    func testAnAnsweredCardAsksTheNextQuestion() throws {
+        let asked = Asked("Which tabs?", ["All", "Pinned"])
+        let host = WindowlessRender.Host(AskedCard(asked: asked), size: NSSize(width: 640, height: 320), appearance: .light)
+        defer { host.close() }
+        host.settle()
+        XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Send")))
+        host.settle(passes: 2)
+        asked.questions = []
+        asked.ask("Which theme?", ["Dark", "Light"])
+        host.settle(passes: 2)
+        XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Send")))
+        host.settle(passes: 2)
+        XCTAssertEqual(asked.replies.count, 2)
+        XCTAssertTrue(asked.replies.last?.contains("Dark") == true)
+    }
+
+    @Observable
+    fileprivate final class Asked {
+        var questions: [CodexAsyncQuestion] = []
+        @ObservationIgnored var replies: [String] = []
+
+        init(_ title: String, _ options: [String]) { ask(title, options) }
+
+        func ask(_ title: String, _ options: [String]) {
+            questions.append(CodexAsyncQuestion(title: title, options: options, itemID: "asked-\(UUID().uuidString)"))
+        }
+    }
+
+    fileprivate struct AskedCard: View {
+        let asked: Asked
+
+        var body: some View {
+            QuestionCardRenderingTests.codexCard(asked.questions, onAnswer: { asked.replies.append($0) }, appearance: .light)
+        }
+    }
+
     private static func codexCard(_ questions: [CodexAsyncQuestion], onAnswer: @escaping (String) -> Void,
                                   appearance: WindowlessRender.Appearance) -> some View {
         CodexQuestionOptions(questions: questions, onAnswer: onAnswer)

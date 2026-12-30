@@ -10,14 +10,8 @@ final class OpenAnswers {
         var asked: [String] = []
 
         func carried(to ids: [String], from start: ConversationRequestFormInput) -> Draft? {
-            let kept = Set(asked).intersection(ids)
-            guard !kept.isEmpty else { return nil }
-            var next = Draft(input: start, index: min(index, ids.count - 1), customChosen: customChosen.intersection(kept), asked: ids)
-            for id in kept {
-                next.input.selections[id] = input.selections[id]
-                next.input.text[id] = input.text[id]
-            }
-            next.input.skipped.formUnion(input.skipped.intersection(kept))
+            guard let input = input.carried(from: asked, to: ids, start: start) else { return nil }
+            var next = Draft(input: input, index: min(index, ids.count - 1), customChosen: customChosen.intersection(ids), asked: ids)
             if asked.indices.contains(index), let place = ids.firstIndex(of: asked[index]) { next.index = place }
             return next
         }
