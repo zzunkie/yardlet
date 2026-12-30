@@ -13,13 +13,20 @@ final class RemoteFileSending {
         self.isSeen = isSeen
     }
 
-    var goesOnAfterLoss: Bool { draft.awaitsAnswer(to: messageID) && isSeen() }
+    var isUnchanged: Bool { draft.awaitsAnswer(to: messageID) }
+
+    var goesOnAfterLoss: Bool { isUnchanged && isSeen() }
 
     func begin() { draft.dropAttachmentNotice() }
 
     func arrived() { press = RemoteMessagePress(at: .now) }
 
     func tellNothingSent(by model: RemoteHostModel) {
+        guard isUnchanged else {
+            guard !draft.isMessageEmpty else { return }
+            return draft.refuseAttachment(L10n.string(
+                "What you wrote or attached changed while its files were being sent, so nothing was sent. Send it when it is ready."))
+        }
         guard model.commandError == RemoteHostModel.message(for: RemoteHostModel.notConnected, host: model.name) else { return }
         model.commandError = nil
         draft.refuseAttachment(L10n.format(
@@ -27,7 +34,7 @@ final class RemoteFileSending {
     }
 
     func tellUnanswered(by model: RemoteHostModel) -> Bool {
-        guard model.offersMessageIDs, draft.awaitsAnswer(to: messageID),
+        guard model.offersMessageIDs, isUnchanged,
               model.commandError == RemoteHostModel.message(for: RemoteHostModel.notConnected, host: model.name) else { return false }
         model.commandError = nil
         draft.refuseAttachment(L10n.format(

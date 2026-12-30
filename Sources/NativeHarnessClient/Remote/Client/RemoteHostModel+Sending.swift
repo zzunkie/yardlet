@@ -27,6 +27,7 @@ extension RemoteHostModel {
     }
 
     func sendPart(_ part: RemoteUploadPart, of sending: RemoteFileSending) async -> RemoteResponse {
+        guard sending.isUnchanged else { return .failure("", RemoteError(.unavailable)) }
         let answer = await answer(to: .uploadFile(part), press: sending.press, isRepeatSafe: true) { sending.goesOnAfterLoss }
         if answer.ok { sending.arrived() }
         return answer

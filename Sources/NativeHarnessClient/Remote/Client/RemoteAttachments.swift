@@ -67,6 +67,10 @@ enum RemoteAttachments {
             }
             files.append(id)
         }
+        if let sending, !attachments.isEmpty, !sending.isUnchanged {
+            sending.tellNothingSent(by: model)
+            return nil
+        }
         return (parcel.images, files)
     }
 

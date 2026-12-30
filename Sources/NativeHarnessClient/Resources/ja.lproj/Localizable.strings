@@ -2232,6 +2232,7 @@
 "That account can't be used on %@ now." = "そのアカウントは現在 %@ で使用できません。";
 "This harness doesn't take these pictures or files." = "このハーネスはこれらの画像やファイルに対応していません。";
 "%@ no longer has this message's files. Send it again." = "%@ にこのメッセージのファイルはもうありません。もう一度送信してください。";
+"What you wrote or attached changed while its files were being sent, so nothing was sent. Send it when it is ready." = "ファイルの送信中に文章または添付が変更されたため、何も送信されていません。準備ができたら送信してください。";
 "%@ hasn't answered, so this message may not have been sent. Send it again unchanged: it won't be sent twice." = "%@ から応答がないため、このメッセージは送信されていない可能性があります。変更せずにもう一度送信しても、二重には送信されません。";
 "The connection to %@ was lost before the files had arrived, so nothing was sent. Send it again." = "ファイルが届く前に %@ との接続が切れたため、何も送信されていません。もう一度送信してください。";
 "%@ didn't accept the connection." = "%@ が接続を受け入れませんでした。";

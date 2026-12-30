@@ -1182,6 +1182,8 @@ final class RemoteHostModel: Identifiable {
         switch result {
         case let .success(uploadID):
             return uploadID
+        case .failure where sending?.isUnchanged == false:
+            break
         case .failure(.tooLarge):
             commandError = L10n.string("The file is too large to send.")
         case let .failure(.refused(error)):

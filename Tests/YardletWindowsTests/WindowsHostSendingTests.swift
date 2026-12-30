@@ -148,6 +148,42 @@ final class WindowsHostSendingTests: XCTestCase {
         XCTAssertEqual(sent, [host.parts[1].part.uploadID])
     }
 
+    func testAFileTakenOffWhileAnotherIsSentIsNotSentNorTheMessage() async throws {
+        let host = Host(), draft = TaskComposerDraft()
+        draft.text = "Read these"
+        draft.attachments = [try file("a.txt"), try file("b.txt")]
+        let files = prepare(draft, for: host)
+        try await settle { host.parts.count == 1 }
+        draft.attachments.removeLast()
+        host.take(0)
+        let sent = await files.value
+        XCTAssertNil(sent)
+        XCTAssertEqual(host.parts.count, 1)
+        XCTAssertEqual(draft.notice, changed)
+        XCTAssertNil(host.model.commandError)
+    }
+
+    func testWordsChangedWhileTheLastFileIsSentHoldTheMessageBack() async throws {
+        for isEmptied in [false, true] {
+            let host = Host(), draft = TaskComposerDraft()
+            draft.text = "Read this"
+            draft.attachments = [try file("a.txt")]
+            let files = prepare(draft, for: host)
+            try await settle { host.parts.count == 1 }
+            draft.text = isEmptied ? "" : "Read this and tell me"
+            if isEmptied { draft.attachments = [] }
+            host.take(0)
+            let sent = await files.value
+            XCTAssertNil(sent)
+            XCTAssertEqual(draft.notice, isEmptied ? nil : changed)
+        }
+    }
+
+    private var changed: String {
+        L10n.string(
+            "What you wrote or attached changed while its files were being sent, so nothing was sent. Send it when it is ready.")
+    }
+
     func testTheLimitCountsFromTheLastPartThatArrived() async throws {
         let draft = TaskComposerDraft()
         let sending = RemoteFileSending(draft: draft, messageID: draft.messageID()) { true }
