@@ -401,27 +401,33 @@ final class MailListPane {
         loadMoreAtEnd()
     }
 
-    private func heldRow(in next: Drawing) -> (row: MailThreadRow, top: Double)? {
+    private func heldRow(in next: Drawing) -> (row: MailThreadRow, place: Double)? {
         guard let drawn, drawn.folders == nil, next.folders == nil, drawn.title == next.title, drawn.account == next.account,
               drawn.search == next.search, let first = drawn.rows.first.flatMap({ rows[$0.thread.id] }),
-              let start = top(of: first), start < 0 else { return nil }
+              let start = top(of: first, in: scroller), start < 0 else { return nil }
         let stays = Set(next.rows.map(\.thread.id))
         for state in drawn.rows where stays.contains(state.thread.id) {
-            guard let row = rows[state.thread.id], let top = top(of: row), top + row.entry.view.actualHeight > 0 else { continue }
-            return top < scroller.viewportHeight ? (row, top) : nil
+            guard let row = rows[state.thread.id], let top = top(of: row, in: scroller),
+                  top + row.entry.view.actualHeight > 0 else { continue }
+            guard top < scroller.viewportHeight, let place = place(of: row) else { return nil }
+            return (row, place)
         }
         return nil
     }
 
-    private func top(of row: MailThreadRow) -> Double? {
+    private func top(of row: MailThreadRow, in part: UIElement) -> Double? {
         guard row.entry.view.actualHeight > 0 else { return nil }
-        return (try? row.entry.view.transformToVisual(scroller)?.transformPoint(Point(x: 0, y: 0)).y).map(Double.init)
+        return (try? row.entry.view.transformToVisual(part)?.transformPoint(Point(x: 0, y: 0)).y).map(Double.init)
     }
 
-    private func hold(_ held: (row: MailThreadRow, top: Double)) {
+    private func place(of row: MailThreadRow) -> Double? {
+        (scroller.content as? UIElement).flatMap { top(of: row, in: $0) }
+    }
+
+    private func hold(_ held: (row: MailThreadRow, place: Double)) {
         try? scroller.updateLayout()
-        guard let top = top(of: held.row), abs(top - held.top) > 1 else { return }
-        _ = try? scroller.changeView(nil, max(0, scroller.verticalOffset + top - held.top), nil, true)
+        guard let place = place(of: held.row), abs(place - held.place) > 1 else { return }
+        _ = try? scroller.changeView(nil, max(0, scroller.verticalOffset + place - held.place), nil, true)
         try? scroller.updateLayout()
     }
 
