@@ -284,6 +284,70 @@ final class WindowsTaskWorktreeTests: XCTestCase {
         XCTAssertTrue(exists(worktree.worktreeURL.appending(path: "메모.txt")))
     }
 
+    private func worktree(of name: String, attributes: String = "", settings: [[String]] = []) async throws -> TaskWorktree {
+        let repository = try repository(named: name)
+        for setting in [["core.autocrlf", "true"]] + settings { try git(["config"] + setting, in: repository) }
+        try write(attributes, to: ".gitattributes", in: repository)
+        for path in ["main.js", "other.js"] { try write("one\r\ntwo\r\n", to: path, in: repository) }
+        try git(["add", "-A"], in: repository)
+        try git(["commit", "-q", "-m", "Script"], in: repository)
+        return try await service.create(from: repository, prompt: "Format")
+    }
+
+    func testAFileWithOtherLineEndsOnlyDoesNotKeepTheWorktree() async throws {
+        for (name, attributes, text) in [("lf", "", "one\ntwo\n"), ("crlf", "* text=auto eol=lf\n", "one\r\ntwo\r\n")] {
+            let worktree = try await worktree(of: name, attributes: attributes)
+            try git(["config", "core.safecrlf", "true"], in: worktree.worktreeURL)
+            try write(text, to: "main.js", in: worktree.worktreeURL)
+            let count = try await GitDiffService().uncommittedFileCount(workspaceURL: worktree.worktreeURL)
+            XCTAssertEqual(count, 0, name)
+            let removed = await service.cleanUp(workspaceURL: worktree.workspaceURL, recordedBranch: worktree.branch)
+            XCTAssertEqual(removed, .removed, name)
+            XCTAssertFalse(exists(worktree.worktreeURL), name)
+        }
+    }
+
+    func testAChangedWordBesideOtherLineEndsKeepsTheWorktree() async throws {
+        let worktree = try await worktree(of: "word")
+        try write("one\ntwo\n", to: "main.js", in: worktree.worktreeURL)
+        try write("one\nthree\n", to: "other.js", in: worktree.worktreeURL)
+        let count = try await GitDiffService().uncommittedFileCount(workspaceURL: worktree.worktreeURL)
+        XCTAssertEqual(count, 1)
+        let kept = await service.cleanUp(workspaceURL: worktree.workspaceURL, recordedBranch: worktree.branch)
+        XCTAssertEqual(kept, .keptUncommittedChanges)
+        XCTAssertEqual(try Data(contentsOf: worktree.worktreeURL.appending(path: "other.js")), Data("one\nthree\n".utf8))
+    }
+
+    func testWhatGitItselfLeavesOutOfADiffKeepsTheWorktree() async throws {
+        let filtered = try await worktree(of: "filtered", attributes: "*.js filter=short\n",
+                                          settings: [["filter.short.clean", "sed -e /note/d"]])
+        try write("one\r\ntwo\r\nnote\r\n", to: "main.js", in: filtered.worktreeURL)
+        let exact = try await worktree(of: "exact", attributes: "*.js -text\n")
+        try write("one\ntwo\n", to: "main.js", in: exact.worktreeURL)
+        for worktree in [filtered, exact] {
+            let kept = await service.cleanUp(workspaceURL: worktree.workspaceURL, recordedBranch: worktree.branch)
+            XCTAssertEqual(kept, .keptUncommittedChanges)
+            XCTAssertTrue(exists(worktree.worktreeURL.appending(path: "main.js")))
+        }
+    }
+
+    func testOnlyChangedPlainFilesCountAsLineEnds() {
+        let blob = "422c2b7ab3b3c668038da977e4e93a5fc623169c", none = String(repeating: "0", count: 40)
+        func rewrites(_ status: String, _ modes: String = ":100644 100644") -> LineEndRewrites? {
+            LineEndRewrites(status: status, diff: "\(modes) \(blob) \(none) M\0w.js\0")
+        }
+        XCTAssertEqual(rewrites(" M w.js\0")?.blobs, [Array("w.js".utf8): blob])
+        for status in ["", " M w.js", " M w.js\0?? new\0", "M  w.js\0", "MM w.js\0", " D w.js\0", " M other.js\0"] {
+            XCTAssertNil(rewrites(status), status)
+        }
+        for modes in [":100644 100755", ":160000 160000", ":120000 120000"] { XCTAssertNil(rewrites(" M w.js\0", modes), modes) }
+        for text in ["a\nb\n", "a\r\nb\r\n", "a\r\nb\n"] {
+            XCTAssertEqual(LineEndRewrites.blob(ofLineFeedsIn: Data(text.utf8), like: blob), blob, text)
+        }
+        XCTAssertNotEqual(LineEndRewrites.blob(ofLineFeedsIn: Data("a\rb\r".utf8), like: blob), blob)
+        XCTAssertEqual(LineEndRewrites.entries(in: "R  new\0 M old\0 M w.js\0?? x\0"), ["R  new", " M w.js", "?? x"])
+    }
+
     func testAProgramStillInTheFolderDoesNotKeepTheTaskFromComingBack() async throws {
         let repository = try repository()
         let worktree = try await service.create(from: repository, prompt: "Held")

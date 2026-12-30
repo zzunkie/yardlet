@@ -235,12 +235,26 @@ actor GitDiffService {
     private func statusLineCount(_ folder: URL, deadline: ContinuousClock.Instant) async throws -> Int {
         let result = try await read(
             workspaceURL: folder,
-            arguments: ["--no-optional-locks", "-c", "core.quotePath=false", "status", "--porcelain=v1",
-                        "--untracked-files=normal"],
+            arguments: ["--no-optional-locks", "status", "--porcelain=v1", "-z", "--untracked-files=normal"],
             deadline: deadline
         )
         try check(result, allowed: [0])
-        return result.text.split(separator: "\n", omittingEmptySubsequences: true).count
+        let entries = LineEndRewrites.entries(in: result.text)
+        let count = entries.count, modified = LineEndRewrites.modifiedPaths(among: entries)
+        guard !modified.isEmpty else { return count }
+        do {
+            let numstat = Self.withoutRefresh + ["-c", "diff.relative=false", "diff", "--numstat", "-z", "--no-renames",
+                                                 "--ignore-submodules=none", "--no-ext-diff", "--no-textconv", "--"]
+            let named = try await read(workspaceURL: folder, arguments: numstat, deadline: deadline)
+            guard named.status == 0, !named.isTruncated, !result.isTruncated else { return count }
+            let changed = named.text.split(separator: "\0").compactMap { line -> [UInt8]? in
+                let fields = line.split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false)
+                return fields.count == 3 ? Array(fields[2].utf8) : nil
+            }
+            return count - modified.subtracting(changed).count
+        } catch GitDiffServiceError.timedOut {
+            return count
+        }
     }
 
     func repositories(containing roots: [URL]) async throws -> [URL] {

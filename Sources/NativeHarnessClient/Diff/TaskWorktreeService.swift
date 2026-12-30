@@ -243,10 +243,11 @@ actor TaskWorktreeService {
         guard FileManager.default.fileExists(atPath: path) else { return .untouched }
         do {
             guard let commonDirectory = try await commonDirectory(ofLinked: worktreeURL) else { return .untouched }
-            let status = try await run(["status", "--porcelain=v1", "-z",
-                                        "--untracked-files=normal", "--ignore-submodules=none"], in: worktreeURL)
+            let status = try await run(Self.everyChange, in: worktreeURL)
             try check(status)
-            guard status.text.isEmpty else { return .keptUncommittedChanges }
+            if !status.text.isEmpty {
+                guard await settlesLineEnds(of: status, in: worktreeURL) else { return .keptUncommittedChanges }
+            }
 
             let headBranch = try await self.headBranch(of: worktreeURL)
             var ownBranches: [String] = []
@@ -277,6 +278,26 @@ actor TaskWorktreeService {
             return .removed
         } catch {
             return .failed(error.localizedDescription)
+        }
+    }
+
+    private static let everyChange = ["status", "--porcelain=v1", "-z", "--untracked-files=normal", "--ignore-submodules=none"]
+
+    private func settlesLineEnds(of status: Output, in worktreeURL: URL) async -> Bool {
+        do {
+            let same = try await run(["diff", "--quiet", "--no-ext-diff", "--no-textconv", "--ignore-submodules=none", "HEAD", "--"],
+                                     in: worktreeURL)
+            guard same.status == 0 else { return false }
+            let listed = try await run(["diff-files", "-z", "--no-abbrev", "--ignore-submodules=none"], in: worktreeURL)
+            guard listed.status == 0, max(status.text.utf8.count, listed.text.utf8.count) < outputLimit,
+                  let rewrites = LineEndRewrites(status: status.text, diff: listed.text),
+                  await rewrites.holds(in: worktreeURL) else { return false }
+            let added = try await run(["-c", "core.safecrlf=false", "add", "-u"], in: worktreeURL)
+            guard added.status == 0 else { return false }
+            let left = try await run(Self.everyChange, in: worktreeURL)
+            return left.status == 0 && left.text.isEmpty
+        } catch {
+            return false
         }
     }
 
