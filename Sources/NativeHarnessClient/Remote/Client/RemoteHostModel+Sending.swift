@@ -32,8 +32,8 @@ extension RemoteHostModel {
         return answer
     }
 
-    private func answer(to request: RemoteRequest, press: RemoteMessagePress, isRepeatSafe: Bool = false,
-                        isUnchanged: @MainActor () -> Bool) async -> RemoteResponse {
+    func answer(to request: RemoteRequest, press: RemoteMessagePress, isRepeatSafe: Bool = false,
+                isUnchanged: @MainActor () -> Bool) async -> RemoteResponse {
         while true {
             let quiet = askingLineWhenQuiet()
             let answer = await response(to: request)

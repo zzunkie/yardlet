@@ -11,14 +11,14 @@ final class WindowsHostSendingTests: XCTestCase {
                                     clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)
         var asked: [(id: String, request: RemoteRequest)] = []
 
-        init() {
+        init(knowsIDs: Bool = true) {
             model.deliver = { [weak self] id, request in
                 await MainActor.run {
                     guard let self else { return false }
                     self.asked.append((id, request))
                     if case .snapshot = request {
                         var list = RemoteResponse(re: id)
-                        list.clientMessageIds = true
+                        list.clientMessageIds = knowsIDs ? true : nil
                         self.model.handle(.response(list))
                     }
                     return true
@@ -35,6 +35,12 @@ final class WindowsHostSendingTests: XCTestCase {
 
         var messages: [String] {
             asked.compactMap { one in if case .sendMessage = one.request { one.id } else { nil } }
+        }
+
+        var starts: [(id: String, start: RemoteTaskStart)] {
+            asked.compactMap { one in
+                if case let .createTask(start) = one.request { (one.id, start) } else { nil }
+            }
         }
 
         func connect() { model.handle(.state(.connected(.relay, RemoteHandshakeReply(ok: true)))) }
@@ -174,5 +180,55 @@ final class WindowsHostSendingTests: XCTestCase {
             "%@ hasn't answered, so this message may not have been sent. Send it again unchanged: it won't be sent twice.",
             host.model.name))
         XCTAssertTrue(draft.awaitsAnswer(to: messageID))
+    }
+
+    private var unanswered: String {
+        L10n.format("%@ hasn't answered yet. You can start the task again unchanged: it won't start twice.", "Studio")
+    }
+
+    func testAStartWithoutAnAnswerIsAskedForAgainWithTheSameID() async throws {
+        let host = Host(), draft = TaskComposerDraft()
+        try await settle { host.model.isListCurrent }
+        draft.text = "Run the tests"
+        let form = RemoteNewTaskForm(model: host.model, draft: draft)
+        var opened: [String] = []
+        form.openTask = { opened.append($0) }
+        form.start()
+        try await settle { host.starts.count == 1 }
+        host.lose()
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertTrue(form.isStarting)
+        XCTAssertEqual(host.starts.count, 1)
+        host.connect()
+        try await settle { host.starts.count == 2 }
+        XCTAssertNotNil(host.starts[0].start.clientMessageID)
+        XCTAssertEqual(host.starts[0].start, host.starts[1].start)
+        var response = RemoteResponse(re: host.starts[1].id)
+        response.taskId = "new"
+        host.model.handle(.response(response))
+        try await settle { !form.isStarting }
+        XCTAssertEqual(opened, ["new"])
+        XCTAssertEqual(draft.text, "")
+        XCTAssertNil(host.model.commandError)
+    }
+
+    func testAStartIsNotRepeatedOnAnOlderHostNorAfterAChangeNorOnceThePageIsLeft() async throws {
+        for step in 0..<3 {
+            let host = Host(knowsIDs: step != 0), draft = TaskComposerDraft()
+            try await settle { host.model.isListCurrent }
+            draft.text = "Run the tests"
+            let form = RemoteNewTaskForm(model: host.model, draft: draft)
+            form.start()
+            try await settle { host.starts.count == 1 }
+            host.lose()
+            if step == 1 { form.pick("model", "b") }
+            if step == 2 { form.leave() }
+            try await settle { !form.isStarting }
+            XCTAssertEqual(host.model.commandError == unanswered, step == 2)
+            host.connect()
+            try await Task.sleep(for: .milliseconds(150))
+            XCTAssertEqual(host.starts.count, 1)
+            XCTAssertEqual(draft.text, "Run the tests")
+        }
     }
 }

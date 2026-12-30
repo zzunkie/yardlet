@@ -93,7 +93,7 @@ struct RemoteNewTaskView: View {
         }
         .onChange(of: form.projects.map(\.id)) { form.dropUnavailableProject() }
         .onChange(of: form.isStartHeld) { form.dropHeldStart(ifChanged: true) }
-        .onDisappear { form.dropHeldStart() }
+        .onDisappear { form.leave() }
     }
 
     private func projectsView(viewport: GeometryProxy) -> some View {

@@ -292,7 +292,7 @@ final class RemoteNewTaskPane {
         ticking = nil
         home.hide()
         today.show(nil)
-        form?.dropHeldStart()
+        form?.leave()
         form = nil
         isReadingCommands = false
         accountPicker = nil

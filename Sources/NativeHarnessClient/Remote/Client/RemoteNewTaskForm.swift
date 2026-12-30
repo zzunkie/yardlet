@@ -22,6 +22,7 @@ final class RemoteNewTaskForm {
     private(set) var isReadSlow = false
     private var settledKey: OptionsKey?
     private var heldStart: HeldStart?
+    @ObservationIgnored private var isLeft = false
     @ObservationIgnored private var askedKeys: [OptionsKey] = []
     @ObservationIgnored private var readRefusal: (words: String, key: OptionsKey?)?
     @ObservationIgnored var openTask: ((String) -> Void)?
@@ -67,6 +68,11 @@ final class RemoteNewTaskForm {
     func dropHeldStart(ifChanged: Bool = false) {
         guard heldStart != nil, !ifChanged || !isStartHeld else { return }
         heldStart = nil
+    }
+
+    func leave() {
+        isLeft = true
+        dropHeldStart()
     }
 
     var optionsKey: OptionsKey {
@@ -124,6 +130,7 @@ final class RemoteNewTaskForm {
     }
 
     func appear() {
+        isLeft = false
         if projectID == nil {
             projectID = projects.first(where: { $0.kind != .chats })?.id
         }
@@ -293,6 +300,11 @@ final class RemoteNewTaskForm {
             + picks.sorted { $0.key < $1.key }.flatMap { [$0.key, $0.value] }
     }
 
+    private var chosen: [String] {
+        Self.choices(projectID: projectID ?? RemoteTaskProjection.chatsProjectID, harness: harness, picks: picks,
+                     accountID: accountID, worktree: worktree)
+    }
+
     func start() {
         guard canStart else { return }
         guard model.isConnected, !isReadingOptions else {
@@ -325,24 +337,32 @@ final class RemoteNewTaskForm {
             setting.choices.first { $0.value == settings[setting.id] }?.confirm != nil
         }
         let confirmed = !asking.isEmpty && asking.allSatisfy { confirmedChoices[$0.id] == settings[$0.id] }
-        let messageID = draft.messageID(with: Self.choices(projectID: projectID, harness: harness, picks: picks,
-                                                           accountID: accountID, worktree: worktree))
+        let chosen = chosen
+        let messageID = draft.messageID(with: chosen)
         let number = draft.beginStart()
+        let sending = RemoteFileSending(draft: draft, messageID: messageID) { [weak self] in
+            guard let self else { return false }
+            return !isLeft && draft.isLatestStart(number) && self.chosen == chosen
+        }
         Task {
             defer { draft.endStart(number) }
             guard let parts = await RemoteAttachments.prepare(attachments, for: model, acceptsImages: acceptsImages,
-                                                             acceptsFiles: acceptsFiles, telling: draft) else { return }
+                                                             acceptsFiles: acceptsFiles, telling: draft,
+                                                             sending: sending) else { return }
             let words = L10n.format("%@ hasn't answered yet. You can start the task again unchanged: it won't start twice.", model.name)
             let limit = limitStart(number, saying: words)
             defer { limit.cancel() }
-            let response = await model.response(to: .createTask(RemoteTaskStart(
+            let request = RemoteRequest.createTask(RemoteTaskStart(
                 projectID: projectID, text: text, harness: selectedHarness, settings: settings, worktree: selectedWorktree,
                 images: parts.images, files: parts.files, accountID: selectedAccount, confirmed: confirmed,
-                clientMessageID: messageID)))
+                clientMessageID: messageID))
+            let response = await model.answer(to: request, press: sending.press) { sending.goesOnAfterLoss }
             guard draft.isLatestStart(number) else { return }
             if model.commandError == words { model.commandError = nil }
             guard response.ok, let taskID = response.taskId else {
-                model.commandError = RemoteHostModel.message(for: response.error, host: model.name)
+                let mayBeRepeated = response.error == RemoteHostModel.notConnected && model.offersMessageIDs
+                    && draft.awaitsAnswer(to: messageID) && self.chosen == chosen
+                model.commandError = mayBeRepeated ? words : RemoteHostModel.message(for: response.error, host: model.name)
                 if let error = response.error, error.code == .notAllowed, error.reason != .terminal {
                     Task { await readOptions() }
                 }
