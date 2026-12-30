@@ -72,6 +72,8 @@ enum MacShortcut: Hashable, Identifiable {
         .previousFindMatch, .cancelDrag, .confirmDialog, .dismiss,
     ] + (1...9).flatMap { [.pinnedRow($0), .browserTab($0), .modelOption($0), .answerOption($0)] }
 
+    static var offered: [Self] { NewDesign.isOn ? all : all.filter { $0 != .confirmBotCard } }
+
     var definition: Definition {
         switch self {
         case .settings: .init("Window", "Settings", ",", .command)

@@ -33,7 +33,8 @@ enum BotCardKey: Equatable, Sendable {
 }
 
 extension BotCenter {
-    func confirmTarget(_ botID: String) -> BotCardKey? {
+    func confirmTarget(_ botID: String, composing: String = "") -> BotCardKey? {
+        guard composing.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         if rules[botID] != nil { return .rule }
         return drafts[botID]?.first { !$0.isLeaving && !$0.isAnswering }.map { .draft($0.id) }
     }

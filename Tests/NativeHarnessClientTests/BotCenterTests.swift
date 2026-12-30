@@ -229,6 +229,8 @@ final class BotCenterTests: XCTestCase {
                                                           edits: BotRuleEdits(job: "Only weekdays")))
         XCTAssertTrue(center.proposed(proposal))
         XCTAssertEqual(center.confirmTarget(id), .rule)
+        XCTAssertEqual(center.confirmTarget(id, composing: " \n"), .rule)
+        XCTAssertNil(center.confirmTarget(id, composing: "Change the draft “Hi”: later"))
         XCTAssertEqual(center.escapeTarget(id), .rule)
         center.approve(proposal)
         XCTAssertNil(center.rules[id])

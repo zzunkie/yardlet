@@ -105,8 +105,11 @@ what remains widens nothing. Applying saves the definition through `BotDefinitio
 widening part is approved with the hash of what the card showed, exactly as an edit of the file would be.
 A card made against a definition that has changed since is dropped instead of applied. Command-Return
 (`MacShortcut.confirmBotCard`) applies the card on top: the rule card first, then the oldest draft that is
-waiting. Return alone in the empty composer does nothing, so a second press after a message, or a card that
-appears just as the key goes down, never sends mail or changes rules. Escape cancels a draft that is
+waiting, but only while the composer is empty. Once the person writes, Command-Return sends what they wrote
+and no card takes the key, so an instruction to change a draft never sends the draft as it was. Return alone
+in the empty composer does nothing, so a second press after a message, or a card that appears just as the
+key goes down, never sends mail or changes rules. The shortcut is listed in Keyboard Shortcuts only with the
+new design on. Escape cancels a draft that is
 counting down first, then the rule card, and closes About only when neither is shown. A second Send while
 the first answer is on its way does nothing.
 

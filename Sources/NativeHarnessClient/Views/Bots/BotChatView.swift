@@ -60,11 +60,11 @@ struct BotChatView: View {
         VStack(spacing: 9) {
             if let proposal = center.rules[botID] {
                 BotRuleChangeCard(proposal: proposal, name: bot?.name ?? "", agent: bot?.agent, center: center,
-                                  takesConfirm: center.confirmTarget(botID) == .rule,
+                                  takesConfirm: center.confirmTarget(botID, composing: text) == .rule,
                                   takesEscape: center.escapeTarget(botID) == .rule)
             }
             ForEach(center.drafts[botID] ?? []) { card in
-                BotDraftCardView(card: card, center: center, takesConfirm: center.confirmTarget(botID) == .draft(card.id),
+                BotDraftCardView(card: card, center: center, takesConfirm: center.confirmTarget(botID, composing: text) == .draft(card.id),
                                  takesEscape: center.escapeTarget(botID) == .draft(card.id)) {
                     text = L10n.format("Change the draft “%@”: ", card.draft.content.subject)
                 }

@@ -145,6 +145,23 @@ extension MacShortcutTests {
     }
 
     @MainActor
+    func testTheBotCardShortcutIsOfferedOnlyWithTheNewDesign() throws {
+        let wasOn = NewDesign.isOn
+        defer { NewDesign.isOn = wasOn }
+        let prefs = MacShortcutPreferences(defaults: try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("ShortcutBotCard"))))
+        let chord = MacKeyChord(MacShortcut.confirmBotCard.defaultBinding())
+        for isOn in [false, true] {
+            NewDesign.isOn = isOn
+            XCTAssertEqual(MacShortcut.offered.contains(.confirmBotCard), isOn)
+            XCTAssertEqual(KeyboardShortcutsSettings.searchItems.contains { $0.id == "command:confirmBotCard" }, isOn)
+            guard case let .conflicts(conflicts) = prefs.proposal(chord, for: .newTask, send: .return) else {
+                return XCTFail("Command-Return is taken by the mail composer")
+            }
+            XCTAssertEqual(conflicts.contains(.confirmBotCard), isOn)
+        }
+    }
+
+    @MainActor
     func testSystemCommandsTakePrecedenceAndLeaveNoDormantOverride() throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("ShortcutSystem")))
         let prefs = MacShortcutPreferences(defaults: defaults)

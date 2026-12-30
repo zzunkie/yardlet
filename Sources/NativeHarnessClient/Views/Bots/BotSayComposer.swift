@@ -23,7 +23,9 @@ struct BotSayComposer: View {
                 .onSubmit(submit)
                 .padding(.bottom, 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            DesignIconButton(systemName: "arrow.up", help: L10n.string("Send"), isProminent: hasWords, size: 30, action: submit)
+            DesignIconButton(systemName: "arrow.up", help: L10n.string("Send"), isProminent: hasWords, size: 30,
+                             shortcut: hasWords ? MacShortcut.confirmBotCard.binding : nil, action: submit)
+                .keyboardShortcut(hasWords ? MacShortcut.confirmBotCard.binding : nil)
                 .disabled(!hasWords)
         }
         .padding(10)
