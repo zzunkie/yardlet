@@ -332,7 +332,7 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
     }
 
     private func logLocked() {
-        guard loggedErrorCodes.insert(lastErrorCode).inserted else { return }
+        guard lastErrorCode != SQLITE_OK, loggedErrorCodes.insert(lastErrorCode).inserted else { return }
         log("conversation archive: SQLite error \(lastErrorCode), what is missing is written with the next message")
     }
 
@@ -481,15 +481,20 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
         }
         upgradeLock.withLock { upgradeRuns = true }
         defer { upgradeLock.withLock { upgradeRuns = false } }
-        log("conversation archive: upgrading \((try? ConversationArchiveMigration.size(of: databasePath)) ?? 0) bytes")
         do {
-            let report = try ConversationArchiveMigration(path: databasePath, moveLimit: upgradeWaits.forTheMove).run()
+            let report = try ConversationArchiveMigration(path: databasePath, waits: upgradeWaits).run {
+                log("conversation archive: upgrading \($0) bytes")
+            }
             let seconds = Int(Date().timeIntervalSince(started).rounded())
             log("conversation archive: upgraded \(report.itemCount) items of \(report.taskCount) tasks in \(seconds) s")
         } catch {
             nextUpgrade = ConversationArchiveMigration.canPass(error) ? Date().addingTimeInterval(upgradeWaits.beforeAnotherTry) : .distantFuture
             if case let .sqlite(code, _) = error as? ConversationArchiveMigrationError { lastErrorCode = code }
-            log("conversation archive: upgrade stopped, the earlier archive is kept (\(error))")
+            if case let .noRoom(needed, free) = error as? ConversationArchiveMigrationError {
+                log("conversation archive: upgrade put off, it needs \(needed) bytes and \(free) are free")
+            } else {
+                log("conversation archive: upgrade stopped, the earlier archive is kept (\(error))")
+            }
             throw error
         }
     }

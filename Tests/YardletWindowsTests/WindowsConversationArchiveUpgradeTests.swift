@@ -148,6 +148,35 @@ final class WindowsConversationArchiveUpgradeTests: XCTestCase {
         await store.close()
     }
 
+    func testAnUpgradeWithoutRoomIsPutOffUntilThereIsSome() async throws {
+        let space = Space(free: 1)
+        let store = SQLiteConversationArchiveStore(
+            databaseURL: file,
+            upgradeWaits: ConversationArchiveUpgradeWaits(beforeAnotherTry: 0, freeSpace: { _ in space.free }),
+            log: { space.append($0) })
+        let before = try? await texts(store)
+        XCTAssertNil(before)
+        XCTAssertEqual(namesBeside, [])
+        XCTAssertEqual(space.lines.count, 1)
+        XCTAssertTrue(space.lines.allSatisfy { $0.contains("put off") && !$0.contains(folder.lastPathComponent) })
+        space.free = .max
+        let kept = try await texts(store)
+        XCTAssertEqual(kept, ["송장 정리", "정리했습니다"])
+        await store.close()
+    }
+
+    func testAnUpgradeGoesOnWhenTheFreeSpaceIsNotKnown() async throws {
+        let store = SQLiteConversationArchiveStore(
+            databaseURL: file, upgradeWaits: ConversationArchiveUpgradeWaits(freeSpace: { _ in nil }))
+        let kept = try await texts(store)
+        XCTAssertEqual(kept, ["송장 정리", "정리했습니다"])
+        await store.close()
+    }
+
+    func testWindowsTellsTheFreeSpaceOfAFolder() {
+        XCTAssertGreaterThan(StateFile.freeSpace(at: folder) ?? 0, 0)
+    }
+
     private var note: URL { ConversationArchiveDeletions(beside: file).file }
 
     private func noted() async throws -> [String] {
@@ -214,4 +243,19 @@ final class WindowsConversationArchiveUpgradeTests: XCTestCase {
         XCTAssertFalse(ConversationArchiveMigration.canPass(ConversationArchiveMigrationError.mismatch("items")))
         XCTAssertTrue(ConversationArchiveMigration.canPass(CocoaError(.fileWriteNoPermission)))
     }
+}
+
+private final class Space: @unchecked Sendable {
+    private let lock = NSLock()
+    private var bytes: Int64
+    private var logged: [String] = []
+
+    init(free: Int64) { bytes = free }
+
+    var free: Int64 {
+        get { lock.withLock { bytes } }
+        set { lock.withLock { bytes = newValue } }
+    }
+    var lines: [String] { lock.withLock { logged } }
+    func append(_ line: String) { lock.withLock { logged.append(line) } }
 }

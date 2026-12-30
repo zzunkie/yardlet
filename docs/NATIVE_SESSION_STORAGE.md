@@ -228,6 +228,9 @@ read nothing in it, whatever mode the files inside have.
   Windows. An upgrade cut short, refused or found unequal leaves the old file and its companion files as they were,
   and is begun again from the start at the next launch; one that failed only because a file was held also when the
   archive is next needed, ten minutes later at the earliest.
+  An upgrade begins only with free space for three times the old file on its volume (the new file, and the working copy
+  and rollback journal of its `VACUUM`); with less it is put off in the same way, and when the free space is not known
+  it goes on.
   While the archive is being upgraded or cannot be opened, `read_task` searches and pages the conversation in the
   task's own records, as for a task the archive does not hold, and says that the archive could not be read only when
   those hold nothing.

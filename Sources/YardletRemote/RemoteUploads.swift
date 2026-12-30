@@ -24,14 +24,7 @@ struct RemoteUploadStore {
 
     let directory: URL
     private(set) var uploads: [String: Upload] = [:]
-    var freeSpace: (URL) -> Int64? = { url in
-        #if canImport(Darwin)
-        (try? url.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
-            .volumeAvailableCapacityForImportantUsage
-        #else
-        ((try? FileManager.default.attributesOfFileSystem(forPath: url.path))?[.systemFreeSize] as? NSNumber)?.int64Value
-        #endif
-    }
+    var freeSpace: (URL) -> Int64? = { KeptFile.freeSpace(at: $0) }
 
     init(directory: URL) {
         self.directory = directory

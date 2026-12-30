@@ -219,6 +219,19 @@ final class ConversationArchiveMigrationTests: XCTestCase {
         await store.close()
     }
 
+    func testAnUpgradeWithoutRoomLeavesTheOldFile() throws {
+        let url = makeDatabaseURL()
+        try makeVersionOneArchive(at: url)
+        let before = query(url, storedColumns)
+        let waits = ConversationArchiveUpgradeWaits(freeSpace: { _ in 1 })
+        XCTAssertThrowsError(try ConversationArchiveMigration(path: url.path(percentEncoded: false), waits: waits).run()) { error in
+            guard case .noRoom(_, 1) = error as? ConversationArchiveMigrationError else { return XCTFail("\(error)") }
+        }
+        XCTAssertEqual(query(url, "PRAGMA user_version;"), ["1"])
+        XCTAssertEqual(query(url, storedColumns), before)
+        XCTAssertEqual(leftovers(url), [])
+    }
+
     func testAnUpgradeStoppedHalfwayLeavesTheOldFileAndStartsAgain() async throws {
         let url = makeDatabaseURL()
         try makeVersionOneArchive(at: url)

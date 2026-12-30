@@ -12,33 +12,39 @@ enum ConversationArchiveMigrationError: Error, Equatable {
     case mismatch(String)
     case notStaged
     case stillWriting
+    case noRoom(neededBytes: Int64, freeBytes: Int64)
 }
 
 struct ConversationArchiveUpgradeWaits: Sendable {
     var forTheMove: TimeInterval = 10
     var beforeAnotherTry: TimeInterval = 600
+    var freeSpace: @Sendable (URL) -> Int64? = { StateFile.freeSpace(at: $0) }
 }
 
 struct ConversationArchiveMigration {
     static let stagingMark = ".upgrading"
+    static let copiesAtOnce: Int64 = 3
     private static let sidecars = ["-journal", "-wal", "-shm"]
     private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
 
     let path: String
     let stagingPath: String
-    private let moveLimit: TimeInterval
+    private let waits: ConversationArchiveUpgradeWaits
 
-    init(path: String, moveLimit: TimeInterval = ConversationArchiveUpgradeWaits().forTheMove) {
+    init(path: String, waits: ConversationArchiveUpgradeWaits = ConversationArchiveUpgradeWaits()) {
         self.path = path
-        self.moveLimit = moveLimit
+        self.waits = waits
         self.stagingPath = "\(path)\(Self.stagingMark)-\(UUID().uuidString)"
     }
 
-    func run() throws -> ConversationArchiveMigrationReport {
+    func run(whenItBegins: (_ bytes: Int64) -> Void = { _ in }) throws -> ConversationArchiveMigrationReport {
         var hold: Link? = try holdOldFile()
         defer { hold?.close() }
         do {
             removeLeftovers()
+            let bytes = try Self.size(of: path) ?? 0
+            try checkRoom(for: bytes)
+            whenItBegins(bytes)
             let report = try stage()
             try verify()
             hold?.close()
@@ -76,6 +82,13 @@ struct ConversationArchiveMigration {
         }
     }
 
+    private func checkRoom(for bytes: Int64) throws {
+        guard let free = waits.freeSpace(URL(filePath: path).deletingLastPathComponent()), free > 0 else { return }
+        let needed = bytes * Self.copiesAtOnce
+        guard free < needed else { return }
+        throw ConversationArchiveMigrationError.noRoom(neededBytes: needed, freeBytes: free)
+    }
+
     private func removeLeftovers() {
         let file = URL(filePath: path)
         let folder = file.deletingLastPathComponent()
@@ -88,7 +101,7 @@ struct ConversationArchiveMigration {
 
     static func canPass(_ error: any Error) -> Bool {
         switch error as? ConversationArchiveMigrationError {
-        case .stillWriting: true
+        case .stillWriting, .noRoom: true
         case let .sqlite(code, _): [SQLITE_BUSY, SQLITE_LOCKED, SQLITE_CANTOPEN, SQLITE_READONLY, SQLITE_IOERR, SQLITE_PERM].contains(code)
         case .mismatch, .notStaged: false
         case nil: true
@@ -285,7 +298,7 @@ struct ConversationArchiveMigration {
         let version = try staged.count("PRAGMA user_version;")
         staged.close()
         guard version == ConversationArchiveSchema.version else { throw ConversationArchiveMigrationError.notStaged }
-        let last = Date().addingTimeInterval(moveLimit)
+        let last = Date().addingTimeInterval(waits.forTheMove)
         while true {
             guard !StateFile.exists(URL(filePath: path + "-journal")),
                   try Self.size(of: path + "-wal") ?? 0 == 0 else {

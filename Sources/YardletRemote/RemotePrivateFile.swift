@@ -204,6 +204,15 @@ package enum KeptFile {
     }
     #endif
 
+    package static func freeSpace(at folder: URL) -> Int64? {
+        #if canImport(Darwin)
+        (try? folder.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?
+            .volumeAvailableCapacityForImportantUsage
+        #else
+        ((try? FileManager.default.attributesOfFileSystem(forPath: folder.path))?[.systemFreeSize] as? NSNumber)?.int64Value
+        #endif
+    }
+
     package static func patiently<Value>(_ body: () throws -> Value) throws -> Value {
         try patiently(writeWaits, body)
     }
