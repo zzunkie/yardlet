@@ -2949,6 +2949,8 @@ writes a schedule to its own repository.
   destination, account and choices against its own projects, tasks and option catalog, and requires confirmation for
   elevated permissions, and the device's Terminal permission (§15.28). It creates or updates through the same center
   methods as the local editor, retaining the host-owned run history on edits. A successful response carries `scheduleId`.
+  A host makes a new schedule for each request without one, so the desktop client, when a create went unanswered,
+  reads the list before the next: a new schedule there with what it sent is taken as created, or changed by its `scheduleId`.
 - `deleteScheduledTasks` takes `scheduleIds`, `completedOnly` (default false), and `confirmed`. The client asks
   the local window's deletion question first. Delete All captures the completed schedules shown at confirmation;
   with `completedOnly: true`, the host deletes only those still completed, preserving one edited to run again.

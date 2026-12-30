@@ -98,6 +98,27 @@ final class WindowsHostWaitsTests: XCTestCase {
         var schedules: [String] { ids { if case .scheduledTasks = $0 { true } else { false } } }
         var archives: [String] { ids { if case .archivedTasks = $0 { true } else { false } } }
         var actions: [String] { ids { if case .taskAction = $0 { true } else { false } } }
+        var saves: [(id: String, scheduleID: String?)] {
+            asked.compactMap { if case let .saveScheduledTask(id, _, _, _) = $0.request { ($0.id, id) } else { nil } }
+        }
+
+        func loseLine() { model.handle(.state(.waiting(retryAt: .distantFuture, reason: "Closed"))) }
+        func comeBack() { model.handle(.state(.connected(.relay, RemoteHandshakeReply(ok: true)))) }
+
+        func list(_ id: String, _ schedules: [ScheduledTask], as shown: (String) -> String = { $0 }) {
+            var response = RemoteResponse(re: id)
+            response.scheduleEditing = true
+            response.schedules = schedules.map { schedule in
+                var copy = schedule
+                copy.name = shown(copy.name)
+                copy.prompt = shown(copy.prompt)
+                var listed = RemoteSchedule(id: schedule.id.uuidString, name: copy.name, when: "", enabled: true, harnessName: "Codex")
+                listed.definition = try? JSONEncoder().encode(copy)
+                return listed
+            }
+            model.handle(.response(response))
+        }
+
         var older: [String] { ids { if case .loadOlder = $0 { true } else { false } } }
 
         func answerRail(_ id: String, autoFix: Bool) {
@@ -563,6 +584,82 @@ final class WindowsHostWaitsTests: XCTestCase {
         list(host.accountLists[2], ["home"])
         await refresh.value
         XCTAssertNil(accounts.problem)
+    }
+
+    private func schedule(_ prompt: String) -> ScheduledTask {
+        ScheduledTask(name: "Notes", prompt: prompt, trigger: .once(Date(timeIntervalSince1970: 4_000_000_000)),
+                      destination: ScheduleDestination(harness: .codex))
+    }
+
+    private func lostCreation(on host: Host, _ prompt: String, beside other: ScheduledTask) async throws -> RemoteScheduleSaving {
+        host.model.schedules.load()
+        try await settle { host.schedules.count == 1 }
+        host.list(host.schedules[0], [other])
+        let saving = RemoteScheduleSaving(model: host.model, existing: nil), sent = schedule(prompt)
+        let first = Task { await saving.save(sent, settings: ["model": "a"], confirmed: false) }
+        try await settle { host.saves.count == 1 }
+        XCTAssertNil(host.saves[0].scheduleID)
+        host.loseLine()
+        let answer = await first.value
+        XCTAssertEqual(answer.error, RemoteHostModel.notConnected)
+        host.comeBack()
+        return saving
+    }
+
+    func testAScheduleWhoseAnswerWasLostIsNotCreatedTwice() async throws {
+        let host = Host(), text = "Read C:/Users/dana/notes and sum up", old = schedule(text), made = schedule(text)
+        let saving = try await lostCreation(on: host, text, beside: old), again = schedule(text)
+        let second = Task { await saving.save(again, settings: ["model": "a"], confirmed: false) }
+        try await settle { host.schedules.count == 2 }
+        host.list(host.schedules[1], [old, made]) { $0.replacingOccurrences(of: "C:/Users/dana/notes", with: "•••") }
+        let answer = await second.value
+        XCTAssertTrue(answer.ok)
+        XCTAssertEqual(answer.scheduleId, made.id.uuidString)
+        XCTAssertEqual(host.saves.count, 1)
+    }
+
+    func testAScheduleThatNeverArrivedIsCreated() async throws {
+        let host = Host(), old = schedule("Sum up"), saving = try await lostCreation(on: host, "Sum up", beside: old)
+        let again = schedule("Sum up")
+        let second = Task { await saving.save(again, settings: ["model": "a"], confirmed: false) }
+        try await settle { host.schedules.count == 2 }
+        host.list(host.schedules[1], [old])
+        try await settle { host.saves.count == 2 }
+        XCTAssertNil(host.saves[1].scheduleID)
+        var response = RemoteResponse(re: host.saves[1].id)
+        response.scheduleId = "new"
+        host.model.handle(.response(response))
+        let answer = await second.value
+        XCTAssertEqual(answer.scheduleId, "new")
+    }
+
+    func testAChangeAfterALostCreationChangesTheOneCreated() async throws {
+        let host = Host(), old = schedule("Sum up"), made = schedule("Sum up")
+        let saving = try await lostCreation(on: host, "Sum up", beside: old), changed = schedule("Sum up in two lines")
+        let second = Task { await saving.save(changed, settings: ["model": "a"], confirmed: false) }
+        try await settle { host.schedules.count == 2 }
+        host.list(host.schedules[1], [old, made])
+        try await settle { host.saves.count == 2 }
+        XCTAssertEqual(host.saves[1].scheduleID, made.id.uuidString)
+        host.loseLine()
+        let answer = await second.value
+        XCTAssertFalse(answer.ok)
+        host.comeBack()
+        let third = Task { await saving.save(changed, settings: ["model": "b"], confirmed: false) }
+        try await settle { host.saves.count == 3 }
+        XCTAssertEqual(host.saves[2].scheduleID, made.id.uuidString)
+        host.model.handle(.response(RemoteResponse(re: host.saves[2].id)))
+        let last = await third.value
+        XCTAssertTrue(last.ok)
+    }
+
+    func testNothingIsCreatedWhileTheListCannotBeRead() async throws {
+        let host = Host(), saving = try await lostCreation(on: host, "Sum up", beside: schedule("Else")), again = schedule("Sum up")
+        host.loseLine()
+        host.delivers = false
+        let answer = await saving.save(again, settings: ["model": "a"], confirmed: false)
+        XCTAssertEqual(answer.error, RemoteHostModel.notConnected)
+        XCTAssertEqual(host.saves.count, 1)
     }
 
     func testADeletedScheduleIsSaidOnlyWhenTheHostNoLongerListsIt() async throws {

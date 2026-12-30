@@ -29,6 +29,22 @@ struct RemoteHiddenText: Sendable {
         shown = zip(literals, parts).map { $0 + Self.mark + (numbers[$1] ?? "") }.joined() + last
     }
 
+    static func couldShow(_ original: String, as shown: String) -> Bool {
+        var literals = shown.components(separatedBy: mark)
+        guard literals.count > 1 else { return original == shown }
+        for index in literals.indices.dropFirst() {
+            literals[index] = String(literals[index].drop { $0.isASCII && $0.isNumber })
+        }
+        let last = literals.removeLast()
+        guard original.hasPrefix(literals[0]) else { return false }
+        var rest = original.dropFirst(literals[0].count)
+        for literal in literals.dropFirst() where !literal.isEmpty {
+            guard let found = rest.range(of: literal) else { return false }
+            rest = rest[found.upperBound...]
+        }
+        return rest.hasSuffix(last)
+    }
+
     func restored(_ supplied: String) -> String? {
         if supplied == shown { return original }
         guard let hidden else { return supplied.contains(Self.mark) ? nil : supplied }

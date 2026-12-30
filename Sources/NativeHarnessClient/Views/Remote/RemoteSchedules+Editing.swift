@@ -94,6 +94,7 @@ struct RemoteScheduleEditor: View {
     @State private var pending: ScheduledTask?
     @State private var confirmation: RemoteSetting.Confirmation?
     @State private var saving = false
+    @State private var saver: RemoteScheduleSaving
     @State private var validatedOptions: RemoteScheduleOptionsKey?
     @State private var consentedOptions: RemoteScheduleOptionsKey?
     @State private var editorError: String?
@@ -104,6 +105,7 @@ struct RemoteScheduleEditor: View {
         self.model = model
         self.request = request
         self.loadsOptions = loadsOptions
+        _saver = State(initialValue: RemoteScheduleSaving(model: model, existing: request.existing))
         _options = State(initialValue: initialOptions)
         _validatedOptions = State(initialValue: initialOptions == nil ? nil :
             RemoteScheduleOptionsKey(request.draft, settings: [:], connected: model.isConnected, reading: 0))
@@ -162,12 +164,11 @@ struct RemoteScheduleEditor: View {
         let edited = model.schedules.edited(schedule, openedAs: request.existing, picks: picks, hasPicked: hasPicked)
         var schedule = edited.schedule
         if schedule.destination.workspacePath != "yardlet-host-folder" { schedule.destination.workspacePath = nil }
-        guard let definition = try? JSONEncoder().encode(schedule) else { return }
         let isNewTask = schedule.destination.mode == .newTask
         saving = true
         editorError = nil
-        model.request(.saveScheduledTask(scheduleID: request.existing?.id.uuidString, definition: definition,
-                                         settings: edited.picks, confirmed: confirmed)) { response in
+        Task { @MainActor [schedule] in
+            let response = await saver.save(schedule, settings: edited.picks, confirmed: confirmed)
             saving = false
             model.schedules.refused(response)
             if !response.ok {

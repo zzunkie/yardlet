@@ -59,6 +59,15 @@ final class WindowsHiddenTextTests: XCTestCase {
         XCTAssertFalse(try isShown("say \"a b\""))
     }
 
+    func testATextIsKnownByWhatIsShownOfIt() {
+        for text in ["deploy --token abc to ~/shop daily", "Say nothing", #"copy /srv/in.csv with password="a b""#, "read ~/a.txt, then ~/b.txt and ~/a.txt"] {
+            XCTAssertTrue(RemoteHiddenText.couldShow(text, as: hidden(text).shown), text)
+            XCTAssertFalse(RemoteHiddenText.couldShow("Now " + text, as: hidden(text).shown), text)
+        }
+        XCTAssertFalse(RemoteHiddenText.couldShow("read ~/a.txt", as: "read ~/b.txt"))
+        XCTAssertFalse(RemoteHiddenText.couldShow("copy ~/a.txt here, please", as: "copy ••• here"))
+    }
+
     func testMarksAPersonWroteStayMarks() {
         XCTAssertEqual(hidden("Say •••").restored("Say ••• twice"), "Say ••• twice")
         let mixed = hidden("Say ••• and read ~/a.txt")

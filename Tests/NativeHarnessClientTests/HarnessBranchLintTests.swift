@@ -17,6 +17,7 @@ final class HarnessBranchLintTests: XCTestCase {
         "Remote/AppModelRemoteBridge+UsageReset.swift": 2,
         "Remote/AppModelRemoteBridge.swift": 5,
         "Remote/Client/RemoteNewTaskForm.swift": 2,
+        "Remote/Client/RemoteScheduleSaving.swift": 1,
         "Remote/Client/RemoteSuggestionOptions.swift": 1,
         "Views/AccountCenterView.swift": 3,
         "Views/AppShell/HomeSurface.swift": 1,
