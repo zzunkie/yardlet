@@ -14,12 +14,19 @@ enum SavedConversationEnding {
         if unsaved == nil, saved[(newest ?? saved.startIndex)...].contains(where: { tellsEnding($0, since: since) }) { return saved }
         var kept = saved
         if var unsaved {
+            kept += unsent(before: unsaved, in: shown).drop { !isRequest($0) || !isUnsaved($0, shown: shown, saved: saved, newest: newest) }
             if !failures.isEmpty { unsaved.isUnsent = true }
             kept.append(unsaved)
         }
         kept += failures
         if let stoppedAt, let end = kept.indices.last { kept[end].turnStoppedAt = stoppedAt }
         return kept
+    }
+
+    private static func unsent(before asked: TranscriptEntry, in shown: [TranscriptEntry]) -> ArraySlice<TranscriptEntry> {
+        let end = shown.lastIndex { $0.id == asked.id } ?? shown.startIndex
+        let start = shown[..<end].lastIndex { !isError($0) && $0.isUnsent != true }.map { $0 + 1 } ?? shown.startIndex
+        return shown[start..<end]
     }
 
     private static func isUnsaved(_ asked: TranscriptEntry, shown: [TranscriptEntry], saved: [TranscriptEntry],

@@ -49,6 +49,21 @@ final class SavedConversationEndingTests: XCTestCase {
         XCTAssertEqual(kept([request, failure], in: []), [unsent, failure])
     }
 
+    func testSeveralMessagesInARowThatTheFileNeverGotAllStay() {
+        let saved = [Self.user(0, "First"), Self.answer(2, "Done")]
+        let second = Self.user(60, "A long second one"), third = Self.user(90, "Again")
+        let one = kept(saved + [second, Self.error(61, "ended (1)")], in: saved)
+        let failure = Self.error(91, "ended (1)")
+        var unsent = third
+        unsent.isUnsent = true
+        let both = kept(one + [third, failure], in: saved)
+        XCTAssertEqual(both, one + [unsent, failure])
+        XCTAssertEqual(kept(both, in: saved), both)
+        XCTAssertEqual(kept(one + [Self.stopped(third, 95)], in: saved, isFailed: false), one + [Self.stopped(third, 95)])
+        let read = saved + [Self.user(90.3, "Again")]
+        XCTAssertEqual(kept(one + [third, failure], in: read), read + [failure])
+    }
+
     func testAPartOfTheFileWithoutARequestIsNoProofThatTheMessageIsMissing() {
         let failure = Self.error(9, "ended (1)"), part = [Self.answer(3, "A very long turn")]
         XCTAssertEqual(kept([Self.user(0, "Go on"), Self.answer(2, "A very"), failure], in: part), part + [failure])
