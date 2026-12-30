@@ -332,7 +332,7 @@ struct DesignSheet: View {
                 DesignRing(label: "", value: 0.23)
                 DesignRing(label: "", value: 0.86)
                 DesignMeter(label: "", value: 0.41).frame(width: 90)
-                DesignMeter(label: "", value: 0.84).frame(width: 90)
+                DesignMeter(label: "", value: 0.16, warns: true).frame(width: 90)
             }
             HStack(spacing: 8) {
                 Text(words.thisTask).padding(10).designPlate()

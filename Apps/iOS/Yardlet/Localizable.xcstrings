@@ -1,22 +1,12 @@
 {
   "sourceLanguage": "en",
   "strings": {
-    "%@ %lld%%": {
+    "%@ %@ · resets %@": {
       "localizations": {
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "%1$@ %2$lld%%"
-          }
-        }
-      }
-    },
-    "%@ %lld%% · resets %@": {
-      "localizations": {
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%1$@ %2$lld%% · %3$@ 초기화"
+            "value": "%1$@ %2$@ · %3$@ 초기화"
           }
         }
       }
@@ -198,6 +188,26 @@
         }
       }
     },
+    "%@ has %lld%% remaining": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@가 %2$lld%% 남았습니다"
+          }
+        }
+      }
+    },
+    "%@ has less than 1%% remaining": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@가 1%% 미만 남았습니다"
+          }
+        }
+      }
+    },
     "%@ is changing this task. Try again in a moment.": {
       "localizations": {
         "ko": {
@@ -234,6 +244,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@에서 파일 선택을 기다립니다"
+          }
+        }
+      }
+    },
+    "%@ limit": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 한도"
           }
         }
       }
@@ -520,6 +540,16 @@
         }
       }
     },
+    "%lld%% remaining": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld%% 남음"
+          }
+        }
+      }
+    },
     "(No subject)": {
       "localizations": {
         "en": {
@@ -574,6 +604,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "30일 토큰"
+          }
+        }
+      }
+    },
+    "< 1% remaining": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1% 미만 남음"
           }
         }
       }
@@ -5364,6 +5404,16 @@
         }
       }
     },
+    "Session limit": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "세션 한도"
+          }
+        }
+      }
+    },
     "Tasks stop using it. The account stays signed in for its other services.": {
       "localizations": {
         "ko": {
@@ -7772,6 +7822,16 @@
         }
       }
     },
+    "Usage limit": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "사용 한도"
+          }
+        }
+      }
+    },
     "Usage limit reached": {
       "localizations": {
         "ko": {
@@ -8040,6 +8100,16 @@
           "stringUnit": {
             "state": "translated",
             "value": "주간"
+          }
+        }
+      }
+    },
+    "Weekly limit": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "주간 한도"
           }
         }
       }
@@ -8342,46 +8412,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@에는 예정된 일정이 없습니다."
-          }
-        }
-      }
-    },
-    "You've used %lld%% of your %@ limit": {
-      "localizations": {
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%2$@ 한도의 %1$lld%%를 사용했습니다"
-          }
-        }
-      }
-    },
-    "You've used %lld%% of your session limit": {
-      "localizations": {
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "세션 한도의 %lld%%를 사용했습니다"
-          }
-        }
-      }
-    },
-    "You've used %lld%% of your usage limit": {
-      "localizations": {
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "사용 한도의 %lld%%를 사용했습니다"
-          }
-        }
-      }
-    },
-    "You've used %lld%% of your weekly limit": {
-      "localizations": {
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "주간 한도의 %lld%%를 사용했습니다"
           }
         }
       }

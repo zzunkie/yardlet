@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 actor HarnessAccountBroker {
     private var codexAccountMonitor: CodexAccountMonitor?
@@ -1057,7 +1058,7 @@ actor HarnessAccountBroker {
                 )
                 return AccountUsageMetric(
                     id: "\(bucket.key):\(windowID)", label: buckets.count > 1 ? "\(bucket.name) · \(label)" : label,
-                    usedFraction: min(1, used / 100), detail: L10n.format("%.0f%% remaining", max(0, 100 - used)),
+                    usedFraction: min(1, used / 100), detail: UsageLimitRemaining(usedPercent: used).text,
                     resetsAt: window["resetsAt"]?.doubleValue.map(Date.init(timeIntervalSince1970:)),
                     evidence: .exactQuota,
                     windowMinutes: window["windowDurationMins"]?.doubleValue,
@@ -1093,7 +1094,7 @@ actor HarnessAccountBroker {
                 id: "muse:\(id)",
                 label: usageWindowLabel(minutes: window.durationMinutes, fallback: fallback),
                 usedFraction: min(1, window.usedPercent / 100),
-                detail: L10n.format("%.0f%% remaining", max(0, 100 - window.usedPercent)),
+                detail: UsageLimitRemaining(usedPercent: window.usedPercent).text,
                 resetsAt: window.resetsAt,
                 evidence: .exactQuota,
                 windowMinutes: window.durationMinutes

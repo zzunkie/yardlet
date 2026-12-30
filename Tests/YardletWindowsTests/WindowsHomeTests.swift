@@ -125,7 +125,7 @@ extension WindowsHomeTests {
         let failing = try pullRequest(.failing)
         let shop = task("Badges", minutesAgo: 3, unread: true)
         var home = activity([shop]) { $0.pullRequest = { _ in failing } }
-        home.notices = { [.usage(account: "you@example.com", window: "5h", remaining: "8%")] }
+        home.notices = { [.usage(account: "you@example.com", window: "5h", remaining: L10n.format("%.0f%% remaining", 8.0))] }
         let low = NewTaskHomeNotice.lowDisk(availableBytes: 2_000_000_000)
         XCTAssertEqual(home.notices(besides: [low], showsUsage: true).count, 2)
         XCTAssertEqual(home.notices(besides: [low], showsUsage: false), [low])

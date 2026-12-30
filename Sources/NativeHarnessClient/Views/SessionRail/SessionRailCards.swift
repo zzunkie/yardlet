@@ -289,17 +289,16 @@ struct SessionRailUsageCard: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
             ForEach(account.windows) { window in
-                let used = window.usedPercent ?? 0
                 VStack(alignment: .leading, spacing: ParitySpace.s4) {
                     HStack(spacing: ParitySpace.s8) {
                         Text(window.name).foregroundStyle(.secondaryText).lineLimit(1)
                         Spacer(minLength: ParitySpace.s8)
-                        Text(L10n.format("%.0f%% used", used))
+                        Text(window.remainingText)
                             .monospacedDigit()
-                            .foregroundStyle(window.isNearlySpent ? AnyShapeStyle(.orange) : AnyShapeStyle(.primary))
+                            .foregroundStyle(window.isLow ? AnyShapeStyle(.orange) : AnyShapeStyle(.primary))
                     }
-                    SessionRailMeter(fraction: used / 100,
-                                     tint: window.isNearlySpent ? .orange : ParityTheme.text2)
+                    SessionRailMeter(fraction: window.remainingFraction ?? 0,
+                                     tint: window.isLow ? .orange : ParityTheme.text2)
                         .frame(height: 4)
                     if let resetsAt = window.resetsAt {
                         Text(L10n.format("Resets %@", ProviderNoticeText.resetTime(resetsAt)))

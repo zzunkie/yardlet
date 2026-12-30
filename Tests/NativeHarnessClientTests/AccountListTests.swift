@@ -392,8 +392,8 @@ import YardletRemote
                            grouped("3p-weekly", "Claude and GPT", week, used: 1)]
         let weekly = MenuBarMenuProjection.LimitWindowKind.weekly.title
         XCTAssertEqual(MenuBarMenuProjection.windowSummary(antigravity).map(\.text),
-                       ["Gemini \(weekly) " + L10n.format("%lld%% left", Int64(64)),
-                        "Claude and GPT \(weekly) " + L10n.format("%lld%% left", Int64(0))])
+                       ["Gemini \(weekly) " + L10n.format("%.0f%% remaining", 64.0),
+                        "Claude and GPT \(weekly) " + L10n.format("%.0f%% remaining", 0.0)])
 
         func window(_ used: Double, _ minutes: Double) -> JSONValue {
             .object(["usedPercent": .number(used), "windowDurationMins": .number(minutes)])
@@ -409,8 +409,8 @@ import YardletRemote
         let codex = codexUsage(general: 36)
         XCTAssertEqual(Set(codex.compactMap(\.modelGroup)), ["codex", "GPT-5.3-Codex-Spark"], "Routing still tells the pools apart")
         XCTAssertEqual(MenuBarMenuProjection.windowSummary(codex).map(\.text),
-                       ["\(MenuBarMenuProjection.LimitWindowKind.fiveHour.title) " + L10n.format("%lld%% left", Int64(64)),
-                        "\(weekly) " + L10n.format("%lld%% left", Int64(92))])
+                       ["\(MenuBarMenuProjection.LimitWindowKind.fiveHour.title) " + L10n.format("%.0f%% remaining", 64.0),
+                        "\(weekly) " + L10n.format("%.0f%% remaining", 92.0)])
         func choice(_ harness: HarnessKind, _ usage: [AccountUsageMetric]) -> AccountChoice {
             AccountChoice(harness: harness, connection: nil, snapshot: HarnessAccountSnapshot(id: harness.rawValue,
                 harness: harness, providerID: nil, state: .signedIn, accountLabel: "a@example.test", detail: "",

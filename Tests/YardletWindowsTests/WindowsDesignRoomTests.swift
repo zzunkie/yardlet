@@ -87,7 +87,7 @@ final class WindowsDesignRoomTests: XCTestCase {
             AccountLimitWindow(id: "5h", name: "5 hours", remainingPercent: 64, resetsAt: nil, evidence: .exactQuota))
         XCTAssertEqual(claude.infoGroups(SessionRailPreferences()), [.work, .harness])
         XCTAssertEqual(claude.infoUsage.limits.map(\.name), ["5 hours"])
-        XCTAssertEqual(claude.infoUsage.limits.first?.fraction ?? 0, 0.36, accuracy: 0.001)
+        XCTAssertEqual(claude.infoUsage.limits.first?.fraction ?? 0, 0.64, accuracy: 0.001)
     }
 
     func testAGroupIsHiddenOnlyWhenAllItsCardsAre() {

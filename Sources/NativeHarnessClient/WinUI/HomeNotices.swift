@@ -231,7 +231,7 @@ final class HomeUsageBand {
             height.height = SidebarStyle.auto
             grid.rowDefinitions.append(height)
             let window = AccountLimitWindow(metric: limit.metric)
-            let isSpent = (window.remainingPercent ?? 100) <= 10
+            let isSpent = window.isLow
             func place(_ element: FrameworkElement, _ column: Int32) {
                 element.verticalAlignment = .center
                 try? Grid.setColumn(element, column)
@@ -246,13 +246,13 @@ final class HomeUsageBand {
             place(ConversationStyle.row([HarnessIcon.element(for: limit.line.harness, size: 12), name].compactMap { $0 }, spacing: 4), 0)
             addresses.append(address)
             labels.append(label)
-            if let percent = window.remainingPercent {
-                let level = LimitBar.make(percent / 100, tint: isSpent ? ComposerParts.orange : WindowsTheme.text)
+            if let fraction = window.remainingFraction {
+                let level = LimitBar.make(fraction, tint: isSpent ? ComposerParts.orange : WindowsTheme.text)
                 level.minWidth = shortestBar
                 place(level, 1)
             }
             let value = ComposerParts.label("", size: 12, weight: 400)
-            value.inlines.append(AccountEntryView.run(window.remainingPercent.map { L10n.format("%.0f%% remaining", $0) } ?? "—",
+            value.inlines.append(AccountEntryView.run(window.remainingText,
                                                       isSpent ? ComposerParts.orange : WindowsTheme.text))
             if let runsOut = limit.runsOutAt {
                 let left = TokenUsageFormat.duration(runsOut.timeIntervalSince(now))

@@ -192,7 +192,9 @@ extension AppModel {
         let connection = run.accountStart.map(\.connection) ?? connections.selected(for: run.harness)
         func checkLimit() throws {
             if let limit = PlanLimit(accountChoice(harness: run.harness, connection: connection),
-                                     model: Self.modelOption(options, harness: run.harness)) { throw limit }
+                                     model: Self.modelOption(options, harness: run.harness)) {
+                throw SessionToolError(message: limit.toolMessage)
+            }
         }
         try checkLimit()
         try connection?.validate(for: run.harness)
@@ -437,7 +439,7 @@ extension AppModel {
         do { try connection?.validate(for: run.harness) } catch { return (error.localizedDescription, true) }
         if let limit = PlanLimit(accountChoice(harness: run.harness, connection: connection),
                                  model: Self.modelOption(run.options, harness: run.harness)) {
-            return (limit.message, false)
+            return (limit.toolMessage, false)
         }
         return nil
     }

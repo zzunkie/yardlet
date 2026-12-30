@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 enum AntigravityUsage {
     static let subcommandMinimum = "1.5.22"
@@ -28,7 +29,7 @@ enum AntigravityUsage {
                     minutes: minutes, fallback: bucket["name"]?.stringValue ?? L10n.string("Usage"))
                 return AccountUsageMetric(
                     id: "antigravity:\(id)", label: name.map { "\($0) · \(window)" } ?? window,
-                    usedFraction: 1 - left, detail: L10n.format("%.0f%% remaining", left * 100),
+                    usedFraction: 1 - left, detail: UsageLimitRemaining(fraction: left).text,
                     resetsAt: bucket["reset_time"]?.stringValue.flatMap(date), evidence: .exactQuota,
                     windowMinutes: minutes, modelGroup: name)
             }

@@ -123,7 +123,7 @@ final class ClaudeAccountSelectionRenderingTests: XCTestCase {
                 size: NSSize(width: 860, height: 300), name: "new-task-automatic-line")
             XCTAssertEqual(composer.first { $0.label == L10n.string("Choose account") }?.value, L10n.string("Automatic"))
             let line = "work@example.test · " + L10n.string("Chosen automatically") + " · "
-                + L10n.format("%@ %lld%% used", "7 day limit", Int64(30))
+                + "7 day limit " + L10n.format("%.0f%% remaining", 70.0)
             XCTAssertTrue(composer.contains { $0.value.hasPrefix(line) }, "\(composer)")
 
             _ = try render(AccountList(mode: .manage, store: store, runtimeSelections: runtimes, onChoose: { _ in },

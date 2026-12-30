@@ -43,6 +43,18 @@ final class MobileContractProjectionTests: XCTestCase {
         }
     }
 
+    func testLimitRemaining() throws {
+        for entry in try cases("limit-remaining.json") {
+            let name = entry["name"] as? String ?? "?"
+            let expect = try XCTUnwrap(entry["expect"] as? [String: Any], name)
+            let remaining = UsageLimitRemaining(usedFraction: try XCTUnwrap(entry["usedFraction"] as? Double, name))
+            XCTAssertEqual(remaining.percent, expect["percent"] as? Int, name)
+            XCTAssertEqual(remaining.isUnderOnePercent, expect["underOnePercent"] as? Bool, name)
+            XCTAssertEqual(remaining.isLow, expect["low"] as? Bool, name)
+            XCTAssertEqual(remaining.fraction, try XCTUnwrap(expect["fraction"] as? Double, name), accuracy: 0.000_1, name)
+        }
+    }
+
     func testTasksBadge() throws {
         for entry in try cases("tasks-badge.json") {
             let tasks = try MobileContract.decode([RemoteTask].self, entry["tasks"])

@@ -337,14 +337,14 @@ struct SessionRailContent: Equatable {
         case .context:
             return context?.percent.map { "\($0)%" }
         case .usage:
-            let measured = (usage?.windows ?? []).filter { $0.usedPercent != nil }
+            let measured = (usage?.windows ?? []).filter { $0.remainingPercent != nil }
             if measured.count > 1 {
                 return measured.prefix(2).map { window in
-                    "\(Self.shortWindowName(window.name)) \(Int64(saturating: window.usedPercent!.rounded()))%"
+                    "\(Self.shortWindowName(window.name)) \(window.remainingText)"
                 }.joined(separator: " · ")
             }
-            guard let window = usage?.windows.first, let used = window.usedPercent else { return nil }
-            return L10n.format("%.0f%% used", used)
+            guard let window = usage?.windows.first, window.remainingPercent != nil else { return nil }
+            return window.remainingText
         case .connectors:
             guard let connectors else { return nil }
             let reconnect = connectors.needsReconnectionCount
@@ -389,8 +389,8 @@ struct SessionRailContent: Equatable {
         switch kind {
         case .context: context?.fraction
         case .usage:
-            (usage?.windows ?? []).filter({ $0.usedPercent != nil }).count > 1
-                ? nil : usage?.windows.first?.usedPercent.map { $0 / 100 }
+            (usage?.windows ?? []).filter({ $0.remainingPercent != nil }).count > 1
+                ? nil : usage?.windows.first?.remainingFraction
         default: nil
         }
     }

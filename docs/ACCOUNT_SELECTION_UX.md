@@ -33,8 +33,8 @@ share an email or a provider.
   first), the limit card's **Continue with another account** popover (the same list) and Settings › Harness Accounts (harness
   filter and search, grouped by account). Where an account is chosen for a task, its limits are bars with their reset
   times. Settings › Harness Accounts is about the accounts themselves (sign-in, which account new tasks use, adding and
-  removing), so it says the limits on one line in the menus' words ("5h 72% left · Weekly 41% left", a nearly spent
-  window in orange) with when those windows reset under it ("Resets 5h 3:00 PM · Weekly Dec 4, 9:00 AM", a line each
+  removing), so it says the limits on one line in the menus' words ("5h 72% remaining · Weekly 41% remaining", a
+  window at 20% remaining or less in orange) with when those windows reset under it ("Resets 5h 3:00 PM · Weekly Dec 4, 9:00 AM", a line each
   where the address needs the room); the bars and pace are in Settings › Usage. An account with only one connection is one row, and when several connections
   are the same account, their connection rows sit under an account header. In the list for moving a task, the current
   account is only shown, accounts that came out signed out at the last check cannot be chosen, and there is no sign-in
@@ -87,7 +87,7 @@ share an email or a provider.
 ## Sending at 100% usage
 
 When a local send would use an exhausted plan, the new-task or task composer keeps the draft and attachments.
-A notice above the input names the account, says the plan is 100% used, gives the reset time when available
+A notice above the input names the account, says the plan has 0% remaining, gives the reset time when available
 and warns that sending now could cost extra. **Switch account** is available when another usable account
 has room. Claude Code requires shared history. A saved native Codex task can switch to a different signed-in
 home, including the default login. Switching leaves the draft for review. With a Codex switch pending, a

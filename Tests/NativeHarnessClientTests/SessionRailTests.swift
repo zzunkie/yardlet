@@ -537,15 +537,15 @@ final class SessionRailTests: XCTestCase {
         XCTAssertEqual(rail.environment.branch, "feature/rail")
         XCTAssertEqual(rail.rollup(.context), "60%")
         XCTAssertEqual(rail.meter(.context) ?? 0, 0.6, accuracy: 0.001)
-        XCTAssertEqual(rail.rollup(.usage), "5 hour 36% · 7 day 20%")
+        XCTAssertEqual(rail.rollup(.usage), "5 hour \(L10n.format("%.0f%% remaining", 64.0)) · 7 day \(L10n.format("%.0f%% remaining", 80.0))")
         XCTAssertNil(rail.meter(.usage))
         let singleWindowAccount = SessionRailAccount(name: "me@example.com", windows: [
             AccountLimitWindow(id: "5h", name: "5 hour limit", remainingPercent: 64, resetsAt: nil, evidence: .exactQuota)
         ])
         let singleWindowRail = content(.claudeCode, options: options, entries: entries, connectors: connectors,
                                        account: singleWindowAccount)
-        XCTAssertEqual(singleWindowRail.rollup(.usage), L10n.format("%.0f%% used", 36.0))
-        XCTAssertEqual(singleWindowRail.meter(.usage) ?? 0, 0.36, accuracy: 0.001)
+        XCTAssertEqual(singleWindowRail.rollup(.usage), L10n.format("%.0f%% remaining", 64.0))
+        XCTAssertEqual(singleWindowRail.meter(.usage) ?? 0, 0.64, accuracy: 0.001)
         XCTAssertEqual(SessionRailContent.shortWindowName("5시간 한도"), "5시간")
         XCTAssertEqual(SessionRailContent.shortWindowName("5h limit"), "5h")
         XCTAssertEqual(rail.rollup(.connectors), L10n.string("1 needs reconnection"))

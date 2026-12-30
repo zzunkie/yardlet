@@ -394,7 +394,7 @@ enum AccountAccessibilityProjection {
 
 enum AccountUsageAccessibilityProjection {
     static func value(for metric: AccountUsageMetric) -> String {
-        var parts = [metric.evidence.displayName, metric.detail]
+        var parts = [metric.evidence.displayName, metric.shownDetail]
         if let resetsAt = metric.resetsAt {
             parts.append(L10n.format(
                 "Resets %@",

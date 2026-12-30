@@ -109,7 +109,7 @@ struct TokenUsageLimitRows: View {
                     .fixedSize()
                     .limitWindowCell(.label, row: index)
                     LimitWindowBar(percent: window.remainingPercent, fontSize: scaledSize,
-                                   tint: (window.remainingPercent ?? 100) <= 10 ? .orange : nil)
+                                   tint: window.isLow ? .orange : nil)
                         .limitWindowCell(.bar, row: index)
                     value(window, runsOutAt: row.runsOutAt)
                         .fixedSize(horizontal: false, vertical: true)
@@ -127,9 +127,8 @@ struct TokenUsageLimitRows: View {
     }
 
     private func value(_ window: AccountLimitWindow, runsOutAt: Date?) -> Text {
-        let left = window.remainingPercent.map { L10n.format("%.0f%% remaining", $0) } ?? "—"
-        let spent = (window.remainingPercent ?? 100) <= 10
-        var text = Text(left).foregroundStyle(spent ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.primary))
+        var text = Text(window.remainingText)
+            .foregroundStyle(window.isLow ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.primary))
         if let runsOutAt {
             let duration = TokenUsageFormat.duration(runsOutAt.timeIntervalSince(now))
             text = text + Text(verbatim: isCompact ? " · " : " ")

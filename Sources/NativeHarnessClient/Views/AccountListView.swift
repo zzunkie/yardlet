@@ -773,7 +773,7 @@ struct AccountUsageBlockView: View {
             .buttonStyle(.plain)
             .help(lastChecked)
             .accessibilityLabel(L10n.string("View all limits"))
-            .accessibilityValue((block.metrics.map { "\($0.label): \($0.detail)" }
+            .accessibilityValue((block.metrics.map { "\($0.label): \($0.shownDetail)" }
                 + (isSummary ? [MenuBarMenuProjection.windowResetSummary(block.metrics)].compactMap { $0 } : []))
                 .joined(separator: ", "))
             .popover(isPresented: $showsAllLimits) {
@@ -788,7 +788,7 @@ struct AccountUsageBlockView: View {
         let line = parts.enumerated().reduce(Text(verbatim: "")) { line, part in
             line + Text(verbatim: part.offset == 0 ? "" : " · ")
                 + Text(verbatim: part.element.text)
-                .foregroundStyle(part.element.window.isNearlySpent ? AnyShapeStyle(Color.orange) : AnyShapeStyle.secondaryText)
+                .foregroundStyle(part.element.window.isLow ? AnyShapeStyle(Color.orange) : AnyShapeStyle.secondaryText)
         }
         return VStack(alignment: .trailing, spacing: 2) {
             HStack(spacing: 6) {

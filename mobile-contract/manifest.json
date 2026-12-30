@@ -55,6 +55,8 @@
       "note": "Both show a code field under the handed tab's picture, with the system's one-time code autofill, and send once the picture is there (docs/REMOTE_PROTOCOL.md §15.18)." },
     { "id": "conversation.next_steps", "area": "conversation", "requests": ["nextStep", "setAutoContinue"], "ios": "shipped", "android": "shipped", "parity_required": true, "tracking": null },
     { "id": "conversation.plan_limits", "area": "conversation", "requests": ["limitAccounts", "continueWithAccount", "cancelAccountMove"], "ios": "shipped", "android": "shipped", "parity_required": true, "tracking": null },
+    { "id": "conversation.limit_remaining", "area": "conversation", "requests": [], "ios": "shipped", "android": "missing", "parity_required": true,
+      "tracking": "The iPhone app shows every usage limit as the share left (fixtures/projection/limit-remaining.json); Android still shows the share used in its limit lines, account usage, bars and limit warning." },
     { "id": "conversation.suggestions", "area": "conversation", "requests": ["actOnSuggestion", "suggestionOptions"], "ios": "shipped", "android": "shipped", "parity_required": true, "tracking": null },
     { "id": "conversation.subagents", "area": "conversation", "requests": ["subtask"], "ios": "shipped", "android": "shipped", "parity_required": true, "tracking": null },
     { "id": "conversation.task_controls", "area": "conversation", "requests": ["taskSettings", "setTaskSetting", "composerState", "composerAction", "composerCommands", "runComposerCommand", "editMessage", "forkTask"], "ios": "shipped", "android": "shipped", "parity_required": true, "tracking": null },

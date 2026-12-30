@@ -1,0 +1,13 @@
+{
+  "description": "How a phone shows a usage limit: the share left, never the share used. `percent` is the share left rounded to a whole number, `underOnePercent` says something is left that rounds to 0 (shown as \"< 1% remaining\"), the bar is filled by `fraction` and empties as the limit is used, and `low` (20% remaining or less) draws it and its words in the limit color (tokens.json: limit). A limit warning reads \"Session limit has 10% remaining\". The Mac's rule is the same (docs/PROVIDER_CONNECTIONS.md).",
+  "cases": [
+    { "name": "Nothing used", "usedFraction": 0, "expect": { "percent": 100, "underOnePercent": false, "low": false, "fraction": 1 } },
+    { "name": "Some used", "usedFraction": 0.12, "expect": { "percent": 88, "underOnePercent": false, "low": false, "fraction": 0.88 } },
+    { "name": "Half rounds up", "usedFraction": 0.425, "expect": { "percent": 58, "underOnePercent": false, "low": false, "fraction": 0.575 } },
+    { "name": "Just above the warning", "usedFraction": 0.79, "expect": { "percent": 21, "underOnePercent": false, "low": false, "fraction": 0.21 } },
+    { "name": "At the warning", "usedFraction": 0.8, "expect": { "percent": 20, "underOnePercent": false, "low": true, "fraction": 0.2 } },
+    { "name": "A little left", "usedFraction": 0.996, "expect": { "percent": 0, "underOnePercent": true, "low": true, "fraction": 0.004 } },
+    { "name": "All used", "usedFraction": 1, "expect": { "percent": 0, "underOnePercent": false, "low": true, "fraction": 0 } },
+    { "name": "Over the limit", "usedFraction": 1.3, "expect": { "percent": 0, "underOnePercent": false, "low": true, "fraction": 0 } }
+  ]
+}

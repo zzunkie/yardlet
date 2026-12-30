@@ -145,7 +145,7 @@ final class MenuBarMenuTests: XCTestCase {
                                         now: now, locale: english, timeZone: utc)
         }
         let hours = L10n.string("5h"), week = L10n.string("Weekly")
-        func left(_ percent: Int64) -> String { L10n.format("%lld%% left", percent) }
+        func left(_ percent: Int64) -> String { L10n.format("%.0f%% remaining", Double(percent)) }
         XCTAssertEqual(usage().map(\.line), [
             "codex@example.test", "other@example.test", "jordan@example.test", "jordan@work.test",
             "spare@example.test (Example Team)",
@@ -161,13 +161,13 @@ final class MenuBarMenuTests: XCTestCase {
         XCTAssertEqual(usage().map(\.harness), [.codex, .codex, .claudeCode, .claudeCode, .claudeCode])
         XCTAssertEqual(usage()[2].help, """
             jordan@example.test · Claude Code
-            5 hour limit 72% · 15:40
-            7 day limit 40% · 20 Oct
-            Opus · 7 day limit 10%
+            5 hour limit \(left(72)) · 15:40
+            7 day limit \(left(40)) · 20 Oct
+            Opus · 7 day limit \(left(10))
             """)
         XCTAssertNil(usage()[0].resets)
         XCTAssertEqual(usage()[3].resets, L10n.format("Resets %@", ProviderNoticeText.resetTime(reset, now: now)))
-        XCTAssertEqual(usage()[0].help, "codex@example.test · Codex\ncodex · 5 hour limit 0% · now\ncodex · 7 day limit –")
+        XCTAssertEqual(usage()[0].help, "codex@example.test · Codex\ncodex · 5 hour limit \(left(0)) · now\ncodex · 7 day limit –")
 
         store.selection[.codex] = otherCodex.id
         XCTAssertEqual(Array(usage().map(\.line).prefix(2)), ["codex@example.test", "other@example.test"])
@@ -187,13 +187,14 @@ final class MenuBarMenuTests: XCTestCase {
         ])
         let usage = MenuBarMenuProjection.usage(
             choices: store.menuBarUsageChoices(for: [.codex, .openCode, .museCode]), now: now)
+        func left(_ percent: Double) -> String { L10n.format("%.0f%% remaining", percent) }
         XCTAssertEqual(usage, [
             MenuBarMenu.UsageAccount(harness: .codex, line: "same@example.test",
-                                     help: "same@example.test · Codex, OpenCode\n5 hour limit 50%",
-                                     detail: "Codex, OpenCode · \(L10n.string("5h")) \(L10n.format("%lld%% left", 50))"),
+                                     help: "same@example.test · Codex, OpenCode\n5 hour limit \(left(50))",
+                                     detail: "Codex, OpenCode · \(L10n.string("5h")) \(left(50))"),
             MenuBarMenu.UsageAccount(harness: .museCode, line: "muse@example.test",
-                                     help: "muse@example.test · Muse Code\nPrimary limit 75%",
-                                     detail: "Muse Code · Primary limit \(L10n.format("%lld%% left", 75))"),
+                                     help: "muse@example.test · Muse Code\nPrimary limit \(left(75))",
+                                     detail: "Muse Code · Primary limit \(left(75))"),
         ])
     }
 
@@ -252,7 +253,7 @@ final class MenuBarMenuTests: XCTestCase {
         let controller = MenuBarMenuController(content: { MenuBarMenu(usage: store.usageLines()) }, actions: .init(),
             checkUsage: { await store.checkUsageAccounts(runtimeSelections: runtime) })
         let hours = L10n.string("5h")
-        func left(_ percent: Int64) -> String { L10n.format("%lld%% left", percent) }
+        func left(_ percent: Int64) -> String { L10n.format("%.0f%% remaining", Double(percent)) }
         func usageItems() -> [NSMenuItem] { controller.menu.items.filter { !$0.isSeparatorItem && !$0.isSectionHeader && $0.action == nil } }
 
         try await Task.sleep(for: .milliseconds(50))

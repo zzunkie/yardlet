@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 struct ModelPickerCombination: Hashable, Sendable {
     let harness: HarnessKind
@@ -50,8 +51,9 @@ struct ModelPickerLayout: Equatable {
     struct Limit: Equatable, Identifiable {
         var id: String { name }
         let name: String
-        let percent: Int
-        var isWarning: Bool { percent >= 80 }
+        let remaining: UsageLimitRemaining
+        var text: String { "\(name) \(remaining.text)" }
+        var isWarning: Bool { remaining.isLow }
     }
 
     struct HarnessRow: Equatable, Identifiable {
@@ -59,6 +61,7 @@ struct ModelPickerLayout: Equatable {
         let harness: HarnessKind
         let limits: [Limit]
         let isSelected: Bool
+        var height: CGFloat { limits.isEmpty ? 38 : 32 + 16 * CGFloat(limits.count) }
     }
 
     struct Row: Equatable, Identifiable {
@@ -156,7 +159,7 @@ struct ModelPickerLayout: Equatable {
 
     static func limits(_ metrics: [AccountUsageMetric]) -> [Limit] {
         MenuBarMenuProjection.summaryMetrics(metrics).compactMap { entry in
-            entry.metric.usedFraction.map { Limit(name: entry.name, percent: Int(($0 * 100).rounded())) }
+            entry.metric.remaining.map { Limit(name: entry.name, remaining: $0) }
         }
     }
 

@@ -576,7 +576,7 @@ final class AccountEntryView {
         ticks.append { now in
             let resets = showsBars ? nil : MenuBarMenuProjection.windowResetSummary(block.metrics, now: now)
             try? AutomationProperties.setName(button, ([L10n.string("View all limits")]
-                + block.metrics.map { "\($0.label): \($0.detail)" } + [resets].compactMap { $0 }).joined(separator: ", "))
+                + block.metrics.map { "\($0.label): \($0.shownDetail)" } + [resets].compactMap { $0 }).joined(separator: ", "))
         }
         if let checkedAt = block.checkedAt {
             let checked = AccountLimits.checked(checkedAt)
@@ -613,7 +613,7 @@ final class AccountEntryView {
         ConversationStyle.steadyDigits(summary)
         for (index, part) in parts.enumerated() {
             if index > 0 { summary.inlines.append(Self.run(" · ", WindowsTheme.secondaryText)) }
-            summary.inlines.append(Self.run(part.text, part.window.isNearlySpent ? ComposerParts.orange
+            summary.inlines.append(Self.run(part.text, part.window.isLow ? ComposerParts.orange
                 : WindowsTheme.secondaryText))
         }
         var pieces: [UIElement] = [summary]

@@ -540,11 +540,13 @@ struct LimitWindowLines: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             ForEach(Array(windows.enumerated()), id: \.offset) { _, window in
-                Text(verbatim: line(window)).fontWeight(window.usedFraction >= 1 ? .semibold : nil)
+                Text(verbatim: line(window))
+                    .fontWeight(window.usedFraction >= 1 ? .semibold : nil)
+                    .foregroundStyle(UsageLimitRemaining(usedFraction: window.usedFraction).isLow
+                        ? YardletPalette.warningText : YardletPalette.onSurfaceVariant)
             }
         }
         .font(.footnote)
-        .foregroundStyle(YardletPalette.onSurfaceVariant)
     }
 
     private func line(_ window: RemoteLimit.Window) -> String {
@@ -555,9 +557,9 @@ struct LimitWindowLines: View {
         case "overage": String(localized: "Extra usage")
         default: window.window
         }
-        let used = Int((window.usedFraction * 100).rounded())
-        guard let resetsAt = window.resetsAt else { return String(localized: "\(name) \(used)%") }
-        return String(localized: "\(name) \(used)% · resets \(Formatting.resetTime(session.date(resetsAt)))")
+        let remaining = UsageLimitRemaining(usedFraction: window.usedFraction).text
+        guard let resetsAt = window.resetsAt else { return "\(name) \(remaining)" }
+        return String(localized: "\(name) \(remaining) · resets \(Formatting.resetTime(session.date(resetsAt)))")
     }
 }
 

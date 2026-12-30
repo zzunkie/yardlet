@@ -767,7 +767,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         if continuations.holdUntilAccountMoves(HarnessUserInput(text: text), for: target.id) {
             return .afterAccountMove
         }
-        if let limit = planLimit(for: target) { return .undelivered(limit.message) }
+        if let limit = planLimit(for: target) { return .undelivered(limit.toolMessage) }
         let previousError = errorBySessionID[target.id]
         let steers = FollowUpPolicy(harness: target.harness)?.steers == true
         if !isRunning { sessionTools.activePersonTurnSessionIDs.remove(target.id) }
