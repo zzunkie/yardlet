@@ -251,7 +251,10 @@ final class BackgroundTasksTray {
         let title = RailCards.words(line.title)
         guard let model = line.model else { return title }
         let name = ComposerParts.label(model, size: 11, color: WindowsTheme.tertiaryText, weight: 400)
-        return ConversationStyle.row([title, name], shortening: 0)
+        let row = ConversationStyle.row([title, name], shortening: 0)
+        row.horizontalAlignment = .stretch
+        HomeRows.shareRoom(of: row, name: title, column: 0)
+        return row
     }
 
     private func stopTask(_ id: String) {

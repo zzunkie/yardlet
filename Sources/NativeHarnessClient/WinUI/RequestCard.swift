@@ -412,7 +412,7 @@ final class RequestCard {
         let hasHeader = stepper.current?.header?.isEmpty == false
         let leadingWidths: [GridLength] = hasHeader
             ? [GridLength(value: 0, gridUnitType: .auto), GridLength(value: 0, gridUnitType: .auto),
-               GridLength(value: 0, gridUnitType: .auto), GridLength(value: 1, gridUnitType: .star)]
+               GridLength(value: 1, gridUnitType: .star)]
             : [GridLength(value: 0, gridUnitType: .auto), GridLength(value: 1, gridUnitType: .star)]
         for width in leadingWidths {
             let column = ColumnDefinition()
@@ -430,13 +430,13 @@ final class RequestCard {
             let dot = ConversationStyle.text("·", size: ConversationStyle.calloutSize, tone: .tertiary,
                                              selectable: false, wraps: false)
             dot.verticalAlignment = .center
-            try? Grid.setColumn(dot, 2)
-            leading.children.append(dot)
             let headerLabel = ConversationStyle.text(header, size: ConversationStyle.calloutSize, tone: .secondary,
                                                      wraps: false)
             headerLabel.verticalAlignment = .center
-            try? Grid.setColumn(headerLabel, 3)
-            leading.children.append(headerLabel)
+            let place = ConversationStyle.row([dot, headerLabel], shortening: 1)
+            try? Grid.setColumn(place, 2)
+            leading.children.append(place)
+            HomeRows.shareRoom(of: leading, name: titleLabel, column: 1)
         }
         row.children.append(leading)
         if stepper.isStepped {
