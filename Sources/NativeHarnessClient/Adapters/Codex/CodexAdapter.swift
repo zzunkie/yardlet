@@ -50,6 +50,7 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
     private var handles: [UUID: HarnessSessionHandle] = [:]
     private var localSessionIDByThreadID: [String: UUID] = [:]
     private var activeTurnIDByLocalSessionID: [UUID: String] = [:]
+    private var stoppingTurnIDs: [UUID: String] = [:]
     private var retryingSessionIDs = Set<UUID>()
     private var collaborationPresetByLocalSessionID: [UUID: CodexCollaborationPreset] = [:]
     private var modelOptions: [CodexModelOption]?
@@ -540,11 +541,13 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
 
     func interrupt(_ session: HarnessSessionHandle) async throws {
         try requireRegistered(session)
+        stoppingTurnIDs[session.localSessionID] = resolvedActiveTurnID(for: session.localSessionID)
         let declined = await declinePendingServerRequests(for: session.localSessionID)
         guard let turnID = resolvedActiveTurnID(for: session.localSessionID) else {
             if declined { emitPostServerResponseStatus(for: session.localSessionID) }
             return
         }
+        stoppingTurnIDs[session.localSessionID] = turnID
         do {
             _ = try await transport.request(
                 CodexProtocol.interruptTurn(
@@ -555,6 +558,13 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
             )
         } catch let failure as CodexRPCRequestFailure where failure.isNoActiveTurn {
             return
+        } catch HarnessAdapterError.processExited {
+            return
+        } catch {
+            if stoppingTurnIDs[session.localSessionID] == turnID {
+                stoppingTurnIDs.removeValue(forKey: session.localSessionID)
+            }
+            throw error
         }
     }
 
@@ -1654,6 +1664,7 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
             localSessionIDByThreadID.removeValue(forKey: session.providerSessionID)
         }
         activeTurnIDByLocalSessionID.removeValue(forKey: session.localSessionID)
+        stoppingTurnIDs.removeValue(forKey: session.localSessionID)
         collaborationPresetByLocalSessionID.removeValue(forKey: session.localSessionID)
         runLocationByLocalSessionID.removeValue(forKey: session.localSessionID)
         additionalRootsByLocalSessionID.removeValue(forKey: session.localSessionID)
@@ -1712,10 +1723,11 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
             var state = presentationStateByLocalSessionID[id] ?? .empty
             let interrupted = activeTurnIDByLocalSessionID[id] != nil || state.activeTurnID != nil
                 || state.serverRequestsByID.values.contains { $0.resolution == .pending }
-            taskReducer.endRuntime(in: &state, saying: words)
+            let turnID = activeTurnIDByLocalSessionID.removeValue(forKey: id) ?? state.activeTurnID
+            let stoppedTurnID = stoppingTurnIDs.removeValue(forKey: id).flatMap { $0 == turnID ? $0 : nil }
+            taskReducer.endRuntime(in: &state, saying: words, stoppedTurnID: stoppedTurnID)
             publish(state, for: id)
-            activeTurnIDByLocalSessionID.removeValue(forKey: id)
-            if interrupted { emit(.error(message: words, recoverable: true), for: id) }
+            if stoppedTurnID != nil { emit(.turnStopped, for: id) } else if interrupted { emit(.error(message: words, recoverable: true), for: id) }
             sendHeldAnswerText(for: id)
             eventChannel.finish(id)
             presentationContinuations[id]?.finish()

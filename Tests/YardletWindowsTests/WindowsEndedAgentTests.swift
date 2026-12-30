@@ -142,6 +142,46 @@ final class WindowsEndedAgentTests: XCTestCase {
         assertFailed(await payloads.value)
     }
 
+    func testOnlyTheCodexTaskThatIsStoppedCountsAsStopped() async throws {
+        let server = EndingCodex()
+        await server.holdStops()
+        let adapter = CodexAdapter(executableURL: URL(filePath: #"C:\none\codex.exe"#), transport: server)
+        let stopped = try await adapter.createSession(request), other = try await adapter.createSession(request)
+        let stoppedPayloads = await collected(adapter, stopped), otherPayloads = await collected(adapter, other)
+        await server.startTurn("turn-1", in: stopped.providerSessionID)
+        await server.startTurn("turn-2", in: other.providerSessionID)
+        try await waitUntil { try await adapter.presentationState(for: other).activeTurnID != nil }
+        let stop = Task { try await adapter.interrupt(stopped) }
+        try await waitUntil { await server.stops == 1 }
+        await server.die(ending)
+        try await stop.value
+        assertStopped(await stoppedPayloads.value)
+        assertFailed(await otherPayloads.value)
+        let stoppedTurn = try await adapter.presentationState(for: stopped).thread?.turns.last
+        XCTAssertEqual(stoppedTurn?.status, .interrupted)
+        XCTAssertNil(stoppedTurn?.error)
+        let otherTurn = try await adapter.presentationState(for: other).thread?.turns.last
+        XCTAssertEqual(otherTurn?.status, .failed)
+        XCTAssertEqual(CodexTurnErrorPresentation(otherTurn?.error)?.text, told)
+    }
+
+    func testCodexThatEndsInTheTurnAfterAStopTellsItsReason() async throws {
+        let server = EndingCodex()
+        let adapter = CodexAdapter(executableURL: URL(filePath: #"C:\none\codex.exe"#), transport: server)
+        let handle = try await adapter.createSession(request)
+        let payloads = await collected(adapter, handle)
+        await server.startTurn()
+        try await waitUntil { try await adapter.presentationState(for: handle).activeTurnID == "turn-1" }
+        try await adapter.interrupt(handle)
+        await server.endTurn()
+        await server.startTurn("turn-2")
+        try await waitUntil { try await adapter.presentationState(for: handle).activeTurnID == "turn-2" }
+        await server.die(ending)
+        assertFailed(await payloads.value)
+        let turns = try await adapter.presentationState(for: handle).thread?.turns
+        XCTAssertEqual(turns?.map(\.status), [.interrupted, .failed])
+    }
+
     private var request: CreateHarnessSessionRequest {
         CreateHarnessSessionRequest(localSessionID: UUID(), workspaceURL: URL(filePath: #"C:\work\shop"#, directoryHint: .isDirectory),
                                     initialPrompt: nil)
@@ -288,19 +328,36 @@ private actor EndingCodex: CodexTransport {
     private let frames = AsyncStream<CodexRawFrame>.makeStream()
     private var ended: HarnessAdapterError?
     private var endOfStop: HarnessAdapterError?
+    private var threads = 0
+    private var holdsStops = false
+    private var waiting: [CheckedContinuation<CodexRPCIncomingMessage, Error>] = []
+    private(set) var stops = 0
+
+    func holdStops() { holdsStops = true }
 
     func start() async throws {}
 
     func request(_ request: CodexRPCRequest) async throws -> CodexRPCIncomingMessage {
-        CodexRPCIncomingMessage(id: request.id, method: nil, params: nil, result: .object([
-            "platformOs": .string("windows"), "thread": .object(["id": .string("thread-1")])
+        if request.method == "thread/start" { threads += 1 }
+        if request.method == "turn/interrupt" {
+            stops += 1
+            if holdsStops { return try await withCheckedThrowingContinuation { waiting.append($0) } }
+        }
+        return CodexRPCIncomingMessage(id: request.id, method: nil, params: nil, result: .object([
+            "platformOs": .string("windows"), "thread": .object(["id": .string("thread-\(max(threads, 1))")])
         ]), error: nil, emittedAtMs: nil)
     }
 
-    func startTurn() {
-        let turn: JSONValue = .object(["id": .string("turn-1"), "status": .string("inProgress"), "items": .array([])])
+    func startTurn(_ turnID: String = "turn-1", in threadID: String = "thread-1") {
+        tell("turn/started", turnID, "inProgress", in: threadID)
+    }
+
+    func endTurn() { tell("turn/completed", "turn-1", "interrupted", in: "thread-1") }
+
+    private func tell(_ method: String, _ turnID: String, _ status: String, in threadID: String) {
+        let turn: JSONValue = .object(["id": .string(turnID), "status": .string(status), "items": .array([])])
         frames.continuation.yield(CodexRawFrame(message: CodexRPCIncomingMessage(
-            id: nil, method: "turn/started", params: .object(["threadId": .string("thread-1"), "turn": turn]), result: nil, error: nil,
+            id: nil, method: method, params: .object(["threadId": .string(threadID), "turn": turn]), result: nil, error: nil,
             emittedAtMs: nil), data: Data("{}".utf8)))
     }
 
@@ -318,6 +375,8 @@ private actor EndingCodex: CodexTransport {
 
     func die(_ ending: HarnessAdapterError?) {
         ended = ending
+        for request in waiting { request.resume(throwing: ending ?? .processExited(code: 0, message: "")) }
+        waiting = []
         frames.continuation.finish()
     }
 }
