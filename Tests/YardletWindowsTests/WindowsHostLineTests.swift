@@ -271,6 +271,18 @@ final class WindowsHostLineTests: XCTestCase {
         try await line.answered("watch", on: device)
     }
 
+    func testAPageThatMovedIsPicturedAgainSoonAndABrokenOneAsSeldomAsBefore() {
+        var flow = RemoteServerTabs.Flow(interval: 0.04, nextCaptureAt: Date())
+        func wait(_ code: RemoteErrorCode, took: TimeInterval = 0) -> TimeInterval {
+            flow.waitAfterFailure(code, took: took, first: 0.1, longest: 2)
+        }
+        XCTAssertEqual((0..<7).map { _ in wait(.unavailable) }, [0.1, 0.2, 0.4, 0.8, 1.6, 2, 2])
+        flow.failures = 0
+        XCTAssertEqual(wait(.notAllowed), 2)
+        XCTAssertEqual(wait(.unavailable, took: 5), 2)
+        XCTAssertEqual(wait(.unavailable, took: 0.3), 0.3)
+    }
+
     func testASlowPushServiceHoldsUpNothingAndGetsEveryPushInOrder() async throws {
         let line = try await HostLine()
         let away = try await line.device()

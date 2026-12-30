@@ -2230,6 +2230,18 @@ final class RemoteServerTests: XCTestCase {
                        narrow.viewport)
     }
 
+    func testAPageThatMovedDuringItsPictureIsPicturedAgainSoon() async throws {
+        let harness = try await ServerHarness { $0.tabFrameRetryInterval = 0.02; $0.tabFrameIdleInterval = 60 }
+        let phone = try await harness.authenticatedPhone()
+        await harness.bridge.failCaptures(3)
+        await harness.send(#"{"id":"w","type":"watchTab","taskId":"A","tabId":"T1"}"#, on: phone)
+        _ = try await phone.response("w")
+        let frame = try await phone.event(.tabFrame)
+        XCTAssertEqual(frame.image, Data("one".utf8))
+        let captures = await harness.bridge.captures
+        XCTAssertEqual(captures, 4)
+    }
+
     func testWatchingAgainDoesNotSpeedUpTheLooks() async throws {
         let harness = try await ServerHarness { $0.tabFrameInterval = 0.5; $0.tabFrameIdleInterval = 1 }
         let phone = try await harness.authenticatedPhone()
@@ -3033,6 +3045,10 @@ actor FakeBridge: RemoteBridge {
         captures += 1
         captureStarts.append(Date())
         if heldCaptures != nil { await withCheckedContinuation { heldCaptures?.append($0) } }
+        if failingCaptures > 0 {
+            failingCaptures -= 1
+            return .failure(RemoteError(.unavailable, "The page moved"))
+        }
         return .success(RemoteTabFrame(image: picture, width: maxWidth, height: maxWidth / 2, viewportWidth: 1280,
                                        viewportHeight: 640))
     }
@@ -3061,6 +3077,8 @@ actor FakeBridge: RemoteBridge {
     }
     func setTabs(_ tabs: [RemoteBrowserTab]) { self.tabs = tabs }
     func setPicture(_ picture: Data) { self.picture = picture }
+    private var failingCaptures = 0
+    func failCaptures(_ count: Int) { failingCaptures = count }
     private var tabPermission: RemoteTabPermission? = RemoteTabPermission(prompt: 7, origin: "https://meet.google.com",
                                                                           permissions: ["camera", "microphone"])
     private(set) var permissionAnswers: [RemoteTabPermissionAnswer] = []

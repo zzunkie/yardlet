@@ -26,11 +26,19 @@ struct RemoteServerTabs {
         var interval: TimeInterval
         var nextCaptureAt: Date
         var lookedAt: Date?
+        var failures = 0
         var timer: Task<Void, Never>?
 
         func roomAt(allowing allowed: Int, timeout: TimeInterval) -> Date? {
             guard unacknowledged.count >= allowed else { return nil }
             return unacknowledged[unacknowledged.count - allowed].sentAt.addingTimeInterval(timeout)
+        }
+
+        mutating func waitAfterFailure(_ code: RemoteErrorCode, took: TimeInterval, first: TimeInterval,
+                                       longest: TimeInterval) -> TimeInterval {
+            guard code == .unavailable else { return longest }
+            defer { failures += 1 }
+            return min(longest, max(first * Double(1 << min(failures, 10)), took))
         }
     }
 
@@ -106,6 +114,7 @@ extension RemoteServer {
         }
         tabs.flows[id]?.timer?.cancel()
         tabs.flows[id]?.timer = nil
+        if !sameTab { tabs.flows[id]?.failures = 0 }
         var response = RemoteResponse(re: requestID)
         response.taskId = taskID
         response.tabId = chosen
@@ -292,6 +301,7 @@ extension RemoteServer {
             return
         }
         let time = steady()
+        if case .success = result { pace.failures = 0 }
         switch result {
         case let .success(frame) where frame.image == current.lastImage || frame.image.count > RemoteProtocol.maxTabFrameBytes:
             pace.interval = min(pace.interval * 2, configuration.tabFrameIdleInterval)
@@ -324,7 +334,9 @@ extension RemoteServer {
                 RemoteLog.notice("Remote: \(Self.describe(connection)) gets no picture of the tab it watches: \(error.message)")
             }
             current.painted = true
-            pace.interval = configuration.tabFrameIdleInterval
+            pace.interval = pace.waitAfterFailure(error.code, took: time.timeIntervalSince(began),
+                                                  first: configuration.tabFrameRetryInterval,
+                                                  longest: configuration.tabFrameIdleInterval)
             pace.nextCaptureAt = time.addingTimeInterval(pace.interval)
         }
         tabs.watches[id] = current
