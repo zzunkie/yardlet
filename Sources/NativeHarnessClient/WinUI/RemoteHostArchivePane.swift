@@ -72,7 +72,10 @@ final class RemoteHostArchivePane {
         more.isEnabled = isLit
         PressUnderWay.show(isReading, on: more)
 
-        if isConnected, !wasConnected || listedTasks != tasks { needsReading = true }
+        let mayHaveChanged = listedTasks.map {
+            RemoteHostModel.mayChangeArchive(tasks, from: $0, archived: read.records ?? [])
+        } ?? true
+        if mayHaveChanged || isConnected && !wasConnected { needsReading = true }
         wasConnected = isConnected
         listedTasks = tasks
         if isConnected, !isReading {

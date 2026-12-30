@@ -573,6 +573,7 @@ final class RemoteHostModel: Identifiable {
             noteReadMarks(in: response.tasks ?? [])
             readMarks.setPace(isQuick: response.quickReadMarks == true)
             tasks = (response.tasks ?? []).sorted { $0.lastActivityAt > $1.lastActivityAt }
+            forgetListedTitles()
             listedAt = Date()
             resetAttentionTasks(from: tasks)
             newTaskSettlesUntil = .distantPast
@@ -802,6 +803,7 @@ final class RemoteHostModel: Identifiable {
         }
         next.sort { $0.lastActivityAt > $1.lastActivityAt }
         tasks = next
+        forgetListedTitles()
         let count = isConnected ? attentionTaskIDs.count : 0
         if attentionBadgeCount != count { attentionBadgeCount = count }
         if case let .task(id) = selection, gone.contains(id) { loseTask(id) }

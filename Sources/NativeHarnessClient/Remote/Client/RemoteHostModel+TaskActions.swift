@@ -78,6 +78,11 @@ extension RemoteHostModel {
         if untakenTitles[id] == title { untakenTitles[id] = nil }
     }
 
+    func forgetListedTitles() {
+        guard !untakenTitles.isEmpty else { return }
+        for task in tasks { tookTitle(task.title, of: RemoteSidebarMirror.sessionID(for: task.id)) }
+    }
+
     func openOriginalConversation(of session: SessionRecord) async {
         if let id = await originalConversation(of: session) { select(.task(id)) }
     }
@@ -95,6 +100,12 @@ extension RemoteHostModel {
         return .init(destinations: sidebar.projects.filter { $0.id != session.projectID },
                      removableFrom: tasks.first { $0.id == session.id.uuidString }?.canReturnToChats == true
                         ? sidebar.projects.first { $0.id == session.projectID } : nil)
+    }
+
+    nonisolated static func mayChangeArchive(_ listed: Set<String>, from before: Set<String>,
+                                             archived: [ArchivedSessionRecord]) -> Bool {
+        let new = listed.subtracting(before)
+        return !before.isSubset(of: listed) || archived.contains { new.contains($0.id.uuidString) }
     }
 
     func loadArchivedTasks(reset: Bool = true) async {
