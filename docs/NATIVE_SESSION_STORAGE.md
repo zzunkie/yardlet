@@ -290,9 +290,12 @@ read nothing in it, whatever mode the files inside have.
   turn is named from the turn ID alone. A reading position saved while the task was detached therefore connects to the
   Codex turn ID once it attaches (`ConversationAnchorResolver`). Random IDs in older caches are still read, and are
   rewritten with name-based IDs at the next checkpoint. The two bookmarks `transcript` and `codex` in the task view
-  state (`Yardlet.taskWorkspace.<id>`, version 1) keep their format.
+  state (`Yardlet.taskWorkspace.<id>`, version 1) keep their format. The error of a failed turn is an entry of its own.
+  Codex saves a turn its program was cut off in as interrupted, without a reason. Whenever the thread is read again, also
+  when the task goes on, such a turn therefore stays failed with the error that was shown or is in this cache
+  (`SavedCodexTurnEnding`).
 - **Codex timeline cards:** cards missing from Codex history (commands, file changes, tool calls, image generation and
-  the answers of interrupted turns) are kept in `~/.yardlet/codex-timeline-items/<task UUID>.json` as
+  the answers of interrupted and failed turns) are kept in `~/.yardlet/codex-timeline-items/<task UUID>.json` as
   `[CodexPersistedTimelineItem]` JSON, the latest 500 cards per task. At launch, a value still left under the older
   preference key (`NativeHarnessClient.codexTimelineItems.<task UUID>`) is moved to the file unchanged and the key is
   deleted; if the file already exists, the file is kept. Archiving or deleting the task deletes the file. A streaming

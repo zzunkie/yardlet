@@ -53,6 +53,29 @@ final class CodexDetachedThreadReadTests: XCTestCase {
         XCTAssertFalse(fixture.model.isAttached(fixture.session.id))
     }
 
+    func testATurnItsProgramEndedStaysFailedWhenTheThreadIsReadAgain() async throws {
+        let words = "Codex ended while it worked."
+        let cut = Self.savedThread(lastTurn: "interrupted")
+        func lastTurn(_ status: SessionStatus, error: String?, shows: Bool) async throws -> CodexTurnState? {
+            let fixture = try DetachedCodexFixture(threadRead: cut, status: status, error: error, in: self)
+            if shows { fixture.model.codexPresentations[fixture.session.id] = fixture.saved }
+            await fixture.model.refreshConversationStatus(for: fixture.session)
+            let methods = await fixture.transport.requestMethods
+            XCTAssertTrue(methods.contains("thread/turns/list"), "\(methods)")
+            return fixture.model.codexPresentationBySessionID[fixture.session.id]?.thread?.turns.last
+        }
+        for shows in [true, false] {
+            let kept = try await lastTurn(.failed, error: words, shows: shows)
+            XCTAssertEqual(kept?.status, .failed, "shown: \(shows)")
+            XCTAssertEqual(CodexTurnErrorPresentation(kept?.error)?.text, words, "shown: \(shows)")
+        }
+        let stopped = try await lastTurn(.ready, error: nil, shows: false)
+        XCTAssertEqual(stopped?.status, .interrupted)
+        XCTAssertNil(stopped?.error)
+        let unexplained = try await lastTurn(.failed, error: nil, shows: false)
+        XCTAssertEqual(unexplained?.status, .interrupted)
+    }
+
     func testTheThreadReplacesTheSnapshotInTheSameView() async throws {
         let fixture = try DetachedCodexFixture(in: self)
         await fixture.model.refreshConversationStatus(for: fixture.session)
@@ -112,9 +135,11 @@ final class CodexDetachedThreadReadTests: XCTestCase {
         let transport: FakeCodexTransport
         let model: AppModel
         let session: SessionRecord
+        let saved: CodexTaskState
         let snapshot: [TranscriptEntry]
 
-        init(threadRead: JSONValue? = CodexDetachedThreadReadTests.savedThread, in test: XCTestCase) throws {
+        init(threadRead: JSONValue? = CodexDetachedThreadReadTests.savedThread, status: SessionStatus = .completed,
+             error: String? = nil, in test: XCTestCase) throws {
             let root = FileManager.default.temporaryDirectory.appending(path: "codex-thread-read-\(UUID().uuidString)")
             test.addTeardownBlock { try? FileManager.default.removeItem(at: root) }
             try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -131,9 +156,14 @@ final class CodexDetachedThreadReadTests: XCTestCase {
                 adapter: CodexAdapter(executableURL: executable, transport: transport),
                 manifest: HarnessProtocolCompatibilityManifest.codex())
             session = SessionRecord(harness: .codex, workspaceURL: root, runtimeExecutableURL: executable,
-                title: "Saved", status: .completed, createdAt: Date(timeIntervalSince1970: 1_700_000_000),
+                title: "Saved", status: status, createdAt: Date(timeIntervalSince1970: 1_700_000_000),
                 updatedAt: Date(timeIntervalSince1970: 1_700_000_000), providerSessionID: CodexDetachedThreadReadTests.threadID)
-            let saved = CodexTaskState(thread: CodexTaskDecoder().thread(from: CodexDetachedThreadReadTests.savedThread))
+            var saved = CodexTaskState(thread: CodexTaskDecoder().thread(from: CodexDetachedThreadReadTests.savedThread))
+            if let error, let last = saved.thread?.turns.indices.last {
+                saved.thread?.turns[last].status = .failed
+                saved.thread?.turns[last].error = .object(["message": .string(error)])
+            }
+            self.saved = saved
             snapshot = CodexTranscriptSnapshotProjection.entries(from: saved)
             let suite = testDefaultsSuite("CodexThreadRead")
             let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -158,7 +188,9 @@ final class CodexDetachedThreadReadTests: XCTestCase {
         }
     }
 
-    static var savedThread: JSONValue {
+    static var savedThread: JSONValue { savedThread(lastTurn: "completed") }
+
+    static func savedThread(lastTurn status: String) -> JSONValue {
         func user(_ id: String, _ text: String) -> JSONValue {
             .object(["id": .string(id), "type": .string("userMessage"),
                      "content": .array([.object(["type": .string("text"), "text": .string(text)])])])
@@ -173,8 +205,8 @@ final class CodexDetachedThreadReadTests: XCTestCase {
             .object(["id": .string(id), "type": .string("agentMessage"), "text": .string(text),
                      "phase": .string("final_answer")])
         }
-        func turn(_ id: String, _ items: [JSONValue]) -> JSONValue {
-            .object(["id": .string(id), "status": .string("completed"), "durationMs": .integer(12_000),
+        func turn(_ id: String, _ items: [JSONValue], status: String = "completed") -> JSONValue {
+            .object(["id": .string(id), "status": .string(status), "durationMs": .integer(12_000),
                      "startedAt": .integer(1_700_000_000), "completedAt": .integer(1_700_000_012),
                      "itemsView": .string("full"), "error": .null, "items": .array(items)])
         }
@@ -197,7 +229,7 @@ final class CodexDetachedThreadReadTests: XCTestCase {
                     user("user-2", "Run it again"),
                     command("command-2", "swift test --filter FlakyTests"),
                     answer("answer-2", "All tests pass now.")
-                ])
+                ], status: status)
             ])
         ])
     }

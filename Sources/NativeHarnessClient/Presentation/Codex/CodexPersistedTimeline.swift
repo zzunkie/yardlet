@@ -81,7 +81,7 @@ struct CodexPersistedTimeline {
     }
 
     private func savedTurn(_ turn: CodexTurnState) -> SavedTurn {
-        let interrupted = turn.status == .interrupted
+        let interrupted = turn.status == .interrupted || turn.status == .failed
         let previous = savedTurns[turn.id]
         if let previous, previous.interrupted == interrupted, previous.items == turn.items {
             return SavedTurn(interrupted: interrupted, items: turn.items, sources: previous.sources, cards: previous.cards)

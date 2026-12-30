@@ -23,7 +23,7 @@ enum CodexTranscriptSnapshotProjection {
         var newestFirst: [TranscriptEntry] = []
 
         walk: for turn in thread.turns.reversed() {
-            if let error = turn.error?.stringValue,
+            if let error = CodexTurnErrorPresentation(turn.error)?.text,
                !error.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 newestFirst.append(
                     TranscriptEntry(

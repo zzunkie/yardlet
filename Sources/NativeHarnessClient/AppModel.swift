@@ -4684,6 +4684,8 @@ final class AppModel {
         mergePersistedCodexServerRequests(into: &state, for: sessionID)
         mergePersistedCodexTimelineItems(into: &state, for: sessionID)
         CodexTaskReducer().endRuntime(in: &state)
+        SavedCodexTurnEnding.keep(in: &state, shown: codexPresentationBySessionID[sessionID]?.thread,
+                                  saved: transcriptBySessionID[sessionID] ?? [])
     }
 
     func offersOriginalConversation(of session: SessionRecord) -> Bool {
@@ -6444,6 +6446,7 @@ final class AppModel {
                 mergePersistedCodexServerRequests(into: &state, for: id)
                 mergePersistedCodexTimelineItems(into: &state, for: id)
                 CodexTaskReducer().endRuntime(in: &state)
+                SavedCodexTurnEnding.keep(in: &state, shown: codexPresentationBySessionID[id]?.thread, saved: [])
                 if codexPresentations.unobservedValue(for: id) != state {
                     codexPresentations[id] = state
                     publicationCounts.codexStates += 1
@@ -7467,6 +7470,9 @@ final class AppModel {
                         settledTurns: &self.codexSettledTurns[handle.localSessionID, default: CodexSettledTurns()]
                     )
                     let prior = self.codexPresentationBySessionID[handle.localSessionID]
+                    SavedCodexTurnEnding.keep(
+                        in: &merged, shown: prior?.thread,
+                        saved: prior?.thread == nil ? self.transcriptBySessionID[handle.localSessionID] ?? [] : [])
                     let activeTurnID = merged.activeTurnID, priorActiveTurnID = prior?.activeTurnID
                     if activeTurnID != nil || priorActiveTurnID != nil {
                         self.noteProviderActivity(handle.localSessionID, at: Date())

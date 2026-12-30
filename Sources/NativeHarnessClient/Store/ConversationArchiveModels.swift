@@ -662,7 +662,7 @@ enum ConversationArchiveProjection {
                 }
             }
 
-            if let error = turn.error?.stringValue,
+            if let error = CodexTurnErrorPresentation(turn.error)?.text,
                !error.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 let errorKey = CodexTranscriptSnapshotProjection.errorEntryID(threadID: thread.id, turnID: turn.id).uuidString
                 let scrubbed = CredentialText.scrub(error)

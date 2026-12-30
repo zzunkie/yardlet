@@ -214,7 +214,11 @@ final class CodexPersistedTimelineTests: XCTestCase {
                 ]), fallbackID: "user-\(index)", lifecycle: .completed), at: 0)
             }
             for index in 0..<turns where index % errorEvery == 0 {
-                state.thread!.turns[index].error = .string(index % 2 == 0 ? "Stopped \(index)" : "  ")
+                state.thread!.turns[index].error = switch index % 3 {
+                case 0: .string("Stopped \(index)")
+                case 1: .object(["message": .string("Ended \(index)")])
+                default: .string("  ")
+                }
                 state.thread!.turns[index].completedAt = Date(timeIntervalSince1970: Double(1_700_000_000 + index))
             }
             if turns > 0 {
@@ -265,7 +269,7 @@ final class CodexPersistedTimelineTests: XCTestCase {
                     continue
                 }
             }
-            if let error = turn.error?.stringValue,
+            if let error = CodexTurnErrorPresentation(turn.error)?.text,
                !error.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 entries.append(TranscriptEntry(
                     createdAt: turn.completedAt ?? turn.startedAt ?? unrecorded,
@@ -282,7 +286,7 @@ final class CodexPersistedTimelineTests: XCTestCase {
                 if item.content.shouldPersistAcrossResume {
                     return CodexPersistedTimelineItem(turnID: turn.id, item: item)
                 }
-                if turn.status == .interrupted, case let .agentMessage(message) = item.content,
+                if [.interrupted, .failed].contains(turn.status), case let .agentMessage(message) = item.content,
                    !message.text.isEmpty {
                     return CodexPersistedTimelineItem(turnID: turn.id, item: item)
                 }
