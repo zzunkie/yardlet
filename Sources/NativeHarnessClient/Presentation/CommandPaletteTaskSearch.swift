@@ -7,9 +7,13 @@ enum CommandPaletteTaskSearch {
     }
 
     static func found(groups: [WorkspaceGroup], chats: [SessionRecord], query: String, projectNames: [URL: String] = [:],
+                      hostName: String? = nil,
                       conversationMatches: (SessionRecord.ID, String) -> Bool = { _, _ in false }) -> [Found] {
         let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return [] }
+        if hostName?.localizedCaseInsensitiveContains(query) == true {
+            return newestFirst(groups.flatMap(\.sessions) + chats).map { Found(session: $0, byMessage: false) }
+        }
         let byText = TaskNavigationProjection.filteredGroups(in: groups, query: query, projectNames: projectNames,
                                                              conversationMatches: { _, _ in false }).flatMap(\.sessions)
             + TaskNavigationProjection.filteredSessions(chats, query: query, conversationMatches: { _, _ in false })

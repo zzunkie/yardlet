@@ -38,6 +38,7 @@ struct ShellHistory: Equatable {
         guard let old = shown, old != place else { return }
         let step: Step
         if old.stop != place.stop {
+            if old.stop == .notes(nil), place.stop.section == .notes { return }
             step = .stop(old.stop, movesTasks: old.task != place.task && place.stop == .tasks)
         } else if place.stop == .tasks {
             step = .tasks
@@ -50,6 +51,12 @@ struct ShellHistory: Equatable {
     }
 
     mutating func settle(at place: Place) { shown = place }
+
+    mutating func reset(at place: Place) {
+        back.removeAll()
+        forward.removeAll()
+        shown = place
+    }
 
     func canGoBack(at place: Place, tasksCanGoBack: Bool) -> Bool {
         back.contains { $0 != .tasks || tasksCanGoBack } || (back.isEmpty && place.stop == .tasks && tasksCanGoBack)

@@ -111,7 +111,8 @@ struct RemoteSidebarMirror: Equatable {
         }
         let updatedAt = Date(timeIntervalSince1970: TimeInterval(task.lastActivityAt) / 1000)
         return SessionRecord(id: id, harness: HarnessKind(rawValue: task.harness), workspaceURL: folder,
-                             runtimeExecutableURL: folder, title: task.title, status: status, createdAt: updatedAt,
+                             runtimeExecutableURL: folder, title: task.title, previousTitles: task.previousTitles ?? [],
+                             status: status, createdAt: updatedAt,
                              updatedAt: updatedAt, hasUnreadUpdate: task.unread || task.attention == .unread,
                              isParentRead: task.unread && task.attention == .idle,
                              completionState: completion(task), isPinned: task.pinned,

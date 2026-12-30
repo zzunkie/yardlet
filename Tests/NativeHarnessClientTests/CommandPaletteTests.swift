@@ -79,6 +79,10 @@ final class CommandPaletteTests: XCTestCase {
                                                    conversationMatches: said)
         XCTAssertEqual(login.map(\.session.id), [renamed.id, inProject.id, chat.id, titled.id, byMessage.id])
         XCTAssertEqual(login.map(\.byMessage), [false, false, false, false, true])
+        let onHost = CommandPaletteTaskSearch.found(groups: groups, chats: [chat], query: "studio", hostName: "Mac Studio")
+        XCTAssertEqual(onHost.map(\.session.id), [renamed.id, byMessage.id, byHarness.id, inProject.id, chat.id, other.id,
+                                                  titled.id])
+        XCTAssertTrue(CommandPaletteTaskSearch.found(groups: groups, chats: [chat], query: "studio").isEmpty)
     }
 
     func testSelectionReturnsNilForEmptyPalette() {

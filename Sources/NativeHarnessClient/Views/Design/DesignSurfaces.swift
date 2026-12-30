@@ -37,9 +37,12 @@ extension View {
 private struct DesignFocusRing<S: InsettableShape>: ViewModifier {
     let shape: S
     @FocusState private var isFocused: Bool
+    @State private var cameByKeyboard = false
 
     func body(content: Content) -> some View {
-        content.focused($isFocused).designFocusRing(in: shape, isFocused: isFocused)
+        content.focused($isFocused)
+            .designFocusRing(in: shape, isFocused: isFocused && cameByKeyboard)
+            .onChange(of: isFocused) { _, focused in cameByKeyboard = focused && ParityInteraction.currentEventIsKeyboard }
     }
 }
 

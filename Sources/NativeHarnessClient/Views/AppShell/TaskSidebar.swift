@@ -286,7 +286,8 @@ struct TaskSidebar: View {
                         } else if let hosts, hosts.showsHostSections {
                             pinnedEntry()
                             RemotePinnedSidebarRows(context: hosts, showsTitle: layout.pinned.isEmpty, searchText: searchText)
-                            LocalHostSidebarHeader(disclosure: hosts.disclosure, isFirst: layout.pinned.isEmpty) {
+                            LocalHostSidebarHeader(disclosure: hosts.disclosure, isFirst: layout.pinned.isEmpty,
+                                                   accessory: headerGroupingMenu) {
                                 hosts.actions.newTask(.local)
                             }
                             if !hosts.disclosure.isCollapsed(DesktopHostID.local.disclosureKey)
@@ -405,6 +406,13 @@ struct TaskSidebar: View {
     @ViewBuilder
     private var localEntries: some View {
         if grouping?.wrappedValue == .state {
+            if layout.states.isEmpty, let headerGroupingMenu {
+                SidebarProjectsTitle(
+                    isListed: true, onAdd: onAddProject ?? onNewTask,
+                    addLabel: L10n.string(onAddProject == nil ? "New task" : "Add project…"),
+                    topPadding: layout.pinned.isEmpty ? 0 : 16,
+                    taskToMakeProject: taskToMakeProject, onMakeProject: nil, accessory: headerGroupingMenu)
+            }
             ForEach(layout.states) { section in
                 stateEntry(section)
             }

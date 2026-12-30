@@ -66,6 +66,32 @@ final class ShellHistoryTests: XCTestCase {
         XCTAssertFalse(history.canGoBack(at: place(.tasks, second), tasksCanGoBack: false))
     }
 
+    func testANoteTheNotesTabOpensOnItsOwnIsNoStepAndStartupLeavesNothingBehind() {
+        var history = ShellHistory()
+        history.observe(place(.calendar, first))
+        history.observe(place(.notes(nil), first))
+        history.observe(place(.notes("a.md"), first))
+        XCTAssertEqual(history.back, [.stop(.calendar, movesTasks: false)])
+        XCTAssertEqual(history.goBack(from: place(.notes("a.md"), first), tasksCanGoBack: false),
+                       .stop(.calendar, movesTasks: false))
+        history.settle(at: place(.calendar, first))
+        XCTAssertEqual(history.goForward(from: place(.calendar, first), tasksCanGoForward: false),
+                       .stop(.notes("a.md"), movesTasks: false))
+        history.settle(at: place(.notes("a.md"), first))
+
+        history.observe(place(.notes(nil), first))
+        XCTAssertEqual(history.goBack(from: place(.notes(nil), first), tasksCanGoBack: false),
+                       .stop(.notes("a.md"), movesTasks: false))
+        history.settle(at: place(.notes("a.md"), first))
+        XCTAssertEqual(history.goForward(from: place(.notes("a.md"), first), tasksCanGoForward: false),
+                       .stop(.notes(nil), movesTasks: false))
+
+        history.observe(place(.mail(nil), second))
+        history.reset(at: place(.mail(thread), second))
+        XCTAssertFalse(history.canGoBack(at: place(.mail(thread), second), tasksCanGoBack: false))
+        XCTAssertFalse(history.canGoForward(at: place(.mail(thread), second), tasksCanGoForward: false))
+    }
+
     func testTheSidebarsNewButtonFollowsTheTab() {
         XCTAssertEqual(ShellSection.allCases.map { SidebarNewAction.shown(in: $0, canWriteMail: true) },
                        ShellSection.allCases.map { [.mail: .mail, .notes: .note][$0] ?? SidebarNewAction.task })

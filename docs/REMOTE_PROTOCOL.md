@@ -2795,7 +2795,7 @@ device, task or project ID and result, never a title or account value. These act
   error. Choose account that did not take answers `internal`; its reason is the task's `notices.error`. Edit project, Show in Finder and
   Remove project remain host-only.
 
-Task snapshots optionally include `originalConversation`, `canOpenOriginalConversation`, `canReturnToChats`, `attached`, `hasProviderSession`, `accountName` and
+Task snapshots optionally include `originalConversation`, `canOpenOriginalConversation`, `canReturnToChats`, `attached`, `hasProviderSession`, `accountName`, `previousTitles` (the titles a renamed task had, which desktop search matches) and
 `pullRequest` (`number`, `url`, `repository`, `state`, `checks`, `review`). Projects optionally include `pinned`.
 These are presentation values, read from the host's existing state; reading a snapshot starts no provider or GitHub request.
 The desktop title menu and header draw the shared local views; Finder is disabled for host workspaces.

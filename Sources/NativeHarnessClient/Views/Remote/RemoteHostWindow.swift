@@ -186,9 +186,9 @@ struct RemoteHostView: View {
     @Environment(\.yardletSendFeedback) private var sendFeedback
     @Environment(\.yardletReportProblem) private var reportProblem
     @State private var isPointerOverSidebarList = false
-    @State private var isPresentingCommandPalette = false
+    @State var isPresentingCommandPalette = false
     @State private var sheetFocusBookmark: WindowFocusBookmark?
-    @State private var pendingCommand: CommandPaletteItem?
+    @State var pendingCommand: CommandPaletteItem?
     @State private var windowDrag: WindowDragState
     @Environment(\.accessibilityReduceMotion) var reduceMotion
 
@@ -209,8 +209,7 @@ struct RemoteHostView: View {
                         TitleBarSidebarPart(
                             isSidebarVisible: true, width: shell.sidebarWidth.shown(inWindowWidth: windowWidth),
                             onToggleSidebar: toggleSidebar, onNewTask: showNewTask,
-                            activityToggle: ActivityViewToggle(isOn: isActivityShown, needsAttention: needsAttention,
-                                                               toggle: toggleActivity),
+                            activityToggle: activityToggle,
                             height: windowTopRowHeight)
                         if model.showsSchedules {
                             RemoteScheduleList(model: model)
@@ -287,7 +286,7 @@ struct RemoteHostView: View {
                 remoteHost: model
             )
         }
-        .sheet(isPresented: $isPresentingCommandPalette, onDismiss: {
+        .sheet(isPresented: NewDesign.isOn ? .constant(false) : $isPresentingCommandPalette, onDismiss: {
             let command = pendingCommand
             pendingCommand = nil
             restoreSheetFocus { command?.action() }
@@ -308,6 +307,9 @@ struct RemoteHostView: View {
         .background(MouseNavigationMonitor(goBack: hasPresentedSheet ? nil : goBack,
                                            goForward: hasPresentedSheet ? nil : goForward))
         .overlay { WindowDragPreviewLayer(drag: windowDrag) }
+        .overlay { if NewDesign.isOn, isPresentingCommandPalette { remotePaletteLayer } }
+        .environment(\.sidebarTopActions, NewDesign.isOn ? remoteTopActions : nil)
+        .onChange(of: NewDesign.isOn ? remoteShellPlace : nil, initial: true) { _, place in place.map { shell.history.observe($0) } }
         .environment(\.windowDrag, windowDrag)
         .onAppear { windowDrag.perform = { subject, target in performWindowDrop(subject, on: target) } }
         .task(id: model.id) { [model] in
@@ -321,7 +323,7 @@ struct RemoteHostView: View {
         .onDisappear { drafts.save() }
     }
 
-    private func restoreSheetFocus(then: (() -> Void)? = nil) {
+    func restoreSheetFocus(then: (() -> Void)? = nil) {
         let bookmark = sheetFocusBookmark
         DispatchQueue.main.async {
             if !showsSettingsSheet, !isPresentingCommandPalette, sheetFocusBookmark === bookmark {
@@ -405,7 +407,8 @@ struct RemoteHostView: View {
             } : nil,
             canArchiveRemoteProject: model.taskActions,
             remoteProjectMoveOptions: model.projectMoveOptions,
-            footer: AnyView(RemoteHostFooter(model: model, directory: directory, onShowArchivedTasks: showArchivedTasks)),
+            footer: AnyView(RemoteHostFooter(model: model, directory: directory, onShowArchivedTasks: showArchivedTasks,
+                                             activity: NewDesign.isOn ? activityToggle : nil)),
             disclosure: shell.disclosure,
             activity: activeSection == .tasks ? activity(mirror) : nil,
             onPointerOverList: { isOver in
@@ -547,9 +550,13 @@ struct RemoteHostView: View {
     }
 
     private var titleBarHistory: TitleBarHistory? {
-        guard !showsMail, !showsCalendar else { return nil }
+        guard NewDesign.isOn || (!showsMail && !showsCalendar) else { return nil }
         return TitleBarHistory(goBack: goBack, goForward: goForward)
     }
+
+    private var goBack: (() -> Void)? { NewDesign.isOn ? remoteShellStep(forward: false) : tasksGoBack }
+
+    private var goForward: (() -> Void)? { NewDesign.isOn ? remoteShellStep(forward: true) : tasksGoForward }
 
     private func isVisitable(_ item: WindowItem) -> Bool {
         switch item {
@@ -559,7 +566,7 @@ struct RemoteHostView: View {
         }
     }
 
-    private var goBack: (() -> Void)? {
+    var tasksGoBack: (() -> Void)? {
         guard !showsMail, !showsCalendar else { return nil }
         guard model.showsSchedules || shell.tabs.canGoBack(from: windowSelection, isVisitable: isVisitable) else { return nil }
         return {
@@ -578,7 +585,7 @@ struct RemoteHostView: View {
         }
     }
 
-    private var goForward: (() -> Void)? {
+    var tasksGoForward: (() -> Void)? {
         guard !showsMail, !showsCalendar, shell.tabs.canGoForward(from: windowSelection, isVisitable: isVisitable) else { return nil }
         return {
             model.showsSchedules = false
@@ -674,12 +681,12 @@ struct RemoteHostView: View {
         [AnyHashable(shell.id), AnyHashable(ObjectIdentifier(model))]
     }
 
-    private var windowSelection: WindowItem {
+    var windowSelection: WindowItem {
         if case let .task(id) = model.selection, let uuid = UUID(uuidString: id) { return .session(uuid) }
         return .home
     }
 
-    private var shownRail: Bool {
+    var shownRail: Bool {
         if case let .task(taskID) = model.selection { return shell.showsRail(taskID) }
         return shell.defaultShowsRail
     }
@@ -712,7 +719,7 @@ struct RemoteHostView: View {
 
     func showHostSchedules() { showSchedules() }
 
-    private func showNewTask() {
+    func showNewTask() {
         guard model.newTask != nil else { return }
         shell.section = .tasks
         model.select(.newTask)
@@ -747,6 +754,10 @@ struct RemoteHostView: View {
         withAnimation(ParityMotion.easeInOut(reduceMotion: reduceMotion)) { shell.isSidebarVisible.toggle() }
     }
 
+    private var activityToggle: ActivityViewToggle {
+        ActivityViewToggle(isOn: isActivityShown, needsAttention: needsAttention, toggle: toggleActivity)
+    }
+
     private var isActivityShown: Bool {
         shell.isSidebarVisible && shell.isShowingActivity && !model.showsSchedules && !model.showsArchive && !showsMail && !showsCalendar
     }
@@ -770,7 +781,7 @@ struct RemoteHostView: View {
         }
     }
 
-    private var taskCommands: YardletTaskCommandSet {
+    var taskCommands: YardletTaskCommandSet {
         let showingTasks = !showsMail && !showsCalendar
         let mirror = model.sidebar
         let layout = sidebarLayout(mirror)
@@ -852,6 +863,7 @@ final class RemoteHostShell {
     var reveals = 0
     let calendarWindow = CalendarWindowState()
     let mailWindow = MailWindowState()
+    var history = ShellHistory()
     let id = UUID()
 }
 
@@ -1015,6 +1027,7 @@ struct RemoteHostFooter: View {
     let model: RemoteHostModel
     let directory: RemoteHostDirectory
     var onShowArchivedTasks: (() -> Void)? = nil
+    var activity: ActivityViewToggle? = nil
     @State private var isHovering = false
     @State private var confirmsRemoval = false
     @Environment(\.openWindow) private var openWindow
@@ -1024,6 +1037,7 @@ struct RemoteHostFooter: View {
     var body: some View {
         HStack(spacing: 2) {
             hostMenu
+            if let activity { SidebarActivityFooterButton(toggle: activity) }
             if let sendFeedback {
                 SidebarFeedbackButton(height: 36) { sendFeedback(feedbackContext) }
             }

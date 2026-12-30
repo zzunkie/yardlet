@@ -748,6 +748,19 @@ struct MainWindow: View {
         showNewTask()
     }
 
+    private func focusComposer() {
+        guard sidebarSection == .tasks else { return }
+        if let id = model.store.selectedSessionID {
+            model.taskWorkspaces.state(for: id, initialSurface: model.initialTaskSurface).keyboardFocus.move(to: .chat)
+        } else {
+            homeKeyboardFocus.move(to: .chat)
+        }
+    }
+
+    private func settleShellHistory() {
+        DispatchQueue.main.async { shellHistory.reset(at: shellPlace) }
+    }
+
     private func focusCurrentContent() {
         if let id = model.store.selectedSessionID {
             let workspace = model.taskWorkspaces.state(for: id, initialSurface: model.initialTaskSurface)
@@ -1184,7 +1197,7 @@ struct MainWindow: View {
         case .calendar: if sidebarSection != .calendar { showCalendar() }
         case let .notes(name):
             if sidebarSection != .notes { showNotes() }
-            if let name { noteBook.open(name) }
+            if let name { noteBook.open(name) } else if noteBook.selection != nil { noteBook.close() }
         }
     }
 
@@ -2568,7 +2581,7 @@ struct MainWindow: View {
         .environment(\.windowDrag, windowDrag)
         .onAppear {
             windowDrag.perform = { subject, target in performWindowDrop(subject, on: target) }
-            if NewDesign.isOn { focusCurrentContent() }
+            if NewDesign.isOn { focusComposer() }
         }
         .background(WindowChromeAlignmentAnchor(rowHeight: windowTopRowHeight))
         .background { SessionRailStorage(state: sessionRail, tabsKnown: !model.isRestoringIndex, openTaskIDs: openTabTaskIDs) }
@@ -2580,7 +2593,7 @@ struct MainWindow: View {
         .environment(\.mailbox, model.mailbox)
         .environment(\.calendarCenter, model.calendar)
         .keepsSidebarTabs(section: sidebarSection, mail: mailWindow, calendar: calendarWindow, mailbox: model.mailbox,
-                          select: selectSection)
+                          select: selectSection, restored: settleShellHistory)
         .onChange(of: sidebarSection, initial: true) { _, section in
             model.mailbox.setVisible(section == .mail, window: windowID)
         }
@@ -3004,6 +3017,11 @@ struct MainWindow: View {
         .onAppear(perform: reportTaskSurface)
         .onChange(of: sidebarSection) { _, _ in reportTaskSurface() }
         .onChange(of: NewDesign.isOn ? shellPlace : nil, initial: true) { _, place in place.map { shellHistory.observe($0) } }
+        .onChange(of: model.isRestoringIndex) { _, restoring in
+            guard NewDesign.isOn, !restoring else { return }
+            settleShellHistory()
+            DispatchQueue.main.async { focusComposer() }
+        }
         .onChange(of: searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) { _, isEmpty in
             if isEmpty { searchMemo.clear() }
         }
@@ -3399,7 +3417,8 @@ struct MainWindow: View {
         let remote = (model.remoteHosts?.sidebarHosts ?? []).flatMap { host in
             let mirror = host.sidebar
             return CommandPaletteTaskSearch.found(groups: mirror.groups, chats: mirror.chats, query: query,
-                                                  projectNames: projects.projectNames(for: mirror.groups)).map { found in
+                                                  projectNames: projects.projectNames(for: mirror.groups),
+                                                  hostName: host.name).map { found in
                 let ref = RemoteTaskRef(hostID: host.id, taskID: found.session.id)
                 return CommandPaletteItem(id: "remote-task-\(host.id)-\(found.session.id)", title: found.session.title,
                                           subtitle: L10n.format("%@ · %@", host.name, mirror.place(of: found.session)),

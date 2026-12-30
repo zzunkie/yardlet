@@ -139,6 +139,7 @@ extension AppModelRemoteBridge {
         task.originalConversation = session.harness == .claudeCode && session.inheritedContext?.nativeConversationOrigin != nil
         task.canOpenOriginalConversation = model.canOpenOriginalConversation(in: session)
         task.accountName = session.connection?.name
+        task.previousTitles = session.previousTitles.isEmpty ? nil : session.previousTitles
         if let pr = model.pullRequests.pullRequest(for: id) {
             task.pullRequest = RemoteTaskPullRequest(number: pr.number, url: pr.url.absoluteString,
                 repository: pr.repository, state: pr.state?.rawValue, checks: pr.checks?.rawValue, review: pr.review?.rawValue)

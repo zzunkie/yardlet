@@ -40,3 +40,15 @@ extension DesignFloatingCard where Header == EmptyView {
         self.init(width: width, headerHeight: nil, header: { EmptyView() }, content: content)
     }
 }
+
+struct DesignBarFade: View {
+    var body: some View {
+        LinearGradient(stops: [.init(color: ParityTheme.canvas.opacity(0), location: 0),
+                               .init(color: ParityTheme.canvas, location: 0.3)],
+                       startPoint: .top, endPoint: .bottom)
+            .padding(.top, -28)
+            .ignoresSafeArea(edges: .bottom)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}

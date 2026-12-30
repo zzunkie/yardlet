@@ -211,6 +211,7 @@ public struct RemoteTask: Codable, Equatable, Sendable {
     public var accountName: String?
     public var notices: RemoteTaskNotices?
     public var acceptsFiles: Bool?
+    public var previousTitles: [String]?
 
     public init(
         id: String, title: String, harness: String, harnessName: String, projectId: String?,
