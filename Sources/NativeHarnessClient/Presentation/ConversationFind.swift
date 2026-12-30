@@ -35,6 +35,7 @@ struct ConversationFindResult: Equatable, Sendable {
     let query: String
     let matches: [ConversationFindMatch]
     let isCapped: Bool
+    var hasUnreadPart = false
 
     static func empty(_ query: String) -> Self { Self(query: query, matches: [], isCapped: false) }
 }
@@ -58,6 +59,16 @@ enum ConversationFindSource: Equatable, Sendable {
         switch self {
         case let .conversation(presentation):
             Self.conversationUnits(presentation)
+        }
+    }
+
+    var hasUnreadPart: Bool {
+        switch self {
+        case let .conversation(presentation):
+            switch presentation.earlier {
+            case .provider, .providerFile: true
+            case .none, .local: false
+            }
         }
     }
 
@@ -223,7 +234,8 @@ enum ConversationFindEngine {
                        limit: Int = matchLimit) async -> (result: ConversationFindResult, cache: ConversationFindSegmentCache) {
         var cache = cache
         let units = source?.units ?? []
-        let result = search(query, units: units, cache: &cache, limit: limit)
+        var result = search(query, units: units, cache: &cache, limit: limit)
+        result.hasUnreadPart = source?.hasUnreadPart == true
         if !Task.isCancelled { cache.retain(Set(units.map(\.id))) }
         return (result, cache)
     }
@@ -294,7 +306,9 @@ final class ConversationFindModel {
 
     var statusText: String {
         guard let result = currentResult else { return "" }
-        guard !result.matches.isEmpty else { return L10n.string("0 results") }
+        guard !result.matches.isEmpty else {
+            return L10n.string(result.hasUnreadPart ? "0 results in the loaded messages" : "0 results")
+        }
         let active = Int64((activeIndex ?? 0) + 1)
         let count = Int64(result.matches.count)
         return result.isCapped

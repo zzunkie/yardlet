@@ -1785,6 +1785,7 @@
 "Find in chat" = "チャット内を検索";
 "Close find" = "検索を閉じる";
 "0 results" = "0件の結果";
+"0 results in the loaded messages" = "読み込んだメッセージでは0件";
 "%lld / %lld results" = "%lld / %lld件の結果";
 "%lld / %lld result" = "%lld / %lld件の結果";
 "%lld / %lld+ results" = "%lld / %lld+件の結果";

@@ -4,13 +4,32 @@ import XCTest
 
 @MainActor
 final class WindowsKeptFindTests: XCTestCase {
-    private func source(_ words: [String]) -> ConversationFindSource {
-        .conversation(ConversationPresentation(harness: .codex, turns: words.enumerated().map { index, text in
+    private func source(_ words: [String], earlier: ConversationEarlierTurns = .none) -> ConversationFindSource {
+        var presentation = ConversationPresentation(harness: .codex, turns: words.enumerated().map { index, text in
             ConversationTurn(id: "turn \(index)", status: .completed, timing: ConversationTurnTiming(), answers: [
                 ConversationItem(id: "answer \(index)", kind: .answer(text: text, isStreaming: false), phase: .completed,
                                  source: .transcript(TranscriptEntry(content: .plan(text))))
             ])
-        }))
+        })
+        presentation.earlier = earlier
+        return .conversation(presentation)
+    }
+
+    func testNothingFoundSaysWhenOnlyThePartReadWasSearched() async {
+        let find = ConversationFindModel(), part = L10n.string("0 results in the loaded messages")
+        find.debounce = .zero
+        find.open()
+        find.updateSource(source(["one apple"], earlier: .provider(cursor: "older")))
+        find.query = "pear"
+        await find.waitForSearch()
+        XCTAssertEqual(find.statusText, part)
+        find.updateSource(source(["one pear", "one apple"], earlier: .provider(cursor: "oldest")))
+        await find.waitForSearch()
+        XCTAssertEqual(find.result?.matches.count, 1)
+        XCTAssertNotEqual(find.statusText, part)
+        find.updateSource(source(["one apple"]))
+        await find.waitForSearch()
+        XCTAssertEqual(find.statusText, L10n.string("0 results"))
     }
 
     func testAnOpenFindComesBackAtItsMatchAfterItsConversationWasLetGo() async {

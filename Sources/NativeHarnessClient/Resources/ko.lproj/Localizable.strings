@@ -1785,6 +1785,7 @@
 "Find in chat" = "채팅에서 찾기";
 "Close find" = "찾기 닫기";
 "0 results" = "0개의 결과";
+"0 results in the loaded messages" = "불러온 메시지에는 결과 없음";
 "%lld / %lld results" = "%lld/%lld개의 결과";
 "%lld / %lld result" = "%lld/%lld개의 결과";
 "%lld / %lld+ results" = "결과 %lld / %lld+개";

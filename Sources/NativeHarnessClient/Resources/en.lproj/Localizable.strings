@@ -1855,6 +1855,7 @@
 "Find in chat" = "Find in chat";
 "Close find" = "Close find";
 "0 results" = "0 results";
+"0 results in the loaded messages" = "0 results in the loaded messages";
 "%lld / %lld results" = "%lld / %lld results";
 "%lld / %lld result" = "%lld / %lld result";
 "%lld / %lld+ results" = "%lld / %lld+ results";

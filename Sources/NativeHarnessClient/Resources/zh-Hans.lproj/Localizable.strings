@@ -1785,6 +1785,7 @@
 "Find in chat" = "在对话中查找";
 "Close find" = "关闭查找";
 "0 results" = "0 个结果";
+"0 results in the loaded messages" = "已加载的消息中没有结果";
 "%lld / %lld results" = "%lld / %lld 个结果";
 "%lld / %lld result" = "%lld / %lld 个结果";
 "%lld / %lld+ results" = "%lld / %lld+ 个结果";
