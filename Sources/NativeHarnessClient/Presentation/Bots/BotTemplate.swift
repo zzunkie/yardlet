@@ -34,7 +34,7 @@ enum BotTemplate: String, CaseIterable, Equatable, Sendable {
                       job: L10n.string("Check the pages and news I name, leave out what you showed me before, and pick what fits me."),
                       access: [BotAccessItem(kind: .web)],
                       schedule: BotSketchSchedule(name: L10n.string("Look around"), when: "daily 09:00",
-                                                  task: L10n.string("Look for anything new worth showing me"), isOn: true),
+                                                  task: L10n.string("Look for anything new worth showing me"), isOn: false),
                       example: L10n.string("A new posting matches what you were looking for. I put the link below."),
                       agent: agent, device: device)
         case .day:
@@ -44,7 +44,7 @@ enum BotTemplate: String, CaseIterable, Equatable, Sendable {
                           [BotAccessItem(kind: .mail, name: $0)] } ?? [BotAccessItem(kind: .mail)])),
                       schedule: BotSketchSchedule(name: L10n.string("Morning check"), when: "weekdays 11:00",
                                                   task: L10n.string("Look at today's calendar and mail I need to answer"),
-                                                  isOn: true),
+                                                  isOn: false),
                       example: L10n.string("A customer asked by mail whether you can meet on Thursday. I drafted a reply."),
                       agent: agent, device: device)
         case .talk:

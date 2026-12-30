@@ -57,6 +57,8 @@ final class BotCenter {
         var workspaceID = "default"
         var filler: (any BotSketchFilling)?
         var imaging: (any BotFaceImaging)?
+        var drawer: BotFaceDrawer?
+        var drawingAgents: @MainActor () -> [BotFaceDrawingAgent] = { [] }
         var agents: @MainActor () -> [BotAgentChoice]
         var mailAccounts: @MainActor () -> [String] = { [] }
         var deviceOnline: @MainActor (String) -> Bool
@@ -91,6 +93,10 @@ final class BotCenter {
     @ObservationIgnored var runtimes: [String: BotRuntime] = [:]
     @ObservationIgnored var gates: [String: BotDraftGate] = [:]
     @ObservationIgnored private var fillTask: Task<Void, Never>?
+    @ObservationIgnored var previewFolder: URL?
+    @ObservationIgnored var sending: [String: [BotChatRow]] = [:]
+    @ObservationIgnored var outboxInFlight: Set<String> = []
+    @ObservationIgnored var showHarnesses: @MainActor () -> Void = {}
 
     init(services: Services, defaults: UserDefaults? = .yardlet) {
         self.services = services
@@ -115,6 +121,7 @@ final class BotCenter {
                               face: BotFaceSource.of(definition.look, in: try? services.definitions.folder(for: id)),
                               device: device, agent: definition.agent, isOnline: services.deviceOnline(device))
         }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        deliverWaiting()
     }
 
     func open(_ screen: BotScreen?) {
@@ -132,6 +139,7 @@ final class BotCenter {
 
     func start() {
         fillTask?.cancel()
+        dropPreview()
         sketch = nil
         fillProblem = nil
         createProblem = nil
@@ -179,6 +187,20 @@ final class BotCenter {
         return choices.first { reasons(for: $0.id, access: [:]).isEmpty }?.id ?? choices.first?.id
     }
 
+    func agentName(_ harnessID: String) -> String {
+        agents.first { $0.id == harnessID }?.name ?? harnessID
+    }
+
+    func failureText(_ message: String, botID: String) -> String {
+        guard let agent = bot(botID)?.agent else { return message }
+        switch message {
+        case "\(BotRuntimeError.agentCannotReadMailOrCalendar(agent))": return BotText.cannotReadMailOrCalendar(agentName(agent))
+        case "\(BotRuntimeError.unknownAgent(agent))":
+            return L10n.format("%@ isn't available on this device. Choose another AI under Replies from.", agentName(agent))
+        default: return message
+        }
+    }
+
     func reasons(for harnessID: String, access: [String: BotAccessGrant]) -> [BotAgentFitReason] {
         guard let profile = services.runner.profile(for: harnessID) else { return BotAgentFitReason.allCases }
         return BotAgentFit.reasons(BotDefinition(name: "", access: access), on: profile)
@@ -204,6 +226,7 @@ final class BotCenter {
             let folder = try BotWorkingFolders.allocate(named: definition.name, in: services.workingRoot)
             try services.state.setWorkingFolder(folder, botID: botID)
             self.sketch = nil
+            dropPreview()
             reloadBots()
             open(.chat(botID))
             return botID
@@ -238,6 +261,7 @@ final class BotCenter {
 
     func forget(_ botID: String) {
         rows[botID] = nil
+        sending[botID] = nil
         drafts[botID] = nil
         rules[botID] = nil
         replies[botID] = nil

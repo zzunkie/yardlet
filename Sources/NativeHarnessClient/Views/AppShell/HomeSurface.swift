@@ -732,7 +732,8 @@ private struct NewTaskComposer: View {
 
     private var canStart: Bool {
         guard sendsToRecipient else { return canCreate }
-        return recipients?.unreachable == nil && !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return recipients?.unreachable == nil && draft.attachments.isEmpty
+            && !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private var canCreate: Bool {
@@ -857,6 +858,13 @@ private struct NewTaskComposer: View {
                 BotHomeUnreachableNotice(agent: agent, recipients: recipients)
                     .padding(.horizontal, 12).padding(.bottom, 10)
             }
+            if sendsToRecipient, !draft.attachments.isEmpty {
+                Text(L10n.string("Files go only with a new task. Remove them to send this."))
+                    .font(.parity(.caption, scale: interfaceScale))
+                    .foregroundStyle(ParityTheme.warningText)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16).padding(.bottom, 10)
+            }
             if draft.creationFailed {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Label {
@@ -908,7 +916,7 @@ private struct NewTaskComposer: View {
             }
 
             NewTaskComposerControlRow {
-                addMenu
+                if !sendsToRecipient { addMenu }
                 if showsDestination, let recipients {
                     BotHomeRecipientMenu(recipients: recipients, place: DesignHomeDestinationMenu.place(draft, projects),
                                          isChat: draft.startsChat) { NewTaskDestinationMenuItems(draft: draft, projects: projects) }

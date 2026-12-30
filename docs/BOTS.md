@@ -96,10 +96,21 @@ When the person asks a bot to change its job, schedules, what it can see, when i
 the bot calls `bot_promise` with `action: change_rules` (`BotToolService+Rules.swift`). Only a turn that
 carries the person's own message may call it; a schedule, an event or a promise turn is refused. The call
 changes nothing: it builds a `BotRuleProposal` against the active definition and hands it to the screen,
-which shows it as a card with the old and new values and a warning for each thing the bot would newly see.
-The person can apply all of it, only the part that does not widen access, or cancel. Applying saves the
-definition through `BotDefinitionStore.save`, so a widening part is approved with the hash of what the card
-showed, exactly as an edit of the file would be.
+which shows it as a card with the old and new values. A change to the file that waits for approval shows
+on the same card. Every part that widens what the bot may do is marked with what it would newly do: what it
+can see, a schedule or event that starts on its own, another agent or device, sending by word, the nightly
+tidy, and fields Yardlet does not show. The person can apply all of it, cancel, or apply only the rest:
+`BotRuleProposal.narrowed` puts every widening back to the active value and offers the choice only when
+what remains widens nothing. Applying saves the definition through `BotDefinitionStore.save`, so a
+widening part is approved with the hash of what the card showed, exactly as an edit of the file would be.
+A card made against a definition that has changed since is dropped instead of applied. Return applies the
+card on top: the rule card first, then the oldest draft that is waiting. Escape cancels a draft that is
+counting down first, then the rule card, and closes About only when neither is shown. A second Send while
+the first answer is on its way does nothing.
+
+A schedule the person turns on in the review, or approves on a card, is written with `enabled: true`, so
+it runs on its own even on a harness whose unattended runs Yardlet has not confirmed. The examples' schedules
+start off.
 
 A waiting change is approved with the content hash the person was shown (`approvePending`); if the file
 changed after it was shown, approval fails. Rejecting it (`rejectPending`) writes the active definition
@@ -667,7 +678,10 @@ puts it in the environment; nothing about bots is stored on `AppModel`.
   Nothing is saved until Create, which writes the definition, opens the conversation and lists the bot.
 - **The review.** Name and look, job, what it can see, when it speaks first (with an example of what it would
   say) and where it replies. An agent that cannot fence a bot reading mail or calendars is dimmed with the
-  reason from `BotAgentFit`.
+  reason from `BotAgentFit`; the same reason shows when mail or calendars are added later on such an agent,
+  and a turn it refuses says to choose another agent. A picture chosen here, uploaded or drawn by a
+  connected harness that draws images, is shown from a preview copy under the working root and stored in
+  the bot's folder at Create.
 - **The conversation.** The person's and the bot's messages come from the bot's archived conversation. Beside
   them the screen notes what the bot remembered (with Undo), what it promised (with Change) and what it sent.
   A draft shows as a card that asks the first time, again (with the choice to allow sending by word when the
@@ -678,8 +692,9 @@ puts it in the environment; nothing about bots is stored on `AppModel`.
   conversation and deleting the bot (with what deletion removes). Switching to another company's agent asks
   first and says what carries over.
 - **Another device.** A bot set to reply on a device that is not this Mac counts as offline. A message to it
-  waits in an outbox (`bot-outbox.json` in the data root) and shows as not sent; it goes out when the device is
-  back, in order.
+  waits in an outbox (`bot-outbox.json` in the data root) and shows as not sent; it goes out, in order, the
+  next time the bot list is read with the device online, including at launch. It leaves the outbox only
+  after the bot's turn for it has finished, so a failed turn or quitting keeps it.
 - **Sidebar.** A Bots section sits above the task list when there is at least one bot or personal agent;
   personal agents (Dots, Hermes) are listed in the same section, and a person who has used personal agents
   sees them there without expanding anything. A face moves once for a new reply or a device going offline and
@@ -687,4 +702,7 @@ puts it in the environment; nothing about bots is stored on `AppModel`.
 - **Home.** The composer's recipient menu starts at "New task" and keeps the person's last choice
   (`YardletHomeRecipient`). Below a divider it lists the bots and personal agents; choosing one keeps the
   draft, sends it to that conversation and hides the new-task controls and harness guidance. A personal agent
-  that is not connected says so and cannot be sent to.
+  that is not connected says so and cannot be sent to. Sending to a personal agent selects it and sends; when
+  its own composer already holds a draft, the text is added there for the person to send instead. Files go
+  only with a new task: the add button is hidden and a draft holding files cannot be sent to a recipient.
+- **Command palette.** "New bot" and each bot open the same screens as the sidebar.

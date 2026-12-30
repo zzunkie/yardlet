@@ -25,6 +25,12 @@ extension BotCenter {
             outboxURL: root.appending(path: "bot-outbox.json"), device: device,
             filler: BotRunnerSketchFiller(runner: runner, scratch: root.appending(path: "bot-scratch")),
             imaging: BotFaceImageScaler(),
+            drawer: BotFaceDrawer(runner: runner, scratch: root.appending(path: "bot-scratch/faces", directoryHint: .isDirectory)),
+            drawingAgents: { [weak model] in
+                (model?.runtimeSelections.newTaskDescriptors ?? []).map {
+                    BotFaceDrawingAgent(harnessID: $0.id.rawValue, accountID: nil, name: $0.displayName, account: nil)
+                }
+            },
             agents: { [weak model] in
                 (model?.runtimeSelections.newTaskDescriptors ?? []).map {
                     BotAgentChoice(id: $0.id.rawValue, name: $0.displayName)

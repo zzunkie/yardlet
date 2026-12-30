@@ -111,6 +111,26 @@ final class ViewSourceLintTests: XCTestCase {
         }
     }
 
+    func testTheWindowAsksOneQuestionForScreensShownInPlaceOfATask() throws {
+        let file = WindowlessRender.repositoryRoot.appending(path: "Sources/NativeHarnessClient/Views/MainWindow.swift")
+        let lines = try String(contentsOf: file, encoding: .utf8).split(separator: "\n")
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { $0.contains("schedulesWindow.isShowing") }
+        let allowed = [
+            "layout: !schedulesWindow.isShowing && !isShowingArchivedTasks",
+            "schedulesWindow.isShowing = true",
+            "guard schedulesWindow.isShowing else { return }",
+            "schedulesWindow.isShowing = false",
+            "private var showsScreenStandIn: Bool { schedulesWindow.isShowing || showsBot }",
+            "if showsSidebar, schedulesWindow.isShowing {",
+            "} else if schedulesWindow.isShowing {",
+            "if showsSidebar, !schedulesWindow.isShowing, !isShowingArchivedTasks {"
+        ]
+        XCTAssertFalse(lines.isEmpty)
+        for line in lines {
+            XCTAssertTrue(allowed.contains(line), "MainWindow asks about the schedules alone; use showsScreenStandIn: \(line)")
+        }
+    }
+
     func testViewsDoNotMakeTheAgentToolServiceBeforeItsLaunchReadEnds() throws {
         let sources = WindowlessRender.repositoryRoot.appending(path: "Sources/NativeHarnessClient")
         let files = try XCTUnwrap(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))

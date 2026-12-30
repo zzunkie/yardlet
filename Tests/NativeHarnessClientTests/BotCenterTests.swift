@@ -27,6 +27,11 @@ final class BotCenterTests: XCTestCase {
 
     private final class Box { var value = true }
 
+    private struct FaceImaging: BotFaceImaging {
+        func fitted(_ data: Data, longestSide: Int) -> Data? { data }
+        func cropped(_ data: Data, to crop: BotFaceCrop, side: Int) -> Data? { data }
+    }
+
     private var folders: [URL] = []
 
     override func tearDown() {
@@ -47,7 +52,7 @@ final class BotCenterTests: XCTestCase {
             state: state, definitions: BotDefinitionStore(dataRoot: root, state: state),
             archive: SQLiteConversationArchiveStore(inMemory: true), runner: runner,
             workingRoot: root.appending(path: "work"), outboxURL: root.appending(path: "outbox.json"), device: "This Mac",
-            filler: filler,
+            filler: filler, imaging: FaceImaging(),
             agents: { [BotAgentChoice(id: "capable", name: "Capable"), BotAgentChoice(id: "open", name: "Open")] },
             mailAccounts: { ["me@example.com"] },
             deviceOnline: { _ in online.value })
@@ -121,22 +126,121 @@ final class BotCenterTests: XCTestCase {
         XCTAssertEqual(center.drafts[id], [])
     }
 
-    func testRuleChangeCanApplyOnlyTheNarrowPart() throws {
+    func testChangingOnlyTheSafePartsLeavesEveryWideningOut() throws {
         let center = try fixture().center
         let id = try makeBot(center, template: .talk)
         let active = try XCTUnwrap(center.services.definitions.active(botID: id))
-        let edits = BotRuleEdits(schedules: [BotTrigger(name: "Morning", when: "weekdays 09:00", task: "Check", isEnabled: true)],
+        let edits = BotRuleEdits(job: "Answer in short sentences",
+                                 schedules: [.proposed(name: "Morning", when: "weekdays 09:00", task: "Check", replacing: [])],
                                  access: BotAccessItem.access([BotAccessItem(kind: .calendar)]))
         let proposal = try XCTUnwrap(BotRuleProposal.make(botID: id, active: active.document, instructions: active.instructions,
                                                           edits: edits))
-        XCTAssertTrue(proposal.widensAccess)
+        XCTAssertEqual(Set(proposal.parts), [.job, .schedules, .access])
+        XCTAssertTrue(proposal.widens(.schedules) && proposal.widens(.access))
+        XCTAssertEqual(proposal.safeParts, [.job])
         XCTAssertTrue(center.proposed(proposal))
-        XCTAssertEqual(center.rules[id], proposal)
-        XCTAssertTrue(center.approve(proposal, keeping: .access))
-        let after = try XCTUnwrap(center.services.definitions.active(botID: id)).definition
-        XCTAssertEqual(after.schedules.map(\.when), ["weekdays 09:00"])
-        XCTAssertEqual(after.access, active.definition.access)
+        XCTAssertTrue(center.approve(proposal, onlySafeParts: true))
+        let after = try XCTUnwrap(center.services.definitions.active(botID: id))
+        XCTAssertEqual(after.instructions, "Answer in short sentences")
+        XCTAssertEqual(after.definition.schedules, active.definition.schedules)
+        XCTAssertEqual(after.definition.access, active.definition.access)
         XCTAssertNil(center.rules[id])
+
+        var edited = after.document
+        edited.update { definition in
+            definition.name = "Sage"
+            definition.sendByWord = true
+            definition.agent = "open"
+        }
+        edited.root.set("reach", .string("everywhere"))
+        let file = try center.services.definitions.folder(for: id).appending(path: BotDefinitionFiles.definition)
+        try edited.text.write(to: file, atomically: true, encoding: .utf8)
+        center.refreshRules(id)
+        let pending = try XCTUnwrap(center.rules[id])
+        XCTAssertTrue(pending.fromFile)
+        XCTAssertEqual(Set(pending.parts), [.name, .agent, .sendByWord, .other])
+        XCTAssertTrue([.agent, .sendByWord, .other].allSatisfy(pending.widens))
+        XCTAssertEqual(pending.safeParts, [.name])
+        XCTAssertTrue(center.approve(pending, onlySafeParts: true))
+        let narrowed = try XCTUnwrap(center.services.definitions.active(botID: id))
+        XCTAssertEqual(narrowed.definition.name, "Sage")
+        XCTAssertFalse(narrowed.definition.sendByWord)
+        XCTAssertEqual(narrowed.definition.agent, after.definition.agent)
+        XCTAssertNil(narrowed.document.root["reach"])
+        XCTAssertNil(try center.services.definitions.refresh(botID: id).pending)
+    }
+
+    func testSchedulesThePersonTurnsOnOrApprovesRunOnTheirOwn() throws {
+        let center = try fixture().center
+        for template in [BotTemplate.watch, .day] {
+            XCTAssertEqual(template.sketch(agent: "capable", device: "This Mac", mailAccounts: []).schedule?.isOn, false)
+        }
+        let capabilities = FakeBotRunner.profile(vendor: "one").capabilities
+        center.useTemplate(.day)
+        center.sketch?.schedule?.isOn = true
+        let id = try XCTUnwrap(center.create())
+        let active = try XCTUnwrap(center.services.definitions.active(botID: id))
+        XCTAssertEqual(active.definition.schedules.map { BotUnattended.runs($0, on: capabilities) }, [true])
+
+        let evening = BotTrigger.proposed(name: "Evening", when: "daily 18:00", task: "Wrap up",
+                                          replacing: active.definition.schedules)
+        let proposal = try XCTUnwrap(BotRuleProposal.make(
+            botID: id, active: active.document, instructions: active.instructions,
+            edits: BotRuleEdits(schedules: active.definition.schedules + [evening])))
+        XCTAssertTrue(center.approve(proposal))
+        let approved = try XCTUnwrap(center.services.definitions.active(botID: id)).definition.schedules
+        XCTAssertEqual(approved.map { BotUnattended.runs($0, on: capabilities) }, [true, true])
+    }
+
+    func testAPictureChosenWhileReviewingShowsThereAndBecomesTheBotsFace() throws {
+        let center = try fixture().center
+        center.useTemplate(.talk)
+        center.pickSketchFace(.image(Data("picture".utf8), crop: .face))
+        guard case let .image(files)? = center.sketch?.face else { return XCTFail("The review shows the creature") }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: files.full.nativePath))
+        let id = try XCTUnwrap(center.create())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: files.full.nativePath))
+        guard case .image? = center.bot(id)?.face else { return XCTFail("The bot lost the picture") }
+
+        center.useTemplate(.talk)
+        center.pickSketchFace(.image(Data("picture".utf8), crop: .face))
+        center.pickSketchFace(.creature(.standard))
+        XCTAssertEqual(center.sketch?.face, .creature(.standard))
+        XCTAssertNil(center.sketch?.picture)
+    }
+
+    func testReturnAndEscapeGoToTheCardOnTopAndAnsweringTwiceIsIgnored() throws {
+        let center = try fixture().center
+        let id = try makeBot(center)
+        let now = Date()
+        let draft = BotDraft(id: "d1", botID: id, content: BotDraftContent(kind: .mail, channel: "me@example.com",
+                                                                         recipients: ["new@example.com"], subject: "Hi",
+                                                                         body: "Thursday works."),
+                             createdAt: now, updatedAt: now, shownAt: now, sendID: "s1", tainted: false)
+        center.received(.shown(draft, offerSendByWord: true), botID: id)
+        XCTAssertEqual(center.returnTarget(id), .draft("d1"))
+        XCTAssertNil(center.escapeTarget(id))
+        let card = try XCTUnwrap(center.drafts[id]?.first)
+        center.allowWord(true, on: card)
+        XCTAssertEqual(center.drafts[id]?.first?.allowsWord, true)
+
+        let active = try XCTUnwrap(center.services.definitions.active(botID: id))
+        let proposal = try XCTUnwrap(BotRuleProposal.make(botID: id, active: active.document, instructions: active.instructions,
+                                                          edits: BotRuleEdits(job: "Only weekdays")))
+        XCTAssertTrue(center.proposed(proposal))
+        XCTAssertEqual(center.returnTarget(id), .rule)
+        XCTAssertEqual(center.escapeTarget(id), .rule)
+        center.pressReturn(id)
+        XCTAssertNil(center.rules[id])
+        XCTAssertEqual(try center.services.definitions.active(botID: id)?.instructions, "Only weekdays")
+        XCTAssertEqual(center.returnTarget(id), .draft("d1"))
+
+        center.send(card)
+        XCTAssertEqual(center.drafts[id]?.first?.isAnswering, true)
+        XCTAssertNil(center.returnTarget(id))
+        center.received(.countingDown(draft, until: now.addingTimeInterval(BotLimits.sendUndoSeconds)), botID: id)
+        XCTAssertEqual(center.escapeTarget(id), .draft("d1"))
+        XCTAssertNil(center.returnTarget(id))
     }
 
     func testABotProposesRuleChangesOnlyInThePersonsTurnAndChangesNothingItself() async throws {
@@ -240,8 +344,10 @@ final class BotCenterTests: XCTestCase {
         XCTAssertEqual(stranger.center.recipient, .newTask)
     }
 
-    func testMessagesToAnOfflineDeviceWaitAsNotSentAndGoOutOnReconnect() async throws {
-        let fixture = try fixture()
+    func testMessagesToAnOfflineDeviceWaitAsNotSentAndGoOutOnlyOnceDelivered() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "bot-center-" + UUID().uuidString)
+        let state = try BotStateStore(url: nil)
+        let fixture = try fixture(root: root, state: state)
         let center = fixture.center
         let id = try makeBot(center, template: .talk)
         fixture.online.value = false
@@ -251,10 +357,18 @@ final class BotCenterTests: XCTestCase {
         try await waitUntil { center.rows[id]?.contains { if case .notSent = $0.kind { true } else { false } } == true }
         XCTAssertTrue(fixture.runner.sent.isEmpty)
 
+        fixture.runner.queue(BotTurnResult(outcome: .failed("boom"), reply: ""), on: "capable")
         fixture.online.value = true
         center.devicesChanged()
-        XCTAssertEqual(center.notSent(id), [])
+        XCTAssertEqual(center.notSent(id).map(\.text), ["Are you there?"])
+        XCTAssertEqual(center.rows[id]?.filter { $0.kind == .person("Are you there?") }.count, 1)
         try await waitUntil { fixture.runner.sent.contains { $0.text.contains("Are you there?") } }
-        try await waitUntil { center.rows[id]?.contains { $0.kind == .bot("ok") } == true }
+        try await waitUntil { !center.working.contains(id) }
+        XCTAssertEqual(center.notSent(id).map(\.text), ["Are you there?"])
+
+        let relaunched = try self.fixture(root: root, state: state)
+        try await waitUntil { relaunched.runner.sent.contains { $0.text.contains("Are you there?") } }
+        try await waitUntil { relaunched.center.notSent(id).isEmpty }
+        try await waitUntil { relaunched.center.rows[id]?.contains { $0.kind == .bot("ok") } == true }
     }
 }

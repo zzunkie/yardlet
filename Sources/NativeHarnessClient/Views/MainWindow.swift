@@ -508,7 +508,7 @@ struct MainWindow: View {
         AnyView(TaskObservationScope { PersonalAgentSidebarSection(
             center: personalAgents, accounts: agentsWindow.accounts, accountID: $agentsWindow.accountID,
             isExpanded: $agentsWindow.isExpanded,
-            shown: sidebarSection == .tasks && !schedulesWindow.isShowing && !isShowingArchivedTasks
+            shown: sidebarSection == .tasks && !showsScreenStandIn && !isShowingArchivedTasks
                 ? model.splits.shownPersonalAgent : nil,
             actions: PersonalAgentSidebarActions(
                 open: { revealPersonalAgent($0) },
@@ -682,6 +682,7 @@ struct MainWindow: View {
     private func showSchedules() {
         sidebarSection = .tasks
         withAnimation(ParityMotion.easeInOut(reduceMotion: reduceMotion)) {
+            botCenter?.close()
             closeArchivedTasks()
             isShowingActivity = false
             activityPlaces = [:]
@@ -827,7 +828,7 @@ struct MainWindow: View {
 
     private var isShowingWindowTab: Bool {
         sidebarSection == .tasks && model.splits.selection != .home
-            && !(isShowingArchivedTasks && archivedReading != nil) && !schedulesWindow.isShowing
+            && !(isShowingArchivedTasks && archivedReading != nil) && !showsScreenStandIn
     }
 
     private var showsWindowTabBar: Bool {
@@ -1090,7 +1091,11 @@ struct MainWindow: View {
         focusCurrentContent()
     }
 
-    private var hasStandIn: Bool { schedulesWindow.isShowing || archivedReading != nil }
+    private var hasStandIn: Bool { showsScreenStandIn || archivedReading != nil }
+
+    private var showsBot: Bool { NewDesign.isOn && botCenter?.screen != nil }
+
+    private var showsScreenStandIn: Bool { schedulesWindow.isShowing || showsBot }
 
     private var goBack: (() -> Void)? {
         guard sidebarSection == .tasks, hasStandIn || model.splits.canGoBack else { return nil }
@@ -1254,7 +1259,7 @@ struct MainWindow: View {
         guard let directory = model.remoteHosts else { return nil }
         return MultiHostSidebarContext(
             directory: directory, disclosure: sidebarDisclosure,
-            shownRemote: sidebarSection == .tasks && !schedulesWindow.isShowing && !isShowingArchivedTasks
+            shownRemote: sidebarSection == .tasks && !showsScreenStandIn && !isShowingArchivedTasks
                 ? model.splits.shownRemoteTask : nil,
             actions: MultiHostSidebarActions(
                 open: openRemoteTask,
@@ -1599,8 +1604,8 @@ struct MainWindow: View {
         if !hasPresentedModal, sidebarSection == .tasks, let layout = lists.layout {
             targets = TaskCommandTargets.make(
                 layout: sidebarActivity.map(\.layout) ?? layout,
-                selection: schedulesWindow.isShowing ? .home : model.splits.selection,
-                shownSession: schedulesWindow.isShowing ? nil : model.store.selectedSession,
+                selection: showsScreenStandIn ? .home : model.splits.selection,
+                shownSession: showsScreenStandIn ? nil : model.store.selectedSession,
                 sidebarSessions: sidebarSessions,
                 splits: model.splits.splits,
                 details: model.taskAttentionDetails,
@@ -2197,7 +2202,7 @@ struct MainWindow: View {
     }
 
     private var titleBarSplitTitle: SplitViewTitleMenu? {
-        guard !schedulesWindow.isShowing, let split = model.splits.activeSplit else { return nil }
+        guard !showsScreenStandIn, let split = model.splits.activeSplit else { return nil }
         return SplitViewTitleMenu(
             title: splitName(split),
             isPinned: split.isPinned,
@@ -2209,7 +2214,7 @@ struct MainWindow: View {
     }
 
     private var commandTaskID: UUID? {
-        schedulesWindow.isShowing || sidebarSection != .tasks ? nil : model.store.selectedSessionID
+        showsScreenStandIn || sidebarSection != .tasks ? nil : model.store.selectedSessionID
     }
 
     private var stopShownTask: (() -> Void)? {
@@ -2224,7 +2229,7 @@ struct MainWindow: View {
     private var panelOwnerID: UUID? {
         guard sidebarSection == .tasks else { return nil }
         if let commandTaskID { return commandTaskID }
-        return !schedulesWindow.isShowing && model.splits.selection == .home ? TaskWorkspaceStore.draftID : nil
+        return !showsScreenStandIn && model.splits.selection == .home ? TaskWorkspaceStore.draftID : nil
     }
 
     private func windowContent(_ lists: SidebarLists) -> some View {
@@ -2268,14 +2273,14 @@ struct MainWindow: View {
                         layout: layout,
                         allGroups: lists.groups,
                         isRestoring: model.isRestoringIndex,
-                        selection: SidebarProjection.row(for: model.splits.selection, in: layout)
+                        selection: showsBot ? .home : SidebarProjection.row(for: model.splits.selection, in: layout)
                             ?? model.splits.selection,
                         searchText: $searchText,
                         grouping: $sidebarGrouping,
                         onNewTask: showNewTask,
                         onShowSchedules: showSchedules,
                         section: sidebarSection,
-                        isHomeSelected: sidebarSection == .tasks && model.splits.selection == .home,
+                        isHomeSelected: sidebarSection == .tasks && model.splits.selection == .home && !showsBot,
                         homeCount: NewDesign.isOn ? DeskProjection.waitingCount(
                             sessions: model.sidebarSessions, details: model.taskAttentionDetails,
                             shellBusy: model.shellBusySessionIDs, archivedParents: model.store.archivedParentTaskIDs,
@@ -2519,7 +2524,10 @@ struct MainWindow: View {
     private var personalAgentHooks: some View {
         Color.clear
             .accessibilityHidden(true)
-            .onChange(of: botCenter != nil, initial: true) { _, has in agentsWindow.joinsBots = NewDesign.isOn && has }
+            .onChange(of: botCenter != nil, initial: true) { _, has in
+                agentsWindow.joinsBots = NewDesign.isOn && has
+                botCenter?.showHarnesses = { presentHarnesses() }
+            }
             .task(id: agentsWindow.loadKey) { await agentsWindow.load() }
             .task(id: model.splits.shownPersonalAgent) {
                 guard let identity = model.splits.shownPersonalAgent else { return }
@@ -3295,6 +3303,20 @@ struct MainWindow: View {
         }
     }
 
+    private var botPaletteItems: [CommandPaletteItem] {
+        guard NewDesign.isOn, let botCenter else { return [] }
+        let show: (@escaping () -> Void) -> () -> Void = { open in
+            { sidebarSection = .tasks; closeStandIns(); revealSidebar(); open() }
+        }
+        return [CommandPaletteItem(id: "new-bot", title: L10n.string("New bot"),
+                                   subtitle: L10n.string("Describe the job the way you'd say it"),
+                                   systemName: "plus.bubble", action: show { botCenter.start() })]
+            + botCenter.bots.map { bot in
+                CommandPaletteItem(id: "bot-" + bot.id, title: bot.name, subtitle: L10n.string("Bots"),
+                                   systemName: "bubble.left", action: show { botCenter.open(.chat(bot.id)) })
+            }
+    }
+
     private var commandPaletteItems: [CommandPaletteItem] {
         var items = [
             CommandPaletteItem(
@@ -3375,6 +3397,7 @@ struct MainWindow: View {
             )
         ]
         items.append(contentsOf: splitPaletteItems)
+        items.append(contentsOf: botPaletteItems)
         if panelOwnerID != nil {
             let panels = taskPanelState.wrappedValue
             var panelItems = [

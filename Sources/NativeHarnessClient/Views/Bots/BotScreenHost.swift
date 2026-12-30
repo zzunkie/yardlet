@@ -67,7 +67,7 @@ struct BotTitle: View {
                 DesignIconButton(systemName: "info.circle", help: L10n.string("Close"), isOn: true) {
                     withAnimation(ParityMotion.easeInOut(reduceMotion: reduceMotion)) { center.aboutBotID = nil }
                 }
-                .keyboardShortcut(MacShortcut.dismiss.binding)
+                .keyboardShortcut(center.escapeTarget(id) == nil ? MacShortcut.dismiss.binding : nil)
             }
         }
     }

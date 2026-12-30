@@ -18,6 +18,10 @@ enum BotText {
         }
     }
 
+    static func cannotReadMailOrCalendar(_ agent: String) -> String {
+        L10n.format("%@ can't be used for a bot that reads mail or calendars. Choose another AI under Replies from.", agent)
+    }
+
     static func reason(_ reason: BotAgentFitReason) -> String {
         switch reason {
         case .connectorsStayOn:

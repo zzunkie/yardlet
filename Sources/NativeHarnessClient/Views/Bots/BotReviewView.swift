@@ -46,14 +46,11 @@ struct BotReviewView: View {
         .scrollBounceBehavior(.basedOnSize)
         .sheet(isPresented: $pickingFace) {
             BotFacePicker(name: sketch.wrappedValue.name, start: sketch.wrappedValue.face,
+                          drawingAgents: center.drawingAgents, draw: center.drawFace,
+                          connect: { pickingFace = false; center.showHarnesses() },
                           onCancel: { pickingFace = false },
                           onUse: { choice in
-                              if case let .creature(look) = choice {
-                                  sketch.wrappedValue.look = look
-                                  sketch.wrappedValue.picture = nil
-                              } else {
-                                  sketch.wrappedValue.picture = choice
-                              }
+                              center.pickSketchFace(choice)
                               pickingFace = false
                           })
         }

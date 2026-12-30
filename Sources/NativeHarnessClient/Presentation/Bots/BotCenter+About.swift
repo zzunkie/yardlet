@@ -77,7 +77,7 @@ extension BotCenter {
         guard let active = try? services.definitions.active(botID: botID),
               let proposal = BotRuleProposal.make(botID: botID, active: active.document, instructions: active.instructions,
                                                   edits: BotRuleEdits(access: BotAccessItem.access(items))) else { return }
-        if proposal.widensAccess { _ = proposed(proposal) } else { approve(proposal) }
+        if proposal.needsApproval { _ = proposed(proposal) } else { approve(proposal) }
     }
 
     func changeJob(_ botID: String, to job: String) {

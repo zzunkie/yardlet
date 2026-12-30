@@ -3,8 +3,9 @@ import SwiftUI
 struct BotDraftCardView: View {
     let card: BotDraftCard
     let center: BotCenter
+    var takesReturn = false
+    var takesEscape = true
     var edit: () -> Void = {}
-    @State private var allowWord = false
     @Environment(\.yardletInterfaceScale) private var scale
 
     private var content: BotDraftContent { card.draft.content }
@@ -81,12 +82,15 @@ struct BotDraftCardView: View {
                         .foregroundStyle(ParityTheme.text2)
                 }
                 Spacer(minLength: 16)
-                Button { center.stopSending(card) } label: { DesignKeyLabel(L10n.string("Cancel sending"), key: "esc") }
-                    .designButton(.secondary)
-                    .keyboardShortcut(MacShortcut.dismiss.binding)
+                Button { center.stopSending(card) } label: {
+                    if takesEscape { DesignKeyLabel(L10n.string("Cancel sending"), key: "esc") } else { Text(L10n.string("Cancel sending")) }
+                }
+                .designButton(.secondary)
+                .keyboardShortcut(takesEscape ? MacShortcut.dismiss.binding : nil)
             case .first, .again:
                 if card.stage == .again, card.mayOfferSendByWord {
-                    Toggle(L10n.string("Allow sending by word"), isOn: $allowWord)
+                    Toggle(L10n.string("Allow sending by word"), isOn: Binding(get: { card.allowsWord },
+                                                                                set: { center.allowWord($0, on: card) }))
                         .toggleStyle(.designCheckbox)
                         .font(.parity(.control, scale: scale))
                         .fixedSize()
@@ -94,10 +98,15 @@ struct BotDraftCardView: View {
                 Spacer(minLength: 16)
                 Button(L10n.string("Don't send")) { center.dontSend(card) }
                     .designButton(.quiet)
+                    .disabled(card.isAnswering)
                 Button(L10n.string("Edit"), action: edit)
                     .designButton(.secondary)
-                Button { center.send(card, allowingWord: allowWord) } label: { DesignKeyLabel(L10n.string("Send"), key: "↩") }
-                    .designButton(.primary)
+                    .disabled(card.isAnswering)
+                Button { center.send(card) } label: {
+                    if takesReturn { DesignKeyLabel(L10n.string("Send"), key: "↩") } else { Text(L10n.string("Send")) }
+                }
+                .designButton(.primary)
+                .disabled(card.isAnswering)
             }
         }
     }

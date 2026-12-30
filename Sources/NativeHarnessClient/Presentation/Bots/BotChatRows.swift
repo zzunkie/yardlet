@@ -118,16 +118,14 @@ struct BotOutbox: Sendable {
         save()
     }
 
-    mutating func take(for botID: String) -> [BotOutboxItem] {
-        let taken = items(for: botID)
-        guard !taken.isEmpty else { return [] }
-        items.removeAll { $0.botID == botID }
+    mutating func remove(ids: Set<String>) {
+        guard items.contains(where: { ids.contains($0.id) }) else { return }
+        items.removeAll { ids.contains($0.id) }
         save()
-        return taken
     }
 
     mutating func remove(botID: String) {
-        _ = take(for: botID)
+        remove(ids: Set(items(for: botID).map(\.id)))
     }
 
     private func save() {

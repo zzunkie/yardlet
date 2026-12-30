@@ -62,6 +62,7 @@ struct BotSketch: Equatable, Sendable {
     var name: String
     var look: BotCreatureLook
     var picture: BotFaceChoice?
+    var pictureFiles: BotFaceImageFiles?
     var job: String
     var access: Set<BotAccessItem>
     var speaksFirst: BotSpeaksFirst = .whenNeeded
@@ -70,7 +71,10 @@ struct BotSketch: Equatable, Sendable {
     var agent: String?
     var device: String
 
-    var face: BotFaceSource { .creature(look) }
+    var face: BotFaceSource {
+        if case .image? = picture, let pictureFiles { return .image(pictureFiles) }
+        return .creature(look)
+    }
 
     var canCreate: Bool {
         !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && agent != nil
@@ -82,7 +86,7 @@ struct BotSketch: Equatable, Sendable {
                                        speaksFirst: speaksFirst)
         if let schedule {
             definition.schedules = [BotTrigger(name: schedule.name, when: schedule.when, task: schedule.task,
-                                               isEnabled: schedule.isOn)]
+                                               isEnabled: schedule.isOn).turnedOnByPerson]
         }
         return definition
     }

@@ -32,10 +32,7 @@ struct HomeRecipients {
         }, sendToAgent: { key, text in
             guard let identity = agents.agents.first(where: { $0.id.roomKey == key })?.id else { return }
             reveal(identity)
-            Task {
-                await agents.select(identity)
-                agents.conversation?.draft.editor.text = text
-            }
+            Task { await agents.send(text, to: identity) }
         }, reconnect: reconnect)
     }
 

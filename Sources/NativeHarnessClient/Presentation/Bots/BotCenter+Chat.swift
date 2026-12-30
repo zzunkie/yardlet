@@ -54,36 +54,48 @@ extension BotCenter {
         deliver([text], to: botID)
     }
 
-    func deliver(_ texts: [String], to botID: String) {
+    func deliver(_ texts: [String], to botID: String, from waiting: [BotOutboxItem] = []) {
         let now = services.now()
-        var shown = rows[botID] ?? []
-        for text in texts {
-            shown.append(BotChatRow(id: "sending-" + UUID().uuidString, date: now, kind: .person(text)))
-        }
-        setRows(shown, for: botID)
+        let added = texts.map { BotChatRow(id: "sending-" + UUID().uuidString, date: now, kind: .person($0)) }
+        sending[botID, default: []] += added
+        outboxInFlight.formUnion(waiting.map(\.id))
+        setRows((rows[botID] ?? []).filter { row in !waiting.contains { "outbox-" + $0.id == row.id } } + added, for: botID)
         setWorking(true, botID)
         failures[botID] = nil
         Task { [weak self] in
             guard let self else { return }
             guard let runtime = await self.runtime(for: botID) else {
                 self.failures[botID] = (now, L10n.string("This bot has no agent to reply with."))
-                self.setWorking(false, botID)
+                self.finishSending(added, waiting: waiting, delivered: [], botID: botID)
                 await self.reload(botID)
                 return
             }
+            var works: [BotWork] = []
             for text in texts {
                 var work = BotWork.person(text)
                 work.receivedAt = now
+                works.append(work)
                 await runtime.enqueue(work)
             }
             await runtime.untilIdle()
-            if let last = await runtime.reports.last, case let .failed(message) = last.result.outcome {
-                self.failures[botID] = (self.services.now(), message)
+            let reports = await runtime.reports
+            if let last = reports.last, case let .failed(message) = last.result.outcome {
+                self.failures[botID] = (self.services.now(), self.failureText(message, botID: botID))
             }
-            self.setWorking(false, botID)
+            let done = Set(reports.filter(\.result.succeeded).map(\.work.id))
+            let delivered = zip(waiting, works).filter { done.contains($0.1.id) }.map(\.0.id)
+            self.finishSending(added, waiting: waiting, delivered: Set(delivered), botID: botID)
             await self.reload(botID)
             self.noteReply(botID)
         }
+    }
+
+    private func finishSending(_ rows: [BotChatRow], waiting: [BotOutboxItem], delivered: Set<String>, botID: String) {
+        sending[botID]?.removeAll { row in rows.contains { $0.id == row.id } }
+        if sending[botID]?.isEmpty == true { sending[botID] = nil }
+        outboxInFlight.subtract(waiting.map(\.id))
+        outbox.remove(ids: delivered)
+        setWorking(sending[botID] != nil, botID)
     }
 
     func deliverScheduled(_ botID: String, _ work: BotWork) async -> Bool {
@@ -99,9 +111,12 @@ extension BotCenter {
 
     func devicesChanged() {
         reloadBots()
+    }
+
+    func deliverWaiting() {
         for bot in bots where bot.isOnline {
-            let waiting = outbox.take(for: bot.id)
-            if !waiting.isEmpty { deliver(waiting.map(\.text), to: bot.id) }
+            let waiting = outbox.items(for: bot.id).filter { !outboxInFlight.contains($0.id) }
+            if !waiting.isEmpty { deliver(waiting.map(\.text), to: bot.id, from: waiting) }
         }
     }
 
@@ -114,13 +129,27 @@ extension BotCenter {
         let built = BotChatRows.build(items: items, memories: (try? state.memories(forBot: botID)) ?? [],
                                       promises: (try? state.promises(botID: botID)) ?? [],
                                       activity: (try? state.activity(botID: botID)) ?? [],
-                                      outbox: outbox.items(for: botID), conversation: conversation.uuidString,
-                                      failure: failures[botID])
-        setRows(built, for: botID)
+                                      outbox: outbox.items(for: botID).filter { !outboxInFlight.contains($0.id) },
+                                      conversation: conversation.uuidString, failure: failures[botID])
+        setRows(built + stillSending(botID, besides: built), for: botID)
         if drafts[botID] == nil, let open = try? state.drafts(botID: botID).filter(\.status.isOpen), !open.isEmpty {
             setDrafts(open.compactMap(BotDraftCard.restored), for: botID)
         }
         refreshRules(botID)
+    }
+
+    private func stillSending(_ botID: String, besides built: [BotChatRow]) -> [BotChatRow] {
+        var logged = built.compactMap { row -> (String, Date)? in
+            if case let .person(text) = row.kind { (text, row.date) } else { nil }
+        }
+        return (sending[botID] ?? []).filter { row in
+            guard case let .person(text) = row.kind else { return false }
+            guard let index = logged.firstIndex(where: { $0.0 == text && $0.1 >= row.date.addingTimeInterval(-1) }) else {
+                return true
+            }
+            logged.remove(at: index)
+            return false
+        }
     }
 
     func undo(_ memory: BotMemory, in botID: String) {

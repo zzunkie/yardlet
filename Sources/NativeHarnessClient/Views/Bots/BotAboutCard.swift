@@ -23,7 +23,7 @@ struct BotAboutCard: View {
         .onChange(of: center.bots) { _, _ in snapshot = center.about(botID) }
         .sheet(isPresented: $renaming) {
             if let snapshot {
-                BotRenameSheet(name: snapshot.name, face: snapshot.face, onCancel: { renaming = false }) { name, choice in
+                BotRenameSheet(name: snapshot.name, face: snapshot.face, center: center, onCancel: { renaming = false }) { name, choice in
                     center.rename(botID, to: name, face: choice)
                     renaming = false
                 }
@@ -161,6 +161,15 @@ struct BotAboutCard: View {
                 .padding(.horizontal, 12)
                 .frame(height: 30 * scale)
             }
+            if let agent = about.agent, center.reasons(for: agent, access: BotAccessItem.access(Set(about.access))).isEmpty,
+               !center.reasons(for: agent, access: BotAccessItem.access(editing)).isEmpty {
+                Text(BotText.cannotReadMailOrCalendar(center.agentName(agent)))
+                    .font(.parity(.caption, scale: scale))
+                    .foregroundStyle(ParityTheme.warningText)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 4)
+            }
             HStack(spacing: 6) {
                 Button(L10n.string("Cancel")) { editingAccess = nil }.designButton(.secondary, height: 26)
                 Button(L10n.string("Apply")) {
@@ -199,7 +208,10 @@ struct BotAboutCard: View {
             } title: {
                 Text(agent?.name ?? about.agent ?? L10n.string("No AI chosen"))
             } trailing: {
-                SessionRailInfoValue(text: "", picks: true)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 9 * scale, weight: .semibold))
+                    .foregroundStyle(ParityTheme.text2)
+                    .accessibilityHidden(true)
             }
             .contentShape(Rectangle())
         }

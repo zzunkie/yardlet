@@ -59,28 +59,25 @@ struct BotChatView: View {
     private var bottom: some View {
         VStack(spacing: 9) {
             if let proposal = center.rules[botID] {
-                BotRuleChangeCard(proposal: proposal, name: bot?.name ?? "", center: center)
+                BotRuleChangeCard(proposal: proposal, name: bot?.name ?? "", agent: bot?.agent, center: center,
+                                  takesEscape: center.escapeTarget(botID) == .rule)
             }
             ForEach(center.drafts[botID] ?? []) { card in
-                BotDraftCardView(card: card, center: center) {
+                BotDraftCardView(card: card, center: center, takesReturn: center.returnTarget(botID) == .draft(card.id),
+                                 takesEscape: center.escapeTarget(botID) == .draft(card.id)) {
                     text = L10n.format("Change the draft “%@”: ", card.draft.content.subject)
                 }
             }
             BotSayComposer(name: bot?.name ?? "", text: $text, send: {
                 center.send(text, to: botID)
                 text = ""
-            }, sendEmpty: sendWaitingDraft)
+            }, sendEmpty: { center.pressReturn(botID) })
         }
         .frame(maxWidth: DesignMetrics.column + 28)
         .padding(.horizontal, 14)
         .padding(.bottom, 14)
         .frame(maxWidth: .infinity)
         .background(alignment: .bottom) { ParityTheme.canvas.frame(height: 50) }
-    }
-
-    private func sendWaitingDraft() {
-        guard let card = center.drafts[botID]?.first(where: { $0.stage == .first || $0.stage == .again }) else { return }
-        center.send(card)
     }
 
     private func jump(to source: BotSourceRef?, proxy: ScrollViewProxy) {

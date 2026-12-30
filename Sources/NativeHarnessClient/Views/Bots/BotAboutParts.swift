@@ -120,14 +120,16 @@ struct BotAboutUsage: View {
 struct BotRenameSheet: View {
     @State var name: String
     let face: BotFaceSource
+    let center: BotCenter
     let onCancel: () -> Void
     let onSave: (String, BotFaceChoice?) -> Void
     @Environment(\.yardletInterfaceScale) private var scale
 
-    init(name: String, face: BotFaceSource, onCancel: @escaping () -> Void,
+    init(name: String, face: BotFaceSource, center: BotCenter, onCancel: @escaping () -> Void,
          onSave: @escaping (String, BotFaceChoice?) -> Void) {
         _name = State(initialValue: name)
         self.face = face
+        self.center = center
         self.onCancel = onCancel
         self.onSave = onSave
     }
@@ -138,7 +140,8 @@ struct BotRenameSheet: View {
                 .textFieldStyle(.roundedBorder)
                 .font(.parity(.body, scale: scale))
                 .padding([.horizontal, .top], 16)
-            BotFacePicker(name: name, start: face, onCancel: onCancel) { choice in onSave(name, choice) }
+            BotFacePicker(name: name, start: face, drawingAgents: center.drawingAgents, draw: center.drawFace,
+                          connect: { onCancel(); center.showHarnesses() }, onCancel: onCancel) { choice in onSave(name, choice) }
         }
     }
 }

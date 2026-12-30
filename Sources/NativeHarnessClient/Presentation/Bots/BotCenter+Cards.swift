@@ -11,8 +11,11 @@ struct BotDraftCard: Identifiable, Equatable, Sendable {
     var stage: Stage
     var changed = false
     var problem: String?
+    var allowsWord = false
+    var isAnswering = false
 
     var id: String { draft.id }
+    var isLeaving: Bool { if case .leaving = stage { true } else { false } }
     var mayOfferSendByWord: Bool { !draft.tainted }
 
     static func restored(_ draft: BotDraft) -> BotDraftCard? {
@@ -24,7 +27,30 @@ struct BotDraftCard: Identifiable, Equatable, Sendable {
     }
 }
 
+enum BotCardKey: Equatable, Sendable {
+    case rule
+    case draft(String)
+}
+
 extension BotCenter {
+    func returnTarget(_ botID: String) -> BotCardKey? {
+        if rules[botID] != nil { return .rule }
+        return drafts[botID]?.first { !$0.isLeaving && !$0.isAnswering }.map { .draft($0.id) }
+    }
+
+    func escapeTarget(_ botID: String) -> BotCardKey? {
+        if let leaving = drafts[botID]?.first(where: \.isLeaving) { return .draft(leaving.id) }
+        return rules[botID] != nil ? .rule : nil
+    }
+
+    func pressReturn(_ botID: String) {
+        switch returnTarget(botID) {
+        case .rule: if let rule = rules[botID] { approve(rule) }
+        case let .draft(id): if let card = drafts[botID]?.first(where: { $0.id == id }) { send(card) }
+        case nil: break
+        }
+    }
+
     func received(_ notice: BotDraftNotice, botID: String) {
         var cards = drafts[botID] ?? []
         func put(_ card: BotDraftCard) {
@@ -45,8 +71,14 @@ extension BotCenter {
         if case .outcome = notice { Task { await reload(botID) } }
     }
 
-    func send(_ card: BotDraftCard, allowingWord: Bool = false) {
-        answer(card, allowingWord ? .sendByWord : .send)
+    func send(_ card: BotDraftCard) {
+        let current = drafts[card.draft.botID]?.first { $0.id == card.id } ?? card
+        let byWord = current.allowsWord && current.stage == .again && current.mayOfferSendByWord
+        answer(current, byWord ? .sendByWord : .send)
+    }
+
+    func allowWord(_ isOn: Bool, on card: BotDraftCard) {
+        changeCard(card) { $0.allowsWord = isOn }
     }
 
     func dontSend(_ card: BotDraftCard) {
@@ -69,22 +101,34 @@ extension BotCenter {
 
     private func answer(_ card: BotDraftCard, _ action: BotDraftCardAction) {
         let botID = card.draft.botID
+        let current = drafts[botID]?.first { $0.id == card.id } ?? card
+        guard !current.isAnswering, !current.isLeaving else { return }
+        changeCard(card) { $0.isAnswering = true }
         let definitions = services.definitions
         Task { [weak self] in
-            guard let gate = await self?.gate(for: botID) else { return }
+            guard let gate = await self?.gate(for: botID) else {
+                self?.changeCard(card) { $0.isAnswering = false }
+                return
+            }
             do {
                 _ = try await gate.answer(action, draftID: card.id, shownFingerprint: card.draft.content.fingerprint,
                                           definitions: definitions)
+                self?.changeCard(card) { $0.isAnswering = false }
+            } catch BotDraftRefusal.notOpen(let status) where status != .waiting && status != .failed {
+                self?.changeCard(card) { $0.isAnswering = false }
             } catch {
-                self?.markProblem(card, L10n.string("This can't be sent now. Ask the bot to check it again."))
+                self?.changeCard(card) {
+                    $0.isAnswering = false
+                    $0.problem = L10n.string("This can't be sent now. Ask the bot to check it again.")
+                }
             }
         }
     }
 
-    private func markProblem(_ card: BotDraftCard, _ problem: String) {
+    private func changeCard(_ card: BotDraftCard, _ change: (inout BotDraftCard) -> Void) {
         var cards = drafts[card.draft.botID] ?? []
         guard let index = cards.firstIndex(where: { $0.id == card.id }) else { return }
-        cards[index].problem = problem
+        change(&cards[index])
         setDrafts(cards, for: card.draft.botID)
     }
 
@@ -107,15 +151,26 @@ extension BotCenter {
     }
 
     @discardableResult
-    func approve(_ proposal: BotRuleProposal, keeping kept: BotRuleProposal.Part? = nil) -> Bool {
+    func approve(_ proposal: BotRuleProposal, onlySafeParts: Bool = false) -> Bool {
         let definitions = services.definitions
         do {
-            guard let active = try definitions.active(botID: proposal.botID) else { return false }
-            let (document, instructions) = kept.map { proposal.keeping($0, from: active.document) }
-                ?? (proposal.candidate, proposal.instructions)
-            let status = try definitions.save(document, instructions: instructions, botID: proposal.botID)
+            guard let active = try definitions.active(botID: proposal.botID),
+                  active.document == proposal.active, active.instructions == proposal.beforeInstructions else {
+                setRule(nil, for: proposal.botID)
+                refreshRules(proposal.botID)
+                return false
+            }
+            let shown = onlySafeParts ? proposal.narrowed : proposal
+            guard let shown else { return false }
+            let status = try definitions.save(shown.candidate, instructions: shown.instructions, botID: proposal.botID)
             if status.outcome == .pendingApproval, let pending = status.pending {
+                guard !onlySafeParts else {
+                    try definitions.rejectPending(botID: proposal.botID)
+                    return false
+                }
                 _ = try definitions.approvePending(botID: proposal.botID, contentHash: pending.snapshot.contentHash)
+            } else if proposal.fromFile {
+                try definitions.refresh(botID: proposal.botID)
             }
             setRule(nil, for: proposal.botID)
             reloadBots()
