@@ -386,6 +386,37 @@ import XCTest
         await after.shutdown()
     }
 
+    func testAProgramThatEndedStaysToldWhenItsConversationIsReadAgain() async throws {
+        let fixture = try makeFixture()
+        let task = SessionRecord(harness: .claudeCode, workspaceURL: fixture.shared, runtimeExecutableURL: fixture.cli,
+            title: "Ended", titleOrigin: .manual, status: .failed, providerSessionID: UUID().uuidString.lowercased(),
+            connection: fixture.first)
+        let asked = Date().addingTimeInterval(-600)
+        try savedConversation([
+            ["type": "user", "timestamp": asked.addingTimeInterval(0.3),
+             "message": ["role": "user", "content": "Refactor the parser"]]
+        ], of: task, in: fixture)
+        let failure = TranscriptEntry(createdAt: asked.addingTimeInterval(20),
+                                      content: .error(message: "Harness process exited (1)", recoverable: true))
+        for status in [SessionStatus.failed, .ready] {
+            let store = SessionStore(sessions: [task], repository: InMemorySessionRepository(sessions: [task]))
+            let model = fixture.makeModel(store)
+            try await store.updateSession(id: task.id, status: status)
+            model.mutateTranscript(for: task.id, publishImmediately: true) { builder in
+                builder = TranscriptBuilder(entries: [
+                    TranscriptEntry(createdAt: asked, content: .user(text: "Refactor the parser")), failure
+                ])
+            }
+            for _ in 0..<2 {
+                await model.refreshNativeClaudeConversation(for: try XCTUnwrap(store.sessions.first))
+                let entries = model.transcriptBySessionID[task.id] ?? []
+                XCTAssertEqual(entries.first?.content, .user(text: "Refactor the parser"))
+                XCTAssertEqual(entries.dropFirst().map(\.id), status == .failed ? [failure.id] : [], "\(status)")
+            }
+            await model.shutdown()
+        }
+    }
+
     func testALimitThatResetsAfterTheCacheExpiresMovesTheTaskToAnAccountWithRoom() async throws {
         for runsACommand in [false, true] {
             let fixture = try makeFixture()

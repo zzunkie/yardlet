@@ -4428,13 +4428,14 @@ final class AppModel {
                 guard let stored, isUnseenWithEarlierClaudeHistory(session, now: unseenAt),
                       read.replaces(stored.bytes, keeping: taskWorkspaces.placesLeft(in: session.id)) else { return }
             }
+            let entries = SavedConversationEnding.kept(from: before, in: read.entries, isFailed: session.status == .failed)
             if let anchor = reading.bookmark.anchorID,
                let old = before.first(where: { $0.id.uuidString == anchor }) {
-                let matches = read.entries.filter { $0.content == old.content }
+                let matches = entries.filter { $0.content == old.content }
                 if matches.count == 1 { reading.bookmark.anchorID = matches[0].id.uuidString }
             }
-            transcriptBuilders[session.id] = TranscriptBuilder(entries: read.entries,
-                                                               limit: Self.claudeEntryLimit(holding: read.entries.count))
+            transcriptBuilders[session.id] = TranscriptBuilder(entries: entries,
+                                                               limit: Self.claudeEntryLimit(holding: entries.count))
             publishTranscript(for: session.id)
             setClaudeTranscriptTail(ClaudeTranscriptTail(providerSessionID: providerID, window: read.window),
                                     for: session.id)
@@ -4498,9 +4499,10 @@ final class AppModel {
                 && (before.isEmpty || read.requestCount > cachedRequests || (showsLog && read.requestCount >= cachedRequests))
             antigravityHistoryShown[session.id] = AntigravityHistoryShown(
                 providerSessionID: providerID, stamp: read.stamp ?? stamp, showsLog: replaces || showsLog)
-            guard replaces, read.entries != before else { return }
-            transcriptBuilders[session.id] = TranscriptBuilder(entries: read.entries,
-                                                               limit: Self.claudeEntryLimit(holding: read.entries.count))
+            let entries = SavedConversationEnding.kept(from: before, in: read.entries, isFailed: session.status == .failed)
+            guard replaces, entries != before else { return }
+            transcriptBuilders[session.id] = TranscriptBuilder(entries: entries,
+                                                               limit: Self.claudeEntryLimit(holding: entries.count))
             publishTranscript(for: session.id)
         } catch {
         }

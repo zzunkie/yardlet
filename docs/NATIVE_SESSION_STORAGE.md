@@ -435,6 +435,15 @@ use stable native UUIDs, and the reading anchor moves only on a unique content m
 preserved, and on failure the cache and ID stay. There is no automatic import, session move or model input, and no copy
 of credentials or homes.
 
+The file knows nothing of an ending that only Yardlet saw: the CLI ended in the middle of a turn, or a CLI that did not
+answer a Stop was ended. The read therefore keeps the mark of the stop, and while the task stands as failed the error
+that ends the shown conversation, together with the message of that turn when the CLI never saved it
+(`SavedConversationEnding`). Such a message counts as unsent below an error, so Retry sends the message itself. A message
+is missing from the file only when what was read ends before it was sent; the same words count as that message unless an
+earlier message of the page already is the saved one. The read adds nothing when the file tells the ending itself or
+holds a newer message, and what it kept goes with the next read after a turn that went well. Antigravity's log is read
+the same way.
+
 Claude Code creates a conversation's JSONL file only when a turn is written, not on `initialize`, and never creates one
 for a temporary (`--no-session-persistence`) session. When a detached Claude task with a stored provider ID attaches again
 without a native fork source:
