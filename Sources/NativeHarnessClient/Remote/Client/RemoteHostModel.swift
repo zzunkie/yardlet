@@ -360,6 +360,7 @@ final class RemoteHostModel: Identifiable {
             closingReason = nil
             connectionFailure = nil
             host.update(from: reply)
+            browser.hostVersion = reply.server?.appVersion
             saveHost()
             if let target = host.target { toConnector { await $0.update(target: target) } }
             for conversation in conversations.values { conversation.renameHost(host.name) }

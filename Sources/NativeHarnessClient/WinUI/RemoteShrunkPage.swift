@@ -1,6 +1,8 @@
 import Foundation
 
 struct RemotePageLight: Equatable, Sendable {
+    enum Sight { case small, same, other }
+
     let values: [Float]
     let width: Int
     let height: Int
@@ -26,10 +28,21 @@ struct RemotePageLight: Equatable, Sendable {
         return RemotePageLight(pixels)
     }
 
-    func isShrunk(from whole: RemotePageLight) -> Bool {
-        guard width == whole.width, height == whole.height, width >= 16, height >= 16 else { return false }
+    func sight(after page: RemotePageLight) -> Sight {
+        let columns = min(width, page.width), rows = min(height, page.height)
+        guard max(width, page.width) - columns <= 2, max(height, page.height) - rows <= 2, columns >= 16, rows >= 16 else { return .other }
+        return cut(to: columns, rows).compared(with: page.cut(to: columns, rows))
+    }
+
+    private func cut(to columns: Int, _ rows: Int) -> RemotePageLight {
+        guard columns != width || rows != height else { return self }
+        let kept = (0..<rows).flatMap { values[($0 * width)..<($0 * width + columns)] }
+        return RemotePageLight(values: kept, width: columns, height: rows) ?? self
+    }
+
+    private func compared(with whole: RemotePageLight) -> Sight {
         let unchanged = Self.likeness(values, whole.values)
-        guard unchanged < 0.8 else { return false }
+        guard unchanged < 0.8 else { return unchanged >= 0.995 ? .same : .other }
         func alike(_ percent: Float) -> Float {
             let scale = percent / 100, columns = Int((Float(width) * scale).rounded()), rows = Int((Float(height) * scale).rounded())
             let corner = (0..<rows).flatMap { values[($0 * width)..<($0 * width + columns)] }
@@ -40,9 +53,9 @@ struct RemotePageLight: Equatable, Sendable {
             let found = alike(percent)
             if found > closest.alike { closest = (percent, found) }
         }
-        guard closest.alike >= 0.7 else { return false }
+        guard closest.alike >= 0.7 else { return .other }
         let best = max(closest.alike, alike(closest.percent - 0.5), alike(closest.percent + 0.5))
-        return best >= 0.85 && best - unchanged >= 0.2
+        return best >= 0.85 && best - unchanged >= 0.2 ? .small : .other
     }
 
     private func shrunk(to scale: Float, columns: Int, rows: Int) -> [Float] {
@@ -87,45 +100,90 @@ struct RemotePageLight: Equatable, Sendable {
 
 @MainActor
 final class RemoteShrunkPages {
+    enum Verdict { case draw, hold, ask }
+
     static let patience: Duration = .milliseconds(600)
+    static let limit: Duration = .milliseconds(2_400)
 
     private var whole: (frame: RemoteBrowserModel.Frame, light: RemotePageLight?)?
     private var read: (number: Int, light: RemotePageLight?)?
     private var heldSince: ContinuousClock.Instant?
+    private var hasAsked = false
+
+    nonisolated static func isExpected(from version: String?) -> Bool {
+        let known = (version ?? "").split(separator: ".", omittingEmptySubsequences: false).map { part in
+            Int(part.prefix { $0.isASCII && $0.isNumber })
+        }
+        guard known.count >= 3, let major = known[0], let minor = known[1], let patch = known[2] else { return true }
+        return (major, minor, patch) <= (0, 11, 37)
+    }
 
     var hasPage: Bool { whole != nil }
 
     func shown(_ frame: RemoteBrowserModel.Frame) {
         whole = (frame, read?.number == frame.number ? read?.light : nil)
         read = nil
-        heldSince = nil
+        settle()
     }
 
     func forget() {
         whole = nil
         read = nil
-        heldSince = nil
+        settle()
     }
 
-    func holds(_ frame: RemoteBrowserModel.Frame, now: () -> ContinuousClock.Instant = { .now }) async -> Bool {
-        guard let page = whole, page.frame.viewportWidth == frame.viewportWidth, page.frame.viewportHeight == frame.viewportHeight,
-              page.frame.width == frame.width, page.frame.height == frame.height else { return false }
+    private func settle() {
+        heldSince = nil
+        hasAsked = false
+    }
+
+    func rest(now: ContinuousClock.Instant = .now) -> Duration {
+        guard let heldSince else { return .zero }
+        let waited = now - heldSince
+        return max((waited < Self.patience ? Self.patience : Self.limit) - waited, .zero)
+    }
+
+    func verdict(on frame: RemoteBrowserModel.Frame, now: () -> ContinuousClock.Instant = { .now }) async -> Verdict {
+        guard let page = whole, Self.areAlikeInSize(page.frame, frame) else { return .draw }
         var known = page.light
         if known == nil { known = await RemotePageLight.read(page.frame.image) }
         let light = await RemotePageLight.read(frame.image)
-        guard whole?.frame == page.frame else { return false }
+        guard whole?.frame == page.frame else { return .draw }
         whole?.light = known
         read = (frame.number, light)
-        guard let known, let light, await Self.isShrunk(light, from: known) else {
-            heldSince = nil
-            return false
+        guard let known, let light else {
+            settle()
+            return .draw
         }
-        let since = heldSince ?? now()
-        heldSince = since
-        return now() - since < Self.patience
+        let sight = await Self.sight(of: light, after: known), waited = heldSince.map { now() - $0 }
+        switch sight {
+        case .small:
+            guard let waited else {
+                heldSince = now()
+                return .hold
+            }
+            guard waited >= Self.patience else { return .hold }
+            guard hasAsked else {
+                hasAsked = true
+                return .ask
+            }
+            return waited < Self.limit ? .hold : .draw
+        case .same where waited.map { $0 < Self.patience } == true:
+            return .hold
+        case .same, .other:
+            settle()
+            return .draw
+        }
     }
 
-    @concurrent private nonisolated static func isShrunk(_ light: RemotePageLight, from whole: RemotePageLight) async -> Bool {
-        light.isShrunk(from: whole)
+    private static func areAlikeInSize(_ one: RemoteBrowserModel.Frame, _ other: RemoteBrowserModel.Frame) -> Bool {
+        abs(one.viewportWidth - other.viewportWidth) <= 2 && abs(one.viewportHeight - other.viewportHeight) <= 2
+            && abs(one.width - other.width) <= 4 && abs(one.height - other.height) <= 4
+    }
+
+    @concurrent private nonisolated static func sight(
+        of light: RemotePageLight, after page: RemotePageLight
+    ) async -> RemotePageLight.Sight {
+        light.sight(after: page)
     }
 }

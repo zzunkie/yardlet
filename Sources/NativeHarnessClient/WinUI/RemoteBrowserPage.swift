@@ -59,7 +59,7 @@ final class RemoteBrowserPage {
             let id = ObjectIdentifier(picture)
             picture.imageOpened.addHandler { [weak self] _, _ in
                 guard let self, self.pictures.first.map(ObjectIdentifier.init) == id, let drawing = self.drawing else { return }
-                self.drawn(drawing)
+                self.drawn(drawing, isOpen: true)
             }
             stage.children.append(picture)
         }
@@ -165,11 +165,19 @@ extension RemoteBrowserPage {
         draws += 1
         let draw = draws
         drawing = draw
-        guard shrunk.hasPage, browser.isAgentsPage else { return self.draw(frame, as: draw) }
+        guard shrunk.hasPage, browser.isAgentsPage || RemoteShrunkPages.isExpected(from: browser.hostVersion) else {
+            return self.draw(frame, as: draw)
+        }
         Task { [weak self, shrunk] in
-            let isHeld = await shrunk.holds(frame)
+            let verdict = await shrunk.verdict(on: frame)
             guard let self, draw == self.drawing else { return }
-            if isHeld { self.hold(frame) } else { self.draw(frame, as: draw) }
+            switch verdict {
+            case .draw: self.draw(frame, as: draw)
+            case .hold: self.hold(frame)
+            case .ask:
+                self.browser.askForAnotherPicture()
+                self.hold(frame)
+            }
         }
     }
 
@@ -177,9 +185,9 @@ extension RemoteBrowserPage {
         log.write("host page: held a shrunk picture")
         drawing = nil
         guard waiting == nil else { return drawNext() }
-        let draw = draws
+        let draw = draws, rest = shrunk.rest()
         Task { [weak self] in
-            try? await Task.sleep(for: RemoteShrunkPages.patience)
+            try? await Task.sleep(for: rest)
             guard let self, draw == self.draws, self.latest == frame else { return }
             self.waiting = frame
             self.drawNext()
@@ -195,11 +203,11 @@ extension RemoteBrowserPage {
         picture.source = bitmap
         Task { [weak self] in
             if await PackagedImage.read(frame.image, into: bitmap) { try? await Task.sleep(for: Self.drawLimit) }
-            self?.drawn(draw)
+            self?.drawn(draw, isOpen: false)
         }
     }
 
-    private func drawn(_ draw: Int) {
+    private func drawn(_ draw: Int, isOpen: Bool) {
         guard draw == drawing else { return }
         drawing = nil
         guard let picture = pictures.first, let size = sizes[ObjectIdentifier(picture)] else { return }
@@ -207,6 +215,7 @@ extension RemoteBrowserPage {
         try? stage.children.move(0, 1)
         if shown.map({ $0 != size }) ?? true {
             log.write("host page: \(Int(saturating: size.width)) x \(Int(saturating: size.height))")
+            if isOpen { pictures.first?.source = nil }
         }
         shown = size
         drawNext()

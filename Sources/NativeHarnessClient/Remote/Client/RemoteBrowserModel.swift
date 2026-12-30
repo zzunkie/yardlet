@@ -76,6 +76,7 @@ final class RemoteBrowserModel {
     @ObservationIgnored private(set) var followedTaskID: String?
 
     @ObservationIgnored var hostName = ""
+    @ObservationIgnored var hostVersion: String?
     @ObservationIgnored private(set) var pictureSize = (width: RemoteProtocol.defaultTabFrameWidth, height: RemoteProtocol.defaultTabFrameHeight)
     @ObservationIgnored private(set) var viewport: RemoteTabViewport?
     @ObservationIgnored var send: (RemoteRequest, ((RemoteResponse) -> Void)?) -> Void = { _, _ in }
@@ -86,6 +87,7 @@ final class RemoteBrowserModel {
     @ObservationIgnored private var panelResize: Task<Void, Never>?
     @ObservationIgnored private var panel: (width: Double, height: Double, scale: Double)?
     @ObservationIgnored private var sizedAt: ContinuousClock.Instant?
+    @ObservationIgnored private var isOneLower = false
     @ObservationIgnored private var noteSettled = false
     @ObservationIgnored private var noteTask: Task<Void, Never>?
     private(set) var viewportNote: RemoteTabViewportNote?
@@ -268,11 +270,20 @@ final class RemoteBrowserModel {
         applySize(switched: false)
     }
 
-    private func applySize(switched: Bool) {
-        guard let panel, let sized = viewportMode.sized(width: panel.width, height: panel.height, scale: panel.scale,
-                                                       autoMobile: false) else { return }
+    func askForAnotherPicture() {
+        isOneLower.toggle()
+        applySize(switched: true, tells: false)
+    }
+
+    private func applySize(switched: Bool, tells: Bool = true) {
+        guard let panel, var sized = viewportMode.sized(width: panel.width, height: panel.height, scale: panel.scale,
+                                                        autoMobile: false) else { return }
+        if isOneLower {
+            sized.viewport.height -= 1
+            if !sized.viewport.isAllowed { sized.viewport.height += 1 }
+        }
         let picture = (width: max(sized.maxWidth, 320), height: max(sized.maxHeight, 320))
-        if frame != nil, viewport != nil, switched || sized.viewport != viewport { note(sized.viewport) }
+        if tells, frame != nil, viewport != nil, switched || sized.viewport != viewport { note(sized.viewport) }
         guard sized.viewport != viewport || picture != pictureSize else { return }
         let clock = ContinuousClock()
         let quiet = switched || sizedAt.map { clock.now - $0 >= Self.panelRest } ?? true

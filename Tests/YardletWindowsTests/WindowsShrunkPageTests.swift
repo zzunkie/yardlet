@@ -55,20 +55,20 @@ final class WindowsShrunkPageTests: XCTestCase {
     func testAPageDrawnSmallInTheCornerIsRecognised() throws {
         let whole = try Self.light(Self.page())
         for scale in [0.4, 0.5, 0.547, 0.67, 0.75] {
-            XCTAssertTrue(try Self.light(Self.page(at: scale)).isShrunk(from: whole), "\(scale)")
-            XCTAssertTrue(try Self.light(Self.page(at: scale, goesOn: true)).isShrunk(from: whole), "\(scale), more of the page below")
+            XCTAssertTrue(try Self.light(Self.page(at: scale)).isSmall(after: whole), "\(scale)")
+            XCTAssertTrue(try Self.light(Self.page(at: scale, goesOn: true)).isSmall(after: whole), "\(scale), more of the page below")
         }
     }
 
     func testAnotherPictureOfThePageIsNoSmallOne() throws {
         let whole = try Self.light(Self.page())
-        XCTAssertFalse(whole.isShrunk(from: whole))
-        for top in [6.0, 20, 44] { XCTAssertFalse(try Self.light(Self.page(from: top)).isShrunk(from: whole), "scrolled by \(top)") }
-        XCTAssertFalse(try Self.light(Self.page(other: true)).isShrunk(from: whole), "another page")
-        XCTAssertFalse(whole.isShrunk(from: try Self.light(Self.page(at: 0.5))), "the whole page after a small one")
+        XCTAssertFalse(whole.isSmall(after: whole))
+        for top in [6.0, 20, 44] { XCTAssertFalse(try Self.light(Self.page(from: top)).isSmall(after: whole), "scrolled by \(top)") }
+        XCTAssertFalse(try Self.light(Self.page(other: true)).isSmall(after: whole), "another page")
+        XCTAssertFalse(whole.isSmall(after: try Self.light(Self.page(at: 0.5))), "the whole page after a small one")
         let blank = try Self.light([UInt8](repeating: 245, count: Self.width * Self.height))
-        XCTAssertFalse(blank.isShrunk(from: whole))
-        XCTAssertFalse(whole.isShrunk(from: blank))
+        XCTAssertFalse(blank.isSmall(after: whole))
+        XCTAssertFalse(whole.isSmall(after: blank))
     }
 
     func testScrollingAPageOfTextIsNoSmallOne() throws {
@@ -77,7 +77,28 @@ final class WindowsShrunkPageTests: XCTestCase {
             try Self.light(Array(page[(top * Self.width)..<(top * Self.width + size)]))
         }
         for place in 1..<views.count {
-            XCTAssertFalse(views[place].isShrunk(from: views[place - 1]), "scrolled to \(place * 6)")
+            XCTAssertFalse(views[place].isSmall(after: views[place - 1]), "scrolled to \(place * 6)")
+        }
+    }
+
+    func testAPictureOfOneMoreRowIsComparedToo() throws {
+        let whole = Self.page(), row = [UInt8](repeating: 245, count: Self.width)
+        let page = try Self.light(whole), small = Self.page(at: 0.5)
+        let higher = try XCTUnwrap(RemotePageLight(values: (small + row).map(Float.init), width: Self.width, height: Self.height + 1))
+        let highest = try XCTUnwrap(RemotePageLight(values: (small + row + row + row).map(Float.init), width: Self.width,
+                                                    height: Self.height + 3))
+        XCTAssertEqual(higher.sight(after: page), .small)
+        XCTAssertEqual(page.sight(after: higher), .other)
+        XCTAssertEqual(highest.sight(after: page), .other)
+        XCTAssertEqual(page.sight(after: page), .same)
+    }
+
+    func testOnlyAnOlderComputerDrawsEveryPageSmall() {
+        for version in ["0.11.37", "0.11.9", "0.10.40", "dev", "", nil] as [String?] {
+            XCTAssertTrue(RemoteShrunkPages.isExpected(from: version), version ?? "none")
+        }
+        for version in ["0.11.38", "0.12.0", "1.0.0", "0.11.38-local.1"] {
+            XCTAssertFalse(RemoteShrunkPages.isExpected(from: version), version)
         }
     }
 
@@ -87,24 +108,70 @@ final class WindowsShrunkPageTests: XCTestCase {
         let whole = try await Self.frame(1, Self.page()), small = try await Self.frame(2, Self.page(at: 0.5))
         let larger = try await Self.frame(3, Self.page(at: 0.547)), back = try await Self.frame(4, Self.page())
         let resizedPage = try await Self.frame(5, Self.page(at: 0.5), viewport: 640)
-        let early = await pages.holds(small) { start }
-        XCTAssertFalse(early, "nothing is shown yet")
+        func verdict(_ frame: RemoteBrowserModel.Frame, after wait: Duration = .zero) async -> RemoteShrunkPages.Verdict {
+            await pages.verdict(on: frame) { start + wait }
+        }
+        let early = await verdict(small)
+        XCTAssertEqual(early, .draw, "nothing is shown yet")
         pages.shown(whole)
-        let held = await pages.holds(small) { start }
-        XCTAssertTrue(held)
-        let again = await pages.holds(larger) { start + .milliseconds(300) }
-        XCTAssertTrue(again)
-        let late = await pages.holds(small) { start + RemoteShrunkPages.patience }
-        XCTAssertFalse(late, "a page that stays small is shown")
-        let usual = await pages.holds(back) { start + .seconds(1) }
-        XCTAssertFalse(usual)
-        let next = await pages.holds(small) { start + .seconds(2) }
-        XCTAssertTrue(next, "the time counts anew")
-        let resized = await pages.holds(resizedPage) { start + .seconds(2) }
-        XCTAssertFalse(resized, "a page of another size is no small picture of this one")
+        XCTAssertEqual(pages.rest(now: start), .zero)
+        let held = await verdict(small)
+        XCTAssertEqual(held, .hold)
+        XCTAssertEqual(pages.rest(now: start), RemoteShrunkPages.patience)
+        let again = await verdict(larger, after: .milliseconds(300))
+        XCTAssertEqual(again, .hold)
+        let asked = await verdict(small, after: RemoteShrunkPages.patience)
+        XCTAssertEqual(asked, .ask, "a page that stays small is asked for once more")
+        XCTAssertEqual(pages.rest(now: start + RemoteShrunkPages.patience), RemoteShrunkPages.limit - RemoteShrunkPages.patience)
+        let still = await verdict(small, after: .seconds(1))
+        XCTAssertEqual(still, .hold)
+        let late = await verdict(small, after: RemoteShrunkPages.limit)
+        XCTAssertEqual(late, .draw, "a page that is small for good is shown")
+        let usual = await verdict(back, after: .seconds(3))
+        XCTAssertEqual(usual, .draw)
+        let next = await verdict(small, after: .seconds(4))
+        XCTAssertEqual(next, .hold, "the time counts anew")
+        let resized = await verdict(resizedPage, after: .seconds(4))
+        XCTAssertEqual(resized, .draw, "a page of another size is no small picture of this one")
         pages.forget()
-        let after = await pages.holds(small) { start }
-        XCTAssertFalse(after)
+        let after = await verdict(small)
+        XCTAssertEqual(after, .draw)
+    }
+
+    @MainActor
+    func testAPageThatIsTheSameAgainWaitsForItsSharpPicture() async throws {
+        let pages = RemoteShrunkPages(), start = ContinuousClock.now
+        let whole = try await Self.frame(1, Self.page()), small = try await Self.frame(2, Self.page(at: 0.5))
+        let soft = try await Self.frame(3, Self.page().map { $0 > 200 ? $0 - 1 : $0 + 1 })
+        let other = try await Self.frame(4, Self.page(from: 6))
+        func verdict(_ frame: RemoteBrowserModel.Frame, after wait: Duration) async -> RemoteShrunkPages.Verdict {
+            await pages.verdict(on: frame) { start + wait }
+        }
+        pages.shown(whole)
+        let plain = await verdict(soft, after: .zero)
+        XCTAssertEqual(plain, .draw, "no small picture came before it")
+        let held = await verdict(small, after: .zero)
+        XCTAssertEqual(held, .hold)
+        let same = await verdict(soft, after: .milliseconds(100))
+        XCTAssertEqual(same, .hold)
+        let changed = await verdict(other, after: .milliseconds(200))
+        XCTAssertEqual(changed, .draw, "a page that changed is shown at once")
+        _ = await verdict(small, after: .milliseconds(300))
+        let settled = await verdict(soft, after: .milliseconds(900))
+        XCTAssertEqual(settled, .draw)
+    }
+
+    @MainActor
+    func testAskingForAnotherPictureChangesThePageByOneRow() {
+        let browser = RemoteBrowserModel()
+        var heights: [Int] = []
+        browser.send = { request, _ in if case let .watchTab(_, _, _, _, viewport, _, _) = request { heights.append(viewport?.height ?? 0) } }
+        browser.show(taskID: "task", tabID: "tab")
+        browser.setPanelSize(width: 1_200, height: 800, scale: 1)
+        browser.askForAnotherPicture()
+        XCTAssertNil(browser.viewportNote)
+        browser.askForAnotherPicture()
+        XCTAssertEqual(heights.suffix(3), [800, 799, 800])
     }
 
     @MainActor
@@ -125,4 +192,8 @@ final class WindowsShrunkPageTests: XCTestCase {
         list(tab)
         XCTAssertTrue(browser.isAgentsPage, "the agent's own tab")
     }
+}
+
+private extension RemotePageLight {
+    func isSmall(after page: RemotePageLight) -> Bool { sight(after: page) == .small }
 }

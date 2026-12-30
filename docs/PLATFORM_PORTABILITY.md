@@ -730,9 +730,12 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   When there is no page to draw it says why (`RemoteBrowserModel.cover`, the same on the Mac): the host is away, its tabs
   couldn't be read, the task has none, or no picture has come for 8 seconds; the second and the last offer to try again.
   A Mac whose Yardlet doesn't hold its frames during a screenshot sends the page drawn small in the corner each time its
-  agent takes one (docs/BROWSER_HOST.md, "Frames while a screenshot is taken"). On a tab the agent uses, a picture that
-  shows the page before it at a smaller scale in its upper left corner is therefore left out for up to 0.6 seconds
-  (`WinUI/RemoteShrunkPage.swift`, compared as grey pictures of 128 pixels); one that stays small longer is drawn.
+  agent takes one (docs/BROWSER_HOST.md, "Frames while a screenshot is taken"). Up to 0.11.37 a Mac also does so by itself
+  where it has no frame to copy: after a page is opened, loaded or resized. A picture that shows the page before it at a
+  smaller scale in its upper left corner is therefore left out (`WinUI/RemoteShrunkPage.swift`, compared as grey pictures of
+  128 pixels): on a tab the agent uses, and with a Mac of 0.11.37 or older on every tab. After 0.6 seconds the host is asked
+  for a page one row lower or higher, which makes it draw anew; one that is still small after 2.4 seconds is drawn. A whole
+  picture right after a small one that shows the same page again waits for the sharper one the host sends next.
   While a turn runs there and the panel shows no page, the rail names the page the host's agent last acted on, the same on
   the Mac, and opens it (`RemoteHostModel.railBrowser`); it has no picture, as a connection watches one page at a time.
   In the other direction `WinUI/WebPageWatch.swift` lets a device watch a tab of this PC: WebView2 doesn't tell when a
