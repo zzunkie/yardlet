@@ -39,14 +39,14 @@ final class RemoteHostSchedules {
     func runNow(_ id: String) {
         guard !starting.contains(id) else { return }
         starting.insert(id)
-        model?.request(.runScheduledTask(scheduleID: id)) { [weak self] response in
+        model?.requestOnceBack(.runScheduledTask(scheduleID: id)) { [weak self] response in
             self?.starting.remove(id)
             self?.refused(response)
         }
     }
 
     func setEnabled(_ id: String, _ enabled: Bool) {
-        model?.request(.setScheduledTaskEnabled(scheduleID: id, enabled: enabled)) { [weak self] response in
+        model?.requestOnceBack(.setScheduledTaskEnabled(scheduleID: id, enabled: enabled)) { [weak self] response in
             self?.refused(response)
         }
     }

@@ -129,7 +129,7 @@ enum TaskSource {
     var managesTasks: Bool { capabilities.canManageTasks }
 
     var reachesTasks: Bool {
-        if case let .remote(model) = self { model.isConnected } else { true }
+        if case let .remote(model) = self { model.isConnected || model.comesBackSoon } else { true }
     }
 
     var changesTasks: Bool { managesTasks && reachesTasks }

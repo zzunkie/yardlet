@@ -120,6 +120,10 @@ final class WindowsHostWaitsTests: XCTestCase {
             model.handle(.response(response))
         }
 
+        var switches: [Bool] {
+            asked.compactMap { if case let .setScheduledTaskEnabled(_, enabled) = $0.request { enabled } else { nil } }
+        }
+
         var older: [String] { ids { if case .loadOlder = $0 { true } else { false } } }
 
         func answerRail(_ id: String, autoFix: Bool) {
@@ -777,6 +781,70 @@ final class WindowsHostWaitsTests: XCTestCase {
         XCTAssertTrue(model.untakenTitles.isEmpty)
         model.offerRename(session)
         XCTAssertEqual(model.renameTitle, "Notes")
+    }
+
+    func testAKeptTitleGoesOnceTheListHasIt() async throws {
+        let host = Host(), model = host.model, id = UUID()
+        try await settle { host.snapshots.count == 1 }
+        var snapshot = RemoteResponse(re: host.snapshots[0])
+        model.handle(.response(snapshot))
+        model.untakenTitles = [id: "Plan"]
+        for (count, title) in [(2, "Notes"), (3, "Plan")] {
+            host.loseLine()
+            host.comeBack()
+            try await settle { host.snapshots.count == count }
+            snapshot.re = host.snapshots[count - 1]
+            snapshot.tasks = [RemoteTask(id: id.uuidString, title: title, harness: "codex", harnessName: "Codex", projectId: nil,
+                                         attention: .idle, unread: false, lastActivityAt: 1)]
+            model.handle(.response(snapshot))
+            XCTAssertEqual(model.untakenTitles[id], title == "Plan" ? nil : "Plan")
+        }
+    }
+
+    func testAPressDuringAShortLossGoesOnceAfterTheReturn() async throws {
+        let host = Host(), model = host.model
+        try await settle { host.snapshots.count == 1 }
+        model.handle(.response(RemoteResponse(re: host.snapshots[0])))
+        host.loseLine()
+        host.delivers = false
+        XCTAssertTrue(model.comesBackSoon)
+        for enabled in [true, false] { model.schedules.setEnabled("s", enabled) }
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertEqual(host.switches, [])
+        host.delivers = true
+        host.comeBack()
+        XCTAssertFalse(model.comesBackSoon)
+        try await settle { host.switches.count == 2 }
+        XCTAssertEqual(host.switches, [true, false], "in the order of the presses")
+        XCTAssertNil(model.commandError)
+    }
+
+    func testAPressDuringALongLossIsRefused() async throws {
+        let host = Host(), model = host.model
+        try await settle { host.snapshots.count == 1 }
+        model.handle(.response(RemoteResponse(re: host.snapshots[0])))
+        model.awayGrace = .milliseconds(20)
+        host.loseLine()
+        host.delivers = false
+        model.schedules.setEnabled("s", true)
+        XCTAssertNil(model.commandError)
+        try await settle { model.commandError != nil }
+        XCTAssertEqual(model.commandError, RemoteHostModel.message(for: RemoteHostModel.notConnected, host: model.name))
+        XCTAssertFalse(model.comesBackSoon)
+    }
+
+    func testTheArchiveIsReadAgainOnlyWhenATaskWentOrCameBackFromIt() {
+        let session = SessionRecord(harness: .codex, workspaceURL: URL(filePath: "C:/work", directoryHint: .isDirectory),
+                                    runtimeExecutableURL: URL(filePath: "C:/bin/agent.exe"), title: "Notes")
+        let held = [ArchivedSessionRecord(session: session, archivedAt: Date(), isProviderArchived: false)]
+        func mayChange(_ listed: Set<String>, from before: Set<String>) -> Bool {
+            RemoteHostModel.mayChangeArchive(listed, from: before, archived: held)
+        }
+        XCTAssertFalse(mayChange(["a"], from: ["a"]))
+        XCTAssertFalse(mayChange(["a", "b"], from: ["a"]), "a new task")
+        XCTAssertTrue(mayChange(["b"], from: ["a", "b"]), "a task that went may be in the archive now")
+        XCTAssertTrue(mayChange(["a", session.id.uuidString], from: ["a"]), "one that was restored")
+        XCTAssertFalse(mayChange(["a", session.id.uuidString], from: ["a", session.id.uuidString]))
     }
 
     func testARefusedRestoreReadsTheArchiveAgain() async throws {

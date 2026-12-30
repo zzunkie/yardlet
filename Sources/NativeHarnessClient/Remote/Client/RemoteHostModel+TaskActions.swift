@@ -68,7 +68,7 @@ extension RemoteHostModel {
         guard taskActions else { return }
         untakenTitles[session.id] = title
         let sent = RemoteRequest.taskAction(taskID: session.id.uuidString, action: .init(.rename, value: title))
-        request(sent) { [weak self] response in
+        requestOnceBack(sent) { [weak self] response in
             guard let self else { return }
             if response.ok { self.tookTitle(title, of: session.id) } else { self.refuse(response.error, of: sent.taskID) }
         }

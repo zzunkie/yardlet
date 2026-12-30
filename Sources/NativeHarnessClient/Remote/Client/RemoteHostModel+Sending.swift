@@ -44,6 +44,16 @@ extension RemoteHostModel {
         }
     }
 
+    func requestOnceBack(_ request: RemoteRequest, onResponse: ((RemoteResponse) -> Void)? = nil) {
+        guard comesBackSoon else { return self.request(request, onResponse: onResponse) }
+        let previous = heldRequests
+        heldRequests = Task { [weak self] in
+            await previous?.value
+            while self?.comesBackSoon == true { try? await Task.sleep(for: .milliseconds(100)) }
+            self?.request(request, onResponse: onResponse)
+        }
+    }
+
     func askingLineWhenQuiet() -> Task<Void, Never> {
         Task { [weak self] in
             try? await Task.sleep(for: RemoteMessagePress.quietLine)

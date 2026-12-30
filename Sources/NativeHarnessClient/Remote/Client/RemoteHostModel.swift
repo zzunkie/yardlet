@@ -182,6 +182,7 @@ final class RemoteHostModel: Identifiable {
     @ObservationIgnored private var toldPresence: Bool?
     @ObservationIgnored private var hostTakesPresence = false
     @ObservationIgnored private var outbox: Task<Void, Never>?
+    @ObservationIgnored var heldRequests: Task<Void, Never>?
     @ObservationIgnored private(set) var subscribed: [String] = []
     @ObservationIgnored var rest = RemoteConversationRest()
     @ObservationIgnored var restTimer: Task<Void, Never>?
@@ -261,6 +262,8 @@ final class RemoteHostModel: Identifiable {
     private var isPassingLoss: Bool { hasSnapshot && connection != .removed && connection != .stopped }
 
     var isShortlyAway: Bool { !isConnected && looksConnected }
+
+    var comesBackSoon: Bool { !isConnected && isPassingLoss && !isLongAway }
 
     var awayLine: String {
         switch settledConnection {
