@@ -160,6 +160,14 @@ final class WindowsChildPipeTests: XCTestCase {
         assertQuick(start)
     }
 
+    func testAModelListThatNeverEndsIsGivenUp() {
+        let start = ContinuousClock.now
+        XCTAssertThrowsError(try StructuredHeadlessAdapter.runCatalogCommandSync(
+            Self.shell, ["/d", "/c", "ping -n 60 127.0.0.1"], workspaceURL: FileManager.default.temporaryDirectory,
+            limit: .milliseconds(500)))
+        assertQuick(start)
+    }
+
     func testChunksEndWithTheirProgram() async throws {
         let process = command("echo first& start /b ping -n 40 127.0.0.1"), pipe = Pipe.childOutput()
         process.standardOutput = pipe

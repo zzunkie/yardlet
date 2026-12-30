@@ -672,7 +672,8 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
     }
 
     nonisolated static func runCatalogCommandSync(
-        _ executableURL: URL, _ arguments: [String], workspaceURL: URL, environment: [String: String] = [:]
+        _ executableURL: URL, _ arguments: [String], workspaceURL: URL, environment: [String: String] = [:],
+        limit: Duration = .seconds(60)
     ) throws -> CatalogOutput {
         let process = Process()
         let outputPipe = Pipe.childOutput()
@@ -687,15 +688,12 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
         let exit = try ProcessExit(running: process, asAgent: true)
         let standardOutput = PipeOutput(reading: outputPipe.fileHandleForReading, until: exit)
         let standardError = PipeOutput(reading: errorPipe.fileHandleForReading, until: exit)
-        let outputData = standardOutput.wholeBlockingThread()
-        let errorData = standardError.wholeBlockingThread()
-        let ended = exit.waitBlockingThread(timeout: .seconds(10))
-        let output = String(decoding: outputData, as: UTF8.self)
-        let error = PrintedErrors.text(errorData).trimmingCharacters(in: .whitespacesAndNewlines)
-        guard ended else {
+        guard exit.waitBlockingThread(timeout: limit) else {
             NativeProcessTree.terminate(process: process)
-            throw HarnessAdapterError.processExited(code: -1, message: error.isEmpty ? output : error)
+            throw HarnessAdapterError.processExited(code: -1, message: L10n.string("Timed out"))
         }
+        let output = String(decoding: standardOutput.wholeBlockingThread(), as: UTF8.self)
+        let error = PrintedErrors.text(standardError.wholeBlockingThread()).trimmingCharacters(in: .whitespacesAndNewlines)
         guard exit.status == 0 else {
             throw HarnessAdapterError.processExited(
                 code: exit.status,
