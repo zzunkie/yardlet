@@ -51,33 +51,129 @@ struct WebPageEventSource: EventWatchSource {
     }
 }
 
-final class PublicWebPageFetcher: NSObject, WebPageFetching, URLSessionTaskDelegate, @unchecked Sendable {
-    private lazy var session = URLSession(configuration: Self.configuration, delegate: self, delegateQueue: nil)
+struct PublicWebPageFetcher: WebPageFetching {
+    typealias ResolvesPublicly = @Sendable (_ host: String) -> Bool
 
-    private static var configuration: URLSessionConfiguration {
+    let resolvesPublicly: ResolvesPublicly
+
+    func mayReach(_ url: URL?) -> Bool {
+        guard let url, WebPageEventSource.publicAddress(url.absoluteString) != nil,
+              let host = url.host(percentEncoded: false)?.trimmingCharacters(in: CharacterSet(charactersIn: "[]")),
+              !host.isEmpty else { return false }
+        return resolvesPublicly(host)
+    }
+
+    static var configuration: URLSessionConfiguration {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
-        configuration.urlCache = nil
+        configuration.httpCookieAcceptPolicy = .never
         configuration.httpShouldSetCookies = false
+        configuration.urlCache = nil
+        configuration.urlCredentialStorage = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         configuration.timeoutIntervalForRequest = 30
+        configuration.timeoutIntervalForResource = 30
         return configuration
     }
 
     func fetch(_ url: URL) async throws -> WebPageFetch {
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 30)
+        guard mayReach(url) else { throw EventWatchFailure.refused("Only pages on the public web can be watched.") }
+        let load = WebPageLoad(fetcher: self, limit: EventWatchPolicy.pageBytes)
+        let session = URLSession(configuration: Self.configuration, delegate: load, delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        var request = URLRequest(url: url)
+        request.httpShouldHandleCookies = false
         request.setValue("text/html,text/plain;q=0.9,*/*;q=0.5", forHTTPHeaderField: "Accept")
-        let (data, response) = try await session.data(for: request)
-        guard let http = response as? HTTPURLResponse, let final = http.url else {
-            throw EventWatchFailure.unavailable("The page did not answer.")
+        let task = session.dataTask(with: request)
+        return try await withTaskCancellationHandler {
+            try await withCheckedThrowingContinuation { continuation in
+                load.start(continuation)
+                task.resume()
+            }
+        } onCancel: {
+            task.cancel()
         }
-        guard data.count <= EventWatchPolicy.pageBytes else {
-            throw EventWatchFailure.unavailable("The page is too large to watch.")
+    }
+}
+
+final class WebPageLoad: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+    private let fetcher: PublicWebPageFetcher
+    private let limit: Int
+    private let lock = NSLock()
+    private var continuation: CheckedContinuation<WebPageFetch, any Error>?
+    private var response: HTTPURLResponse?
+    private var data = Data()
+    private var refusal: EventWatchFailure?
+
+    init(fetcher: PublicWebPageFetcher, limit: Int) {
+        self.fetcher = fetcher
+        self.limit = limit
+    }
+
+    func start(_ continuation: CheckedContinuation<WebPageFetch, any Error>) {
+        lock.withLock { self.continuation = continuation }
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                    completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void) {
+        guard let http = response as? HTTPURLResponse else {
+            refuse(.unavailable("The page did not answer."))
+            return completionHandler(.cancel)
         }
-        return WebPageFetch(finalURL: final, status: http.statusCode, body: data)
+        guard http.expectedContentLength <= Int64(limit) else {
+            refuse(.unavailable("The page is too large to watch."))
+            return completionHandler(.cancel)
+        }
+        lock.withLock { self.response = http }
+        completionHandler(.allow)
+    }
+
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
+        let over = lock.withLock {
+            self.data.append(data)
+            if self.data.count > limit, refusal == nil { refusal = .unavailable("The page is too large to watch.") }
+            return refusal != nil
+        }
+        if over { dataTask.cancel() }
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-        completionHandler(WebPageEventSource.publicAddress(request.url?.absoluteString) == nil ? nil : request)
+                    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        guard fetcher.mayReach(request.url) else {
+            refuse(.refused("The page moved to an address outside the public web."))
+            return completionHandler(nil)
+        }
+        var request = request
+        request.setValue(nil, forHTTPHeaderField: "Referer")
+        request.httpShouldHandleCookies = false
+        completionHandler(request)
+    }
+
+    #if os(macOS)
+    func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+        let reached = metrics.transactionMetrics.allSatisfy { transaction in
+            guard transaction.resourceFetchType == .networkLoad, !transaction.isProxyConnection else { return true }
+            return transaction.remoteAddress.map(TranscriptWebImageLoader.isPublic(address:)) ?? false
+        }
+        if !reached { refuse(.refused("The page was served from an address outside the public web.")) }
+    }
+    #endif
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+        let (continuation, result) = lock.withLock { () -> (CheckedContinuation<WebPageFetch, any Error>?,
+                                                             Result<WebPageFetch, any Error>) in
+            defer { self.continuation = nil }
+            if let refusal { return (self.continuation, .failure(refusal)) }
+            if let error { return (self.continuation, .failure(EventWatchFailure.unavailable(error.localizedDescription))) }
+            guard let response, let final = response.url else {
+                return (self.continuation, .failure(EventWatchFailure.unavailable("The page did not answer.")))
+            }
+            return (self.continuation, .success(WebPageFetch(finalURL: final, status: response.statusCode, body: data)))
+        }
+        continuation?.resume(with: result)
+    }
+
+    private func refuse(_ failure: EventWatchFailure) {
+        lock.withLock { if refusal == nil { refusal = failure } }
     }
 }

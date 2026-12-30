@@ -82,8 +82,11 @@ Yardlet applied, which is kept as a revision in the state database rather than i
   changes a key Yardlet does not know. A bot folder Yardlet has not registered also waits.
 - Removing mail and calendars from a bot that keeps `web` also waits, since it opens the web tools ("Mail,
   calendars and the web").
+- Writing `enabled: true` on a schedule or event, or `memory_cleanup: daily`, where it was not written before also
+  waits, since on a harness whose unattended runs are not confirmed only those words turn them on ("Unattended
+  runs").
 - Anything else applies at once: narrowing access, turning off or removing schedules and events, and
-  editing the name, look, instructions, `speaks_first` or `memory_cleanup`.
+  editing the name, look, instructions, `speaks_first` or `memory_cleanup` otherwise.
 - Who changed the file does not matter. An edit through the app, a proposal in conversation and an agent
   writing the file directly all go through the same check.
 
@@ -327,7 +330,8 @@ or kept, a draft sent. Nothing is taken from the bot's replies, and the bot has 
 
 A bot wakes on its own for four reasons: a promise comes due, promises came due while Yardlet was closed, a
 schedule in its definition comes due, or an event it watches arrives. Each is a turn in the bot's own
-conversation through the work queue, after the person's messages.
+conversation through the work queue, after the person's messages. A bot with `speaks_first: never` does none of
+these: its promises wait, and its schedules and events are not run or watched.
 
 - **Nothing to say.** The bot's role tells it to answer only `[[nothing-to-report]]` when such a turn finds nothing
   the person needs (`BotProactive.quietReply`). That answer is not archived and sends no message; the activity record
@@ -349,6 +353,9 @@ promises. `when` takes `every N hours`, `daily` or `every day`, `weekdays`, `wee
 more `HH:MM` times, such as `weekdays 11:00` or `mon, wed 9:00 18:00`. A `when` that does not read is skipped. Each slot
 is decided with the same rule as a scheduled task (`ScheduleRunPolicy.decide`), claimed once in the state database
 before its turn is queued, and settled when the turn ends; a slot that was missed for too long is skipped, not run late.
+A turn that fails is tried again five minutes later (`BotLimits.retryAfterFailure`), until the third failure pauses
+the schedule. Before a promise or schedule turn is handed over again, Yardlet checks again that its agent is there
+and the quota allows it.
 A schedule's state is keyed by its content, so an edited schedule starts over from the time it was changed, and the
 state of a schedule removed from the definition is dropped.
 
@@ -404,12 +411,16 @@ edits as JSON.
   harness can do"). It does not use or change the bot's conversation session.
 - **The same rules as the bot.** Every edit goes through `BotMemoryEditor`, so the budget, similar lines, forgotten
   lines and secrets are checked as they are for `bot_memory`. Removals and changes go first, then additions; at most
-  six lines are added a day. An `aboutMe` line is added only from the person's own turn without outside content. A
-  line taken from a turn that read outside content waits for confirmation, and such a turn cannot change or remove a
-  line.
+  six lines are added a day. An `aboutMe` line is added as the person's only when the turn it names is the person's.
+- **Outside content taints the whole cleanup.** The turn an edit names comes from the model, so it is not trusted:
+  when any turn the cleanup read had outside content, every line it adds waits for confirmation and it changes and
+  removes nothing.
+- **Only what it read.** It reads only the turns recorded when it started, and an edit to a line that changed while
+  it ran is refused.
 - **Undo.** A cleanup is one memory batch. The person sees "Tidied N lines" and can undo it as a whole; a line an
-  undo took back is not added by a later cleanup.
-- **Failures.** A cleanup that fails is tried again at the next look; after three failures in a row, or an answer
+  undo took back is not added by a later cleanup. A line someone changed or forgot after the cleanup keeps that later
+  change. The same holds for any memory undo: a revision with a later one on the same line is passed over.
+- **Failures.** A cleanup that fails is tried again five minutes later; after three failures in a row, or an answer
   that is not a list of edits, the turns it covered are passed over.
 
 ## Event watches
@@ -423,7 +434,8 @@ it watches, and is woken with a batch when something new arrives.
   through its REST API. A source that fails is checked less often, up to sixteen times the interval.
 - **A baseline first.** The first check of a new watch only records what is there; it wakes nothing.
 - **Once, across restarts.** What was seen is kept in `event-watch.sqlite3` under the data root, keyed by the watch and
-  each item's fingerprint, for sixty days. An item seen once never wakes its watcher again.
+  each item's fingerprint, for sixty days after it was last seen. An item seen once never wakes its watcher again.
+  At most fifty new items are taken from one check; when more mail arrived at once, the wake says how many more.
 - **Gathered.** Items that arrive close together are gathered for two minutes and sent as one wake of at most twenty;
   a wake the watcher declines is offered again after ten minutes.
 - **Not its own changes.** A mail a bot's approved draft sent is recorded as the bot's own change and does not wake
@@ -431,9 +443,10 @@ it watches, and is woken with a batch when something new arrives.
 - **Outside content.** A wake always counts as outside content. Each item is cut to one line of 240 characters.
 - **Public web only.** A web page is read only when its address passes the same public-web rules as a bot's browser
   (`BotWebRules.mayOpen`): `http` or `https`, no user name or password in the address, no local, private or
-  non-public host in any spelling. The page is fetched without cookies or saved sign-ins, a redirect to an address
-  that does not pass is refused, the final address is checked again, and at most 2 MB is read. Only its visible text
-  counts, so a change in scripts or markup does not wake anyone.
+  non-public host in any spelling. Its host must also resolve only to public addresses, checked before the request and
+  on every redirect, and on the Mac the address the page was served from is checked too. The page is fetched without
+  cookies, credentials or saved sign-ins within thirty seconds, the final address is checked again, and reading stops
+  past 2 MB. Only its visible text counts, so a change in scripts or markup does not wake anyone.
 
 A scheduled task can also be started by events: `ScheduledTask.eventTriggers` lists what to watch, and a wake starts
 the task once with the events added after its prompt (`ScheduledTaskCenter.runForEvent`). Its run is shown as

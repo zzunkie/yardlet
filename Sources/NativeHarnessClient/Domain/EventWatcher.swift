@@ -88,7 +88,7 @@ final class EventWatcher: ScheduleDueSource {
             let result = try await source.check(registration.spec, mark: mark, now: now)
             guard registrations[id] == registration else { return }
             if baselined {
-                try ledger.record(Array(result.items.prefix(EventWatchPolicy.itemsPerCheck)), for: id,
+                try ledger.record(result.items, for: id,
                                   actor: registration.actor, mark: result.mark, at: now)
             } else {
                 try ledger.baseline(id, actor: registration.actor, items: result.items, mark: result.mark, at: now)

@@ -39,15 +39,16 @@ final class BotEventWakes {
     }
 
     func registrations(_ botID: String) -> [EventWatchRegistration] {
-        guard let definition = definition(botID) else { return [] }
+        guard let document = BotUnattended.document(botID, in: store), BotUnattended.speaksFirst(document) else { return [] }
+        let definition = document.definition
         return BotEventTriggers.registrations(actor: Self.actor(botID), definition: definition,
                                               capabilities: capabilities(botID))
     }
 
     func wake(_ wake: EventWake) async -> Bool {
-        guard let botID = Self.botID(of: wake.actor), let definition = definition(botID), !wake.entries.isEmpty else {
-            return false
-        }
+        guard let botID = Self.botID(of: wake.actor), let document = BotUnattended.document(botID, in: store),
+              BotUnattended.speaksFirst(document), !wake.entries.isEmpty else { return false }
+        let definition = document.definition
         if let target = target(botID), !(await BotPacing.allows(.schedule, on: target, advisor: quota)) { return false }
         let tasks = Dictionary(definition.events.enumerated().map { index, trigger in
             (trigger.name ?? "event \(index + 1)", trigger.task)
@@ -77,12 +78,6 @@ final class BotEventWakes {
                                              idempotencyKey: "blocked-\(blocker.registration.id)-\(Self.day(store.now()))")) != nil
         else { return }
         notify?(.blocked(botID: botID, name: blocker.registration.name, message: blocker.message))
-    }
-
-    private func definition(_ botID: String) -> BotDefinition? {
-        guard let revision = try? store.activeRevision(botID: botID),
-              case let .success(document) = BotDefinitionDocument.parse(revision.snapshot.definitionText) else { return nil }
-        return document.definition
     }
 
     private static func day(_ date: Date) -> Int { Int(date.timeIntervalSince1970 / 86_400) }

@@ -178,6 +178,53 @@ final class EventWatcherTests: XCTestCase {
         }
     }
 
+    func testAWebWatchNeverConnectsToANameThatResolvesPrivatelyAndStopsReadingPastTheLimit() async throws {
+        let resolved = PublicWebPageFetcher(resolvesPublicly: { $0 != "rebind.example.com" })
+        XCTAssertFalse(resolved.mayReach(URL(string: "https://rebind.example.com/")))
+        XCTAssertFalse(resolved.mayReach(URL(string: "http://127.0.0.1.nip.io.local/")))
+        XCTAssertTrue(resolved.mayReach(URL(string: "https://example.com/")))
+        do {
+            _ = try await resolved.fetch(URL(string: "https://rebind.example.com/")!)
+            XCTFail("a name that resolves to a private address was fetched")
+        } catch {
+            XCTAssertEqual(error as? EventWatchFailure, .refused("Only pages on the public web can be watched."))
+        }
+        let configuration = PublicWebPageFetcher.configuration
+        XCTAssertNil(configuration.urlCredentialStorage)
+        XCTAssertEqual(configuration.httpCookieAcceptPolicy, .never)
+        XCTAssertEqual(configuration.timeoutIntervalForResource, 30)
+
+        let load = WebPageLoad(fetcher: resolved, limit: 10)
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        let task = session.dataTask(with: URL(string: "https://example.com/")!)
+        do {
+            _ = try await withCheckedThrowingContinuation { continuation in
+                load.start(continuation)
+                load.urlSession(session, dataTask: task, didReceive: Data(repeating: 65, count: 11))
+                load.urlSession(session, task: task, didCompleteWithError: nil)
+            }
+            XCTFail("a body past the limit was kept")
+        } catch {
+            XCTAssertEqual(error as? EventWatchFailure, .unavailable("The page is too large to watch."))
+        }
+        XCTAssertNotEqual(task.state, .suspended, "the transfer was not stopped")
+    }
+
+    func testAnItemStillThereAfterTheRetentionWindowDoesNotWakeAgain() async throws {
+        let page = FakeSource()
+        let watcher = try makeWatcher([.webPage: page])
+        watcher.set([EventWatchRegistration(actor: "bot:a", name: "Page",
+                                            spec: EventWatchSpec(kind: .webPage, url: "https://example.com/"))],
+                    forActor: "bot:a")
+        page.show([item("same")])
+        await tick(watcher, after: 0)
+        for _ in 0..<3 { await tick(watcher, after: EventWatchPolicy.seenRetention / 2 + 60) }
+        await tick(watcher, after: EventWatchPolicy.burstWindow)
+        XCTAssertTrue(wakes.all.isEmpty, "an unchanged page woke the bot once its first sighting aged out")
+        watcher.ledger.close()
+    }
+
     func testMailCalendarAndGitHubAreCheckedWithoutAnAgent() async throws {
         let transport = FakeMail()
         let mail = MailEventSource { _ in MailEventAccount(transport: transport, address: "me@example.com") }

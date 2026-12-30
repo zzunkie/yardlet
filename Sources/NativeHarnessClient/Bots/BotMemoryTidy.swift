@@ -82,7 +82,7 @@ struct BotMemoryTidy: Sendable {
             switch edit.op {
             case "add":
                 guard room > 0, let text = edit.text, let scope = edit.scope.flatMap(BotMemoryScope.init(rawValue:)),
-                      scope == .currentState || provenance == .person,
+                      scope == .currentState || provenance != .botInference,
                       !refusals.contains(BotMemoryText.normalizedKey(text)) else {
                     run.refused += 1
                     continue
@@ -90,13 +90,13 @@ struct BotMemoryTidy: Sendable {
                 write = try editor.add(text, scope: scope, provenance: provenance, source: source, batchID: run.id)
                 if case .saved = write { room -= 1 }
             case "update":
-                guard let id = edit.id, let text = edit.text, provenance != .external else {
+                guard let id = edit.id, let text = edit.text, provenance != .external, try unchanged(id, since: input) else {
                     run.refused += 1
                     continue
                 }
                 write = try editor.update(id, to: text, provenance: provenance, batchID: run.id)
             case "remove":
-                guard let id = edit.id, provenance != .external else {
+                guard let id = edit.id, provenance != .external, try unchanged(id, since: input) else {
                     run.refused += 1
                     continue
                 }
@@ -116,10 +116,12 @@ struct BotMemoryTidy: Sendable {
     }
 
     private func provenance(of edit: BotTidyEdit, in input: BotTidyInput) -> BotMemoryProvenance {
-        if let turn = input.turn(edit.turn) {
-            if turn.mark.tainted { return .external }
-            return turn.mark.kind == .person ? .person : (input.anyTainted ? .external : .botInference)
-        }
-        return input.anyTainted ? .external : .botInference
+        guard !input.anyTainted else { return .external }
+        return input.turn(edit.turn)?.mark.kind == .person ? .person : .botInference
+    }
+
+    private func unchanged(_ id: String, since input: BotTidyInput) throws -> Bool {
+        guard let read = input.memories.first(where: { $0.id == id }), let now = try store.memory(id) else { return false }
+        return now.revision == read.revision && now.status == read.status
     }
 }

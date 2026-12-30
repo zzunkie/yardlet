@@ -76,7 +76,9 @@ extension BotStateStore {
         let undone: Bool = try locked {
             guard let run = try tidyRows(id), run.undoneAt == nil else { return false }
             let addedKeys = try database.rows("""
-                SELECT m.normalized_key FROM memory_revisions r JOIN memories m ON m.id = r.memory_id
+                SELECT COALESCE((SELECT later.prior_normalized_key FROM memory_revisions later
+                    WHERE later.memory_id = r.memory_id AND later.id > r.id ORDER BY later.id LIMIT 1), m.normalized_key)
+                FROM memory_revisions r JOIN memories m ON m.id = r.memory_id
                 WHERE r.batch_id = ? AND r.prior_exists = 0 AND r.undone = 0;
                 """, [.text(id)]).compactMap { $0[0].text }
             try undoBatch(id)

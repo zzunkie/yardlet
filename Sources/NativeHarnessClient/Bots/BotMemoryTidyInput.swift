@@ -19,9 +19,15 @@ struct BotTidyInput: Equatable, Sendable {
     static func build(marks: [BotTurnMark], items: [ConversationArchiveItem], memories: [BotMemory],
                       limit: Int = BotLimits.cleanupReadCharacters) -> BotTidyInput {
         var texts = marks.map { _ in [String]() }
+        var opened = Set<Int>()
+        var closed = Set<Int>()
         let ordered = items.sorted { $0.position < $1.position }
         for item in ordered {
-            guard let index = owner(of: item, in: marks) else { continue }
+            guard let index = owner(of: item, in: marks), !closed.contains(index) else { continue }
+            if item.kind == .userMessage, !opened.insert(index).inserted {
+                closed.insert(index)
+                continue
+            }
             let raw = item.payload.text ?? ""
             switch item.kind {
             case .userMessage:

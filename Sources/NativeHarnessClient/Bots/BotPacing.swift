@@ -40,12 +40,35 @@ enum BotPacing {
 enum BotUnattended {
     static func runs(_ trigger: BotTrigger, on capabilities: HarnessBotCapabilities?) -> Bool {
         guard trigger.isEnabled else { return false }
-        return capabilities?.unattendedRunsConfirmed == true || trigger.node["enabled"]?.scalar?.bool == true
+        return capabilities?.unattendedRunsConfirmed == true || explicitlyOn(trigger)
     }
 
     static func cleansUp(_ document: BotDefinitionDocument, on capabilities: HarnessBotCapabilities?) -> Bool {
         guard document.definition.memoryCleanup == .daily else { return false }
-        return capabilities?.unattendedRunsConfirmed == true || document.root["memory_cleanup"]?.string == "daily"
+        return capabilities?.unattendedRunsConfirmed == true || explicitCleanup(document.root)
+    }
+
+    static func speaksFirst(_ document: BotDefinitionDocument) -> Bool {
+        document.definition.speaksFirst != .never
+    }
+
+    static func document(_ botID: String, in store: BotStateStore) -> BotDefinitionDocument? {
+        guard let revision = try? store.activeRevision(botID: botID),
+              case let .success(document) = BotDefinitionDocument.parse(revision.snapshot.definitionText) else { return nil }
+        return document
+    }
+
+    static func speaksFirst(_ botID: String, in store: BotStateStore) -> Bool {
+        document(botID, in: store).map(speaksFirst) ?? true
+    }
+
+    static func explicitlyOn(_ trigger: BotTrigger) -> Bool {
+        trigger.isEnabled && trigger.node["enabled"]?.scalar?.bool == true
+    }
+
+    static func explicitCleanup(_ root: BotYAMLNode) -> Bool {
+        guard let value = root["memory_cleanup"] else { return false }
+        return value.string == BotMemoryCleanup.daily.rawValue || value.scalar?.bool == true
     }
 }
 

@@ -188,6 +188,80 @@ final class BotProactiveTests: XCTestCase {
         app.store.close()
     }
 
+    func testAFailedScheduleTriesAgainAfterAPauseAndStopsAfterThreeFailures() async throws {
+        let app = try await launch(registering: true, definition: """
+            version: 1
+            name: Day
+            schedules:
+              - name: Hourly
+                when: every 1 hours
+                enabled: true
+                task: Check the build
+            """)
+        let schedules = BotDefinitionSchedule(store: app.store, capabilities: { _ in FakeBotRunner.profile().capabilities }) {
+            [runtime = app.runtime] _, work in
+            await runtime.enqueue(work)
+            return true
+        }
+        app.center.addDueSource(schedules)
+        await app.center.checkDue()
+        clock.advance(3_600)
+        for _ in 0..<3 { app.runner.queue(BotTurnResult(outcome: .failed("down"), reply: ""), on: "agent") }
+        await app.center.checkDue()
+        await app.runtime.untilIdle()
+        await app.center.checkDue()
+        await app.runtime.untilIdle()
+        XCTAssertEqual(app.runner.sent.filter { $0.text.contains("Check the build") }.count, 1, "retried with no pause")
+        for _ in 0..<2 {
+            clock.advance(BotLimits.retryAfterFailure)
+            await app.center.checkDue()
+            await app.runtime.untilIdle()
+            await app.center.checkDue()
+            await app.runtime.untilIdle()
+        }
+        XCTAssertEqual(app.runner.sent.filter { $0.text.contains("Check the build") }.count, 3)
+        XCTAssertEqual(try app.store.scheduleState(botID: "bot", key: BotDefinitionSchedule.key(
+            try BotDefinitionDocument.parse(try XCTUnwrap(app.store.activeRevision(botID: "bot")).snapshot.definitionText)
+                .get().definition.schedules[0])).paused, true)
+        await app.runtime.stop()
+        app.store.close()
+    }
+
+    func testABotThatNeverSpeaksFirstStaysQuietOnItsOwn() async throws {
+        let app = try await launch(registering: true, definition: """
+            version: 1
+            name: Day
+            speaks_first: never
+            access:
+              mail: [Personal]
+            schedules:
+              - name: Hourly
+                when: every 1 hours
+                enabled: true
+                task: Check the build
+            events:
+              - when: mail.received
+                enabled: true
+            """)
+        _ = try app.store.addPromise(botID: "bot", title: "Remind", task: "Remind me", whenSpec: "",
+                                     trigger: .once(clock.now.addingTimeInterval(60)))
+        let schedules = BotDefinitionSchedule(store: app.store, capabilities: { _ in FakeBotRunner.profile().capabilities }) {
+            [runtime = app.runtime] _, work in
+            await runtime.enqueue(work)
+            return true
+        }
+        app.center.addDueSource(schedules)
+        await app.center.checkDue()
+        clock.advance(3_600)
+        await app.center.checkDue()
+        await app.runtime.untilIdle()
+        XCTAssertTrue(app.runner.sent.isEmpty, "a bot that never speaks first woke on its own")
+        let events = BotEventWakes(store: app.store, capabilities: { _ in FakeBotRunner.profile().capabilities }) { _, _ in true }
+        XCTAssertTrue(events.registrations("bot").isEmpty)
+        await app.runtime.stop()
+        app.store.close()
+    }
+
     func testNearTheLimitCleanupStopsFirstThenWakesWhileThePersonIsStillAnswered() async throws {
         XCTAssertFalse(BotPacing.allows(.tidy, left: 0.2))
         XCTAssertTrue(BotPacing.allows(.schedule, left: 0.2))

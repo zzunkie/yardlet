@@ -18,9 +18,12 @@ struct MailEventSource: EventWatchSource {
             guard let mark else { return EventWatchCheck(items: [], mark: try await account.transport.changeCursor()) }
             let changes = try await account.transport.changes(since: mark)
             var items: [EventWatchItem] = []
-            for threadID in changes.arrivedThreadIDs.prefix(EventWatchPolicy.itemsPerCheck) {
-                guard let thread = try? await account.transport.thread(threadID),
-                      let latest = thread.messages.filter({ !$0.isDraft }).max(by: { $0.date < $1.date }),
+            let arrived = changes.arrivedThreadIDs
+            let limit = EventWatchPolicy.itemsPerCheck
+            let room = arrived.count > limit ? limit - 1 : limit
+            for threadID in arrived.prefix(room) {
+                let thread = try await account.transport.thread(threadID)
+                guard let latest = thread.messages.filter({ !$0.isDraft }).max(by: { $0.date < $1.date }),
                       latest.from.address.caseInsensitiveCompare(account.address) != .orderedSame else { continue }
                 items.append(EventWatchItem(
                     fingerprint: "mail:\(threadID):\(latest.id)",
@@ -28,6 +31,12 @@ struct MailEventSource: EventWatchSource {
                     title: latest.subject.isEmpty ? thread.summary.subject : latest.subject,
                     detail: "\(latest.from.displayName): \(latest.snippet)", occurredAt: latest.date,
                     link: thread.webURL?.absoluteString))
+            }
+            if arrived.count > room {
+                let more = arrived.count - room
+                items.append(EventWatchItem(fingerprint: "mail:more:\(mark):\(changes.cursor)", references: [],
+                                            title: "\(more) more mails arrived", detail: "Open the mailbox to read them.",
+                                            occurredAt: now))
             }
             return EventWatchCheck(items: items, mark: changes.cursor)
         } catch let failure as MailFailure {

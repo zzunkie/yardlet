@@ -103,13 +103,19 @@ final class EventWatchLedger: @unchecked Sendable {
     }
 
     @discardableResult
-    func record(_ items: [EventWatchItem], for id: String, actor: String, mark: String?, at time: Date) throws -> Int {
+    func record(_ items: [EventWatchItem], for id: String, actor: String, mark: String?, at time: Date,
+                limit: Int = EventWatchPolicy.itemsPerCheck) throws -> Int {
         try write {
             try ensure(id, actor: actor)
             let own = try ownReferences(actor: actor)
             var added = 0
             for item in items {
+                let refreshed = try database.run("""
+                    UPDATE seen SET seen_at = ? WHERE watch_id = ? AND fingerprint = ? AND state != 'pending';
+                    """, [BotSQLValue(time), .text(id), .text(item.fingerprint)])
+                guard refreshed == 0 else { continue }
                 let state = item.references.isDisjoint(with: own) ? "pending" : "own"
+                if state == "pending", added >= limit { continue }
                 let payload = state == "pending" ? Self.encode(item) : nil
                 let inserted = try database.run("""
                     INSERT OR IGNORE INTO seen (watch_id, fingerprint, seen_at, state, payload) VALUES (?, ?, ?, ?, ?);

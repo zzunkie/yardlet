@@ -20,4 +20,5 @@ enum BotLimits {
     static let usageWindow: TimeInterval = 7 * 86_400
     static let lateAfter: TimeInterval = ScheduleRunPolicy.onTimeTolerance
     static let quotaRecheck: TimeInterval = 15 * 60
+    static let retryAfterFailure: TimeInterval = 5 * 60
 }

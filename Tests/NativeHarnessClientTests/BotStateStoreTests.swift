@@ -110,9 +110,10 @@ final class BotStateStoreTests: XCTestCase {
         let pet = try store.remember("Has a cat", scope: .aboutMe, botID: "a", provenance: .person, batchID: "pet")
         try delivered()
         try store.forgetMemory(pet.id)
+        XCTAssertEqual(try full(), [])
         try store.undoMemoryBatch("pet")
-        XCTAssertNil(try store.memory(pet.id))
-        XCTAssertEqual(try full(), ["task-a", "task-b"], "an undo took a tombstone away before it was delivered")
+        XCTAssertEqual(try store.memory(pet.id)?.status, .forgotten, "undoing the first write took the later forget away")
+        XCTAssertEqual(try full(), [])
         try delivered()
 
         let lang = try store.remember("Likes C#", scope: .aboutMe, botID: "a", provenance: .person)

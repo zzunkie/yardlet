@@ -29,7 +29,10 @@ final class BotPromiseSchedule: ScheduleDueSource {
     }
 
     func nextLook(now: Date, calendar: Calendar) -> Date? {
-        ((try? store.openPromises()) ?? []).compactMap { promise -> Date? in
+        var speaks: [String: Bool] = [:]
+        return ((try? store.openPromises()) ?? []).compactMap { promise -> Date? in
+            if speaks[promise.botID] == nil { speaks[promise.botID] = BotUnattended.speaksFirst(promise.botID, in: store) }
+            guard speaks[promise.botID] == true else { return nil }
             let paced = pacedUntil[promise.botID].flatMap { $0 > now ? $0 : nil }
             switch decision(promise, now: now, calendar: calendar) {
             case nil: return nil
@@ -43,20 +46,33 @@ final class BotPromiseSchedule: ScheduleDueSource {
     func runDue(now: Date, calendar: Calendar) async {
         var late: [String: [(promise: BotPromise, firing: BotPromiseFiring)]] = [:]
         var onTime: [(BotPromise, BotPromiseFiring)] = []
+        var allowed: [String: Bool] = [:]
+        var speaks: [String: Bool] = [:]
+        func mayWake(_ botID: String) async -> Bool {
+            if speaks[botID] == nil { speaks[botID] = BotUnattended.speaksFirst(botID, in: store) }
+            guard speaks[botID] == true else { return false }
+            if allowed[botID] == nil { allowed[botID] = await paces(botID, now: now) }
+            return allowed[botID] == true
+        }
         for firing in (try? store.unsettledPromiseFirings()) ?? [] where handedOver[firing.id] != firing.attempts {
             guard let promise = try? store.promise(firing.promiseID), promise.status == .open else { continue }
+            if !targetExists(promise) {
+                pause(promise, .targetMissing)
+                continue
+            }
+            guard await mayWake(promise.botID) else { continue }
             sort(promise, firing, now: now, late: &late, onTime: &onTime)
         }
-        var allowed: [String: Bool] = [:]
         for promise in (try? store.openPromises()) ?? [] {
+            if speaks[promise.botID] == nil { speaks[promise.botID] = BotUnattended.speaksFirst(promise.botID, in: store) }
+            guard speaks[promise.botID] == true else { continue }
             switch decision(promise, now: now, calendar: calendar) {
             case let .run(slot, _):
                 if !targetExists(promise) {
                     pause(promise, .targetMissing)
                     continue
                 }
-                if allowed[promise.botID] == nil { allowed[promise.botID] = await paces(promise.botID, now: now) }
-                guard allowed[promise.botID] == true,
+                guard await mayWake(promise.botID),
                       let firing = try? store.claimPromiseFiring(promise.id, slot: slot) else { continue }
                 sort(promise, firing, now: now, late: &late, onTime: &onTime)
             case let .expire(slot):

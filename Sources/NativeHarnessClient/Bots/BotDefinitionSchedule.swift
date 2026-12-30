@@ -65,7 +65,8 @@ final class BotDefinitionSchedule: ScheduleDueSource {
     private let capabilities: Capabilities
     private let target: Target
     private let deliver: Deliver
-    private var handedOver: Set<String> = []
+    private var handedOver: [String: Int] = [:]
+    private var retryAt: [String: Date] = [:]
     private var pacedUntil: [String: Date] = [:]
 
     init(store: BotStateStore, quota: any BotQuotaAdvisor = BotUnreadQuota(), capabilities: @escaping Capabilities,
@@ -81,6 +82,10 @@ final class BotDefinitionSchedule: ScheduleDueSource {
 
     func nextLook(now: Date, calendar: Calendar) -> Date? {
         var looks: [Date] = []
+        for run in (try? store.unsettledScheduleRuns()) ?? [] where handedOver[run.id] != run.attempts
+            && entries(run.botID, now: now).contains(where: { $0.key == run.key }) {
+            looks.append(max(retryAt[run.id] ?? now, pacedUntil[run.botID] ?? now))
+        }
         for botID in (try? store.botIDs()) ?? [] {
             let paced = pacedUntil[botID].flatMap { $0 > now ? $0 : nil }
             for entry in entries(botID, now: now) {
@@ -98,9 +103,14 @@ final class BotDefinitionSchedule: ScheduleDueSource {
     }
 
     func runDue(now: Date, calendar: Calendar) async {
-        for run in (try? store.unsettledScheduleRuns()) ?? [] where !handedOver.contains(run.id) {
-            guard let entry = entries(run.botID, now: now).first(where: { $0.key == run.key }) else { continue }
-            await hand(run, entry)
+        for run in (try? store.unsettledScheduleRuns()) ?? [] where handedOver[run.id] != run.attempts {
+            if handedOver[run.id] != nil, retryAt[run.id] == nil {
+                retryAt[run.id] = now.addingTimeInterval(BotLimits.retryAfterFailure)
+            }
+            guard (retryAt[run.id] ?? .distantPast) <= now,
+                  let entry = entries(run.botID, now: now).first(where: { $0.key == run.key }),
+                  await paces(run.botID, now: now) else { continue }
+            await hand(run, entry, now: now)
         }
         for botID in (try? store.botIDs()) ?? [] {
             let running = entries(botID, now: now)
@@ -112,7 +122,7 @@ final class BotDefinitionSchedule: ScheduleDueSource {
                 case let .run(slot, _):
                     guard await paces(botID, now: now),
                           let run = try? store.claimScheduleRun(botID: botID, key: entry.key, slot: slot) else { continue }
-                    await hand(run, entry)
+                    await hand(run, entry, now: now)
                 case let .expire(slot):
                     try? store.skipScheduleSlot(botID: botID, key: entry.key, slot: slot)
                 case .wait:
@@ -123,8 +133,7 @@ final class BotDefinitionSchedule: ScheduleDueSource {
     }
 
     private func entries(_ botID: String, now: Date) -> [Entry] {
-        guard let revision = try? store.activeRevision(botID: botID),
-              case let .success(document) = BotDefinitionDocument.parse(revision.snapshot.definitionText) else { return [] }
+        guard let document = BotUnattended.document(botID, in: store), BotUnattended.speaksFirst(document) else { return [] }
         let capabilities = capabilities(botID)
         return document.definition.schedules.compactMap { trigger in
             guard BotUnattended.runs(trigger, on: capabilities) else { return nil }
@@ -142,10 +151,14 @@ final class BotDefinitionSchedule: ScheduleDueSource {
         return allowed
     }
 
-    private func hand(_ run: BotScheduleRun, _ entry: Entry) async {
-        guard handedOver.insert(run.id).inserted else { return }
+    private func hand(_ run: BotScheduleRun, _ entry: Entry, now: Date) async {
+        guard handedOver[run.id] != run.attempts else { return }
+        let previous = handedOver.updateValue(run.attempts, forKey: run.id)
+        retryAt[run.id] = nil
         let name = entry.trigger.name ?? entry.trigger.when
         let work = BotWork.schedule(entry.trigger.task ?? name, botID: run.botID, name: name, runID: run.id)
-        if !(await deliver(run.botID, work)) { handedOver.remove(run.id) }
+        guard !(await deliver(run.botID, work)) else { return }
+        if handedOver[run.id] == run.attempts { handedOver[run.id] = previous }
+        retryAt[run.id] = now.addingTimeInterval(BotLimits.retryAfterFailure)
     }
 }

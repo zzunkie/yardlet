@@ -154,6 +154,13 @@ extension BotStateStore {
                 SELECT memory_id, prior_exists, prior_text, prior_normalized_key, prior_provenance, prior_status
                 FROM memory_revisions WHERE id = ? AND undone = 0;
                 """, [BotSQLValue(revision)]).first, let memoryID = row[0].text else { continue }
+            let later = try database.scalar("""
+                SELECT COUNT(*) FROM memory_revisions WHERE memory_id = ? AND id > ? AND undone = 0;
+                """, [.text(memoryID), BotSQLValue(revision)]).int ?? 0
+            guard later == 0 else {
+                try database.run("UPDATE memory_revisions SET undone = 1 WHERE id = ?;", [BotSQLValue(revision)])
+                continue
+            }
             if let current = try memoryRows("WHERE id = ?", [.text(memoryID)]).first,
                current.status != .pendingConfirmation {
                 try resendWholeMemory(to: current)

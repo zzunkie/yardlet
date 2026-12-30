@@ -44,6 +44,7 @@ final class BotTidySchedule: ScheduleDueSource {
             running.insert(botID)
             let run = try? await tidy(botID).run(context)
             running.remove(botID)
+            if run?.failure != nil { pacedUntil[botID] = now.addingTimeInterval(BotLimits.retryAfterFailure) }
             if let run, run.failure == nil, run.changed > 0 { notify?(.tidied(run)) }
         }
     }

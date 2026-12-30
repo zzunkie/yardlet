@@ -213,6 +213,20 @@ final class BotDefinitionTests: XCTestCase {
             $0.memoryCleanup = .off
         }, [])
         XCTAssertEqual(BotDefinitionChangeClassifier.classify(from: nil, to: base).widenings, [.newBot])
+
+        func documentWidenings(_ before: String, _ after: String) throws -> [BotDefinitionChange.Widening] {
+            let head = "version: 1\nname: a\n"
+            return BotDefinitionChangeClassifier.classify(from: try BotDefinitionDocument.parse(head + before).get(),
+                                                          instructions: "", to: try BotDefinitionDocument.parse(head + after).get(),
+                                                          instructions: "").widenings
+        }
+        let implicit = "schedules:\n  - name: morning\n    when: daily 9:00\n"
+        XCTAssertEqual(try documentWidenings(implicit, implicit + "    enabled: true\n"), [.schedule("morning")],
+                       "turning on an unattended schedule in so many words needed no approval")
+        XCTAssertEqual(try documentWidenings(implicit + "    enabled: true\n", implicit), [])
+        XCTAssertEqual(try documentWidenings("", "memory_cleanup: daily\n"), [.memoryCleanup])
+        XCTAssertEqual(try documentWidenings("memory_cleanup: off\n", "memory_cleanup: daily\n"), [.memoryCleanup])
+        XCTAssertEqual(try documentWidenings("memory_cleanup: daily\n", ""), [])
     }
 
     func testTheStoreKeepsTheLastGoodDefinitionAndWaitsForApproval() throws {
