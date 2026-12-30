@@ -71,6 +71,42 @@ final class WindowsRemoteFilesTests: XCTestCase {
         }
     }
 
+    func testAPathWrittenByAShellIsReadWithTheSameRules() throws {
+        func shell(_ url: URL) -> String {
+            let path = PathRules.windows.path(of: url).drop { $0 == "/" }
+            return "/" + path.prefix(1).lowercased() + path.dropFirst(2)
+        }
+        let scope = RemoteFileScope(folder: workspace)
+        let native = PathRules.windows.nativePath(of: workspace)
+        let home = PathRules.windows.nativePath(of: folder.appending(path: "Home", directoryHint: .isDirectory))
+        let app = shell(workspace.appending(path: "Sources/Deep/App.swift"))
+        XCTAssertFalse(app.contains(":"))
+        XCTAssertEqual(try RemoteFileReader.read(app, offset: 0, in: scope, home: home).get().data, Data("let deep = 1\n".utf8))
+        let secret = shell(outside.appending(path: "secret.txt"))
+        XCTAssertNil(try? RemoteFileReader.read(secret, offset: 0, in: scope, home: home).get())
+        let named = RemoteNamedFiles([secret].compactMap { RemoteNamedFiles.path($0, folder: native, home: home) })
+        XCTAssertEqual(try RemoteFileReader.read(
+            secret, offset: 0, in: RemoteFileScope(folder: workspace, named: named), home: home).get().data, Data("secret\n".utf8))
+    }
+
+    @MainActor
+    func testAReadOnlyFileIsToldAsSuchToWhoeverSavesFromAfar() throws {
+        let file = workspace.appending(path: "notes.txt"), native = PathRules.windows.nativePath(of: file)
+        func mark(_ attributes: Int32) { _ = native.withCString(encodedAs: UTF16.self) { SetFileAttributesW($0, DWORD(attributes)) } }
+        mark(FILE_ATTRIBUTE_READONLY)
+        defer { mark(FILE_ATTRIBUTE_NORMAL) }
+        let error = try XCTUnwrap(AppModelRemoteBridge.writeWorkspaceFile(
+            "notes.txt", data: Data("changed\n".utf8), sha256: WorkspaceFileReplacement.digest(Data("notes\n".utf8)),
+            in: RemoteFileScope(folder: workspace), permit: RemoteFileWritePermit()))
+        XCTAssertEqual(error.reason, .failed)
+        XCTAssertEqual(error.message, WindowsFileOpening.readOnly("notes.txt").localizedDescription)
+        XCTAssertFalse(error.message.contains(workspace.lastPathComponent))
+        XCTAssertEqual(RemoteWorkspaceFiles.refusal(error, host: "Studio", connected: true).localizedDescription, error.message)
+        XCTAssertEqual(RemoteWorkspaceFiles.refusal(RemoteError(.unavailable), host: "Studio", connected: true) as? WorkspaceFileError,
+                       .notWritable)
+        XCTAssertEqual(try Data(contentsOf: file), Data("notes\n".utf8))
+    }
+
     @MainActor
     func testAPairedDeviceIsToldThatARepositoryBelongsToAnotherUser() {
         let refusal = GitDiffServiceError.anotherOwner(allowing: "git config --global --add safe.directory C:/work")
@@ -379,7 +415,7 @@ final class WindowsRemoteFilesTests: XCTestCase {
         defer { files.removeAll() }
         for (name, kept) in [("report.pdf", "report.pdf"), ("setup.exe.", "setup.exe"), ("setup.exe ", "setup.exe"),
                              ("10:30.md", "10_30.md")] {
-            let copy = try XCTUnwrap(files.makeCopy(named: name), name)
+            let copy = try files.makeCopy(named: name)
             try copy.handle.write(contentsOf: Data("%PDF".utf8))
             try copy.handle.close()
             let folder = copy.url.deletingLastPathComponent()

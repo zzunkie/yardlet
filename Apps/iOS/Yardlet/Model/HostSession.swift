@@ -999,6 +999,8 @@ final class HostSession: Identifiable {
             return uploadID
         case .failure(.tooLarge):
             commandError = String(localized: "The file is too large to send.")
+        case let .failure(.refused(error)) where error?.code == .tooLarge:
+            commandError = String(localized: "\(name) doesn't have enough free disk space for this file.")
         case let .failure(.refused(error)):
             commandError = Self.message(for: error, host: name)
         case .failure(.unreadable):

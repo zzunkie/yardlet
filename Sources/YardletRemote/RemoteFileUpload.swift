@@ -19,7 +19,7 @@ public enum RemoteFileUpload {
         repeat {
             if Task.isCancelled { return .failure(.cancelled) }
             guard (try? handle.seek(toOffset: UInt64(offset))) != nil,
-                  let data = size == 0 ? Data() : try? handle.read(upToCount: RemoteProtocol.maxUploadPartBytes),
+                  let data = size == 0 ? Data() : try? handle.read(upToCount: min(RemoteProtocol.maxUploadPartBytes, size - offset)),
                   size == 0 || !data.isEmpty else {
                 return .failure(.unreadable)
             }

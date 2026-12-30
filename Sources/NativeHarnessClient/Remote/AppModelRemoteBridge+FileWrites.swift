@@ -32,6 +32,8 @@ extension AppModelRemoteBridge {
             return RemoteError(.notAllowed, "The file changed since it was read", reason: .fileChanged)
         } catch WorkspaceFileError.notAFile {
             return RemoteError(.notAllowed, "Not a file of the task's folder that can be written")
+        } catch let error as CocoaError {
+            return RemoteError(.unavailable, String(error.localizedDescription.prefix(500)), reason: .failed)
         } catch {
             return RemoteError(.unavailable, "The file could not be written")
         }

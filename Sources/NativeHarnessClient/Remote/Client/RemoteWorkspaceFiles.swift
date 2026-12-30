@@ -27,6 +27,7 @@ struct RemoteWorkspaceFiles: WorkspaceFiles {
         case let .success(copy): url = copy
         case .failure(.tooLarge): throw WorkspaceFileError.tooLarge
         case .failure(unreached): throw WorkspaceFileError.unreached
+        case let .failure(.unwritable(words)): throw Refusal(words)
         case .failure: throw WorkspaceFileError.notAFile
         }
         guard !Task.isCancelled else {
@@ -70,7 +71,7 @@ struct RemoteWorkspaceFiles: WorkspaceFiles {
         case (.notAllowed?, .fileChanged?): WorkspaceFileError.changedOnDisk
         case (.notAllowed?, nil): WorkspaceFileError.notWritable
         case (.tooLarge?, _): WorkspaceFileError.tooLarge
-        case (.unavailable?, _) where connected: WorkspaceFileError.notWritable
+        case (.unavailable?, let reason) where connected && reason != .failed: WorkspaceFileError.notWritable
         default: Refusal(RemoteHostModel.message(for: error, host: host))
         }
     }

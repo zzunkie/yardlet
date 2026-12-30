@@ -1124,6 +1124,15 @@ final class RemoteHostModel: Identifiable {
         }
     }
 
+    func returns(within limit: Duration = .seconds(30)) async -> Bool {
+        let end = ContinuousClock.now + limit
+        while !isConnected {
+            guard connection != .removed, connection != .stopped, ContinuousClock.now < end, !Task.isCancelled else { return false }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return true
+    }
+
     static let readsAgain = 2
 
     func responseToRead(_ request: RemoteRequest) async -> RemoteResponse {

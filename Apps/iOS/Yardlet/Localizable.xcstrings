@@ -118,6 +118,16 @@
         }
       }
     },
+    "%@ doesn't have enough free disk space for this file.": {
+      "localizations": {
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@에 이 파일을 저장할 디스크 여유 공간이 부족합니다."
+          }
+        }
+      }
+    },
     "%@ doesn't offer Calendar over remote yet. Update Yardlet on your Mac to enable it.": {
       "localizations": {
         "ko": {

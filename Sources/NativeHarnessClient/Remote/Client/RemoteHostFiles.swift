@@ -9,12 +9,14 @@ final class RemoteHostFiles {
         case notServed
         case tooLarge
         case unavailable(RemoteError?)
+        case unwritable(String)
 
         @MainActor func message(host: String) -> String {
             switch self {
             case .notServed: L10n.format("This file opens only on %@.", host)
             case .tooLarge: L10n.format("The file is too large to open from %@.", host)
             case let .unavailable(error): RemoteHostModel.message(for: error, host: host)
+            case let .unwritable(words): words
             }
         }
     }
@@ -42,6 +44,7 @@ final class RemoteHostFiles {
     @ObservationIgnored private var lateDrafts: [String: [String: WorkspaceFileDraft]] = [:]
     @ObservationIgnored private var pendingSave: Task<Void, Never>?
     @ObservationIgnored static let rateLimitedRetries = 30
+    @ObservationIgnored static let mostLosses = 3
     nonisolated static let folderName = "Yardlet remote files"
 
     init(hostID: String, temporaryFolder: URL = FileManager.default.temporaryDirectory, hostFolder: URL? = nil) {
@@ -156,6 +159,7 @@ final class RemoteHostFiles {
         guard let model else { return .failure(.unavailable(nil)) }
         var restarts = 0
         var waits = 0
+        var losses = 0
         restart: while restarts < 3 {
             restarts += 1
             var copy: (url: URL, handle: FileHandle)?
@@ -175,23 +179,29 @@ final class RemoteHostFiles {
                         waits += 1
                         try? await Task.sleep(for: .seconds(1))
                         continue
+                    case .unavailable? where response.error == RemoteHostModel.notConnected && offset > 0 && losses < Self.mostLosses:
+                        losses += 1
+                        guard await model.returns() else { return .failure(.unavailable(response.error)) }
+                        continue
                     case .notFound?: return .failure(.notServed)
                     case .tooLarge?: return .failure(.tooLarge)
                     default: return .failure(.unavailable(response.error))
                     }
                 }
+                waits = 0
                 if size == nil {
                     size = response.size
                     modifiedAt = response.modifiedAt
-                    guard let created = makeCopy(named: response.name ?? URL(filePath: path).lastPathComponent) else {
-                        return .failure(.unavailable(nil))
+                    do {
+                        copy = try makeCopy(named: response.name ?? URL(filePath: path).lastPathComponent)
+                    } catch {
+                        return .failure(.unwritable(error.localizedDescription))
                     }
-                    copy = created
                 } else if response.size != size || response.modifiedAt != modifiedAt {
                     continue restart
                 }
                 let data = response.data ?? Data()
-                do { try copy?.handle.write(contentsOf: data) } catch { return .failure(.unavailable(nil)) }
+                do { try copy?.handle.write(contentsOf: data) } catch { return .failure(.unwritable(error.localizedDescription)) }
                 offset += data.count
                 if data.isEmpty || offset >= (size ?? 0) { break }
             }
@@ -210,23 +220,18 @@ final class RemoteHostFiles {
 #endif
     }
 
-    func makeCopy(named name: String) -> (url: URL, handle: FileHandle)? {
+    func makeCopy(named name: String) throws -> (url: URL, handle: FileHandle) {
         let manager = FileManager.default
         let safe = Self.copyName(for: name)
         let directory = folder.appending(path: UUID().uuidString, directoryHint: .isDirectory)
-        do {
-            try manager.createDirectory(at: directory, withIntermediateDirectories: true,
-                                        attributes: [.posixPermissions: 0o700])
-            try? manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path(percentEncoded: false))
-            let url = directory.appending(path: safe)
-            try StateFile.write(Data(), to: url, isPrivate: true)
+        try manager.createDirectory(at: directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try? manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path(percentEncoded: false))
+        let url = directory.appending(path: safe)
+        try StateFile.write(Data(), to: url, isPrivate: true)
 #if os(Windows)
-            DownloadMark.set(on: url)
+        DownloadMark.set(on: url)
 #endif
-            return (url, try FileHandle(forWritingTo: url))
-        } catch {
-            return nil
-        }
+        return (url, try FileHandle(forWritingTo: url))
     }
 }
 

@@ -55,6 +55,21 @@ final class WindowsHostSendingTests: XCTestCase {
 
         func lose() { model.handle(.state(.waiting(retryAt: Date().addingTimeInterval(5), reason: "Closed"))) }
 
+        var reads: [(id: String, offset: Int)] {
+            asked.compactMap { one in
+                if case let .readFile(_, _, offset) = one.request { (one.id, offset) } else { nil }
+            }
+        }
+
+        func give(_ text: String, of whole: String, changedAt time: Int64 = 1) {
+            var response = RemoteResponse(re: reads[reads.count - 1].id)
+            response.name = "a.txt"
+            response.size = whole.utf8.count
+            response.modifiedAt = time
+            response.data = Data(text.utf8)
+            model.handle(.response(response))
+        }
+
         func take(_ index: Int) {
             var response = RemoteResponse(re: parts[index].id)
             response.received = parts[index].part.offset + parts[index].part.data.count
@@ -113,6 +128,50 @@ final class WindowsHostSendingTests: XCTestCase {
         XCTAssertEqual(sent, [host.parts[0].part.uploadID])
         XCTAssertNil(host.model.commandError)
         XCTAssertNil(draft.notice)
+    }
+
+    func testAFetchedFileGoesOnWhereTheLineWasLost() async throws {
+        let host = Host(), whole = "one two three"
+        let copy = Task { await host.model.files.copy(taskID: "task", path: "a.txt") }
+        try await settle { host.reads.count == 1 }
+        host.give("one ", of: whole)
+        try await settle { host.reads.count == 2 }
+        host.lose()
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertEqual(host.reads.count, 2, "not while the line is down")
+        host.connect()
+        try await settle { host.reads.count == 3 }
+        host.give("two ", of: whole)
+        try await settle { host.reads.count == 4 }
+        host.give("three", of: whole)
+        let file = try await copy.value.get()
+        defer { RemoteHostFiles.discard(file) }
+        XCTAssertEqual(host.reads.map(\.offset), [0, 4, 4, 8])
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), whole)
+    }
+
+    func testAFileThatChangedDuringALossIsFetchedAnewAndNothingIsWaitedForBeforeItsFirstPart() async throws {
+        let host = Host(), whole = "one two"
+        let copy = Task { await host.model.files.copy(taskID: "task", path: "a.txt") }
+        try await settle { host.reads.count == 1 }
+        host.give("one ", of: whole)
+        try await settle { host.reads.count == 2 }
+        host.lose()
+        host.connect()
+        try await settle { host.reads.count == 3 }
+        host.give("TWO", of: whole, changedAt: 2)
+        try await settle { host.reads.count == 4 }
+        XCTAssertEqual(host.reads.last?.offset, 0)
+        host.give("ONE TWO", of: whole, changedAt: 2)
+        let file = try await copy.value.get()
+        defer { RemoteHostFiles.discard(file) }
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "ONE TWO")
+
+        let other = Task { await host.model.files.copy(taskID: "task", path: "a.txt") }
+        try await settle { host.reads.count == 5 }
+        host.lose()
+        let result = await other.value
+        XCTAssertEqual(result, .failure(.unavailable(RemoteHostModel.notConnected)))
     }
 
     func testAFileOfATaskThatWasLeftIsNotSentAfterALossAndTheWordsStay() async throws {
