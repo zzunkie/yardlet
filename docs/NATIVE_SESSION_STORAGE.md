@@ -517,6 +517,8 @@ damaged or replaced file is not swapped for an empty conversation. Ordinary resu
 
 **Retry on a failed turn.** Codex retries capacity and connection errors with an empty continuation and the corresponding
 native trigger. Other retryable failures in Codex and transcript-based tasks send `Try again` in every app language.
+When the program of an ACP agent or of Pi ends and nothing at all came back since the message, that agent may never have
+kept it: the message counts as unsent and Retry sends it itself (`TranscriptRecoveryProjection.unansweredRequest`).
 A first message saved after its task failed to start is retried from the failed follow-up queue instead, as described
 above.
 The original provider ID, scope, account, draft and retained history stay, and Yardlet checks the latest turn to reject

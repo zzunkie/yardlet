@@ -60,6 +60,20 @@ enum TranscriptRecoveryProjection {
         return String(data: data, encoding: .utf8)
     }
 
+    static let longestEnd: TimeInterval = 10
+
+    static func unansweredRequest(in entries: [TranscriptEntry], harness: HarnessKind,
+                                  now: Date = Date()) -> TranscriptEntry.ID? {
+        guard let transport = HarnessCatalog.descriptor(for: harness)?.transport, [.acp, .piRPC].contains(transport),
+              let asked = entries.lastIndex(where: { if case .user = $0.content { true } else { false } }),
+              entries[asked].origin == nil, entries[asked].joinsRunningTurn != true,
+              asked + 1 < entries.count, let last = entries.last,
+              now.timeIntervalSince(last.createdAt) < longestEnd,
+              entries[(asked + 1)...].allSatisfy({ if case .error = $0.content { true } else { false } })
+        else { return nil }
+        return entries[asked].id
+    }
+
     static func editableRequest(
         for errorID: UUID,
         entries: [TranscriptEntry],

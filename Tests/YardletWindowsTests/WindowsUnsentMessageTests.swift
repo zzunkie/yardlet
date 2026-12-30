@@ -100,6 +100,33 @@ final class WindowsUnsentMessageTests: XCTestCase {
         XCTAssertEqual(builder.entries.map(\.id), [first])
     }
 
+    func testAMessageNothingCameBackForIsTheOneToSendAgain() throws {
+        var builder = TranscriptBuilder()
+        builder.appendUser("Build it")
+        builder.apply(.assistantMessageCompleted("Built."))
+        builder.appendUser("Now test it")
+        let asked = try XCTUnwrap(builder.entries.last?.id)
+        XCTAssertNil(TranscriptRecoveryProjection.unansweredRequest(in: builder.entries, harness: .openCode))
+        builder.apply(.error(message: "OpenCode ended (code 3).", recoverable: true))
+        for harness in [HarnessKind.openCode, .pi, .kimiCode] {
+            XCTAssertEqual(TranscriptRecoveryProjection.unansweredRequest(in: builder.entries, harness: harness), asked)
+        }
+        XCTAssertNil(TranscriptRecoveryProjection.unansweredRequest(in: builder.entries, harness: .openCode,
+                                                                    now: Date().addingTimeInterval(60)),
+                     "an idle program that ends later has had the message")
+        for harness in [HarnessKind.claudeCode, .codex, .museCode] {
+            XCTAssertNil(TranscriptRecoveryProjection.unansweredRequest(in: builder.entries, harness: harness))
+        }
+        let error = try XCTUnwrap(builder.entries.last)
+        let request = try XCTUnwrap(builder.entries.first { $0.id == asked })
+        let answer = TranscriptEntry(content: .assistant(text: "Testing", isStreaming: false))
+        XCTAssertNil(TranscriptRecoveryProjection.unansweredRequest(in: [request, answer, error], harness: .openCode))
+        var joined = request
+        joined.joinsRunningTurn = true
+        XCTAssertNil(TranscriptRecoveryProjection.unansweredRequest(in: [joined, error], harness: .openCode))
+        XCTAssertNil(TranscriptRecoveryProjection.unansweredRequest(in: [error], harness: .openCode))
+    }
+
     func testAConversationKeptByAnEarlierVersionStillReads() throws {
         let entry = TranscriptEntry(content: .user(text: "Build it"))
         let data = try JSONEncoder().encode(entry)

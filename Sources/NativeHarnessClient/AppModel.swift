@@ -7432,6 +7432,13 @@ final class AppModel {
             reportTaskError(message, in: id)
             await turnEnded(id, as: .failed, cause: .streamEnded, notificationDetail: message)
         }
+        if !wasStopped {
+            flushTranscriptDeltas(for: id)
+            if let unanswered = TranscriptRecoveryProjection.unansweredRequest(in: transcriptBuilders[id]?.entries ?? [],
+                                                                               harness: session.harness) {
+                mutateTranscript(for: id, publishImmediately: true) { $0.markUnsent(unanswered) }
+            }
+        }
         if store.isTemporary(id) {
             recordLocalError(L10n.format("Connection to %@ ended. This chat keeps no history, so it starts over with your next message.",
                                          session.harness.displayName), for: id)

@@ -335,6 +335,22 @@ import YardletRemote
         XCTAssertEqual(userLines(model, task), ["Fix the check"])
     }
 
+    func testRetrySendsTheMessageAgainWhenTheAgentEndedWithoutAWord() async throws {
+        for answers in [false, true] {
+            let (adapter, _, model, task) = try await makeFixture("RetryUnanswered\(answers)")
+            await model.send(HarnessUserInput(text: "Fix the check"), to: task)
+            if answers { await adapter.emit(.assistantMessageCompleted("Looking at it.")) }
+            await adapter.emit(.error(message: "The agent ended", recoverable: true))
+            await adapter.emit(.sessionStatusChanged(.failed))
+            await adapter.endEvents()
+            try await waitUntil { !model.isAttached(task.id) && model.store.sessions.first?.status == .failed }
+            await model.retryTurn("", in: try XCTUnwrap(model.store.sessions.first))
+            let sent = await adapter.sent
+            XCTAssertEqual(sent, ["Fix the check", answers ? RestartContinuation.claudeRetry : "Fix the check"])
+            XCTAssertEqual(userLines(model, task).filter { $0 == "Fix the check" }.count, 1)
+        }
+    }
+
     func testAReplyCountsAsSentWhenItsMessageIsTaken() async throws {
         let (adapter, _, model, task) = try await makeFixture("Taken")
         let draft = model.composerDrafts.tasks.draft(for: task.id)
@@ -451,6 +467,8 @@ private actor TurnRecordingAdapter: HarnessAdapter {
     }
 
     func close(_ session: HarnessSessionHandle) async {}
+
+    func endEvents() { continuation?.finish() }
 
     func emit(_ payload: HarnessEventPayload) {
         guard let session else { return }
