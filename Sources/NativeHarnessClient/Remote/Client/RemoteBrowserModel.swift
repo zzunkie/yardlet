@@ -642,7 +642,7 @@ final class RemoteBrowserModel {
             }
             return
         }
-        if response.error?.code == .notAllowed, isAgentHolding { return }
+        if response.error == RemoteHostModel.notConnected || response.error?.code == .notAllowed && isAgentHolding { return }
         if response.error?.pageWentOn == true {
             guard response.error == .pageMoved, isNewestPress, input.kind == .click || input.action == "up" else { return }
             return send(.tabInput(taskID: taskID, tabID: tabID,

@@ -149,13 +149,16 @@ final class WindowsHostBrowserTests: XCTestCase {
             XCTAssertNil(browser.refusal, error.message)
         }
         XCTAssertEqual(line.inputs.count, 3)
+        browser.input(.text("a"))
+        line.answer(RemoteHostModel.notConnected)
+        XCTAssertNil(browser.refusal, "the panel says itself that the line is away")
         browser.input(.click(x: 5, y: 7))
         line.answer(.pageMoved)
         XCTAssertNil(browser.refusal)
         XCTAssertEqual(line.inputs.last, RemoteTabInput(kind: .mouse, x: 5, y: 7, action: "up"),
                        "the button may still be down in the page")
         line.answer(.pageMoved)
-        XCTAssertEqual(line.inputs.count, 5, "it is let go once")
+        XCTAssertEqual(line.inputs.count, 6, "it is let go once")
         browser.input(.click(x: 5, y: 7))
         browser.input(RemoteTabInput(kind: .mouse, x: 8, y: 9, action: "down"))
         line.answer(.pageMoved)
