@@ -412,22 +412,9 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
         }
         let detail = PrintedErrors.text(stderrBySessionID.removeValue(forKey: localSessionID) ?? Data())
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        if status == 0 {
-            guard terminalSessionIDs.remove(localSessionID) == nil else { return }
-            emit(
-                .error(
-                    message: detail.isEmpty
-                        ? L10n.string("Harness process exited without a terminal result")
-                        : detail,
-                    recoverable: true
-                ),
-                for: localSessionID
-            )
-            emit(.sessionStatusChanged(.failed), for: localSessionID)
-            return
-        }
         let reachedResult = terminalSessionIDs.remove(localSessionID) != nil
-        if !reachedResult, !streamedSessionIDs.contains(localSessionID), !trustedRunSessionIDs.contains(localSessionID),
+        guard let words = Self.failure(status: status, printed: detail, reachedResult: reachedResult) else { return }
+        if status != 0, !streamedSessionIDs.contains(localSessionID), !trustedRunSessionIDs.contains(localSessionID),
            Self.asksForWorkspaceTrust(detail), let folder = handles[localSessionID]?.workspaceURL {
             let request = "cursor-workspace-trust-\(UUID().uuidString.lowercased())"
             trustRequestsBySessionID[localSessionID] = request
@@ -435,16 +422,14 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
             emit(.sessionStatusChanged(.waitingForApproval), for: localSessionID)
             return
         }
-        emit(
-            .error(
-                message: detail.isEmpty
-                    ? L10n.format("Harness process exited (%d)", status)
-                    : detail,
-                recoverable: true
-            ),
-            for: localSessionID
-        )
+        emit(.error(message: words, recoverable: true), for: localSessionID)
         emit(.sessionStatusChanged(.failed), for: localSessionID)
+    }
+
+    nonisolated static func failure(status: Int32, printed: String, reachedResult: Bool) -> String? {
+        guard !reachedResult else { return nil }
+        guard status == 0 else { return HarnessAdapterError.processExited(code: status, message: printed).localizedDescription }
+        return PrintedReason.words(in: printed) ?? L10n.string("Harness process exited without a terminal result")
     }
 
     nonisolated static func asksForWorkspaceTrust(_ stderr: String) -> Bool {

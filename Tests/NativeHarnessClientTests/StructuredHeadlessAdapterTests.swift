@@ -564,6 +564,29 @@ final class StructuredHeadlessAdapterTests: XCTestCase {
         collector.cancel()
     }
 
+    func testAnAnswerThatWasFinishedStaysFinishedWhenItsProgramEndsWithACode() async throws {
+        let fixture = try makeFixtureExecutable(flavor: .cursor)
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let adapter = StructuredHeadlessAdapter(kind: .cursorAgent, executableURL: fixture.executable)
+        let handle = try await adapter.createSession(CreateHarnessSessionRequest(
+            localSessionID: UUID(), workspaceURL: fixture.root, initialPrompt: nil))
+        let recorder = HeadlessPayloadRecorder()
+        let collector = Task {
+            for await event in await adapter.events(for: handle) { await recorder.append(event.payload) }
+        }
+        defer { collector.cancel() }
+        try await adapter.send("result-then-fail", to: handle)
+        try await waitUntil { await recorder.payloads.filter { $0 == .turnCompleted }.count == 1 }
+        try await adapter.send("after-result", to: handle)
+        try await waitUntil { await recorder.payloads.filter { $0 == .turnCompleted }.count == 2 }
+        let payloads = await recorder.payloads
+        XCTAssertFalse(payloads.contains { payload in
+            if case .error = payload { return true }
+            return payload == .sessionStatusChanged(.failed)
+        })
+        await adapter.close(handle)
+    }
+
     func testTerminalResultCompletesOwnedRunningActivity() async throws {
         let fixture = try makeFixtureExecutable(flavor: .cursor)
         defer { try? FileManager.default.removeItem(at: fixture.root) }
@@ -859,6 +882,12 @@ final class StructuredHeadlessAdapterTests: XCTestCase {
                 printf '%s\\n' '\(successLine)'
                 sleep 10 &
                 exit 0
+                ;;
+              result-then-fail)
+                printf '%s\\n' '\(initLine)'
+                printf '%s\\n' '\(successLine)'
+                printf '%s\\n' 'fixture late failure' >&2
+                exit 9
                 ;;
               tool-open)
                 printf '%s\\n' '\(initLine)'

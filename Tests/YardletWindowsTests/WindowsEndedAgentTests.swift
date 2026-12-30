@@ -51,6 +51,17 @@ final class WindowsEndedAgentTests: XCTestCase {
         }
     }
 
+    func testCursorsFinishedAnswerStaysFinishedWhateverItsProgramEndsWith() {
+        func words(_ status: Int32, _ printed: String, _ reachedResult: Bool) -> String? {
+            StructuredHeadlessAdapter.failure(status: status, printed: printed, reachedResult: reachedResult)
+        }
+        XCTAssertNil(words(1, "Error: late", true))
+        XCTAssertNil(words(0, "", true))
+        XCTAssertEqual(words(1, "Error: early", false), HarnessAdapterError.processExited(code: 1, message: "Error: early").localizedDescription)
+        XCTAssertEqual(words(0, "", false), L10n.string("Harness process exited without a terminal result"))
+        XCTAssertEqual(words(0, "Error: early", false), "Error: early")
+    }
+
     func testATaskThatIsClosedDuringATurnTellsNoReason() async throws {
         let agent = EndingAgent(), pi = EndingPi(), server = EndingCodex()
         let adapters: [any HarnessAdapter] = [

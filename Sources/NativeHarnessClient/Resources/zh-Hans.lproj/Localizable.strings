@@ -453,7 +453,6 @@
 "Headless session is not attached" = "无头会话未附加";
 "A headless prompt is already running" = "已有无头提示正在运行";
 "This headless runtime does not expose structured permission responses" = "此无头运行时不支持结构化权限响应";
-"Harness process exited (%d)" = "引擎进程已退出（%d）";
 "Harness process exited without a terminal result" = "引擎进程已退出，未返回最终结果";
 "Cursor did not return a chat identifier" = "Cursor 未返回对话标识符";
 "Cursor did not create a chat in time" = "Cursor 未能及时创建对话";

@@ -453,7 +453,6 @@
 "Headless session is not attached" = "Headless session is not attached";
 "A headless prompt is already running" = "A headless prompt is already running";
 "This headless runtime does not expose structured permission responses" = "This headless runtime does not expose structured permission responses";
-"Harness process exited (%d)" = "Harness process exited (%d)";
 "Harness process exited without a terminal result" = "Harness process exited without a terminal result";
 "Cursor did not return a chat identifier" = "Cursor did not return a chat identifier";
 "Cursor did not create a chat in time" = "Cursor did not create a chat in time";

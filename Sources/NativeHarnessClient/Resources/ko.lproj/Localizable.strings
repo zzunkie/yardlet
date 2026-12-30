@@ -453,7 +453,6 @@
 "Headless session is not attached" = "헤드리스 세션이 연결되지 않았습니다";
 "A headless prompt is already running" = "헤드리스 작업이 이미 실행 중입니다";
 "This headless runtime does not expose structured permission responses" = "이 헤드리스 런타임은 구조화된 권한 응답을 제공하지 않습니다";
-"Harness process exited (%d)" = "하네스 프로세스가 종료되었습니다(%d)";
 "Harness process exited without a terminal result" = "하네스 프로세스가 최종 결과 없이 종료되었습니다";
 "Cursor did not return a chat identifier" = "Cursor가 대화 식별자를 반환하지 않았습니다";
 "Cursor did not create a chat in time" = "Cursor가 제한 시간 안에 대화를 만들지 않았습니다";

@@ -453,7 +453,6 @@
 "Headless session is not attached" = "ヘッドレスセッションがアタッチされていません";
 "A headless prompt is already running" = "ヘッドレスプロンプトはすでに実行中です";
 "This headless runtime does not expose structured permission responses" = "このヘッドレスランタイムは構造化された権限応答を公開していません";
-"Harness process exited (%d)" = "ハーネスプロセスが終了しました (%d)";
 "Harness process exited without a terminal result" = "ハーネスプロセスが終了結果なしで終了しました";
 "Cursor did not return a chat identifier" = "Cursor がチャット識別子を返しませんでした";
 "Cursor did not create a chat in time" = "Cursor が時間内にチャットを作成しませんでした";
