@@ -304,8 +304,10 @@ final class AgentComposer {
     }
 
     private func attach(_ urls: [URL], to target: PersonalAgentFileTarget) {
-        let sources = Self.sources(urls)
-        Task { await center.attach(sources, to: target) }
+        Task {
+            let sources = Self.sources(await WindowsShortcutFiles.followed(urls, toFolders: false))
+            await center.attach(sources, to: target)
+        }
     }
 
     nonisolated static func sources(_ urls: [URL]) -> [PersonalAgentFileSource] {

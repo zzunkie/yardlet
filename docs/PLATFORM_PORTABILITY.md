@@ -358,7 +358,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   through Windows' own dialog, and a paste of copied files or of a picture with no text joins the draft rather than
   the text (`WinUI/ComposerAttachments.swift`, `Platform/Windows/WindowsClipboard.swift`): each is taken as the Mac's
   pickers and paste take it (`ComposerAttachmentIntake`, `ComposerDraftEditing.attachPastedImage`), a picture an app
-  offered only as a bitmap is made a PNG first (`DeviceIndependentBitmap`), and each stands as a chip above the text,
+  offered only as a bitmap is made a PNG first (`DeviceIndependentBitmap`), a shortcut stands for the file or folder it
+  leads to on this PC (`WindowsShortcutFiles`), and each stands as a chip above the text,
   an image as its thumbnail. "+" › Connectors opens a list with a switch or a sign-in button for each connector, which stays
   open while several are switched and follows their states (`WinUI/ComposerConnectorsFlyout.swift`). Files, folders and pictures dropped anywhere on a message box are taken the same way; the
   box says so while they are held over it (`WinUI/ComposerDrop.swift`, `Platform/Windows/WindowsDroppedFiles.swift`).
