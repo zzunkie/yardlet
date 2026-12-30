@@ -126,6 +126,7 @@ struct ConversationArchiveMigration {
         let link = try Link(path: path, staging: stagingPath)
         defer { link.close() }
         try link.exec(ConversationArchiveSchema.create(in: "next"))
+        try listIndexedItems(link)
         try link.exec("BEGIN;")
         do {
             try link.exec("""
@@ -148,9 +149,8 @@ struct ConversationArchiveMigration {
                 INSERT INTO next.archive_ngrams (gram, task_ref, item_seq)
                 SELECT g.gram, t.id, g.item_seq
                 FROM main.archive_ngrams g
-                JOIN main.archive_items i ON i.seq = g.item_seq
-                JOIN next.archive_tasks t ON t.task_id = g.task_id
-                WHERE i.kind NOT IN (\(ConversationArchiveSchema.unindexedKinds));
+                JOIN temp.indexed_items i ON i.seq = g.item_seq
+                JOIN next.archive_tasks t ON t.task_id = g.task_id;
                 UPDATE next.sqlite_sequence
                 SET seq = MAX(seq, COALESCE((SELECT seq FROM main.sqlite_sequence WHERE name = 'archive_items'), 0))
                 WHERE name = 'archive_items';
@@ -169,6 +169,14 @@ struct ConversationArchiveMigration {
             try? link.exec("ROLLBACK;")
             throw error
         }
+    }
+
+    private func listIndexedItems(_ link: Link) throws {
+        try link.exec("""
+            CREATE TEMP TABLE indexed_items (seq INTEGER PRIMARY KEY);
+            INSERT INTO temp.indexed_items (seq)
+            SELECT seq FROM main.archive_items WHERE kind NOT IN (\(ConversationArchiveSchema.unindexedKinds)) ORDER BY seq;
+            """)
     }
 
     private func copyItems(_ link: Link) throws -> Int {
@@ -232,6 +240,7 @@ struct ConversationArchiveMigration {
     func verify() throws {
         let link = try Link(path: path, staging: stagingPath)
         defer { link.close() }
+        try listIndexedItems(link)
         let unindexed = ConversationArchiveSchema.unindexedKinds
         let checks: [(String, String)] = [
             ("task count", """
@@ -259,12 +268,10 @@ struct ConversationArchiveMigration {
                 """),
             ("index", """
                 SELECT (SELECT COUNT(*) FROM main.archive_ngrams g
-                        JOIN main.archive_items i ON i.seq = g.item_seq
-                        JOIN main.archive_tasks t ON t.task_id = g.task_id
-                        WHERE i.kind NOT IN (\(unindexed)))
+                        JOIN temp.indexed_items i ON i.seq = g.item_seq
+                        JOIN main.archive_tasks t ON t.task_id = g.task_id)
                      - (SELECT COUNT(*) FROM next.archive_ngrams g
-                        JOIN next.archive_items i ON i.seq = g.item_seq
-                        WHERE i.kind NOT IN (\(unindexed)));
+                        JOIN temp.indexed_items i ON i.seq = g.item_seq);
                 """),
             ("sequence", """
                 SELECT COALESCE((SELECT seq FROM main.sqlite_sequence WHERE name = 'archive_items'), 0)
@@ -329,8 +336,16 @@ struct ConversationArchiveMigration {
                 close()
                 throw error
             }
-            try exec("PRAGMA busy_timeout = \(busyMilliseconds);")
-            guard let staging else { return }
+            do {
+                try exec("PRAGMA busy_timeout = \(busyMilliseconds);")
+                if let staging { try attach(staging) }
+            } catch {
+                close()
+                throw error
+            }
+        }
+
+        private func attach(_ staging: String) throws {
             let attach = try prepare("ATTACH DATABASE ? AS next;")
             defer { sqlite3_finalize(attach) }
             sqlite3_bind_text(attach, 1, staging, -1, ConversationArchiveMigration.transient)
