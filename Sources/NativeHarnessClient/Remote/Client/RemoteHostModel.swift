@@ -71,7 +71,10 @@ final class RemoteHostModel: Identifiable {
     @ObservationIgnored private(set) var sendsFullConversation = false
     private(set) var selection: Selection = .none
     private(set) var conversations: [String: RemoteConversationModel] = [:]
-    var commandError: String?
+    var commandError: String? {
+        didSet { refusedPress = nil }
+    }
+    @ObservationIgnored private var refusedPress: [String]?
     private(set) var nextSteps = false
     private(set) var bankedResets = false
     var archivedTasks: [ArchivedSessionRecord]?
@@ -922,8 +925,28 @@ final class RemoteHostModel: Identifiable {
 
     func perform(_ request: RemoteRequest) async -> Bool {
         let response = await response(to: request)
-        if !response.ok { commandError = Self.message(for: response.error, host: name) }
+        if response.ok { taken(request) } else { refuse(request, response.error) }
         return response.ok
+    }
+
+    func refuse(_ request: RemoteRequest, _ error: RemoteError?) {
+        commandError = Self.message(for: error, host: name)
+        refusedPress = Self.press(request)
+    }
+
+    func taken(_ request: RemoteRequest) {
+        if refusedPress == Self.press(request) { commandError = nil }
+    }
+
+    private static func press(_ request: RemoteRequest) -> [String] {
+        let target: [String] = switch request {
+        case let .setTaskSetting(_, setting, _, _): [setting]
+        case let .taskAction(_, action): [action.kind.rawValue]
+        case let .actOnSuggestion(_, id, _, _), let .actOnQueued(_, id, _), let .answerHandoff(_, id, _): [id]
+        case let .railAction(_, action, id, _): [action, id ?? ""]
+        default: []
+        }
+        return [request.type, request.taskID ?? ""] + target
     }
 
     private func fail(_ id: String) {

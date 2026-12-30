@@ -22,18 +22,20 @@ extension RemoteHostModel {
 
     func setTaskSetting(_ taskID: String, id: String, value: String, confirmed: Bool) {
         let number = settingPicks[taskID, default: .init()].pick(id, value), pressed = ContinuousClock.now
-        requestInOrder(.setTaskSetting(taskID: taskID, setting: id, value: value, confirmed: confirmed)) { [weak self] response in
+        let request = RemoteRequest.setTaskSetting(taskID: taskID, setting: id, value: value, confirmed: confirmed)
+        requestInOrder(request) { [weak self] response in
             guard let self else { return }
             let before = taskSettings[taskID] ?? [], after = response.ok ? response.settings ?? [] : before
             let end = settingPicks[taskID]?.end(number, isTaken: response.ok, before: before, after: after)
             if response.ok, conversations[taskID] != nil { taskSettings[taskID] = after }
             if settingPicks[taskID]?.isEmpty == true { settingPicks[taskID] = nil }
             switch end {
-            case .refused: commandError = Self.message(for: response.error, host: name)
+            case .refused: refuse(request, response.error)
             case .unchanged:
                 let isSlow = ContinuousClock.now - pressed >= Self.slowSetting
-                commandError = Self.message(for: isSlow ? RemoteError(.busy) : nil, host: name)
-            case .holds, .passed, nil: break
+                refuse(request, isSlow ? RemoteError(.busy) : nil)
+            case .holds: taken(request)
+            case .passed, nil: break
             }
         }
     }

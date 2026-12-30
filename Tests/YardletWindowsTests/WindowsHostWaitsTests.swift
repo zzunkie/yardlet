@@ -168,6 +168,42 @@ final class WindowsHostWaitsTests: XCTestCase {
         XCTAssertTrue(model.settingPicks.isEmpty)
     }
 
+    func testARefusalGoesWhenTheSamePressIsTaken() async throws {
+        let host = Host(), model = host.model
+        model.openConversation("A")
+        model.taskSettings["A"] = [setting("model", "a", role: "model"), setting("effort", "a", role: "effort")]
+        func pick(_ id: String, _ value: String) async throws -> String {
+            let count = host.settings.count
+            model.chooseTaskSetting("A", .providerOption(id: id, value: value))
+            try await settle { host.settings.count == count + 1 }
+            return host.settings[count]
+        }
+        host.refuse(try await pick("model", "b"))
+        XCTAssertNotNil(model.commandError)
+        host.answer(try await pick("effort", "b"), [setting("model", "a", role: "model"), setting("effort", "b", role: "effort")])
+        XCTAssertNotNil(model.commandError, "another press says nothing about the refused one")
+        host.answer(try await pick("model", "c"), [setting("model", "c", role: "model"), setting("effort", "b", role: "effort")])
+        XCTAssertNil(model.commandError)
+        host.refuse(try await pick("model", "b"))
+        model.commandError = "Said by another page"
+        host.answer(try await pick("model", "b"), [setting("model", "b", role: "model"), setting("effort", "b", role: "effort")])
+        XCTAssertEqual(model.commandError, "Said by another page")
+
+        for (account, isRefused) in [("work", true), ("home", false)] {
+            let choice = Task { await model.chooseTaskAccount(account, taskID: "A") }
+            let count = isRefused ? 1 : 2
+            try await settle { host.actions.count == count }
+            if isRefused {
+                host.refuse(host.actions[count - 1])
+            } else {
+                model.handle(.response(RemoteResponse(re: host.actions[count - 1])))
+            }
+            let isTaken = await choice.value
+            XCTAssertEqual(isTaken, !isRefused)
+            XCTAssertEqual(model.commandError != nil, isRefused)
+        }
+    }
+
     func testALostLineTakesTheChoiceBack() async throws {
         let host = Host(), model = host.model
         model.taskSettings["A"] = [setting("model", "a", role: "model")]
