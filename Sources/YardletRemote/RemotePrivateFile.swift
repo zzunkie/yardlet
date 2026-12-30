@@ -52,6 +52,7 @@ enum RemotePrivateFile {
 
 package enum KeptFile {
     private static let unread = Unread()
+    private static let uncopied = Unread()
     private static let writeWaits: [TimeInterval] = [0.02, 0.05, 0.1, 0.2]
     private static let readWaits: [TimeInterval] = writeWaits + [0.4, 0.8]
     private static let lasting: [CocoaError.Code] = [.fileReadNoSuchFile, .fileNoSuchFile, .fileWriteOutOfSpace, .fileWriteVolumeReadOnly]
@@ -229,26 +230,36 @@ package enum KeptFile {
     }
 
     package static func prepareToReplace(_ file: URL) throws {
-        guard unread.contains(file) else { return }
+        guard unread.contains(file) || uncopied.contains(file) else { return }
         guard !exists(file) || keepAside(file) else {
             throw CocoaError(.fileWriteNoPermission, userInfo: [NSFilePathErrorKey: file.path(percentEncoded: false)])
         }
-        unread.remove(file)
+        settle(file)
     }
 
     package static func settle(_ file: URL) {
         unread.remove(file)
+        uncopied.remove(file)
     }
 
     package static func setAside(_ file: URL) {
-        if !keepAside(file) { unread.insert(file) }
+        if keepAside(file) { uncopied.remove(file) } else { uncopied.insert(file) }
+    }
+
+    private static func asideStart(of file: URL) -> String { file.deletingPathExtension().lastPathComponent + "-unreadable-" }
+
+    package static func copiesAside(of file: URL) -> [URL] {
+        let folder = file.deletingLastPathComponent(), start = asideStart(of: file)
+        return ((try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? [])
+            .filter { $0.hasPrefix(start) && $0.hasSuffix("." + file.pathExtension) }
+            .map { folder.appending(path: $0, directoryHint: .notDirectory) }
     }
 
     @discardableResult
     package static func keepAside(_ file: URL) -> Bool {
         let manager = FileManager.default
         let written = (try? manager.attributesOfItem(atPath: file.path(percentEncoded: false)))?[.modificationDate] as? Date
-        let name = "\(file.deletingPathExtension().lastPathComponent)-unreadable-\(Int((written ?? Date()).timeIntervalSince1970))"
+        let name = asideStart(of: file) + String(Int((written ?? Date()).timeIntervalSince1970))
         let aside = file.deletingLastPathComponent().appendingPathComponent(name).appendingPathExtension(file.pathExtension)
         if exists(aside) { return true }
         do { try manager.copyItem(at: file, to: aside) } catch {

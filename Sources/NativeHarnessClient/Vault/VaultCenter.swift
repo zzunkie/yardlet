@@ -182,7 +182,12 @@ final class FileVaultRepository: VaultRepository {
     }
 
     func removeAll() {
-        StateFile.save(itemsURL) { nil }
+        let itemsURL = itemsURL
+        StateFile.settle(itemsURL)
+        StateFile.save(itemsURL) {
+            for copy in StateFile.copiesAside(of: itemsURL) { try StateFile.remove(copy) }
+            return nil
+        }
         history = []
         StateFile.save(usesURL, isPrivate: true) { nil }
     }

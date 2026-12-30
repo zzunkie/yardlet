@@ -63,6 +63,8 @@ enum StateFile {
         }
     }
 
+    static func copiesAside(of file: URL) -> [URL] { KeptFile.copiesAside(of: file) }
+
     static func entries<Entry>(_ saved: SavedEntries<Entry>, of file: URL) -> [Entry] {
         if !saved.isWhole { setPartAside(file) }
         return saved.entries

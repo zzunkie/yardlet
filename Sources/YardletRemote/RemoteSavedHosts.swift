@@ -97,7 +97,7 @@ public final class RemoteHostStore: @unchecked Sendable {
         do {
             if let data = try KeptFile.read(fileURL) {
                 do { hosts = try JSONDecoder.remoteDates.decode(File.self, from: data).hosts } catch {
-                    KeptFile.keepAside(fileURL)
+                    KeptFile.setAside(fileURL)
                     throw error
                 }
             }

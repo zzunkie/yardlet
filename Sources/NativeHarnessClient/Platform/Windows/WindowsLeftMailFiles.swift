@@ -35,7 +35,11 @@ enum WindowsLeftMailFiles {
         StateFileWriter.shared.flush()
         var words = ""
         for name in ["drafts/drafts.json", "drafts/mail.json", "schedules.json"] {
-            guard let saved = try StateFile.data(data.appending(path: name)) else { continue }
+            let file = data.appending(path: name)
+            for copy in StateFile.copiesAside(of: file) {
+                words += try StateFile.data(copy).map { String(decoding: $0, as: UTF8.self) + "\n" } ?? ""
+            }
+            guard let saved = try StateFile.data(file) else { continue }
             _ = try JSONSerialization.jsonObject(with: saved, options: .fragmentsAllowed)
             words += String(decoding: saved, as: UTF8.self) + "\n"
         }

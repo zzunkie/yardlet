@@ -129,7 +129,7 @@ struct ScheduleRunState: Codable, Equatable, Sendable {
         consecutiveFailures = try container.decodeIfPresent(Int.self, forKey: .consecutiveFailures) ?? 0
         stopReason = try container.decodeIfPresent(ScheduleStopReason.self, forKey: .stopReason)
         wait = try? container.decodeIfPresent(ScheduleWait.self, forKey: .wait)
-        runs = try container.decodeIfPresent([ScheduledTaskRun].self, forKey: .runs) ?? []
+        runs = try container.decodeIfPresent(SavedEntries<ScheduledTaskRun>.self, forKey: .runs)?.entries ?? []
     }
 }
 

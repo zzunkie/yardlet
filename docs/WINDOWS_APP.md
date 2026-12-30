@@ -80,7 +80,8 @@ itself goes to your default browser, and to Edge or another installed browser wh
 
 When Yardlet cannot make sense of one of its files, such as the settings, the drafts or a task's saved conversation, it
 goes on without it (the settings from their copy) and keeps it in the same folder, with `-unreadable-` in its name. When
-only some of the schedules, projects, drafts or saved sign-ins in a file make no sense, the others stay.
+only some of the schedules, projects, drafts, saved sign-ins or entries of a conversation in a file make no sense, the
+others stay.
 
 Agents keep their own sign-ins and session histories in their own folders, such as `%USERPROFILE%\.claude` and
 `%USERPROFILE%\.codex`. Yardlet reads them there, and removing Yardlet does not touch them.

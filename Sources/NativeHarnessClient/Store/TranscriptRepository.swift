@@ -64,6 +64,23 @@ final class FileTranscriptRepository: TranscriptRepository, @unchecked Sendable 
         var changesBytes: Int
     }
 
+    private struct Row: Decodable {
+        let id: UUID
+        var entry: TranscriptEntry?
+
+        private enum CodingKeys: String, CodingKey { case id }
+
+        init(_ entry: TranscriptEntry) {
+            id = entry.id
+            self.entry = entry
+        }
+
+        init(from decoder: any Decoder) throws {
+            entry = try? TranscriptEntry(from: decoder)
+            id = entry?.id ?? (try? decoder.container(keyedBy: CodingKeys.self).decode(UUID.self, forKey: .id)) ?? UUID()
+        }
+    }
+
     private struct Change: Codable {
         var snapshot: Int?
         var from: UUID?
@@ -96,13 +113,15 @@ final class FileTranscriptRepository: TranscriptRepository, @unchecked Sendable 
             removeChanges(for: sessionID)
             return []
         }
-        guard var entries = try? JSONDecoder().decode([TranscriptEntry].self, from: snapshot) else {
+        guard var rows = try? JSONDecoder().decode([Row].self, from: snapshot) else {
             StateFile.setAside(snapshotURL(for: sessionID))
             if saved.changes != nil { KeptFile.setAside(changesURL(for: sessionID)) }
             try? StateFile.remove(changesURL(for: sessionID))
             return []
         }
+        if rows.contains(where: { $0.entry == nil }) { KeptFile.setAside(snapshotURL(for: sessionID)) }
         guard let changes = saved.changes else {
+            let entries = rows.compactMap(\.entry)
             stored[sessionID] = Stored(entries: entries, snapshotBytes: snapshot.count, changesBytes: 0)
             return entries
         }
@@ -111,11 +130,12 @@ final class FileTranscriptRepository: TranscriptRepository, @unchecked Sendable 
         let isComplete = lines.last?.isEmpty == true
         if isComplete { lines.removeLast() }
         guard let first = lines.first, (try? decoder.decode(Change.self, from: first))?.snapshot == snapshot.count else {
+            let entries = rows.compactMap(\.entry)
             removeChanges(for: sessionID)
             stored[sessionID] = Stored(entries: entries, snapshotBytes: snapshot.count, changesBytes: 0)
             return entries
         }
-        var index = Dictionary(entries.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var index = Dictionary(rows.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
         var readAll = isComplete
         var isDamaged = false
         for (position, line) in lines.enumerated().dropFirst() {
@@ -125,18 +145,18 @@ final class FileTranscriptRepository: TranscriptRepository, @unchecked Sendable 
                 continue
             }
             if let from = change.from, let start = index[from] {
-                entries.removeFirst(start)
-                index = Dictionary(entries.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+                rows.removeFirst(start)
+                index = Dictionary(rows.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
             }
             if let entry = change.entry {
-                if let position = index[entry.id] { entries[position] = entry } else {
-                    index[entry.id] = entries.count
-                    entries.append(entry)
+                if let position = index[entry.id] { rows[position].entry = entry } else {
+                    index[entry.id] = rows.count
+                    rows.append(Row(entry))
                 }
             }
         }
         if isDamaged { KeptFile.setAside(changesURL(for: sessionID)) }
-        let result = Array(entries.suffix(Self.limit))
+        let result = Array(rows.compactMap(\.entry).suffix(Self.limit))
         if readAll {
             stored[sessionID] = Stored(entries: result, snapshotBytes: snapshot.count, changesBytes: changes.count)
         }

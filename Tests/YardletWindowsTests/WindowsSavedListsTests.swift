@@ -79,6 +79,59 @@ final class WindowsSavedListsTests: XCTestCase {
         }
     }
 
+    func testARunOfALaterVersionLeavesItsScheduleAndTheOtherRuns() throws {
+        var schedule = ScheduledTask(name: "one", prompt: "-", trigger: .daily([ScheduleTime(hour: 9, minute: 0)]),
+                                     destination: ScheduleDestination(harness: .codex))
+        schedule.state.runs = [1, 2].map {
+            ScheduledTaskRun(at: Date(timeIntervalSince1970: 1_800_000_000 + $0), trigger: .scheduled, outcome: .started)
+        }
+        var map = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(schedule)) as? [String: Any])
+        var state = try XCTUnwrap(map["state"] as? [String: Any]), runs = try XCTUnwrap(state["runs"] as? [[String: Any]])
+        runs[0]["trigger"] = "of a later version"
+        state["runs"] = runs
+        map["state"] = state
+        let read = try JSONDecoder().decode(ScheduledTask.self, from: JSONSerialization.data(withJSONObject: map))
+        XCTAssertEqual(read.name, "one")
+        XCTAssertEqual(read.state.runs, [schedule.state.runs[1]])
+    }
+
+    func testAConversationEntryOfALaterVersionLeavesTheOthersAndWhatWasCut() async throws {
+        try await withFolder { folder in
+            let entries = ["one", "two", "three", "four"].map { TranscriptEntry(content: .plan($0)) }
+            let file = folder.appending(path: "\(first.uuidString).json")
+            func load() -> [UUID] { FileTranscriptRepository(directoryURL: folder).load(for: first).map(\.id) }
+            FileTranscriptRepository(directoryURL: folder).save(Array(entries.prefix(3)), for: first)
+            let whole = try change(file) { saved in
+                var list = try XCTUnwrap(saved as? [[String: Any]])
+                list[1]["content"] = ["of a later version": 1]
+                return list
+            }
+            XCTAssertEqual(load(), [entries[0].id, entries[2].id])
+            XCTAssertEqual(try aside(in: folder), [whole])
+            let line = #"{"snapshot":\#(whole.count)}"# + "\n" + #"{"from":"\#(entries[1].id.uuidString)"}"# + "\n"
+            try Data(line.utf8).write(to: folder.appending(path: "\(first.uuidString).jsonl"))
+            XCTAssertEqual(load(), [entries[2].id])
+            let repository = FileTranscriptRepository(directoryURL: folder)
+            repository.save(repository.load(for: first) + [entries[3]], for: first)
+            XCTAssertEqual(load(), [entries[2].id, entries[3].id])
+            XCTAssertEqual(try Data(contentsOf: file), whole)
+        }
+    }
+
+    func testDeletingAllSignInsTakesTheCopiesOfTheirListAlong() async throws {
+        try await withFolder { folder in
+            let vault = FileVaultRepository(directory: folder), list = folder.appending(path: "items.json")
+            vault.saveItems([VaultItem(name: "one", sites: ["one.example.test"], username: "-")])
+            _ = try change(list) { _ in ["of a later version"] }
+            try Data("[]".utf8).write(to: folder.appending(path: "items-other.json"))
+            XCTAssertEqual(vault.loadItems(), [])
+            XCTAssertEqual(try aside(in: folder).count, 1)
+            vault.removeAll()
+            StateFileWriter.shared.flush()
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false)), ["items-other.json"])
+        }
+    }
+
     func testOneProjectThatCannotBeReadLeavesTheOthers() async throws {
         try await withFolder { folder in
             let file = folder.appending(path: "projects.json"), repository = FileProjectRepository(fileURL: file)

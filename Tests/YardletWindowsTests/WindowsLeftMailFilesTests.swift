@@ -65,6 +65,8 @@ final class WindowsLeftMailFilesTests: XCTestCase {
         try save(path(0), as: "drafts/drafts.json")
         try save(path(1), as: "drafts/mail.json")
         try save(path(2), as: "schedules.json")
+        let copied = try folder(files: ["a.txt"])
+        try save(Data("[\(copied)".utf8), as: "drafts/mail-unreadable-1.json")
         let preferences = ["NativeHarnessClient.codexQueue.outgoing.1": try path(3)]
         try save(PropertyListSerialization.data(fromPropertyList: preferences, format: .xml, options: 0), as: "preferences.plist")
         XCTAssertEqual(WindowsLeftMailFiles.remove(in: root, unlessNamedIn: data, now: later), [gone])
