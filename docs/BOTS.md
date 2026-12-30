@@ -2,8 +2,8 @@
 
 A bot is a personal agent the person defines and keeps using in one long conversation. This document
 covers the engine that stores a bot's definition and state and runs its conversation on a harness, in
-`Sources/NativeHarnessClient/Bots/`. No screen uses it yet; it is engine code that builds on macOS, Windows
-and Linux.
+`Sources/NativeHarnessClient/Bots/`, and the screens built on it ("Screens"). The engine builds on macOS,
+Windows and Linux; the screens are macOS views shown only in the new design.
 
 A bot is made of three parts, kept apart on purpose:
 
@@ -89,6 +89,17 @@ Yardlet applied, which is kept as a revision in the state database rather than i
   editing the name, look, instructions, `speaks_first` or `memory_cleanup` otherwise.
 - Who changed the file does not matter. An edit through the app, a proposal in conversation and an agent
   writing the file directly all go through the same check.
+
+### Changes asked for in conversation
+
+When the person asks a bot to change its job, schedules, what it can see, when it speaks first or its name,
+the bot calls `bot_promise` with `action: change_rules` (`BotToolService+Rules.swift`). Only a turn that
+carries the person's own message may call it; a schedule, an event or a promise turn is refused. The call
+changes nothing: it builds a `BotRuleProposal` against the active definition and hands it to the screen,
+which shows it as a card with the old and new values and a warning for each thing the bot would newly see.
+The person can apply all of it, only the part that does not widen access, or cancel. Applying saves the
+definition through `BotDefinitionStore.save`, so a widening part is approved with the hash of what the card
+showed, exactly as an edit of the file would be.
 
 A waiting change is approved with the content hash the person was shown (`approvePending`); if the file
 changed after it was shown, approval fails. Rejecting it (`rejectPending`) writes the active definition
@@ -381,6 +392,10 @@ conversation as a `promise` turn in the work queue, never to a new task.
 
 The activity record holds only what the app or a tool actually did: a session opened, a promise made, cancelled
 or kept, a draft sent. Nothing is taken from the bot's replies, and the bot has no tool to write it.
+The screens show an entry only when it says something the person can act on or check (a promise made, kept,
+cancelled or paused, something sent, a memory cleanup, a look that an event started, a check that found
+nothing, work that stopped), each in the person's language (`BotText.activity`); records kept for the app's
+own use, such as a session opening, stay out of view.
 
 ## Speaking first
 
@@ -637,3 +652,39 @@ that is not listed is not there: no tool, no account in a list, no name in an er
   the moment of sending, after the attachments are staged, and only for an account the bot's current access names,
   that is connected and on, and that Yardlet's agents may use; they act with the agent's sign-in, never the one the
   person's mailbox and calendar windows use.
+
+## Screens
+
+The screens are in `Sources/NativeHarnessClient/Views/Bots/` and appear only when the new design is on.
+`BotCenter` (`Presentation/Bots/`) is the one object behind them: it holds the bot list, the screen shown,
+each conversation's rows, the open draft and rule cards, and the Home recipient, and it connects
+`BotRuntime`, `BotDraftGate`, `BotDefinitionStore` and `BotStateStore`. The app makes one at launch
+(`BotCenter.live`), adds the promise, definition and memory-cleanup schedules to the scheduled-task loop and
+puts it in the environment; nothing about bots is stored on `AppModel`.
+
+- **Starting a bot.** "New bot" takes one sentence, or one of the examples, or "Fill in directly". Only the
+  sentence asks an agent to fill in the form (`BotSketchFilling`); the examples and the blank form are local.
+  Nothing is saved until Create, which writes the definition, opens the conversation and lists the bot.
+- **The review.** Name and look, job, what it can see, when it speaks first (with an example of what it would
+  say) and where it replies. An agent that cannot fence a bot reading mail or calendars is dimmed with the
+  reason from `BotAgentFit`.
+- **The conversation.** The person's and the bot's messages come from the bot's archived conversation. Beside
+  them the screen notes what the bot remembered (with Undo), what it promised (with Change) and what it sent.
+  A draft shows as a card that asks the first time, again (with the choice to allow sending by word when the
+  gate offers it, "Drafts and approval"), and counts down for five seconds before it leaves, with Cancel.
+- **About the bot.** A card beside the conversation shows its face and name, job, what it can see, what it
+  knows (a line opens the turn it came from), promises, activity, sending by word, where it replies, the
+  person's instruction files the agent also reads, this week's usage, and opening the folder, starting a fresh
+  conversation and deleting the bot (with what deletion removes). Switching to another company's agent asks
+  first and says what carries over.
+- **Another device.** A bot set to reply on a device that is not this Mac counts as offline. A message to it
+  waits in an outbox (`bot-outbox.json` in the data root) and shows as not sent; it goes out when the device is
+  back, in order.
+- **Sidebar.** A Bots section sits above the task list when there is at least one bot or personal agent;
+  personal agents (Dots, Hermes) are listed in the same section, and a person who has used personal agents
+  sees them there without expanding anything. A face moves once for a new reply or a device going offline and
+  is still otherwise.
+- **Home.** The composer's recipient menu starts at "New task" and keeps the person's last choice
+  (`YardletHomeRecipient`). Below a divider it lists the bots and personal agents; choosing one keeps the
+  draft, sends it to that conversation and hides the new-task controls and harness guidance. A personal agent
+  that is not connected says so and cannot be sent to.

@@ -136,6 +136,7 @@ struct MainWindow: View {
     @Environment(\.yardletSendFeedback) private var sendFeedback
     @Environment(\.yardletReportProblem) private var reportProblem
     @Environment(\.yardletStagedUpdate) private var stagedUpdate
+    @Environment(\.botCenter) private var botCenter
     @State private var accountIdentity = SidebarAccountIdentity.current()
 
     init(model: AppModel, personalAgentDrafts: PersonalAgentDrafts? = nil,
@@ -493,6 +494,16 @@ struct MainWindow: View {
         }
     }
 
+    private var botSidebar: AnyView {
+        guard let botCenter else { return personalAgentSidebar }
+        return AnyView(BotSidebarSection(
+            center: botCenter, agents: personalAgents,
+            shownAgent: sidebarSection == .tasks ? model.splits.shownPersonalAgent : nil,
+            openAgent: { revealPersonalAgent($0) },
+            openBot: { id in closeStandIns(); revealSidebar(); botCenter.open(.chat(id)) },
+            add: { closeStandIns(); botCenter.start() }))
+    }
+
     private var personalAgentSidebar: AnyView {
         AnyView(TaskObservationScope { PersonalAgentSidebarSection(
             center: personalAgents, accounts: agentsWindow.accounts, accountID: $agentsWindow.accountID,
@@ -704,6 +715,7 @@ struct MainWindow: View {
     }
 
     private func closeStandIns() {
+        botCenter?.close()
         archivedReading = nil
         guard schedulesWindow.isShowing else { return }
         schedulesWindow.isShowing = false
@@ -752,6 +764,10 @@ struct MainWindow: View {
                 .environment(\.homeTitle, NewDesign.isOn ? homeTitle : nil)
             } else {
                 newTaskWorkspace
+                    .environment(\.homeRecipients, botCenter.map {
+                        HomeRecipients.make(center: $0, agents: personalAgents, reveal: { revealPersonalAgent($0) },
+                                            reconnect: agentsWindow.reconnect)
+                    })
                     .environment(\.taskAreaHeader, titleBarHeader(for: item))
                     .environment(\.newTaskHostPicker, newTaskHostPicker)
                     .environment(\.homeTitle, NewDesign.isOn ? homeTitle : nil)
@@ -2319,7 +2335,7 @@ struct MainWindow: View {
                             }
                         ),
                         accountMenu: accountMenu,
-                        personalAgents: personalAgentSidebar,
+                        personalAgents: NewDesign.isOn && botCenter != nil ? botSidebar : personalAgentSidebar,
                         disclosure: sidebarDisclosure,
                         activity: sidebarSection == .tasks ? sidebarActivity : nil,
                         onListAtTopChange: { atTop in
@@ -2413,6 +2429,8 @@ struct MainWindow: View {
                                 guard archived?.contains(where: { $0.id == archivedReading.record.id }) == false else { return }
                                 self.archivedReading = nil
                             }
+                        } else if NewDesign.isOn, sidebarSection == .tasks, let botCenter, let screen = botCenter.screen {
+                            BotScreenHost(center: botCenter, screen: screen) { AnyView(titleBar(for: nil, accessory: $0)) }
                         } else if schedulesWindow.isShowing {
                             VStack(spacing: 0) {
                                 titleBar(for: nil)
@@ -2501,6 +2519,7 @@ struct MainWindow: View {
     private var personalAgentHooks: some View {
         Color.clear
             .accessibilityHidden(true)
+            .onChange(of: botCenter != nil, initial: true) { _, has in agentsWindow.joinsBots = NewDesign.isOn && has }
             .task(id: agentsWindow.loadKey) { await agentsWindow.load() }
             .task(id: model.splits.shownPersonalAgent) {
                 guard let identity = model.splits.shownPersonalAgent else { return }

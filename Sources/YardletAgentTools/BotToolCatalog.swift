@@ -26,6 +26,13 @@ package enum BotToolCatalog {
         package static let start = "start"
         package static let end = "end"
         package static let location = "location"
+        package static let job = "job"
+        package static let schedules = "schedules"
+        package static let see = "see"
+        package static let speaksFirst = "speaks_first"
+        package static let name = "name"
+        package static let when = "when"
+        package static let task = "task"
     }
 
     package enum MemoryAction: String, CaseIterable, Sendable {
@@ -34,6 +41,7 @@ package enum BotToolCatalog {
 
     package enum PromiseAction: String, CaseIterable, Sendable {
         case list, add, cancel
+        case changeRules = "change_rules"
     }
 
     package enum DraftAction: String, CaseIterable, Sendable {
@@ -97,13 +105,29 @@ package enum BotToolCatalog {
             description: "Promises Yardlet keeps for you. add registers something you will do or say at a time; "
                 + "at that time Yardlet sends it to this conversation once, even after a restart. Never tell the "
                 + "person you will do something later without adding it here. list shows open promises with ids; "
-                + "cancel drops one by id.",
+                + "cancel drops one by id. change_rules shows the person a change to your own rules when they ask "
+                + "for one: your job, your regular schedules or what you can see. Give only what changes, each as "
+                + "the whole new value; nothing changes until they confirm.",
             inputSchema: object([
                 Key.action: enumProperty(PromiseAction.allCases.map(\.rawValue), "What to do."),
                 Key.what: property("string", "For add: what to do or say then, written as a note to yourself."),
                 Key.at: property("string", "For add: when, as an ISO 8601 time, with an offset "
                     + "(\"2026-10-18T09:00:00+09:00\") or in the person's local time (\"2026-10-18T09:00\")."),
-                Key.id: property("string", "For cancel: a promise id from list or add.")
+                Key.id: property("string", "For cancel: a promise id from list or add."),
+                Key.job: property("string", "For change_rules: your whole new job, in the person's words."),
+                Key.schedules: .object([
+                    "type": .string("array"),
+                    "items": object([
+                        Key.name: property("string", "A short name."),
+                        Key.when: property("string", "Such as \"weekdays 11:00\", \"mon, thu 9:00\" or \"every 4 hours\"."),
+                        Key.task: property("string", "What to do then.")
+                    ], required: [Key.when]),
+                    "description": .string("For change_rules: every regular schedule you should have afterwards.")
+                ]),
+                Key.see: stringList("For change_rules: everything you may see afterwards: calendar, mail, web or "
+                    + "projects, or one account as mail:<name> or calendar:<name>."),
+                Key.speaksFirst: enumProperty(["never", "when_needed"], "For change_rules: whether you may speak "
+                    + "first when something needs the person.")
             ], required: [Key.action]),
             readOnly: false,
             openWorld: false,

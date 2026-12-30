@@ -704,6 +704,7 @@ private struct NewTaskComposer: View {
     let onTab: () -> Bool
     var showsDestination = false
     @Environment(\.composerOpensDown) private var composerOpensDown
+    @Environment(\.homeRecipients) private var recipients
     @State private var commands: [ProviderComposerCommand] = []
     @State private var commandSearch = ""
     @State private var commandError: String?
@@ -725,6 +726,15 @@ private struct NewTaskComposer: View {
     private var runtimeURL: URL? {
         draft.harness.flatMap { runtimeSelections.knownURL(for: $0) }
     }
+    private var sendsToRecipient: Bool {
+        showsDestination && (recipients?.chosen ?? .newTask) != .newTask
+    }
+
+    private var canStart: Bool {
+        guard sendsToRecipient else { return canCreate }
+        return recipients?.unreachable == nil && !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     private var canCreate: Bool {
         guard draft.canCreate(runtimeURL: runtimeURL) else { return false }
         guard let harness = draft.harness, let connections else { return true }
@@ -843,6 +853,10 @@ private struct NewTaskComposer: View {
         } chips: {
             EmptyView()
         } footer: {
+            if sendsToRecipient, let recipients, let agent = recipients.unreachable {
+                BotHomeUnreachableNotice(agent: agent, recipients: recipients)
+                    .padding(.horizontal, 12).padding(.bottom, 10)
+            }
             if draft.creationFailed {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Label {
@@ -874,36 +888,43 @@ private struct NewTaskComposer: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 16).padding(.bottom, 10)
             }
-            if draft.harness != nil && runtimeURL == nil {
+            if !sendsToRecipient && draft.harness != nil && runtimeURL == nil {
                 homeGuidance("The selected harness is unavailable. Choose another harness or manage harnesses.",
                              action: "Manage harnesses", perform: onShowHarnesses)
-            } else if availableHarnesses.isEmpty {
+            } else if !sendsToRecipient && availableHarnesses.isEmpty {
                 homeGuidance("Connect a harness, such as Claude Code or Codex, to start a task.",
                              action: "Manage harnesses", prominent: true, perform: onShowHarnesses)
             }
 
-            if let signIn = accountNeedingSignIn {
+            if !sendsToRecipient, let signIn = accountNeedingSignIn {
                 homeGuidance(signIn.snapshot?.detail ?? ProviderSignIn.neededHere(signIn.harness), action: AccountConnectionPresentation.connectAction(for: signIn.harness)) {
                     onConnectAccount?(signIn) ?? onShowHarnesses()
                 }
             }
 
-            if startsOnAutomaticAccount, let harness = draft.harness, let accounts {
+            if !sendsToRecipient, startsOnAutomaticAccount, let harness = draft.harness, let accounts {
                 NewTaskAutomaticAccountLine(assignment: startingAccount, preview: { accounts.preview(harness, chosenModel) })
                     .padding(.horizontal, 16).padding(.bottom, 6)
             }
 
             NewTaskComposerControlRow {
                 addMenu
-                if showsDestination { DesignHomeDestinationMenu(draft: draft, projects: projects) }
-                primaryRootMenu
-                worktreeMenu
+                if showsDestination, let recipients {
+                    BotHomeRecipientMenu(recipients: recipients, place: DesignHomeDestinationMenu.place(draft, projects),
+                                         isChat: draft.startsChat) { NewTaskDestinationMenuItems(draft: draft, projects: projects) }
+                } else if showsDestination {
+                    DesignHomeDestinationMenu(draft: draft, projects: projects)
+                }
+                if !sendsToRecipient {
+                    primaryRootMenu
+                    worktreeMenu
+                }
                 if !availableHarnesses.isEmpty, !NewDesign.isOn { harnessMenu }
             } secondary: {
                 if !NewDesign.isOn { accountPicker }
                 sessionControls(.leading)
             } trailing: {
-                if NewDesign.isOn { designModelPicker } else { sessionControls(.trailing) }
+                if NewDesign.isOn { if !sendsToRecipient { designModelPicker } } else { sessionControls(.trailing) }
                 startAction
             }
             .task(id: modelSettingsContext) {
@@ -1048,13 +1069,17 @@ private struct NewTaskComposer: View {
     }
 
     private var startAction: some View {
-        NewTaskStartControl(canStart: canCreate, isStarting: draft.isCreating,
+        NewTaskStartControl(canStart: canStart, isStarting: draft.isCreating,
             commandMenuOpen: showsTypedCommands || addMenuPage != nil, onStart: create)
     }
 
     private func create() { create(allowing: nil) }
 
     private func create(allowing approval: PlanLimit?) {
+        if sendsToRecipient {
+            if recipients?.deliver(draft.text) == true { draft.text = "" }
+            return
+        }
         guard canCreate else { return }
         guard !draft.refusesAttachments(options: sessionOptions), !leaveUnofferedModel() else { return }
         guard let begun = draft.beginSubmission(runtimeURL: draft.harness.flatMap { runtimeSelections.selectedURL(for: $0) },
