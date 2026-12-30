@@ -415,7 +415,7 @@ final class DiffReviewPane {
         for picker in [repositoryPicker, scopePicker, commitPicker] { picker.hold(isAway) }
         let reason = reading.mutationUnavailableReason ?? (isAway ? Self.awayWords : nil)
         for part in [waiting.stage, waiting.discard, waiting.unstage] {
-            part.show(isReady: !isLoading && !isMutating && reason == nil, reason: reason)
+            part.show(isReady: (!isLoading || isReadingAgain) && !isMutating && reason == nil, reason: reason)
         }
         changes.visibility = offersChange && (review.scope == .unstaged || review.scope == .staged) ? .visible : .collapsed
         headerState = (isLoading && !isReadingAgain ? L10n.string("Loading") : shown == nil ? nil : snapshot.countsTitle, false)
@@ -481,7 +481,7 @@ final class DiffReviewPane {
         loadTask?.cancel()
         isLoading = true
         isReadingAgain = again
-        showProblem(nil)
+        if !again { showProblem(nil) }
         if !again, shown == nil || snapshot.isEmpty { showMessage(SidePanelParts.loading(L10n.string("Loading diff…"), showsTitle: true)) }
         drawBar()
     }
@@ -657,6 +657,8 @@ final class DiffReviewPane {
         shown = nil
         snapshot = DiffSnapshot(lines: [], isTruncated: false)
         isLoading = false
+        isReadingAgain = false
+        showProblem(nil)
         isNotRepository = (error as? GitDiffServiceError) == .notARepository
         drawBar()
         if isNotRepository {
@@ -686,6 +688,7 @@ final class DiffReviewPane {
     private func show(_ read: DiffReviewReading, as shown: Shown) {
         let isNew = isLoading, before = self.shown
         let isSame = isReadingAgain && before?.isSame(as: shown) == true && snapshot == read.snapshot
+        if isReadingAgain, !isSame { showProblem(nil) }
         isReadingAgain = false
         if shown.scope != .lastTurn { isNotRepository = false }
         self.shown = shown

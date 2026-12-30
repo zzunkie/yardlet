@@ -28,6 +28,7 @@ final class WorkspaceFilesPane {
     private var wanted: WorkspaceFileLocation?
     private var navigated: Foundation.UUID?
     private var hasIndexed = false
+    private var readsByItself: Foundation.UUID?
     private var returnsToSearch = false
     private lazy var list = FileListView(open: { [weak self] in self?.open($0) }, menu: { [weak self] in self?.fileMenu($0) })
     private let fileSlot = Border()
@@ -177,6 +178,7 @@ final class WorkspaceFilesPane {
             return
         }
         if case .remote = source, connected != true { return }
+        readsByItself = keepsShown && heldPlace != nil ? state.navigationID : nil
         indexTask?.cancel()
         let state = state
         let workspace = workspace
@@ -187,7 +189,10 @@ final class WorkspaceFilesPane {
             self.log.write("files: \(state.index.paths.count)")
             guard case .remote = self.source else { return }
             if keepsShown, state.preferences.selectedPath != nil {
-                state.readAgain(in: self.workspace) { [weak self] in self?.keepEdits() }
+                state.readAgain(in: self.workspace) { [weak self] in
+                    self?.keepEdits()
+                    self?.readsByItself = nil
+                }
             } else if force, let path = state.preferences.selectedPath {
                 state.open(WorkspaceFileLocation(relativePath: path), in: self.workspace, refresh: true)
             } else {
@@ -352,7 +357,7 @@ final class WorkspaceFilesPane {
 
     private typealias Reading = (Drawn.Place, Bool, Bool, Edits, Foundation.UUID, Bool)
 
-    private var isReading: Bool { state.isLoading || state.isIndexing }
+    private var isReading: Bool { (state.isLoading || state.isIndexing) && readsByItself != state.navigationID }
     private var isAway: Bool { connected == false }
     private static var awayWords: String { L10n.string("Available when reconnected") }
 
