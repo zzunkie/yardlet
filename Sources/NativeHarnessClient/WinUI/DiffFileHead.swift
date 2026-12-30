@@ -77,7 +77,7 @@ final class DiffFileHead {
         picker.show(path: file.path, of: count)
         path.text = file.path
         try? ToolTipService.setToolTip(path, file.path)
-        let status = ConversationStyle.text(file.status, size: ConversationStyle.captionSize, tone: .secondary,
+        let status = ConversationStyle.text(file.headStatus, size: ConversationStyle.captionSize, tone: .secondary,
                                             selectable: false, wraps: false)
         status.verticalAlignment = .center
         let counts = SidePanelParts.counts(added: file.additionCount, removed: file.deletionCount)

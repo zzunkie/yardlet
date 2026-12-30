@@ -33,6 +33,35 @@ struct DiffFile: Codable, Hashable, Identifiable, Sendable {
         if oldPath != newPath { return L10n.string("Renamed") }
         return L10n.string("Modified")
     }
+    var headStatus: String { changesOnlyLineEnds ? L10n.string("Line ends only") : status }
+
+    var changesOnlyLineEnds: Bool {
+        guard let oldPath, oldPath == newPath, !isConflicted else { return false }
+        var removed: [Substring] = [], added: [Substring] = [], isFound = false
+        func matches() -> Bool {
+            guard removed.count == added.count else { return false }
+            for (old, new) in zip(removed, added) {
+                guard Self.withoutReturn(old).utf8.elementsEqual(Self.withoutReturn(new).utf8) else { return false }
+                if old.utf8.count != new.utf8.count { isFound = true }
+            }
+            removed = []
+            added = []
+            return true
+        }
+        for line in lines {
+            switch line.kind {
+            case .deletion:
+                if !added.isEmpty, !matches() { return false }
+                removed.append(line.text.dropFirst())
+            case .addition: added.append(line.text.dropFirst())
+            case .context, .hunkHeader: if !matches() { return false }
+            case .fileHeader, .metadata: continue
+            }
+        }
+        return matches() && isFound
+    }
+
+    private static func withoutReturn(_ text: Substring) -> Substring { text.hasSuffix("\r") ? text.dropLast() : text }
 }
 
 struct DiffSnapshot: Codable, Equatable, Sendable {

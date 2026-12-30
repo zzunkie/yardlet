@@ -1026,6 +1026,7 @@
 "Deleted" = "Deleted";
 "Renamed" = "Renamed";
 "Copied file state" = "Copied";
+"Line ends only" = "Line ends only";
 "Modified" = "Modified";
 "Old" = "Old";
 "New" = "New";

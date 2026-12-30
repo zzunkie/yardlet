@@ -273,7 +273,7 @@ struct DiffFileContent: View {
 
     static func summary(_ file: DiffFile) -> some View {
         HStack(spacing: 5) {
-            Text(file.status).foregroundStyle(.secondaryText)
+            Text(file.headStatus).foregroundStyle(.secondaryText)
             Text("+\(file.additionCount)").foregroundStyle(NewDesign.isOn ? ParityTheme.statusSuccess : .green)
             Text("−\(file.deletionCount)").foregroundStyle(NewDesign.isOn ? ParityTheme.statusBad : .red)
         }

@@ -12,6 +12,21 @@ final class UnifiedDiffParserTests: XCTestCase {
         XCTAssertNil(result.lines[3].oldLine)
     }
 
+    func testAChangeOfLineEndsAloneIsNamed() {
+        func file(_ lines: String...) -> DiffFile? {
+            let head = ["diff --git a/w.js b/w.js", "index 1111111..2222222 100644", "--- a/w.js", "+++ b/w.js", "@@ -1,9 +1,9 @@"]
+            return UnifiedDiffParser().parse((head + lines).joined(separator: "\n") + "\n").files.first
+        }
+        XCTAssertEqual(file("-a\r", "-b\r", "+a", "+b")?.headStatus, L10n.string("Line ends only"))
+        XCTAssertEqual(file("-a", "+a\r", " b", "-c", "+c\r")?.changesOnlyLineEnds, true)
+        XCTAssertEqual(file("-a\r", "-b\r", "+a", "+c")?.headStatus, L10n.string("Modified"))
+        XCTAssertEqual(file("-a\r", " b", "+a")?.changesOnlyLineEnds, false)
+        XCTAssertEqual(file("-a", "-b", "+a", "+b")?.changesOnlyLineEnds, false)
+        XCTAssertEqual(file("-\u{1100}\u{1161}", "+\u{AC00}")?.changesOnlyLineEnds, false)
+        XCTAssertEqual(file("+a\r")?.changesOnlyLineEnds, false)
+        XCTAssertEqual(file(" a")?.changesOnlyLineEnds, false)
+    }
+
     func testHunksCountBothSidesAndContentPrefixesAreNotFileHeaders() {
         let result = UnifiedDiffParser().parse("""
         diff --git a/a b/a

@@ -1021,6 +1021,7 @@
 "Deleted" = "已删除";
 "Renamed" = "已重命名";
 "Copied file state" = "已复制";
+"Line ends only" = "仅行尾不同";
 "Modified" = "已修改";
 "Old" = "旧";
 "New" = "新";

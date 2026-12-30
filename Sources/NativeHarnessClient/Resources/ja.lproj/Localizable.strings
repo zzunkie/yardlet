@@ -1021,6 +1021,7 @@
 "Deleted" = "削除";
 "Renamed" = "名前変更";
 "Copied file state" = "コピー";
+"Line ends only" = "改行コードのみ";
 "Modified" = "変更";
 "Old" = "変更前";
 "New" = "変更後";

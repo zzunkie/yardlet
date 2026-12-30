@@ -1021,6 +1021,7 @@
 "Deleted" = "삭제됨";
 "Renamed" = "이름 변경됨";
 "Copied file state" = "복사됨";
+"Line ends only" = "줄 끝만 다름";
 "Modified" = "수정됨";
 "Old" = "이전";
 "New" = "이후";
