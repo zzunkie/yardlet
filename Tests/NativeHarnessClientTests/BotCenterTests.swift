@@ -344,6 +344,28 @@ final class BotCenterTests: XCTestCase {
         XCTAssertEqual(stranger.center.recipient, .newTask)
     }
 
+    func testHomeSendsNothingToABotOrAgentWhileTheDraftHoldsFiles() throws {
+        let fixture = try fixture()
+        let center = fixture.center
+        let id = try makeBot(center, template: .talk)
+        center.close()
+        var toAgent: [String] = []
+        let recipients = HomeRecipients(center: center, agents: [HomeRecipientAgent(id: "juniper", name: "Juniper",
+                                                                                    avatar: nil, isOnline: true)],
+                                        sendToAgent: { _, text in toAgent.append(text) }, reconnect: {})
+        for recipient in [BotHomeRecipient.bot(id), .personalAgent("juniper")] {
+            center.recipient = recipient
+            XCTAssertFalse(recipients.canDeliver("Here is the file", carriesFiles: true))
+            XCTAssertFalse(recipients.deliver("Here is the file", carriesFiles: true))
+        }
+        XCTAssertNil(center.screen)
+        XCTAssertTrue(toAgent.isEmpty)
+        XCTAssertTrue(fixture.runner.sent.isEmpty)
+
+        XCTAssertTrue(recipients.deliver("Hello", carriesFiles: false))
+        XCTAssertEqual(toAgent, ["Hello"])
+    }
+
     func testMessagesToAnOfflineDeviceWaitAsNotSentAndGoOutOnlyOnceDelivered() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "bot-center-" + UUID().uuidString)
         let state = try BotStateStore(url: nil)

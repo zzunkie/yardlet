@@ -732,8 +732,7 @@ private struct NewTaskComposer: View {
 
     private var canStart: Bool {
         guard sendsToRecipient else { return canCreate }
-        return recipients?.unreachable == nil && draft.attachments.isEmpty
-            && !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        return recipients?.canDeliver(draft.text, carriesFiles: !draft.attachments.isEmpty) == true
     }
 
     private var canCreate: Bool {
@@ -1085,7 +1084,8 @@ private struct NewTaskComposer: View {
 
     private func create(allowing approval: PlanLimit?) {
         if sendsToRecipient {
-            if recipients?.deliver(draft.text) == true { draft.text = "" }
+            guard canStart else { return }
+            if recipients?.deliver(draft.text, carriesFiles: !draft.attachments.isEmpty) == true { draft.text = "" }
             return
         }
         guard canCreate else { return }

@@ -38,7 +38,7 @@ struct BotAboutKnows: View {
             .frame(minHeight: 28)
         }
         if about.memories.count > BotAboutSnapshot.shownLines {
-            BotAboutMore(title: L10n.string(showsAll ? "Show less" : "Show all")) { showsAll.toggle() }
+            BotAboutMore(title: showsAll ? L10n.string("Show less") : L10n.string("Show all")) { showsAll.toggle() }
         }
     }
 }

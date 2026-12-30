@@ -93,7 +93,7 @@ struct BotAboutCard: View {
                 BotAboutFact(title: BotText.activity(entry) ?? entry.summary, detail: BotText.day(entry.timestamp)) { entry.source.map(center.jump) }
             }
             if about.activity.count > BotAboutSnapshot.shownLines {
-                BotAboutMore(title: L10n.string(showsAllActivity ? "Show less" : "Show all")) { showsAllActivity.toggle() }
+                BotAboutMore(title: showsAllActivity ? L10n.string("Show less") : L10n.string("Show all")) { showsAllActivity.toggle() }
             }
         }
         SessionRailInfoSplit()

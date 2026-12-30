@@ -41,9 +41,14 @@ struct HomeRecipients {
         return agents.first { $0.id == id && !$0.isOnline }
     }
 
-    func deliver(_ text: String) -> Bool {
+    func canDeliver(_ text: String, carriesFiles: Bool) -> Bool {
+        chosen != .newTask && unreachable == nil && !carriesFiles
+            && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    func deliver(_ text: String, carriesFiles: Bool) -> Bool {
+        guard canDeliver(text, carriesFiles: carriesFiles) else { return false }
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !text.isEmpty else { return false }
         switch chosen {
         case .newTask: return false
         case let .bot(id):

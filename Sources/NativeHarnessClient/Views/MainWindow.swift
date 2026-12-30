@@ -498,7 +498,8 @@ struct MainWindow: View {
         guard let botCenter else { return personalAgentSidebar }
         return AnyView(BotSidebarSection(
             center: botCenter, agents: personalAgents,
-            shownAgent: sidebarSection == .tasks ? model.splits.shownPersonalAgent : nil,
+            shownAgent: sidebarSection == .tasks && !showsScreenStandIn && !isShowingArchivedTasks
+                ? model.splits.shownPersonalAgent : nil,
             openAgent: { revealPersonalAgent($0) },
             openBot: { id in closeStandIns(); revealSidebar(); botCenter.open(.chat(id)) },
             add: { closeStandIns(); botCenter.start() }))

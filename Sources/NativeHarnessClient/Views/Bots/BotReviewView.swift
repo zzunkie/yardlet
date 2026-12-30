@@ -23,7 +23,7 @@ struct BotReviewView: View {
                         nameRow
                     }
                     split
-                    BotFormRow(label: L10n.string("Job"), action: L10n.string(editingJob ? "Done" : "Edit")) {
+                    BotFormRow(label: L10n.string("Job"), action: editingJob ? L10n.string("Done") : L10n.string("Edit")) {
                         editingJob.toggle()
                     } content: { jobRow }
                     split
@@ -31,7 +31,7 @@ struct BotReviewView: View {
                     split
                     BotFormRow(label: L10n.string("When it speaks")) { speaksRow }
                     split
-                    BotFormRow(label: L10n.string("Where it replies"), action: L10n.string(choosingAgent ? "Done" : "Change")) {
+                    BotFormRow(label: L10n.string("Where it replies"), action: choosingAgent ? L10n.string("Done") : L10n.string("Change")) {
                         choosingAgent.toggle()
                     } content: { agentRow }
                 }
