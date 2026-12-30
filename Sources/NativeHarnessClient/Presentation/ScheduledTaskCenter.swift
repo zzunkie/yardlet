@@ -249,6 +249,13 @@ final class ScheduledTaskCenter {
         await execute(schedule, slot: nil, trigger: .manual)
     }
 
+    func runForEvent(_ id: UUID, wake: EventWake) async -> Bool {
+        guard let schedule = schedule(id: id), schedule.isEnabled, schedule.eventTriggers?.isEmpty == false,
+              !startingIDs.contains(id), busyReason?(schedule) == nil else { return false }
+        await execute(schedule.startedByEvents(wake), slot: nil, trigger: .event)
+        return true
+    }
+
     func checkDue() async {
         let now = now()
         let calendar = calendar()

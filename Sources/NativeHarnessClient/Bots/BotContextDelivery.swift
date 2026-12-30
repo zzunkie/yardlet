@@ -12,7 +12,9 @@ struct BotRole: Equatable, Sendable {
             + "Yardlet keeps your memories, promises and past conversation; they arrive with messages, so rely on them "
             + "rather than on anything you saved yourself. Change memories only with \(BotToolCatalog.memory). Never "
             + "say you will do or tell something later unless you have registered it with \(BotToolCatalog.promise); "
-            + "Yardlet brings it back to this conversation at that time."
+            + "Yardlet brings it back to this conversation at that time. When Yardlet wakes you for a promise, a "
+            + "schedule, an event or finished work and nothing needs the person's attention, reply with only "
+            + BotProactive.quietReply + " and Yardlet shows nothing."
         return role.isEmpty ? lead : lead + "\n\n" + role
     }
 }

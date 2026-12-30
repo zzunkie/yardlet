@@ -1,7 +1,7 @@
 import Foundation
 
 final class BotStateStore: @unchecked Sendable {
-    static let schemaVersion = 5
+    static let schemaVersion = 6
     static let fileName = "bot-state.sqlite3"
 
     let lock = NSRecursiveLock()
@@ -51,6 +51,7 @@ final class BotStateStore: @unchecked Sendable {
             if (1...4).contains(stored) { try database.execute(Self.sessionColumnsAddedInVersion5) }
             try database.execute(Self.schema)
             try database.execute(Self.draftSchema)
+            try database.execute(Self.proactiveSchema)
             try database.run("DELETE FROM schema_version;")
             try database.run("INSERT INTO schema_version (version) VALUES (?);", [.int(Int64(Self.schemaVersion))])
         }
@@ -182,6 +183,80 @@ final class BotStateStore: @unchecked Sendable {
             vendor TEXT NOT NULL,
             confirmed_at REAL NOT NULL,
             PRIMARY KEY (bot_id, vendor)
+        );
+        """
+
+    private static let proactiveSchema = """
+        CREATE TABLE IF NOT EXISTS turn_marks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            bot_id TEXT NOT NULL REFERENCES bots(bot_id) ON DELETE CASCADE,
+            task_id TEXT NOT NULL,
+            position INTEGER,
+            kind TEXT NOT NULL,
+            tainted INTEGER NOT NULL,
+            at REAL NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_turn_marks_bot ON turn_marks(bot_id, at);
+        CREATE TABLE IF NOT EXISTS usage_records (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            bot_id TEXT NOT NULL REFERENCES bots(bot_id) ON DELETE CASCADE,
+            at REAL NOT NULL,
+            category TEXT NOT NULL,
+            input_tokens INTEGER NOT NULL,
+            output_tokens INTEGER NOT NULL,
+            cost REAL
+        );
+        CREATE INDEX IF NOT EXISTS idx_usage_records_bot ON usage_records(bot_id, at);
+        CREATE TABLE IF NOT EXISTS memory_tidies (
+            id TEXT PRIMARY KEY,
+            bot_id TEXT NOT NULL REFERENCES bots(bot_id) ON DELETE CASCADE,
+            ran_at REAL NOT NULL,
+            through REAL NOT NULL,
+            added INTEGER NOT NULL,
+            updated INTEGER NOT NULL,
+            removed INTEGER NOT NULL,
+            refused INTEGER NOT NULL,
+            failure TEXT,
+            undone_at REAL
+        );
+        CREATE INDEX IF NOT EXISTS idx_memory_tidies_bot ON memory_tidies(bot_id, ran_at);
+        CREATE TABLE IF NOT EXISTS tidy_refusals (
+            bot_id TEXT NOT NULL REFERENCES bots(bot_id) ON DELETE CASCADE,
+            normalized_key TEXT NOT NULL,
+            recorded_at REAL NOT NULL,
+            PRIMARY KEY (bot_id, normalized_key)
+        );
+        CREATE TABLE IF NOT EXISTS digests (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            bot_id TEXT NOT NULL REFERENCES bots(bot_id) ON DELETE CASCADE,
+            source TEXT NOT NULL,
+            title TEXT NOT NULL,
+            delivered_at REAL NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_digests_bot ON digests(bot_id, source, delivered_at);
+        CREATE TABLE IF NOT EXISTS conversation_reads (
+            bot_id TEXT PRIMARY KEY REFERENCES bots(bot_id) ON DELETE CASCADE,
+            read_at REAL NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS schedule_states (
+            bot_id TEXT NOT NULL REFERENCES bots(bot_id) ON DELETE CASCADE,
+            schedule_key TEXT NOT NULL,
+            scan_floor REAL NOT NULL,
+            last_slot REAL,
+            consecutive_failures INTEGER NOT NULL DEFAULT 0,
+            paused INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (bot_id, schedule_key)
+        );
+        CREATE TABLE IF NOT EXISTS schedule_runs (
+            id TEXT PRIMARY KEY,
+            bot_id TEXT NOT NULL REFERENCES bots(bot_id) ON DELETE CASCADE,
+            schedule_key TEXT NOT NULL,
+            slot REAL NOT NULL,
+            claimed_at REAL NOT NULL,
+            delivered_at REAL,
+            attempts INTEGER NOT NULL DEFAULT 0,
+            abandoned INTEGER NOT NULL DEFAULT 0,
+            UNIQUE (bot_id, schedule_key, slot)
         );
         """
 

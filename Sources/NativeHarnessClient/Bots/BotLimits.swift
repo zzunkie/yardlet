@@ -14,4 +14,10 @@ enum BotLimits {
     static let memoryLineCharacters = 500
     static let promiseTextCharacters = 2_000
     static let promiseHorizon: TimeInterval = 366 * 86_400
+    static let unopenedDigestWindow: TimeInterval = 7 * 86_400
+    static let cleanupPausesAtLeft = 0.25
+    static let wakesPauseAtLeft = 0.10
+    static let usageWindow: TimeInterval = 7 * 86_400
+    static let lateAfter: TimeInterval = ScheduleRunPolicy.onTimeTolerance
+    static let quotaRecheck: TimeInterval = 15 * 60
 }

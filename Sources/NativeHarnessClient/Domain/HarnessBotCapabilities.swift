@@ -6,6 +6,8 @@ struct HarnessBotCapabilities: Codable, Hashable, Sendable {
     var turnsOffMemoryPerSession: Bool
     var turnsOffConnectors: Bool
     var blocksShellAndWebExfiltration: Bool
+    var runsWithoutTools = false
+    var unattendedRunsConfirmed = false
 
     static let none = HarnessBotCapabilities(separateInstructions: false, detectsCompaction: false,
                                              turnsOffMemoryPerSession: false, turnsOffConnectors: false,
@@ -18,9 +20,12 @@ struct HarnessBotSessionPolicy: Equatable, Hashable, Sendable {
     var turnsOffMemory: Bool
     var turnsOffConnectors: Bool
     var blocksShellAndWeb: Bool
+    var withoutTools = false
 
     static let unrestricted = HarnessBotSessionPolicy(turnsOffMemory: false, turnsOffConnectors: false,
                                                       blocksShellAndWeb: false)
+    static let toolFree = HarnessBotSessionPolicy(turnsOffMemory: true, turnsOffConnectors: true, blocksShellAndWeb: true,
+                                                  withoutTools: true)
 }
 
 protocol HarnessBotSessionConfiguring: Actor {
@@ -43,6 +48,7 @@ enum HarnessBotLaunch {
         var arguments: [String] = []
         if policy.turnsOffConnectors { arguments.append("--strict-mcp-config") }
         if policy.blocksShellAndWeb { arguments += ["--restricted", "--no-chrome", "--disallowedTools"] + blockedClaudeTools }
+        if policy.withoutTools { arguments += ["--tools", ""] }
         return arguments
     }
 

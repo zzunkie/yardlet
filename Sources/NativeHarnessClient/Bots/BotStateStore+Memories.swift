@@ -79,12 +79,14 @@ extension BotStateStore {
     }
 
     func undoMemoryBatch(_ batchID: String) throws {
-        try locked {
-            let ids = try database.rows("""
-                SELECT id FROM memory_revisions WHERE batch_id = ? AND undone = 0 ORDER BY id DESC;
-                """, [.text(batchID)]).compactMap { $0[0].int }
-            try undo(revisions: ids)
-        }
+        try locked { try undoBatch(batchID) }
+    }
+
+    func undoBatch(_ batchID: String) throws {
+        let ids = try database.rows("""
+            SELECT id FROM memory_revisions WHERE batch_id = ? AND undone = 0 ORDER BY id DESC;
+            """, [.text(batchID)]).compactMap { $0[0].int }
+        try undo(revisions: ids)
     }
 
     func memories(forBot botID: String, includingForgotten: Bool = false) throws -> [BotMemory] {

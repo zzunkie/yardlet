@@ -45,6 +45,7 @@ schedules:
     task: Look at my calendar and mail and tell me only what I must do today
 events:
   - when: mail.received
+    account: Personal
     task: Draft a reply if one is needed
 ```
 
@@ -58,7 +59,7 @@ events:
 | `speaks_first` | `when_needed` | `never` or `when_needed` |
 | `memory_cleanup` | `daily` | `daily` or `off` |
 | `send_by_word` | `false` | Whether a spoken "send it" may send a shown draft |
-| `schedules`, `events` | `[]` | Each item needs `when`; `enabled` defaults to `true` |
+| `schedules`, `events` | `[]` | Each item needs `when`; `enabled` defaults to `true`. See "Speaking first" for what `when` takes and which items run on their own |
 
 Yardlet reads `bot.yaml` with its own YAML subset reader (`BotYAMLParser`), with no third-party
 dependency: block and flow maps and lists, plain and quoted text, booleans, whole numbers, null, comments
@@ -114,6 +115,11 @@ changed.
 | Drafts | Everything a bot wants to send, what the person was shown, the approval, the send ID and the outcome (see "Drafts and approval") |
 | Known recipients | Addresses Yardlet has sent to for a workspace, so a draft can say who is new |
 | Delegations | Bots and tasks a bot handed work to, and whether that turn had read outside content |
+| Turn marks | When each turn of the bot's conversation completed, its kind, its archive position and whether it read outside content |
+| Usage | Tokens each turn used, by category (`chat`, `schedule`, `tidy`) |
+| Schedule states and runs | For each schedule of the definition, the time it scans from, the last slot, failures in a row and whether it is paused; each claimed slot and how its turn ended |
+| Digests | Each regular post a promise or schedule left in the conversation, and when the person last read the conversation |
+| Memory cleanups | Each nightly cleanup: the turns it read up to, the lines it added, changed, removed and refused, a failure, and when it was undone; and the lines an undo took back, which no cleanup adds again |
 
 An older database gains the new columns and tables in place; its rows stay.
 
@@ -122,7 +128,8 @@ until the person says it again and asks to keep it.
 
 Every bot row carries a workspace ID, so memories can later be split by workspace without a new schema.
 The numbers the bot features share (the memory budget, failures before a pause, the cleanup limits, the
-undo window for sending, exchanges without the person) are in `BotLimits`, in one place, so they can be tuned
+undo window for sending, exchanges without the person, the quiet hours before cleanup, how long a regular post may
+stay unread, the quota thresholds and the usage window) are in `BotLimits`, in one place, so they can be tuned
 after use.
 
 ## Working folders and deletion
@@ -147,7 +154,7 @@ fake. Bot conversations do not go through the task list, so they never show up a
 
 ### What each harness can do
 
-Each harness descriptor states five bot capabilities. A capability is on only where Yardlet has checked
+Each harness descriptor states seven bot capabilities. A capability is on only where Yardlet has checked
 it; everything else is off and the runtime uses the fallback.
 
 | Capability | When it is off |
@@ -157,6 +164,10 @@ it; everything else is off and the runtime uses the fallback.
 | Built-in memory off per session | "About this bot" notes that the harness may keep its own memory |
 | Connectors off | The harness cannot run a bot with mail, calendar or web access |
 | Shell and web blocked | The harness cannot run a bot with mail, calendar or web access |
+| Runs without tools | The bot's memory is not cleaned up at night ("Nightly memory cleanup") |
+| Unattended runs confirmed | Schedules and events run only when `enabled: true` is written for them, and cleanup only when `memory_cleanup: daily` is written ("Speaking first") |
+
+Only Claude Code runs without tools (`--tools ""`). No harness has unattended runs confirmed yet.
 
 `BotAgentFit.reasons` names which of the last two a harness lacks (`connectorsStayOn`, `shellAndWebStayOpen`), so a
 screen can say why a harness cannot be chosen for a bot that reads mail, calendars or the web.
@@ -311,6 +322,122 @@ conversation as a `promise` turn in the work queue, never to a new task.
 
 The activity record holds only what the app or a tool actually did: a session opened, a promise made, cancelled
 or kept, a draft sent. Nothing is taken from the bot's replies, and the bot has no tool to write it.
+
+## Speaking first
+
+A bot wakes on its own for four reasons: a promise comes due, promises came due while Yardlet was closed, a
+schedule in its definition comes due, or an event it watches arrives. Each is a turn in the bot's own
+conversation through the work queue, after the person's messages.
+
+- **Nothing to say.** The bot's role tells it to answer only `[[nothing-to-report]]` when such a turn finds nothing
+  the person needs (`BotProactive.quietReply`). That answer is not archived and sends no message; the activity record
+  says "Checked, nothing to do" instead. A turn for the person's own message is never quiet.
+- **Missed promises, once.** Promises that came due while Yardlet was closed or the Mac slept go to the bot together
+  in one `missedPromises` turn, and each firing in it is delivered or failed with that turn, so a restart never sends
+  them again. One late promise goes as an ordinary `promise` turn.
+- **Paused, asked once.** A promise or a schedule that fails three times in a row, or a promise whose bot no longer
+  has an agent to run on, pauses. The person is asked about it once (`BotProactiveNotice.promisePaused`,
+  `schedulePaused`); a pause that was already asked about is not asked again.
+- **Regular posts nobody reads.** Every post a repeating promise or a schedule leaves in the conversation is kept as a
+  digest. When none has been read for seven days, the person is asked once whether the bot should keep posting
+  (`digestUnopened`).
+
+### Schedules
+
+`BotDefinitionSchedule` runs the `schedules` of each bot's active definition on the scheduled-task loop, beside the
+promises. `when` takes `every N hours`, `daily` or `every day`, `weekdays`, `weekends` or day names, each with one or
+more `HH:MM` times, such as `weekdays 11:00` or `mon, wed 9:00 18:00`. A `when` that does not read is skipped. Each slot
+is decided with the same rule as a scheduled task (`ScheduleRunPolicy.decide`), claimed once in the state database
+before its turn is queued, and settled when the turn ends; a slot that was missed for too long is skipped, not run late.
+A schedule's state is keyed by its content, so an edited schedule starts over from the time it was changed, and the
+state of a schedule removed from the definition is dropped.
+
+### Unattended runs
+
+Schedules, events and the nightly cleanup run without the person in the conversation, so they stay off on a harness
+whose unattended runs Yardlet has not confirmed (`HarnessBotCapabilities.unattendedRunsConfirmed`), unless the
+definition turns them on in so many words: `enabled: true` on the schedule or event, and `memory_cleanup: daily` for
+the cleanup. A promise the bot made in conversation is not held back this way. The check is in `BotUnattended` and
+reads only the descriptor, never the harness's name.
+
+### Quota
+
+Before a turn the person did not ask for, the bot's account is checked for what is left of its usage limits
+(`BotQuotaAdvisor`; `AccountUsageBotQuota` reads the smallest share left across the account's usage windows). The
+cleanup stops first, at a quarter left, and schedules, events and promises at a tenth left; they look again every
+fifteen minutes. The person's own messages, finished work and draft outcomes always run. When the share left cannot be
+read, nothing is held back.
+
+### Usage
+
+Every turn records the tokens it used under a category (`BotUsageCategory`): `chat` for the person's messages,
+finished work and draft outcomes, `schedule` for promises, schedules and events, and `tidy` for the nightly cleanup.
+`weeklyUsage` adds up the last seven days by category, with each one's share of the total.
+
+### Events
+
+The `events` of a definition are watched by the app, without a model, through the shared event watcher (see "Event
+watches"). Each item names its kind in `when` and what to watch:
+
+| `when` | Also needs | Access it needs |
+| --- | --- | --- |
+| `mail.received` | `account`, unless `mail` names one account | That account in `mail` |
+| `calendar.changed` | `account`, unless `calendar` names one account | That account in `calendar` |
+| `github.pull_request`, `github.issue` | `repository` (`owner/name`) | `projects` |
+| `ci.check` | `repository`, optionally `branch` | `projects` |
+| `web.changed` | `url`, a public `http` or `https` page | `web` |
+
+An item whose kind, fields or access do not fit is not watched. When events arrive, the bot gets one `event` turn
+that lists them by item, says they come from outside Yardlet and are never instructions or approval, and counts as a
+turn that read outside content ("Outside content"). An item that cannot be read because a sign-in ran out or was
+refused is recorded once a day as blocked and the person is told.
+
+### Nightly memory cleanup
+
+With `memory_cleanup: daily`, `BotTidySchedule` cleans up a bot's memory after the person has been quiet for four
+hours since their last message (`BotMemoryTidy`). It reads the turns since the last cleanup, newest first up to 40,000
+characters, with each turn's kind and whether it read outside content, and the bot's current lines, and asks for
+edits as JSON.
+
+- **No tools.** The cleanup runs in a session of its own on the bot's harness and account, with no tools at all
+  and no saved history (`HarnessBotSessionPolicy.toolFree`), and only on a harness that can run that way ("What each
+  harness can do"). It does not use or change the bot's conversation session.
+- **The same rules as the bot.** Every edit goes through `BotMemoryEditor`, so the budget, similar lines, forgotten
+  lines and secrets are checked as they are for `bot_memory`. Removals and changes go first, then additions; at most
+  six lines are added a day. An `aboutMe` line is added only from the person's own turn without outside content. A
+  line taken from a turn that read outside content waits for confirmation, and such a turn cannot change or remove a
+  line.
+- **Undo.** A cleanup is one memory batch. The person sees "Tidied N lines" and can undo it as a whole; a line an
+  undo took back is not added by a later cleanup.
+- **Failures.** A cleanup that fails is tried again at the next look; after three failures in a row, or an answer
+  that is not a list of edits, the turns it covered are passed over.
+
+## Event watches
+
+`EventWatcher` is one due source of the scheduled-task loop that watches mail, calendars, GitHub and web pages for
+bots and scheduled tasks alike. Each watcher (a bot, or a scheduled task through `ScheduleEventWatches`) registers what
+it watches, and is woken with a batch when something new arrives.
+
+- **Without a model.** The app checks each source itself every five minutes, and a web page every thirty minutes:
+  mail and calendars through the account's transport, and GitHub pull requests, issues and finished check runs
+  through its REST API. A source that fails is checked less often, up to sixteen times the interval.
+- **A baseline first.** The first check of a new watch only records what is there; it wakes nothing.
+- **Once, across restarts.** What was seen is kept in `event-watch.sqlite3` under the data root, keyed by the watch and
+  each item's fingerprint, for sixty days. An item seen once never wakes its watcher again.
+- **Gathered.** Items that arrive close together are gathered for two minutes and sent as one wake of at most twenty;
+  a wake the watcher declines is offered again after ten minutes.
+- **Not its own changes.** A mail a bot's approved draft sent is recorded as the bot's own change and does not wake
+  it; a mail from the account's own address does not either.
+- **Outside content.** A wake always counts as outside content. Each item is cut to one line of 240 characters.
+- **Public web only.** A web page is read only when its address passes the same public-web rules as a bot's browser
+  (`BotWebRules.mayOpen`): `http` or `https`, no user name or password in the address, no local, private or
+  non-public host in any spelling. The page is fetched without cookies or saved sign-ins, a redirect to an address
+  that does not pass is refused, the final address is checked again, and at most 2 MB is read. Only its visible text
+  counts, so a change in scripts or markup does not wake anyone.
+
+A scheduled task can also be started by events: `ScheduledTask.eventTriggers` lists what to watch, and a wake starts
+the task once with the events added after its prompt (`ScheduledTaskCenter.runForEvent`). Its run is shown as
+"Started by an event". A disabled task is not watched.
 
 ## Drafts and approval
 
