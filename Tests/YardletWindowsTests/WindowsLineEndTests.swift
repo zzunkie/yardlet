@@ -47,6 +47,15 @@ final class WindowsLineEndTests: XCTestCase {
         XCTAssertFalse(CodexMessageDirectives.copyText(task).contains("visualize"))
     }
 
+    func testAnHTMLBlockEndsAtAnEmptyLineWithAWindowsLineEnd() {
+        for end in ["\n", "\r\n"] {
+            let text = ["<div>", "[one](one.pdf)", "</div>", "", "[two](two.pdf)", ""].joined(separator: end)
+            XCTAssertEqual(PersonalAgentPresentedReferences.references(text),
+                           PersonalAgentPresentedReferences.references("[two](two.pdf)"))
+            XCTAssertEqual(PersonalAgentPresentedReferences.references(text).count, 1)
+        }
+    }
+
     func testCommandsAndEventStreamsAreReadLineByLine() throws {
         XCTAssertEqual(TerminalCodeBlockCommand.command(language: "console", code: "$ git status\r\nclean\r\n$ git log\r\n"),
                        "git status\ngit log")

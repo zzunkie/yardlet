@@ -116,7 +116,7 @@ enum PersonalAgentPresentedReferences {
             switch end {
             case let .closingTag(tag): line.lowercased().contains(tag)
             case let .text(marker): line.contains(marker)
-            case .blankLine: line.trimmingCharacters(in: .whitespaces).isEmpty
+            case .blankLine: line.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             }
         }
     }
