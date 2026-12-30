@@ -2545,8 +2545,8 @@ final class RemoteBridgeTests: XCTestCase {
         connection.eventHandler?(.address(tab: tab.id, url: page))
         let taskID = task.id.uuidString, tabID = tab.key.uuidString
         await bridge.setWatchedTabs([RemoteTabWatch(taskID: taskID, tabID: tabID)])
-        func frames(child: String, loader: String = "C1") -> String {
-            #"{"frameTree":{"frame":{"id":"main","loaderId":"L1","url":"\#(page)"},"#
+        func frames(child: String, loader: String = "C1", main: String = "L1") -> String {
+            #"{"frameTree":{"frame":{"id":"main","loaderId":"\#(main)","url":"\#(page)"},"#
                 + #""childFrames":[{"frame":{"id":"child","parentId":"main","loaderId":"\#(loader)","url":"\#(child)"}}]}}"#
         }
         func inputs(since mark: Int) -> Int { connection.calls.dropFirst(mark).filter { $0.method.hasPrefix("Input.") }.count }
@@ -2576,13 +2576,57 @@ final class RemoteBridgeTests: XCTestCase {
         let passing = await bridge.captureTab(taskID: taskID, tabID: tabID, maxWidth: 640, maxHeight: 640)
         guard case let .failure(passed) = passing else { return XCTFail("A page that showed an outside file during its picture was sent") }
         XCTAssertEqual(passed.code, .notAllowed)
+        func clicked(changingAt step: Int, to tree: String) async -> (refusal: RemoteError?, inputs: Int) {
+            var steps = 0
+            connection.onCall = { method in
+                guard method == "Input.dispatchMouseEvent" else { return }
+                steps += 1
+                if steps == step { connection.frameTree = tree }
+            }
+            let mark = connection.calls.count
+            let refusal = await bridge.tabInput(taskID: taskID, tabID: tabID, input: .click(x: 5, y: 5), permit: RemoteTabPermit())
+            return (refusal, inputs(since: mark))
+        }
+        let movedFrame = await clicked(changingAt: 1, to: frames(child: notes, loader: "C3"))
+        XCTAssertNil(movedFrame.refusal, "a click whose press hadn't gone isn't lost")
+        XCTAssertEqual(movedFrame.inputs, 4)
+        let framedFile = await clicked(changingAt: 1, to: frames(child: "file:///etc/hosts"))
+        XCTAssertEqual(framedFile.refusal?.message, "Not one of the task's files")
+        XCTAssertEqual(framedFile.inputs, 1, "only the step before the frame moved")
+        connection.frameTree = frames(child: notes)
+        let newDocument = await clicked(changingAt: 1, to: frames(child: notes, main: "L2"))
+        XCTAssertEqual(newDocument.refusal, .pageMoved, "it was meant for the document before")
+        XCTAssertEqual(newDocument.inputs, 1)
+        let pressed = await clicked(changingAt: 2, to: frames(child: notes, loader: "C6"))
+        XCTAssertNil(pressed.refusal)
+        XCTAssertEqual(pressed.inputs, 3, "a button that went down comes up again")
         connection.onCall = { method in
-            if method == "Input.dispatchMouseEvent" { connection.frameTree = frames(child: notes, loader: "C3") }
+            if method == "Input.dispatchKeyEvent" { connection.frameTree = frames(child: notes, loader: "C4") }
         }
         before = connection.calls.count
-        let movedFrame = await bridge.tabInput(taskID: taskID, tabID: tabID, input: .click(x: 5, y: 5), permit: RemoteTabPermit())
-        XCTAssertEqual(movedFrame?.code, .notAllowed)
-        XCTAssertEqual(inputs(since: before), 1, "only the step before the frame moved")
+        let entered = await bridge.tabInput(taskID: taskID, tabID: tabID, input: .key("Enter"), permit: RemoteTabPermit())
+        XCTAssertNil(entered)
+        XCTAssertEqual(inputs(since: before), 2, "a key that went down comes up again")
+        var looks = 0
+        connection.onCall = { method in
+            guard method == "Page.getFrameTree" else { return }
+            looks += 1
+            if looks == 2 { connection.frameTree = frames(child: notes, loader: "C5") }
+        }
+        before = connection.calls.count
+        let word = await bridge.tabInput(taskID: taskID, tabID: tabID, input: .text("a"), permit: RemoteTabPermit())
+        XCTAssertNil(word, "nothing had been sent yet, so the page is looked at anew")
+        XCTAssertEqual(inputs(since: before), 1)
+        looks = 0
+        connection.onCall = { method in
+            guard method == "Page.getFrameTree" else { return }
+            looks += 1
+            if looks == 2 { connection.frameTree = frames(child: "file:///etc/hosts") }
+        }
+        before = connection.calls.count
+        let outside = await bridge.tabInput(taskID: taskID, tabID: tabID, input: .text("a"), permit: RemoteTabPermit())
+        XCTAssertEqual(outside?.message, "Not one of the task's files")
+        XCTAssertEqual(inputs(since: before), 0)
         connection.onCall = nil
         connection.frameTree = nil
         connection.eventHandler?(.address(tab: tab.id, url: "https://example.com/receipts"))

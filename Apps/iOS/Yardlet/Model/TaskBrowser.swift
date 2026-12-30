@@ -416,6 +416,7 @@ final class TaskBrowser {
             send(.tabInput(taskID: taskID, tabID: tabID, input: part)) { [weak self] response in
                 guard let self, !response.ok else { return }
                 if response.error?.code == .notAllowed, self.isAgentHolding { return }
+                if response.error?.pageWentOn == true { return }
                 self.refuse(taskID, .refused(response.error))
             }
         }

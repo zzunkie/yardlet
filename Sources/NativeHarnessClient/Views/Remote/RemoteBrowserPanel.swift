@@ -17,6 +17,7 @@ struct RemoteBrowserPanel: View {
             toolbar
             bars
             page.background(PersonalAgentWindowVisibility { browser.setSeen($0, in: $1) })
+                .overlay(alignment: .top) { refusalBar }
         }
         .background(ParityTheme.canvas)
         .onChange(of: browser.watchedTab?.url, initial: true) { _, url in
@@ -37,7 +38,7 @@ struct RemoteBrowserPanel: View {
                 if let tabID = browser.tabID { browser.closeTab(tabID) }
                 else { browser.hide() }
             }) {
-                if browser.watchedTab?.agentDriving == true {
+                if browser.watchedTab?.agentDriving == true || browser.watchedTab?.agentHolding == true {
                     Label(L10n.string("Agent"), systemImage: "sparkles")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.tint)
@@ -111,6 +112,10 @@ struct RemoteBrowserPanel: View {
         if let wait = browser.waitNotice(host: model.name) {
             noticeBar(wait, systemImage: "hand.raised")
         }
+    }
+
+    @ViewBuilder
+    private var refusalBar: some View {
         if let refusal = browser.refusal {
             noticeBar(refusal, systemImage: "exclamationmark.circle") { browser.refusal = nil }
         }

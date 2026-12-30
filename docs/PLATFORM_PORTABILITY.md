@@ -740,10 +740,14 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   128 pixels): on a tab the agent uses, and with a Mac of 0.11.37 or older on every tab. After 0.6 seconds the host is asked
   for a page one row lower or higher, which makes it draw anew, at most every 10 seconds; one that is still small after 2.4 seconds is drawn. A whole
   picture right after a small one that shows the same page again waits for the sharper one the host sends next.
-  A tab that was shown before shows its last picture, which takes no clicks, for up to 1.5 seconds until the host sends a new
-  one. A bar over the page (a handoff, a permission, a wait) doesn't change the size the host draws it at: the picture is
-  drawn a little smaller while the bar is there, so the page isn't laid out anew each time one comes or goes. Only where less
-  than 70 % of the height is left does the host get the smaller size.
+  A tab that was shown before shows its last picture, which takes no clicks, for up to three seconds until the host sends a new
+  one. A bar over the page that waits for an answer (a handoff, a permission, a wait) doesn't change the size the host draws it
+  at: the picture is drawn a little smaller while the bar is there, so all of the page can be reached and it isn't laid out
+  anew each time one comes or goes. Only where less than 70 % of the height is left does the host get the smaller size. A
+  press or a key that the host refuses because the page went on brings no bar. One refused because a window or a dialog waits
+  there does, until a press is taken again; that bar, as any refusal's, lies over the upper edge of the page, which stays
+  where it is, on the Mac too. A drag has at most three places on their way and then sends only the newest, and a held key is left out while
+  four are unanswered, so neither goes on after the hand stops.
   While a turn runs there and the panel shows no page, the rail names the page the host's agent last acted on, the same on
   the Mac, and opens it (`RemoteHostModel.railBrowser`); it has no picture, as a connection watches one page at a time.
   In the other direction `WinUI/WebPageWatch.swift` lets a device watch a tab of this PC: WebView2 doesn't tell when a

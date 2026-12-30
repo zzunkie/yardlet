@@ -756,7 +756,7 @@ final class RemoteTabBridge {
 
     func answerPermission(taskID: String, tabID: String, prompt: Int, answer: RemoteTabPermissionAnswer,
                           permit: RemoteTabPermit) async -> Result<RemoteTabPermission, RemoteError> {
-        guard permit.isValid else { return .failure(RemoteError(.notAllowed, "The watch ended")) }
+        guard permit.isValid else { return .failure(RemoteError.watchEnded) }
         let tab: BrowserTab
         switch watchedTab(taskID: taskID, tabID: tabID) {
         case let .success(found): tab = found
@@ -774,7 +774,7 @@ final class RemoteTabBridge {
     private static let promptGone = RemoteError(.notFound, "The permission prompt is no longer up")
 
     func takeControl(taskID: String, tabID: String, permit: RemoteTabPermit) -> RemoteError? {
-        guard permit.isValid else { return RemoteError(.notAllowed, "The watch ended") }
+        guard permit.isValid else { return RemoteError.watchEnded }
         let tab: BrowserTab
         switch watchedTab(taskID: taskID, tabID: tabID) {
         case let .success(found): tab = found
@@ -785,18 +785,27 @@ final class RemoteTabBridge {
     }
 
     func input(taskID: String, tabID: String, _ input: RemoteTabInput, permit: RemoteTabPermit) async -> RemoteError? {
+        let scope = PageScope(taskID: taskID)
+        let refusal = await self.input(taskID: taskID, tabID: tabID, input, permit: permit, scope: scope)
+        guard refusal == .pageMoved, !scope.hasActed, input.kind != .navigate, let document = scope.document,
+              case let .success(tab) = watchedTab(taskID: taskID, tabID: tabID), scope.hasSameAddress(tab) else { return refusal }
+        return await self.input(taskID: taskID, tabID: tabID, input, permit: permit,
+                                scope: PageScope(taskID: taskID, document: document))
+    }
+
+    private func input(taskID: String, tabID: String, _ input: RemoteTabInput, permit: RemoteTabPermit,
+                       scope: PageScope) async -> RemoteError? {
         let tab: BrowserTab
         switch watchedTab(taskID: taskID, tabID: tabID) {
         case let .success(found): tab = found
         case let .failure(error): return error
         }
-        guard permit.isValid else { return RemoteError(.notAllowed, "The watch ended") }
+        guard permit.isValid else { return RemoteError.watchEnded }
         if let refusal = blocked(tab) { return refusal }
         if let refusal = heldFrom(tab, input) { return refusal }
         if let button = input.button, button != "left" {
             return RemoteError(.notAllowed, "Only the left button")
         }
-        let scope = PageScope(taskID: taskID)
         if let refusal = await scope.check(tab, bridge: self) { return refusal }
         if let refusal = heldFrom(tab, input) { return refusal }
         let point: [String: JSONValue] = [
@@ -811,11 +820,13 @@ final class RemoteTabBridge {
                 copies.noteInput(on: tab, permit: permit)
                 let reports = tab.editableFieldReports
                 try await send(tab, "Input.dispatchMouseEvent", point.merging(["type": .string("mouseMoved")]) { $1 }, permit, scope)
+                scope.hasActed = false
                 let press = point.merging(["button": .string(button), "clickCount": .integer(Int64(input.clickCount ?? 1))]) { $1 }
                 try await send(tab, "Input.dispatchMouseEvent",
                                press.merging(["type": .string("mousePressed"), "buttons": .integer(buttonMask)]) { $1 }, permit, scope)
                 try await send(tab, "Input.dispatchMouseEvent",
-                               press.merging(["type": .string("mouseReleased"), "buttons": .integer(0)]) { $1 }, permit, scope)
+                               press.merging(["type": .string("mouseReleased"), "buttons": .integer(0)]) { $1 }, permit, scope,
+                               letsGo: true)
                 noteTapSettled(on: tab, reportsBefore: reports)
             case .mouse:
                 tab.notePersonInput(remote: true)
@@ -831,7 +842,7 @@ final class RemoteTabBridge {
                     event["buttons"] = .integer(input.action == "up" ? 0 : buttonMask)
                     if input.action != "move" { event["clickCount"] = .integer(Int64(input.clickCount ?? 1)) }
                 }
-                try await send(tab, "Input.dispatchMouseEvent", event, permit, scope)
+                try await send(tab, "Input.dispatchMouseEvent", event, permit, scope, letsGo: input.action == "up")
             case .scroll:
                 tab.notePersonInput(remote: true)
                 try await send(tab, "Input.dispatchMouseEvent", point.merging([
@@ -860,7 +871,7 @@ final class RemoteTabBridge {
                 copies.noteInput(on: tab, permit: permit)
                 if types, let refusal = await protectPassword(tab) { return refusal }
                 for event in press.keyEvents(macEditingCommands: environment.usesMacEditingCommands) {
-                    try await send(tab, "Input.dispatchKeyEvent", event, permit, scope)
+                    try await send(tab, "Input.dispatchKeyEvent", event, permit, scope, letsGo: event["type"] == .string("keyUp"))
                 }
             case .navigate:
                 let action: BrowserNavigationAction = switch input.action {
@@ -893,48 +904,61 @@ final class RemoteTabBridge {
     }
 
     private func send(_ tab: BrowserTab, _ method: String, _ params: [String: JSONValue], _ permit: RemoteTabPermit,
-                      _ scope: PageScope) async throws {
-        if let refusal = await stepRefusal(tab, permit, scope) { throw refusal }
+                      _ scope: PageScope, letsGo: Bool = false) async throws {
+        if letsGo {
+            guard permit.isValid else { throw RemoteError.watchEnded }
+            if let refusal = blocked(tab) { throw refusal }
+        } else if let refusal = await stepRefusal(tab, permit, scope) {
+            throw refusal
+        }
+        scope.hasActed = true
         _ = try await tab.devTools.send(method, params, timeout: Self.inputTimeout)
     }
 
     private func stepRefusal(_ tab: BrowserTab, _ permit: RemoteTabPermit, _ scope: PageScope) async -> RemoteError? {
-        guard permit.isValid else { return RemoteError(.notAllowed, "The watch ended") }
+        guard permit.isValid else { return RemoteError.watchEnded }
         if let refusal = blocked(tab) { return refusal }
         if let refusal = await scope.check(tab, bridge: self) { return refusal }
-        guard permit.isValid else { return RemoteError(.notAllowed, "The watch ended") }
+        guard permit.isValid else { return RemoteError.watchEnded }
         return blocked(tab)
     }
 
     final class PageScope {
         let taskID: String
+        var hasActed = false
+        private(set) var document: String?
         private var page: (navigations: Int, frames: String)?
 
-        init(taskID: String) {
+        init(taskID: String, document: String? = nil) {
             self.taskID = taskID
+            self.document = document
         }
+
+        @MainActor
+        func hasSameAddress(_ tab: BrowserTab) -> Bool { page?.navigations == tab.navigations }
 
         @MainActor
         func check(_ tab: BrowserTab, bridge: RemoteTabBridge) async -> RemoteError? {
             let navigations = tab.navigations
             if let page {
                 guard navigations == page.navigations, (try? await bridge.frameMark(tab).mark) == page.frames,
-                      tab.navigations == navigations else { return RemoteError(.notAllowed, "The page moved") }
+                      tab.navigations == navigations else { return RemoteError.pageMoved }
                 return nil
             }
             if let refusal = await bridge.outsideFiles(tab.currentURL, taskID: taskID, in: tab) { return refusal }
-            let frames: String
+            let frames: String, shown: String
             switch await bridge.checkFrames(tab, taskID: taskID) {
-            case let .success(checked): frames = checked.mark
+            case let .success(checked): (frames, shown) = (checked.mark, checked.document)
             case let .failure(refusal): return refusal
             }
-            guard tab.navigations == navigations else { return RemoteError(.notAllowed, "The page moved") }
+            guard tab.navigations == navigations, document == nil || document == shown else { return RemoteError.pageMoved }
             page = (navigations, frames)
+            document = shown
             return nil
         }
     }
 
-    fileprivate func frameMark(_ tab: BrowserTab) async throws -> (files: [String], mark: String) {
+    fileprivate func frameMark(_ tab: BrowserTab) async throws -> (files: [String], mark: String, document: String) {
         let tree = try await tab.devTools.send("Page.getFrameTree", [:], timeout: Self.captureTimeout)
         var files: [String] = []
         var mark: [String] = []
@@ -947,17 +971,18 @@ final class RemoteTabBridge {
             node["childFrames"]?.arrayValue?.forEach(visit)
         }
         visit(tree["frameTree"] ?? .null)
-        return (files, mark.joined(separator: "\n"))
+        return (files, mark.joined(separator: "\n"), tree["frameTree"]?["frame"]?["loaderId"]?.stringValue ?? "")
     }
 
-    fileprivate func checkFrames(_ tab: BrowserTab, taskID: String) async -> Result<(mark: String, hasFiles: Bool), RemoteError> {
+    fileprivate func checkFrames(_ tab: BrowserTab, taskID: String)
+        async -> Result<(mark: String, hasFiles: Bool, document: String), RemoteError> {
         guard let frames = try? await frameMark(tab) else {
             return .failure(RemoteError(.unavailable, "The page cannot be read now"))
         }
         for file in Set(frames.files) {
             if let refusal = await outsideFiles(file, taskID: taskID, in: tab) { return .failure(refusal) }
         }
-        return .success((frames.mark, !frames.files.isEmpty))
+        return .success((frames.mark, !frames.files.isEmpty, frames.document))
     }
 
     private func blocked(_ tab: BrowserTab) -> RemoteError? {

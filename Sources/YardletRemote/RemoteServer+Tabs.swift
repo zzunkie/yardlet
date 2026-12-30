@@ -155,7 +155,7 @@ extension RemoteServer {
         } else if let watch = tabs.watches[id], watch.taskID == taskID, watch.tabID == tabID {
             nil
         } else {
-            RemoteError(.notAllowed, "Watch the tab first")
+            RemoteError.notWatched
         }
         if let refusal {
             respond(.failure(requestID, refusal), to: id)
@@ -218,7 +218,7 @@ extension RemoteServer {
         }
         let error: RemoteError?
         if !permit.isValid {
-            error = RemoteError(.notAllowed, "The watch ended")
+            error = .watchEnded
         } else if dispatched.kind == .scroll, (dispatched.deltaX ?? 0) == 0, (dispatched.deltaY ?? 0) == 0 {
             error = nil
         } else {

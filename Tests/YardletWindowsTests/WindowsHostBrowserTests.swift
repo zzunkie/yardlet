@@ -118,6 +118,104 @@ final class WindowsHostBrowserTests: XCTestCase {
         XCTAssertNil(browser.standIn, "a closed tab's picture is dropped")
     }
 
+    private final class Line {
+        var inputs: [RemoteTabInput] = []
+        var answers: [((RemoteResponse) -> Void)?] = []
+
+        func answer(_ error: RemoteError? = nil) {
+            guard !answers.isEmpty else { return }
+            answers.removeFirst()?(error.map { .failure("input", $0) } ?? RemoteResponse(re: "input"))
+        }
+    }
+
+    private func pageShown() -> (RemoteBrowserModel, Line) {
+        let browser = RemoteBrowserModel(), line = Line()
+        browser.hostName = "Mac"
+        browser.send = { request, answer in
+            guard case let .tabInput(_, _, input) = request else { return }
+            line.inputs.append(input)
+            line.answers.append(answer)
+        }
+        browser.show(taskID: "task", tabID: "one")
+        browser.receive(list(["one", "two"]))
+        return (browser, line)
+    }
+
+    func testAPageThatWentOnLeavesNoWordsBehind() {
+        let (browser, line) = pageShown()
+        for error in [RemoteError.pageMoved, .watchEnded, .notWatched] {
+            browser.input(.key("Enter"))
+            line.answer(error)
+            XCTAssertNil(browser.refusal, error.message)
+        }
+        XCTAssertEqual(line.inputs.count, 3)
+        browser.input(.click(x: 5, y: 7))
+        line.answer(.pageMoved)
+        XCTAssertNil(browser.refusal)
+        XCTAssertEqual(line.inputs.last, RemoteTabInput(kind: .mouse, x: 5, y: 7, action: "up"),
+                       "the button may still be down in the page")
+        line.answer(.pageMoved)
+        XCTAssertEqual(line.inputs.count, 5, "it is let go once")
+        browser.input(.click(x: 5, y: 7))
+        browser.input(RemoteTabInput(kind: .mouse, x: 8, y: 9, action: "down"))
+        line.answer(.pageMoved)
+        XCTAssertEqual(line.inputs.last?.action, "down", "a drag begun since isn't let go")
+        line.answer()
+
+        let window = RemoteError(.notAllowed, "A file chooser window is open on the Mac")
+        browser.input(.click(x: 5, y: 7))
+        line.answer(window)
+        XCTAssertEqual(browser.refusal, RemoteBrowserModel.refusal(window, host: "Mac"))
+        browser.input(.click(x: 5, y: 7))
+        line.answer()
+        XCTAssertNil(browser.refusal, "a press that was taken shows that nothing waits there any more")
+        browser.input(.click(x: 5, y: 7))
+        line.answer(window)
+        browser.input(RemoteTabInput(kind: .mouse, x: 8, y: 9, action: "down"))
+        line.answer()
+        XCTAssertNotNil(browser.refusal, "nothing changes under a drag")
+        browser.input(RemoteTabInput(kind: .mouse, x: 9, y: 9, action: "up"))
+        line.answer()
+        XCTAssertNil(browser.refusal)
+        let silent = RemoteError(.unavailable, "The page cannot be read now")
+        browser.input(.text("a"))
+        line.answer(silent)
+        browser.input(.text("b"))
+        line.answer()
+        XCTAssertEqual(browser.refusal, RemoteBrowserModel.refusal(silent, host: "Mac"), "the word before is still missing")
+        browser.input(.click(x: 5, y: 7))
+        line.answer(window)
+        browser.select("two")
+        XCTAssertNil(browser.refusal, "another tab has nothing to do with it")
+        browser.input(.click(x: 5, y: 7))
+        browser.select("one")
+        line.answer(window)
+        XCTAssertNil(browser.refusal, "an answer that comes after the change of tab")
+    }
+
+    func testADragAndAHeldKeyDontPileUp() {
+        let (browser, line) = pageShown()
+        func move(_ x: Double) -> RemoteTabInput { RemoteTabInput(kind: .mouse, x: x, y: 1, button: "left", action: "move") }
+        let ahead = RemoteBrowserModel.movesAhead
+        for x in 0..<20 { browser.input(move(Double(x))) }
+        XCTAssertEqual(line.inputs.map(\.x), (0..<ahead).map { Double($0) })
+        line.answer()
+        XCTAssertEqual(line.inputs.last?.x, 19, "only the newest place counts")
+        browser.input(move(30))
+        browser.input(RemoteTabInput(kind: .mouse, x: 31, y: 1, action: "up"))
+        XCTAssertEqual(line.inputs.suffix(2).map(\.x), [30, 31], "the last place goes before the release")
+        while !line.answers.isEmpty { line.answer() }
+        XCTAssertEqual(line.inputs.count, ahead + 3)
+
+        for _ in 0..<RemoteBrowserModel.keysAhead {
+            XCTAssertFalse(browser.keysPileUp)
+            browser.input(.key("Backspace"))
+        }
+        XCTAssertTrue(browser.keysPileUp)
+        line.answer()
+        XCTAssertFalse(browser.keysPileUp)
+    }
+
     func testOnlyTheLastPicturesOfAFewTabsAreKept() {
         let browser = RemoteBrowserModel(), count = RemoteBrowserModel.lastPictureLimit + 2
         browser.show(taskID: "task", tabID: "1")

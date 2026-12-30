@@ -66,7 +66,7 @@ final class RemoteBrowserModel {
     private(set) var standIn: Frame?
     @ObservationIgnored private var drawn: Frame?
     @ObservationIgnored private var lastPictures: [(taskID: String, tabID: String, frame: Frame)] = []
-    @ObservationIgnored var standInLimit: Duration = .milliseconds(1_500)
+    @ObservationIgnored var standInLimit: Duration = .seconds(3)
     nonisolated static let lastPictureLimit = 6
     private(set) var isListed = false
     private(set) var isUnlisted = false
@@ -74,6 +74,7 @@ final class RemoteBrowserModel {
     @ObservationIgnored private var pictureWait: Task<Void, Never>?
     @ObservationIgnored var pictureLimit: Duration = .seconds(8)
     var refusal: String?
+    @ObservationIgnored private var inputRefusal: String?
     var canControlTabs = false
     var answersPermissions = false
     var copiesFromPage = false
@@ -91,6 +92,12 @@ final class RemoteBrowserModel {
     @ObservationIgnored var send: (RemoteRequest, ((RemoteResponse) -> Void)?) -> Void = { _, _ in }
     @ObservationIgnored private var scroll: (x: Double, y: Double, deltaX: Double, deltaY: Double)?
     @ObservationIgnored private var scrollFlush: Task<Void, Never>?
+    @ObservationIgnored private var nextMove: RemoteTabInput?
+    @ObservationIgnored private var movesUnderWay = 0
+    @ObservationIgnored private var keysUnderWay = 0
+    @ObservationIgnored private var dragsBegun = 0
+    nonisolated static let movesAhead = 3
+    nonisolated static let keysAhead = 4
     @ObservationIgnored private var selectionRevision = 0
     @ObservationIgnored private var watchRevision = 0
     @ObservationIgnored private var panelResize: Task<Void, Never>?
@@ -271,6 +278,7 @@ final class RemoteBrowserModel {
     func select(_ tabID: String) {
         selectionRevision += 1
         guard tabID != self.tabID else { return }
+        refusal = nil
         dropScroll()
         watch(tabID)
     }
@@ -296,7 +304,7 @@ final class RemoteBrowserModel {
             if !sized.viewport.isAllowed { sized.viewport.height += 1 }
         }
         let picture = (width: max(sized.maxWidth, 320), height: max(sized.maxHeight, 320))
-        if tells, frame != nil, viewport != nil, switched || sized.viewport != viewport { note(sized.viewport) }
+        if tells, !isAgentHolding, frame != nil, viewport != nil, switched || sized.viewport != viewport { note(sized.viewport) }
         guard sized.viewport != viewport || picture != pictureSize else { return }
         let clock = ContinuousClock()
         let quiet = switched || sizedAt.map { clock.now - $0 >= Self.panelRest } ?? true
@@ -587,19 +595,61 @@ final class RemoteBrowserModel {
             if [.click, .key, .text].contains(input.kind) || input.action == "down" { heldPresses &+= 1 }
             return
         }
+        let isMove = input.kind == .mouse && input.action == "move"
+        if isMove, movesUnderWay >= Self.movesAhead {
+            nextMove = input
+            return
+        }
         if input.kind != .scroll {
             flushScroll()
             scrollFlush?.cancel()
             scrollFlush = nil
         }
+        if let last = nextMove {
+            nextMove = nil
+            if !isMove { deliver(last, isMove: true, tabID: tabID, taskID: taskID) }
+        }
+        deliver(input, isMove: isMove, tabID: tabID, taskID: taskID)
+    }
+
+    var keysPileUp: Bool { keysUnderWay >= Self.keysAhead }
+
+    private func deliver(_ input: RemoteTabInput, isMove: Bool, tabID: String, taskID: String) {
+        if isMove { movesUnderWay += 1 }
+        if input.kind == .key { keysUnderWay += 1 }
+        if input.action == "down" { dragsBegun &+= 1 }
+        let dragsBegun = dragsBegun
         copyPermit.note(input, taskID: taskID, tabID: tabID)
         let answered = input.kind == .navigate ? askToLoad(tabID) : nil
         send(.tabInput(taskID: taskID, tabID: tabID, input: input)) { [weak self] response in
             answered?(response.ok)
-            guard let self, !response.ok else { return }
-            if response.error?.code == .notAllowed, self.isAgentHolding { return }
-            self.refusal = Self.refusal(response.error, host: self.hostName)
+            guard let self else { return }
+            if input.kind == .key { self.keysUnderWay -= 1 }
+            if isMove {
+                self.movesUnderWay -= 1
+                if let next = self.nextMove { self.input(next) }
+            }
+            guard self.taskID == taskID, self.tabID == tabID else { return }
+            self.heard(response, to: input, tabID: tabID, taskID: taskID, isNewestPress: dragsBegun == self.dragsBegun)
         }
+    }
+
+    private func heard(_ response: RemoteResponse, to input: RemoteTabInput, tabID: String, taskID: String, isNewestPress: Bool) {
+        guard !response.ok else {
+            if let inputRefusal, [.click, .text, .key].contains(input.kind) || input.action == "up" {
+                if refusal == inputRefusal { refusal = nil }
+                self.inputRefusal = nil
+            }
+            return
+        }
+        if response.error?.code == .notAllowed, isAgentHolding { return }
+        if response.error?.pageWentOn == true {
+            guard response.error == .pageMoved, isNewestPress, input.kind == .click || input.action == "up" else { return }
+            return send(.tabInput(taskID: taskID, tabID: tabID,
+                                  input: RemoteTabInput(kind: .mouse, x: input.x, y: input.y, action: "up")), nil)
+        }
+        refusal = Self.refusal(response.error, host: hostName)
+        inputRefusal = response.error?.code == .notAllowed ? refusal : nil
     }
 
     nonisolated static let scrollCooldown: Duration = .milliseconds(40)
@@ -623,6 +673,7 @@ final class RemoteBrowserModel {
     }
 
     private func dropScroll() {
+        nextMove = nil
         scroll = nil
         scrollFlush?.cancel()
         scrollFlush = nil

@@ -80,6 +80,14 @@ public struct RemoteError: Error, Codable, Equatable, Sendable {
     }
 }
 
+extension RemoteError {
+    public static let pageMoved = RemoteError(.notAllowed, "The page moved")
+    public static let watchEnded = RemoteError(.notAllowed, "The watch ended")
+    public static let notWatched = RemoteError(.notAllowed, "Watch the tab first")
+
+    public var pageWentOn: Bool { [.pageMoved, .watchEnded, .notWatched].contains(self) }
+}
+
 public enum RemoteRefusal: String, Codable, Sendable, CaseIterable {
     case harness
     case setting

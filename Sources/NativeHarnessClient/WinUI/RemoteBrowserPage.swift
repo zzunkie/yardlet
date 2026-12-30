@@ -412,7 +412,7 @@ extension RemoteBrowserPage {
         view.children.append(composing)
     }
 
-    func take(_ press: TerminalKeys.Press) -> Bool {
+    func take(_ press: TerminalKeys.Press, isHeld repeats: Bool = false) -> Bool {
         guard hasKeyboard, !typing.keeps(press),
               let action = RemotePageKeys.action(for: press, inField: browser.watchedTab?.editableField == true) else { return false }
         finishTyping()
@@ -423,6 +423,7 @@ extension RemoteBrowserPage {
         case .paste:
             guard let text = WindowsClipboard.text(window: windowHandle()) else { break }
             send(text.replacingOccurrences(of: "\r\n", with: "\n"))
+        case .press where repeats && browser.keysPileUp: break
         case let .press(key): browser.input(.key(key))
         }
         return true

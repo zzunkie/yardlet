@@ -63,7 +63,7 @@ enum WebPageKeys {
 
     static func takeInPanel(_ press: TerminalKeys.Press, isHeld: Bool) -> Bool {
         let isRepeated = isHeld && TaskKeys.actsOnce(press)
-        if let hostPane, hostPane.hasKeyboard { return isRepeated || hostPane.take(press) }
+        if let hostPane, hostPane.hasKeyboard { return isRepeated || hostPane.take(press, isHeld: isHeld) }
         guard let panel, panel.hasControlKeyboard else { return false }
         return isRepeated || panel.take(press, inPage: panel.place == .window)
     }

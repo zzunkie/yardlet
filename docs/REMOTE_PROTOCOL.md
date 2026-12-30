@@ -2080,7 +2080,10 @@ permission prompt in the watched tab (below); browsing outside a task stays on t
   input goes to the page in the order sent, apart from its other requests (`unwatchTab` does not wait for it); at most
   32 of its inputs wait at once (more is `rateLimited`); input whose watch ended meanwhile sends nothing more, and each
   step is checked again just before it goes: an input's steps go to the page its first step was checked on, and none
-  after the page moved, even away and back to the same address. Not a command. Errors: `badRequest` (a field missing,
+  after the page moved, even away and back to the same address. Only a key or a button that went down comes up without that
+  check, and an input of which nothing had gone yet, or only a click's move, is checked and sent once more when just a frame
+  of the same document changed. A device tells `The page moved`, `The watch ended` and `Watch the tab first` apart from the other
+  `notAllowed` answers by their message (`RemoteError.pageWentOn`) and shows no words for them. Not a command. Errors: `badRequest` (a field missing,
   out of range or not the kind's, an unknown key or one past its bytes), `tooLarge` (text), `notFound` (the tab closed),
   `notAllowed` (not the watched tab, or its watch ended; a passkey or site sign-in window, one whose tab Chromium does
   not name, or a page's dialog is up, which the person answers on the Mac; the agent holds the tab, below, for any
