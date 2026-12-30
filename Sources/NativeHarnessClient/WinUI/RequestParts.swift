@@ -39,6 +39,7 @@ enum RequestParts {
     static func code(_ words: String) -> Border {
         let block = ConversationStyle.text(words, size: ConversationStyle.smallCodeSize)
         block.fontFamily = ConversationStyle.codeFont()
+        WholeWords.offerCopy(on: block)
         guard isLong(words) else { return box(block) }
         let scroller = ScrollViewer()
         scroller.maxHeight = ConversationWorkLines.outputHeight

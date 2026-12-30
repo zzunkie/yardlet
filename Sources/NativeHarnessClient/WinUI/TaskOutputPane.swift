@@ -25,6 +25,7 @@ final class TaskOutputPane {
         self.read = read
         words = ConversationStyle.text("", size: ConversationStyle.smallCodeSize)
         words.fontFamily = ConversationStyle.codeFont()
+        WholeWords.offerCopy(on: words, changes: true)
         view.children.append(slot)
         note.margin = Thickness(left: 0, top: 0, right: 0, bottom: 6)
         let stack = RailCards.stack([note, words], spacing: 0)

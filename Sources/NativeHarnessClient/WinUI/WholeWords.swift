@@ -78,6 +78,8 @@ enum WholeWords {
         return String(decoding: units.indices.filter { !isJoint($0, in: units) }.map { units[$0] }, as: UTF16.self)
     }
 
+    static func needsOwnCopy(_ text: String) -> Bool { text.utf16.contains(10) || isJoined(text) }
+
     private static func isMark(_ unit: UInt16) -> Bool { unit == joiner || unit == syllableJoiner }
 
     private static func isJoint(_ index: Int, in units: [UInt16]) -> Bool {
@@ -153,7 +155,7 @@ extension WholeWords {
 
     @MainActor
     static func offerCopy(on block: TextBlock, changes: Bool = false) {
-        guard block.isTextSelectionEnabled, changes || isJoined(block.text) else { return }
+        guard block.isTextSelectionEnabled, changes || needsOwnCopy(block.text) else { return }
         if block.contextFlyout == nil { TextMenu.offer(on: block) }
         block.previewKeyDown.addHandler { sender, args in
             guard let args, !args.handled, let block = sender as? TextBlock, copies(args.key, from: block) else { return }
@@ -166,7 +168,7 @@ extension WholeWords {
     static func copies(_ key: UWP.VirtualKey, from block: TextBlock) -> Bool {
         guard key == .c || key == .insert, ComposerKeys.isControlDown, !ComposerKeys.isAltDown else { return false }
         let selected = block.selectedText
-        return isJoined(selected) && ConversationStyle.copy(plain(selected))
+        return needsOwnCopy(selected) && ConversationStyle.copy(plain(selected))
     }
 
     @MainActor

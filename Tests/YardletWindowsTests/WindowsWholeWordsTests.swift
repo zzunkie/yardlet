@@ -41,6 +41,11 @@ final class WindowsWholeWordsTests: XCTestCase {
         XCTAssertTrue(WholeWords.isJoined(WholeWords.joined("한글")))
     }
 
+    func testWordsWithLinesAreCopiedByTheApp() {
+        for text in ["a\nb", "a\r\nb", "\n", WholeWords.joined("한글")] { XCTAssertTrue(WholeWords.needsOwnCopy(text), text) }
+        for text in ["one line", "", "漢字"] { XCTAssertFalse(WholeWords.needsOwnCopy(text), text) }
+    }
+
     func testTwoSyllablesAreJoinedInTheirOwnFont() {
         XCTAssertEqual(Array(WholeWords.joined("한글").utf16), [0xD55C, 0x200D, 0xAE00])
         XCTAssertEqual(Array(WholeWords.joined("글(a").utf16), [0xAE00, 0x2060, 0x28, 0x61])

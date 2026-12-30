@@ -349,6 +349,7 @@ final class AgentRequestCard {
         let text = ConversationStyle.text(value, size: ConversationStyle.smallCodeSize)
         text.fontFamily = ConversationStyle.codeFont()
         text.maxLines = 6
+        WholeWords.offerCopy(on: text)
         text.textTrimming = .characterEllipsis
         row.children.append(text)
         return row
@@ -402,6 +403,7 @@ final class AgentRequestCard {
     private func allParameters(_ parameters: JSONValue) -> StackPanel {
         let text = ConversationStyle.text(DotsJSONText.pretty(parameters), size: ConversationStyle.smallCodeSize)
         text.fontFamily = ConversationStyle.codeFont()
+        WholeWords.offerCopy(on: text)
         let scroller = ScrollViewer()
         scroller.maxHeight = 180
         scroller.verticalScrollBarVisibility = .auto
