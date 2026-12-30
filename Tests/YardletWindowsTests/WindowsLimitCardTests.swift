@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+import YardletRemote
 @testable import NativeHarnessClient
 
 final class WindowsLimitCardTests: XCTestCase {
@@ -59,6 +60,30 @@ final class WindowsLimitCardTests: XCTestCase {
         XCTAssertTrue(check.isDue(card: second, offersActions: true))
         XCTAssertFalse(check.isDue(card: nil, offersActions: true))
     }
+
+    @MainActor
+    func testASwitchThatAPairedComputerRefusedIsDrawnAgain() async throws {
+        let host = RemoteHostModel(host: RemoteSavedHost(name: "Studio", hostKey: Data(repeating: 7, count: 32), direct: []),
+                                   clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)
+        var stop = RemoteItem(id: "t1:limit", turnId: "t1", kind: .error)
+        stop.errorKind = "usageLimit"
+        stop.message = "You've hit your limit"
+        stop.options = ["autoContinue"]
+        stop.resetsAt = Int64(Date().addingTimeInterval(3_600).timeIntervalSince1970 * 1_000)
+        let conversation = RemoteConversationModel(taskID: "T", harness: .claudeCode, hostName: "Studio")
+        conversation.load([stop], cursor: nil, hasOlder: false)
+        func state() throws -> LimitState {
+            LimitState(try XCTUnwrap(host.limitNotices(for: conversation)), card: UUID(uuidString: Self.card), refusal: nil)
+        }
+        let before = try state()
+        try XCTUnwrap(host.limitNotices(for: conversation)?.setAutoContinue)(true, Date())
+        for _ in 0..<2_000 where conversation.autoContinueRefusals == 0 { await Task.yield() }
+        XCTAssertEqual(host.commandError, L10n.format("Can't reach %@ right now.", "Studio"))
+        XCTAssertNil(try state().autoContinueResetsAt)
+        XCTAssertNotEqual(try state(), before)
+    }
+
+    private static let card = "00000000-0000-0000-0000-000000000001"
 
     func testAConversationWithoutEntriesGoesByItsOwnCard() {
         let card = UUID()

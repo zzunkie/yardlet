@@ -127,6 +127,7 @@ enum ConversationNotices {
         let choosesAccount: Bool
         let hasHostAccounts: Bool
         let setsAutoContinue: Bool
+        let refusals: Int
         let continues: Bool
         let switchError: String?
         let movingAccount: String?
@@ -148,6 +149,7 @@ enum ConversationNotices {
             self.choosesAccount = offers && choosesAccount && notices?.accounts()?.others.isEmpty == false
             hasHostAccounts = offers && notices?.hostAccounts != nil
             setsAutoContinue = offers && notices?.setAutoContinue != nil
+            refusals = notices?.autoContinueRefusals ?? 0
             continues = offers && notices?.continueAfterReset != nil
             switchError = offers ? notices?.switchError : nil
             movingAccount = isLatest && !offers ? notices?.movingAccount : nil

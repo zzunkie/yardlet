@@ -7,6 +7,7 @@ struct TaskProviderNotices {
     var resumedAfterRestart = false
     var reconnecting = false
     var autoContinueResetsAt: Date?
+    var autoContinueRefusals = 0
     var canContinue = false
     var switchError: String?
     var movingAccount: String?

@@ -14,6 +14,7 @@ final class RemoteConversationModel {
     private(set) var isLoadingOlder = false
     private(set) var details: [String: RemoteItemDetail] = [:]
     private(set) var usageLimit: RemoteItem?
+    var autoContinueRefusals = 0
     private(set) var suggestions: [String: RemoteItem] = [:]
     private(set) var suggestionOrder: [String] = []
 

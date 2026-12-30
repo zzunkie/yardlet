@@ -1335,6 +1335,7 @@ struct LimitState: Equatable {
     let offersAccounts: Bool
     let autoContinueResetsAt: Date?
     let canAutoContinue: Bool
+    let autoContinueRefusals: Int
     let switchError: String?
     let movingAccount: String?
     let isArchived: Bool
@@ -1350,6 +1351,7 @@ struct LimitState: Equatable {
         offersAccounts = card != nil && canContinue && notices?.accounts()?.others.isEmpty == false
         autoContinueResetsAt = notices?.autoContinueResetsAt
         canAutoContinue = notices?.setAutoContinue != nil
+        autoContinueRefusals = notices?.autoContinueRefusals ?? 0
         switchError = notices?.switchError
         movingAccount = notices?.movingAccount
         isArchived = notices?.unarchive != nil

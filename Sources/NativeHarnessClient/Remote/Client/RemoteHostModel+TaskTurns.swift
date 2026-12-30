@@ -36,7 +36,10 @@ extension RemoteHostModel {
             notices.autoContinueResetsAt = Date(timeIntervalSince1970: TimeInterval(resetsAt) / 1000)
         }
         if options.contains("autoContinue") {
-            notices.setAutoContinue = { [weak self] enabled, _ in self?.send(.setAutoContinue(taskID: taskID, enabled: enabled)) }
+            notices.autoContinueRefusals = conversation.autoContinueRefusals
+            notices.setAutoContinue = { [weak self, weak conversation] enabled, _ in
+                self?.send(.setAutoContinue(taskID: taskID, enabled: enabled)) { conversation?.autoContinueRefusals += 1 }
+            }
         }
         if options.contains("continueWithAccount") {
             notices.hostAccounts = { [weak self] in

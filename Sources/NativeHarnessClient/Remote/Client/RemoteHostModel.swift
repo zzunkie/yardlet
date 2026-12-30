@@ -1134,9 +1134,11 @@ final class RemoteHostModel: Identifiable {
         return answer
     }
 
-    func send(_ request: RemoteRequest) {
+    func send(_ request: RemoteRequest, refused: (@MainActor () -> Void)? = nil) {
         self.request(request) { [weak self] response in
-            if !response.ok { self?.refuse(response.error, of: request.taskID) }
+            guard !response.ok else { return }
+            self?.refuse(response.error, of: request.taskID)
+            refused?()
         }
     }
 
