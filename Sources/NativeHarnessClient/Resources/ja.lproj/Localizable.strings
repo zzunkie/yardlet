@@ -5004,6 +5004,10 @@
 "Yardlet checks for updates only when you ask." = "Yardlet は、確認を求められたときだけアップデートを確認します。";
 "Windows did not keep this change" = "Windows がこの変更を保存しませんでした";
 "Couldn't check for updates: %@" = "アップデートを確認できませんでした: %@";
+"No Windows version was found." = "Windows 版が見つかりませんでした。";
+"The download was damaged. Yardlet tries again later." = "ダウンロードしたファイルが壊れていました。Yardlet があとでもう一度試します。";
+"Yardlet hasn't been able to check for updates since %@: %@" = "%@ 以降、アップデートを確認できていません: %@";
+"Version %@ couldn't be installed. The reason is in %@." = "バージョン %@ をインストールできませんでした。理由は %@ に記録されています。";
 "Find your computers and connect to them from here." = "自分のコンピュータを検索し、ここから接続します。";
 "Computers signed in to this account can connect to this one." = "このアカウントにサインインしているコンピュータから、このコンピュータに接続できます。";
 "Turn on remote connections to connect to this computer from another device." = "別のデバイスからこのコンピュータに接続するには、リモート接続をオンにしてください。";

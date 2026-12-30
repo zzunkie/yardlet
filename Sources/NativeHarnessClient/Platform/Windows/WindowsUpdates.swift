@@ -55,12 +55,13 @@ struct UpdateCheckAnswer {
 @MainActor
 @Observable
 final class WindowsUpdater {
-    static let checkInterval: Duration = .seconds(4 * 60 * 60)
+    static let installerLog = #"%LOCALAPPDATA%\velopack\velopack_YardletApp.log"#
     nonisolated static let feedFileName = "YardletUpdateFeed"
 
     @ObservationIgnored private let manager: any AppUpdateSource
     @ObservationIgnored private let log: @MainActor (String) -> Void
     @ObservationIgnored private let patience: AppUpdatePatience
+    @ObservationIgnored private let record: UpdateRecord
     @ObservationIgnored private var checks: Task<Void, Never>?
     @ObservationIgnored private var activeCheck: Task<AppUpdateOutcome, Never>?
     @ObservationIgnored private var checkNumber = 0
@@ -69,11 +70,15 @@ final class WindowsUpdater {
     @ObservationIgnored private var waiting: Task<Void, Never>?
     @ObservationIgnored private var isApplied = false
     @ObservationIgnored var restart = AppUpdateRestart.none
-    private(set) var downloaded: String?
+    private(set) var downloaded: String? {
+        didSet { if downloaded != nil, downloaded != notInstalled { notInstalled = nil } }
+    }
     private(set) var download: AppUpdateDownload?
     private(set) var isWaiting = false
     private(set) var leavesRestart = false
     private(set) var automaticChecks = 0
+    private(set) var notInstalled: String?
+    private(set) var silence: String?
 
     var line: MenuBarMenu.UpdateLine? {
         isWaiting ? .waiting : downloaded.map { .ready(build: $0) }
@@ -89,10 +94,11 @@ final class WindowsUpdater {
         return WindowsUpdater(manager: manager, log: log)
     }
 
-    init(manager: any AppUpdateSource, patience: AppUpdatePatience = AppUpdatePatience(),
+    init(manager: any AppUpdateSource, patience: AppUpdatePatience = AppUpdatePatience(), record: UpdateRecord = UpdateRecord(),
          log: @escaping @MainActor (String) -> Void) {
         self.manager = manager
         self.patience = patience
+        self.record = record
         self.log = log
     }
 
@@ -104,28 +110,34 @@ final class WindowsUpdater {
             log("update: automatic checks \(newValue ? "on" : "off")")
             checks?.cancel()
             checks = nil
+            silence = nil
+            record.answer()
             checkFromTimeToTime()
         }
     }
 
     func start() {
         log("update: current \(manager.currentVersion)")
+        notInstalled = record.takeNotInstalled(by: manager.currentVersion)
+        if let notInstalled { log("update: \(notInstalled) was not put in place") }
         checkFromTimeToTime()
     }
 
     private func checkFromTimeToTime() {
         guard checks == nil, downloaded == nil, !isApplied, checksAutomatically else { return }
         checks = Task { [weak self] in
+            var failures = 0
             while !Task.isCancelled {
                 guard let outcome = await self?.checkOnce() else { return }
                 guard let self else { return }
                 self.log("update: \(outcome.note)")
+                if case .failed = outcome { failures += 1 } else { failures = 0 }
                 self.automaticChecks += 1
                 if case let .downloaded(version) = outcome {
                     self.downloaded = version
                     return
                 }
-                try? await Task.sleep(for: Self.checkInterval)
+                try? await Task.sleep(for: self.patience.pause(afterFailures: failures))
             }
         }
     }
@@ -172,7 +184,19 @@ final class WindowsUpdater {
             activeCheck = nil
             download = nil
         }
+        note(outcome)
         return outcome
+    }
+
+    private func note(_ outcome: AppUpdateOutcome) {
+        guard case let .failed(reason) = outcome else {
+            silence = nil
+            return record.answer()
+        }
+        silence = record.fail().map {
+            L10n.format("Yardlet hasn't been able to check for updates since %@: %@", $0.formatted(date: .abbreviated, time: .omitted),
+                        AppUpdateOutcome.words(for: reason))
+        }
     }
 
     private func heard(_ next: AppUpdateDownload, in number: Int) {
@@ -185,6 +209,7 @@ final class WindowsUpdater {
     private func ended(_ outcome: AppUpdateOutcome, in number: Int) {
         guard number <= lastGivenUp, downloaded == nil, !isApplied, case let .downloaded(version) = outcome else { return }
         log("update: downloaded \(version) after all")
+        note(outcome)
         downloaded = version
         checks?.cancel()
     }
@@ -207,6 +232,7 @@ final class WindowsUpdater {
             if leavesRestart { log("update: could not be handed over, so Yardlet opens again as it is") }
             return
         }
+        record.handOver(version, from: manager.currentVersion)
         log("update: applying \(version) once Yardlet quits")
     }
 
@@ -311,22 +337,25 @@ final class VelopackManager: AppUpdateSource, @unchecked Sendable {
 
     func checkAndDownload(telling: @escaping @Sendable (AppUpdateDownload) -> Void) -> AppUpdateOutcome {
         var info: UnsafeMutableRawPointer?
-        switch library.checkForUpdates(pointer, &info) {
-        case VelopackLibrary.updateAvailable:
-            guard let info else { return .failed(AppUpdateOutcome.missingInformation) }
-            defer { library.freeUpdateInfo(info) }
-            let version = Self.version(of: info.load(as: UnsafeMutableRawPointer?.self))
-            let listener = Listener { telling(AppUpdateDownload(version: version, percent: $0)) }
-            let isDownloaded = withExtendedLifetime(listener) {
-                library.downloadUpdates(pointer, info, { listener, percent in
-                    listener.map { Unmanaged<Listener>.fromOpaque($0).takeUnretainedValue().tell(percent) }
-                }, Unmanaged.passUnretained(listener).toOpaque())
-            }
-            return isDownloaded ? .downloaded(version) : .failed(library.lastError)
-        case VelopackLibrary.updateError:
-            return .failed(library.lastError)
-        default:
-            return .none
+        if let ended = Self.outcome(ofCheck: library.checkForUpdates(pointer, &info), error: library.lastError) { return ended }
+        guard let info else { return .failed(AppUpdateOutcome.missingInformation) }
+        defer { library.freeUpdateInfo(info) }
+        let version = Self.version(of: info.load(as: UnsafeMutableRawPointer?.self))
+        let listener = Listener { telling(AppUpdateDownload(version: version, percent: $0)) }
+        let isDownloaded = withExtendedLifetime(listener) {
+            library.downloadUpdates(pointer, info, { listener, percent in
+                listener.map { Unmanaged<Listener>.fromOpaque($0).takeUnretainedValue().tell(percent) }
+            }, Unmanaged.passUnretained(listener).toOpaque())
+        }
+        return isDownloaded ? .downloaded(version) : .failed(library.lastError)
+    }
+
+    static func outcome(ofCheck code: Int8, error: @autoclosure () -> String) -> AppUpdateOutcome? {
+        switch code {
+        case VelopackLibrary.updateAvailable: nil
+        case VelopackLibrary.updateError: .failed(error())
+        case VelopackLibrary.noUpdate: AppUpdateOutcome.none
+        default: .failed(AppUpdateOutcome.nothingPublished)
         }
     }
 
@@ -356,6 +385,7 @@ final class VelopackLibrary: @unchecked Sendable {
     static let fileName = "velopack_libc_win_x64_msvc.dll"
     static let updateError: Int8 = -1
     static let updateAvailable: Int8 = 0
+    static let noUpdate: Int8 = 1
 
     typealias Pointer = UnsafeMutableRawPointer
     typealias OutPointer = UnsafeMutablePointer<Pointer?>

@@ -498,9 +498,13 @@ final class GeneralSettings {
         guard let updater else { return L10n.string("This copy of Yardlet was not installed, so it does not update itself.") }
         if updater.isWaiting, let help = updater.line?.help { return help }
         if let download = updater.download { return download.words }
+        if let version = updater.notInstalled {
+            return L10n.format("Version %@ couldn't be installed. The reason is in %@.", version, WindowsUpdater.installerLog)
+        }
         if let downloaded = updater.downloaded {
             return L10n.format("Version %@ is ready and installs when Yardlet quits.", downloaded)
         }
+        if let silence = updater.silence { return silence }
         return updater.checksAutomatically ? L10n.string("Yardlet checks for updates every four hours.")
             : L10n.string("Yardlet checks for updates only when you ask.")
     }

@@ -29,12 +29,40 @@ final class WindowsConnectionWordsTests: XCTestCase {
     }
 
     func testAnUpdateCheckThatFailsShowsNoAddress() {
-        XCTAssertEqual(AppUpdateOutcome.words(for: "expected value at line 1 column 1"),
-                       L10n.string("The server's answer couldn't be read."))
+        for told in [#"Json(Error("expected value", line: 1, column: 1))"#,
+                     #"Json(Error("EOF while parsing a value", line: 1, column: 0))"#, "expected value at line 1 column 1"] {
+            XCTAssertEqual(AppUpdateOutcome.words(for: told), L10n.string("The server's answer couldn't be read."))
+        }
         XCTAssertEqual(AppUpdateOutcome.words(for: "There is not enough space on the disk. (os error 112)"),
                        L10n.string("There isn't enough space on the disk."))
         XCTAssertEqual(AppUpdateOutcome.words(for: "IO error: Access is denied. (os error 5)"), WindowsErrorWords.sentence(5))
         XCTAssertEqual(AppUpdateOutcome.words(for: AppUpdateOutcome.missingInformation), L10n.string("The server's answer couldn't be read."))
+        for (told, words) in [
+            ("Network(Http(StatusCode(403)))", ConnectionWords.status(403)),
+            ("Network(Http(StatusCode(503)))", ConnectionWords.status(503)),
+            ("Network(Http(StatusCode(407)))", ProxySignIn.words),
+            (#"Network(Http(Io(Os { code: 10061, kind: ConnectionRefused, message: "연결하지 못했습니다." })))"#,
+             L10n.string("Couldn't connect to the server.")),
+            (#"Network(Http(Io(Os { code: 11001, kind: Uncategorized, message: "No such host is known." })))"#,
+             L10n.string("The server couldn't be found. Check your internet connection.")),
+            (#"Network(Http(Io(Os { code: 10054, kind: ConnectionReset, message: "끊겼습니다." })))"#,
+             L10n.string("The connection to the server was lost.")),
+            (#"Network(Http(Io(Custom { kind: UnexpectedEof, error: "Peer disconnected" })))"#,
+             L10n.string("The connection to the server was lost.")),
+            ("Network(Http(Io(Custom { kind: InvalidData, error: InvalidMessage(InvalidContentType) })))",
+             L10n.string("A secure connection to the server couldn't be made.")),
+            ("Network(Http(Io(Custom { kind: InvalidData, error: InvalidCertificate(UnknownIssuer) })))",
+             L10n.string("A secure connection to the server couldn't be made.")),
+            ("Network(Http(HostNotFound))", L10n.string("The server couldn't be found. Check your internet connection.")),
+            ("Network(Http(Timeout(Global)))", L10n.string("The server took too long to answer.")),
+            (#"Io(Os { code: 112, kind: StorageFull, message: "디스크 공간이 부족합니다." })"#,
+             L10n.string("There isn't enough space on the disk."))
+        ] {
+            XCTAssertEqual(AppUpdateOutcome.words(for: told), words, told)
+        }
+        XCTAssertEqual(AppUpdateOutcome.words(for: #"Checksum did not match for C:\Users\a\b.partial (expected 00, actual 11)"#),
+                       L10n.string("The download was damaged. Yardlet tries again later."))
+        XCTAssertEqual(AppUpdateOutcome.words(for: AppUpdateOutcome.nothingPublished), L10n.string("No Windows version was found."))
         XCTAssertEqual(AppUpdateOutcome.words(for: "bad reply from https://example.test/a?token=1 (x)"), "bad reply from … (x)")
     }
 

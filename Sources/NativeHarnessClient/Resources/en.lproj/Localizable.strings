@@ -5217,6 +5217,10 @@
 "Yardlet checks for updates only when you ask." = "Yardlet checks for updates only when you ask.";
 "Windows did not keep this change" = "Windows did not keep this change";
 "Couldn't check for updates: %@" = "Couldn't check for updates: %@";
+"No Windows version was found." = "No Windows version was found.";
+"The download was damaged. Yardlet tries again later." = "The download was damaged. Yardlet tries again later.";
+"Yardlet hasn't been able to check for updates since %@: %@" = "Yardlet hasn't been able to check for updates since %@: %@";
+"Version %@ couldn't be installed. The reason is in %@." = "Version %@ couldn't be installed. The reason is in %@.";
 "Find your computers and connect to them from here." = "Find your computers and connect to them from here.";
 "Computers signed in to this account can connect to this one." = "Computers signed in to this account can connect to this one.";
 "Turn on remote connections to connect to this computer from another device." = "Turn on remote connections to connect to this computer from another device.";

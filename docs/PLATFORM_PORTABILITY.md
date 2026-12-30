@@ -1541,7 +1541,15 @@ checks. Settings › General shows the installed version with Check for Updates,
 what it finds in the same way, and says when a downloaded update waits for the app to quit; a build with no feed says
 that it does not update itself. While an update is downloaded, also by an automatic check, that line tells its version
 and how far it is. Velopack waits for its server without a limit, so a check that hears nothing for two minutes, or a
-download that stands still for ten, ends there with the reason and the next check asks anew (`AppUpdatePatience`). What a check answered stays for a minute after it was seen, and goes when the page is
+download that stands still for ten, ends there with the reason and the next check asks anew (`AppUpdatePatience`). A check
+that failed, one that found no Windows version in the feed's releases included, is repeated after 15 minutes, up to four
+times in a row, so a PC that starts Yardlet before its network is up, or runs only for an hour, still gets its updates. The
+time of the first failure since the last answer is kept (`YardletUpdateFailing`, `Platform/Windows/UpdateRecord.swift`): once
+it is a week old and a check fails, the line says since when, and why. The library tells a failure as its own error values
+(`Network(Http(StatusCode(403)))`), which `AppUpdateOutcome.words` turns into the app's sentences. What is handed to Velopack
+on quitting is kept too (`YardletUpdateHandedOver`, with the app's folder, so another copy leaves it alone): when the same
+version opens again, the update wasn't put in place, and the line says so with the place of Velopack's log, until another
+version is downloaded. What a check answered stays for a minute after it was seen, and goes when the page is
 shown again or an automatic check ends after that.
 
 Signing takes a certificate and nothing more. `-SignParameters`, or `YARDLET_WINDOWS_SIGN_PARAMETERS`, hands the

@@ -15,14 +15,29 @@ enum AppUpdateOutcome: Equatable, Sendable {
 
     static let missingInformation = "no update information"
     static let noAnswer = "timed out"
+    static let nothingPublished = "no Windows release"
 
-    static func words(for reason: String) -> String {
-        let text = reason.lowercased()
-        if reason == missingInformation || text.contains("expected value at line") || text.contains("eof while parsing") {
+    private static func plain(_ reason: String) -> String {
+        reason.replacing(/Os \{ code: (-?\d+)[^}]*\}/) { "(os error \($0.1))" }
+            .replacing(/StatusCode\((\d{3})\)/) { "http status: \($0.1)" }
+            .replacing(/InvalidCertificate\(|InvalidMessage\(|AlertReceived\(/, with: "tls: ")
+            .replacing(/HostNotFound/, with: "no such host")
+            .replacing(/ConnectionFailed/, with: "connection refused")
+            .replacing(/kind: UnexpectedEof/, with: "connection reset")
+            .replacing(/Timeout\(/, with: "timed out (")
+    }
+
+    static func words(for told: String) -> String {
+        let reason = plain(told), text = reason.lowercased()
+        if reason == missingInformation || text.contains("expected value") || text.contains("eof while parsing") {
             return L10n.string("The server's answer couldn't be read.")
         }
+        if reason == nothingPublished { return L10n.string("No Windows version was found.") }
+        if text.contains("checksum did not match") { return L10n.string("The download was damaged. Yardlet tries again later.") }
+        if let words = ConnectionWords.of(reason) { return words }
+        if let status = text.firstMatch(of: /http status: (\d{3})/).flatMap({ Int($0.1) }) { return ConnectionWords.status(status) }
         let code = text.firstMatch(of: /\(os error (\d+)\)/).flatMap { UInt32($0.1) }
-        return ConnectionWords.of(reason) ?? code.map { WindowsErrorWords.sentence($0) }
+        return code.map { WindowsErrorWords.sentence($0) }
             ?? reason.replacingOccurrences(of: #"https?://[^\s)]+"#, with: "…", options: .regularExpression)
     }
 }
@@ -37,6 +52,13 @@ struct AppUpdateDownload: Equatable, Sendable {
 struct AppUpdatePatience: Sendable {
     var forAnswer: Duration = .seconds(2 * 60)
     var forProgress: Duration = .seconds(10 * 60)
+    var forRetry: Duration = .seconds(15 * 60)
+    var forNext: Duration = .seconds(4 * 60 * 60)
+    static let retries = 4
+
+    func pause(afterFailures failures: Int) -> Duration {
+        (1...Self.retries).contains(failures) ? forRetry : forNext
+    }
 }
 
 enum AppUpdateRestart: Equatable, Sendable {

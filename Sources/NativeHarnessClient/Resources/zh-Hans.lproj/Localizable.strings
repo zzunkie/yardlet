@@ -5004,6 +5004,10 @@
 "Yardlet checks for updates only when you ask." = "Yardlet 仅在你要求时检查更新。";
 "Windows did not keep this change" = "Windows 未保存此更改";
 "Couldn't check for updates: %@" = "无法检查更新：%@";
+"No Windows version was found." = "未找到 Windows 版本。";
+"The download was damaged. Yardlet tries again later." = "下载的文件已损坏。Yardlet 稍后会重试。";
+"Yardlet hasn't been able to check for updates since %@: %@" = "自 %@ 起一直无法检查更新：%@";
+"Version %@ couldn't be installed. The reason is in %@." = "无法安装版本 %@。原因记录在 %@ 中。";
 "Find your computers and connect to them from here." = "在此查找你的电脑并连接。";
 "Computers signed in to this account can connect to this one." = "登录到此账号的电脑可以连接到这台电脑。";
 "Turn on remote connections to connect to this computer from another device." = "开启远程连接以从其他设备连接到这台电脑。";

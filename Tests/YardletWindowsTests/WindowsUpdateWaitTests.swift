@@ -69,6 +69,109 @@ final class WindowsUpdateWaitTests: XCTestCase {
         }
     }
 
+    private final class ToldSource: AppUpdateSource, @unchecked Sendable {
+        private(set) var checks = 0
+        let currentVersion: String
+        var outcome: AppUpdateOutcome
+        init(_ outcome: AppUpdateOutcome, currentVersion: String = "1.0.0") {
+            (self.outcome, self.currentVersion) = (outcome, currentVersion)
+        }
+        func checkAndDownload(telling: @escaping @Sendable (AppUpdateDownload) -> Void) -> AppUpdateOutcome {
+            checks += 1
+            return outcome
+        }
+        func applyPendingAfterExit(_ restart: AppUpdateRestart) -> String? { "1.1.0" }
+    }
+
+    private func withRecord(_ body: @MainActor (UserDefaults) async throws -> Void) async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "yardlet-update-record-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try await body(XCTUnwrap(WindowsPreferences.open(in: folder, movingFrom: UserDefaults(suiteName: "empty-\(UUID())")!)))
+    }
+
+    func testAFailedCheckIsTriedAgainSoonAFewTimes() async throws {
+        let usual = AppUpdatePatience()
+        XCTAssertEqual((0...6).map(usual.pause(afterFailures:)), [.seconds(14_400)]
+            + Array(repeating: .seconds(900), count: 4) + Array(repeating: .seconds(14_400), count: 2))
+        try await withRecord { defaults in
+            let source = ToldSource(.failed("made-up reason"))
+            let updater = WindowsUpdater(manager: source, patience: .init(forRetry: .milliseconds(5), forNext: .seconds(3_600)),
+                                         record: UpdateRecord(defaults: defaults), log: { _ in })
+            updater.start()
+            await waitUntil { updater.automaticChecks == 5 }
+            try? await Task.sleep(for: .milliseconds(50))
+            XCTAssertEqual(source.checks, 5)
+            updater.applyOnExit()
+        }
+    }
+
+    func testTheLibrarysAnswersAreToldApart() {
+        XCTAssertNil(VelopackManager.outcome(ofCheck: VelopackLibrary.updateAvailable, error: "x"))
+        XCTAssertEqual(VelopackManager.outcome(ofCheck: VelopackLibrary.updateError, error: "x"), .failed("x"))
+        XCTAssertEqual(VelopackManager.outcome(ofCheck: 1, error: "x"), AppUpdateOutcome.none)
+        XCTAssertEqual(VelopackManager.outcome(ofCheck: 2, error: "x"), .failed(AppUpdateOutcome.nothingPublished))
+    }
+
+    func testAWeekWithoutAnAnswerIsTold() async throws {
+        try await withRecord { defaults in
+            let week = UpdateRecord.longSilence, source = ToldSource(.failed("made-up reason")), record = UpdateRecord(defaults: defaults)
+            let updater = WindowsUpdater(manager: source, record: record, log: { _ in })
+            @MainActor func check(firstFailed date: Date) async {
+                defaults.set(date, forKey: UpdateRecord.failingKey)
+                _ = await updater.check()
+            }
+            _ = await updater.check()
+            XCTAssertNil(updater.silence, "The first failure after an answer, however long ago that was")
+            await check(firstFailed: Date() - week + 3_600)
+            XCTAssertNil(updater.silence)
+            await check(firstFailed: Date() - week - 3_600)
+            XCTAssertEqual(updater.silence?.contains("made-up reason"), true)
+            await check(firstFailed: Date() + week)
+            XCTAssertNil(updater.silence)
+            XCTAssertNotNil(record.fail(at: Date() + week + 3_600), "A clock that was set back doesn't hide a silence")
+            source.outcome = .none
+            _ = await updater.check()
+            XCTAssertNil(updater.silence)
+            XCTAssertNil(defaults.object(forKey: UpdateRecord.failingKey))
+        }
+    }
+
+    func testAnUpdateThatWasNotPutInPlaceIsToldOnce() async throws {
+        try await withRecord { defaults in
+            let record = UpdateRecord(defaults: defaults, folder: #"C:\apps\current"#)
+            @MainActor func updater() -> WindowsUpdater { WindowsUpdater(manager: ToldSource(.none), record: record, log: { _ in }) }
+            XCTAssertNil(record.takeNotInstalled(by: "1.0.0"))
+            updater().applyOnExit()
+            XCTAssertEqual(record.takeNotInstalled(by: "1.0.0"), "1.1.0")
+            updater().applyOnExit()
+            XCTAssertNil(record.takeNotInstalled(by: "1.1.0"), "It was put in place")
+            XCTAssertNil(record.takeNotInstalled(by: "1.0.0"))
+            record.handOver("1.1.0", from: "1.0.0")
+            XCTAssertNil(record.takeNotInstalled(by: "1.2.0"), "Another version was installed by hand")
+            record.handOver("1.1.0", from: "1.0.0")
+            XCTAssertNil(UpdateRecord(defaults: defaults, folder: #"D:\other\current"#).takeNotInstalled(by: "1.0.0"), "Another copy")
+            XCTAssertEqual(UpdateRecord(defaults: defaults, folder: #"c:\Apps\current"#).takeNotInstalled(by: "1.0.0"), "1.1.0")
+            XCTAssertNil(record.takeNotInstalled(by: "1.0.0"))
+        }
+    }
+
+    func testANewerDownloadTakesTheNoteAway() async throws {
+        try await withRecord { defaults in
+            for (kept, noted) in [("1.1.0", "1.1.0"), ("1.0.9", nil)] as [(String, String?)] {
+                let record = UpdateRecord(defaults: defaults), source = ToldSource(.failed("made-up reason"))
+                record.handOver(kept, from: "1.0.0")
+                let updater = WindowsUpdater(manager: source, patience: .init(forRetry: .seconds(3_600)), record: record, log: { _ in })
+                updater.start()
+                XCTAssertEqual(updater.notInstalled, kept)
+                await waitUntil { updater.automaticChecks == 1 }
+                source.outcome = .downloaded("1.1.0")
+                _ = await updater.check()
+                XCTAssertEqual(updater.notInstalled, noted)
+            }
+        }
+    }
+
     private final class SlowSource: AppUpdateSource, @unchecked Sendable {
         let currentVersion = "1.0.0"
         let told: [Int]
