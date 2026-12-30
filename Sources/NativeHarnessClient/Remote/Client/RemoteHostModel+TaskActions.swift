@@ -79,8 +79,8 @@ extension RemoteHostModel {
         defer { restoringArchived.remove(record.id) }
         if await perform(.taskAction(taskID: record.id.uuidString, action: .init(.unarchive))) {
             archivedTasks?.removeAll { $0.id == record.id }
-            await loadArchivedTasks()
         }
+        await loadArchivedTasks()
     }
 
     func suggestionAnswered(_ id: String, in taskID: String) {

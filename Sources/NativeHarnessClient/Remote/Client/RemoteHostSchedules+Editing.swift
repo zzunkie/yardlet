@@ -22,6 +22,13 @@ extension RemoteHostSchedules {
         return ScheduleRunPolicy.edited(edited, openedAs: start, over: present, picks: picks, hasPicked: hasPicked)
     }
 
+    func refusal(_ error: RemoteError?, of existing: ScheduledTask?) -> String {
+        if error?.code == .notFound, let existing, let list, !list.contains(where: { $0.id == existing.id.uuidString }) {
+            return L10n.string("This scheduled task was deleted.")
+        }
+        return RemoteHostModel.message(for: error, host: model?.name ?? "")
+    }
+
     func nextRun(_ schedule: ScheduledTask) -> Date? {
         self.schedule(schedule.id.uuidString)?.nextRunAt.map { Date(timeIntervalSince1970: Double($0) / 1000) }
     }

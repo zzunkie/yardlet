@@ -19,7 +19,7 @@ final class RemoteScheduleDesk: ScheduleEditorDesk {
         self.existing = existing
         calendar = model.schedules.calendar
         options = RemoteScheduleOptions(existing: existing, ask: { await model.response(to: $0) },
-                                        explain: { RemoteHostModel.message(for: $0, host: model.name) })
+                                        explain: { model.schedules.refusal($0, of: existing) })
         choices = RemoteScheduleChoices(model: model, options: options, picks: .init(draft, projects: []),
                                         accountName: existing.flatMap { model.schedules.context.accountName($0) }, log: log)
     }
@@ -62,7 +62,7 @@ final class RemoteScheduleDesk: ScheduleEditorDesk {
             confirmed: question != nil))
         guard response.ok else {
             if response.error?.code == .notAllowed { options.readAgain() }
-            return .failed(RemoteHostModel.message(for: response.error, host: model.name))
+            return .failed(model.schedules.refusal(response.error, of: existing))
         }
         model.schedules.load()
         return .saved(response.scheduleId.flatMap(UUID.init(uuidString:)) ?? schedule.id)

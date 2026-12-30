@@ -95,6 +95,8 @@ final class WindowsHostWaitsTests: XCTestCase {
         var rails: [String] { ids { if case .taskRail = $0 { true } else { false } } }
         var railActions: [String] { ids { if case .railAction = $0 { true } else { false } } }
         var accountLists: [String] { ids { if case .taskAccounts = $0 { true } else { false } } }
+        var schedules: [String] { ids { if case .scheduledTasks = $0 { true } else { false } } }
+        var archives: [String] { ids { if case .archivedTasks = $0 { true } else { false } } }
         var actions: [String] { ids { if case .taskAction = $0 { true } else { false } } }
         var older: [String] { ids { if case .loadOlder = $0 { true } else { false } } }
 
@@ -313,6 +315,48 @@ final class WindowsHostWaitsTests: XCTestCase {
         list(host.accountLists[2], ["home"])
         await refresh.value
         XCTAssertNil(accounts.problem)
+    }
+
+    func testADeletedScheduleIsSaidOnlyWhenTheHostNoLongerListsIt() async throws {
+        let host = Host(), model = host.model, gone = RemoteError(.notFound)
+        let schedule = ScheduleDraft(now: Date(), harness: .codex).schedule(projects: [], existing: nil, now: Date())
+        let other = RemoteHostModel.message(for: gone, host: model.name), deleted = L10n.string("This scheduled task was deleted.")
+        XCTAssertEqual(model.schedules.refusal(gone, of: schedule), other, "no list has come yet")
+        for (count, isListed) in [(1, true), (2, false)] {
+            model.schedules.load()
+            try await settle { host.schedules.count == count }
+            var list = RemoteResponse(re: host.schedules[count - 1])
+            let listed = RemoteSchedule(id: schedule.id.uuidString, name: "Notes", when: "", enabled: true, harnessName: "Codex")
+            list.schedules = isListed ? [listed] : []
+            model.handle(.response(list))
+            XCTAssertEqual(model.schedules.refusal(gone, of: schedule), isListed ? other : deleted)
+            XCTAssertEqual(model.schedules.refusal(gone, of: nil), other)
+        }
+        XCTAssertEqual(model.schedules.refusal(RemoteError(.busy), of: schedule),
+                       RemoteHostModel.message(for: RemoteError(.busy), host: model.name))
+    }
+
+    func testARefusedRestoreReadsTheArchiveAgain() async throws {
+        let host = Host(), model = host.model
+        try await settle { host.snapshots.count == 1 }
+        var snapshot = RemoteResponse(re: host.snapshots[0])
+        snapshot.taskActions = true
+        model.handle(.response(snapshot))
+        let session = SessionRecord(harness: .codex, workspaceURL: URL(filePath: "C:/work", directoryHint: .isDirectory),
+                                    runtimeExecutableURL: URL(filePath: "C:/bin/agent.exe"), title: "Notes")
+        let record = ArchivedSessionRecord(session: session, archivedAt: Date(), isProviderArchived: false)
+        model.archivedTasks = [record]
+        let restore = Task { await model.restoreTask(record) }
+        try await settle { host.actions.count == 1 }
+        host.refuse(host.actions[0])
+        try await settle { host.archives.count == 1 }
+        var list = RemoteResponse(re: host.archives[0])
+        list.archivedTasks = []
+        model.handle(.response(list))
+        await restore.value
+        XCTAssertEqual(model.archivedTasks?.count, 0)
+        XCTAssertNotNil(model.commandError, "the reason stays to be read")
+        XCTAssertTrue(model.restoringArchived.isEmpty)
     }
 
     func testAProjectThatWentIsLeft() async throws {
