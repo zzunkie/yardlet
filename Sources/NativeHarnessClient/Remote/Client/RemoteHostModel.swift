@@ -346,7 +346,9 @@ final class RemoteHostModel: Identifiable {
         guard behindNotice == nil else { return }
         behindNotice = Task { [weak self] in
             try? await Task.sleep(for: Self.behindGrace)
-            if !Task.isCancelled { self?.isBehind = true }
+            guard !Task.isCancelled, let self else { return }
+            isBehind = true
+            if !isConnected { clearAttentionTasks() }
         }
     }
 
@@ -382,7 +384,7 @@ final class RemoteHostModel: Identifiable {
         switch state {
         case .idle, .connecting:
             if !isConnected {
-                clearAttentionTasks()
+                if !hasSnapshot || isBehind { clearAttentionTasks() }
                 connection = .connecting
             }
         case let .connected(path, reply):
@@ -405,7 +407,7 @@ final class RemoteHostModel: Identifiable {
             connectionFailure = reason
             terminals.disconnected(final: false)
             failPending()
-            clearAttentionTasks()
+            if !hasSnapshot || isBehind { clearAttentionTasks() }
             connection = !isReconnectPaused && retryAt <= Date() ? .connecting : .unreachable(retryAt: isReconnectPaused ? nil : retryAt)
         case .revoked:
             terminals.disconnected(final: true)

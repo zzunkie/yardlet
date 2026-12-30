@@ -248,7 +248,7 @@ final class RemoteHostDirectory {
     }
 
     var attentionBadgeCount: Int {
-        connectedModels.reduce(0) { $0 + $1.attentionBadgeCount }
+        openModels.reduce(0) { $0 + $1.attentionBadgeCount }
     }
 
     func model(for hostID: String) -> RemoteHostModel? {

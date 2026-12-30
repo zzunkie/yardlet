@@ -52,6 +52,17 @@ extension RemoteHostModel {
         return notices
     }
 
+    @discardableResult
+    func answerQuestion(_ reply: String, turnID: String, in taskID: String, whileWorking: Bool) -> Task<Bool, Never> {
+        CodexUnsentReplies.shared.remove(reply)
+        return Task {
+            let isTaken = await perform(.nextStep(taskID: taskID, turnID: turnID,
+                                                  action: whileWorking ? .answerWhileWorking : .answer, text: reply))
+            if !isTaken { CodexUnsentReplies.shared.add(reply) }
+            return isTaken
+        }
+    }
+
     func startTurn(_ taskID: String, _ request: RemoteRequest) {
         asks.ask("turn \(taskID)", mark: turnMark(taskID)) { [weak self] in await self?.perform(request) == true }
     }

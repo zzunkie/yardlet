@@ -932,6 +932,7 @@ final class CodexQuestionCard {
     private var untouched = ConversationRequestFormInput()
     private var questionIndex = 0
     private var sent: ConversationRequestFormInput?
+    private var sentReply: String?
     private var customChosen: Set<String> = []
     private var host: StackPanel?
     private var refreshers: [() -> Void] = []
@@ -985,6 +986,12 @@ final class CodexQuestionCard {
     }
 
     var heldFocus: HeldFocus? { HeldFocus(fields) { [weak self] in self?.fields ?? [] } }
+
+    func reopen(for unsent: Set<String>) {
+        guard sent != nil, let sentReply, unsent.contains(sentReply) else { return }
+        (sent, self.sentReply) = (nil, nil)
+        draw()
+    }
 
     var isSent: Bool { sent != nil }
 
@@ -1234,7 +1241,7 @@ final class CodexQuestionCard {
         guard wait == nil else { return refresh() }
         guard let onAnswer, steps.allSatisfy(input.isSettled) else { return }
         let reply = questions.reply(input)
-        if reply == nil { questions.skip() } else { sent = input }
+        if reply == nil { questions.skip() } else { (sent, sentReply) = (input, reply) }
         draw()
         if let reply { onAnswer(reply) }
     }

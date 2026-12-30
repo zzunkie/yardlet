@@ -979,6 +979,7 @@ final class ConversationTimeline {
         let offers = [startsTurns, offersRetry, isStartingTurn, nextStepsWait != nil]
         let latestChanged = limitChanged || offers != drawnOffers
         drawnOffers = offers
+        for card in questionCards.values { card.reopen(for: CodexUnsentReplies.shared.replies) }
         let skips = CodexQuestionSkips.shared.itemIDs, skipped = skips == drawnSkips ? [] : skips.subtracting(drawnSkips)
         drawnSkips = skips
         if !followsEnd { hold.take() }

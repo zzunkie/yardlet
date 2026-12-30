@@ -966,10 +966,9 @@ final class RemoteHostModelTests: XCTestCase {
         withdrawnTaskIDs.removeAll()
         moved.stop()
         try await waitUntil {
-            if case .unreachable = second.connection { return true }
+            if case .unreachable = second.connection { return second.attentionBadgeCount == 0 }
             return false
         }
-        XCTAssertEqual(second.attentionBadgeCount, 0)
         XCTAssertEqual(directory.attentionBadgeCount, 0)
         XCTAssertTrue(withdrawnTaskIDs.contains(approval))
         second.send(.markRead(taskID: idle))

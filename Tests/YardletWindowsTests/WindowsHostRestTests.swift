@@ -20,6 +20,7 @@ final class WindowsHostRestTests: XCTestCase {
         var listed = ["a", "b", "c"]
         var answersPages = true
         var offers = false
+        var attention = RemoteAttention.idle
 
         init(sentFull: Bool? = nil, cache: RemoteHostCache? = nil, offered: Bool? = nil) {
             var saved = RemoteSavedHost(name: "Host", hostKey: Data(repeating: 7, count: 32), direct: [])
@@ -55,7 +56,7 @@ final class WindowsHostRestTests: XCTestCase {
                 (response.taskFiles, response.reviewReading) = (offers, offers)
                 (response.browserTabs, response.tabControls) = (offers, offers)
                 response.tasks = listed.map {
-                    RemoteTask(id: $0, title: $0, harness: "codex", harnessName: "Codex", projectId: nil, attention: .idle,
+                    RemoteTask(id: $0, title: $0, harness: "codex", harnessName: "Codex", projectId: nil, attention: attention,
                                unread: false, lastActivityAt: 1)
                 }
             case let .taskSettings(taskID, _, _):
@@ -141,6 +142,54 @@ final class WindowsHostRestTests: XCTestCase {
         XCTAssertFalse(model.looksConnected)
         model.handle(.state(.revoked))
         XCTAssertEqual(model.listedConnection, .offline)
+    }
+
+    func testAShortLossLeavesTheCountOfWaitingTasksAndItsNotifications() async throws {
+        let host = Host(), model = host.model
+        var withdrawn: [String] = []
+        model.onWithdrawTaskNotification = { withdrawn.append($0) }
+        host.attention = .waiting
+        host.connect()
+        try await settle { model.attentionBadgeCount == 3 }
+        model.handle(.state(.waiting(retryAt: Date(), reason: "Closed")))
+        model.handle(.state(.connecting))
+        XCTAssertEqual(model.attentionBadgeCount, 3, "gone for a moment")
+        host.listed = ["a", "b"]
+        host.connect()
+        try await settle { model.isListCurrent }
+        XCTAssertEqual(model.attentionBadgeCount, 2)
+        XCTAssertEqual(withdrawn, ["c"])
+        model.handle(.state(.waiting(retryAt: Date().addingTimeInterval(60), reason: "Closed")))
+        XCTAssertEqual(model.attentionBadgeCount, 2)
+        try await settle { model.attentionBadgeCount == 0 }
+        XCTAssertTrue(model.isBehind)
+        XCTAssertEqual(Set(withdrawn), ["a", "b", "c"])
+        host.connect()
+        try await settle { model.attentionBadgeCount == 2 }
+        model.handle(.state(.revoked))
+        XCTAssertEqual(model.attentionBadgeCount, 0)
+    }
+
+    func testAnAnswerThatWasNotTakenIsNotKeptAsSent() async throws {
+        let host = Host(), model = host.model, replies = CodexUnsentReplies.shared, reply = "Yes \(Foundation.UUID().uuidString)"
+        host.connect()
+        try await settle { model.isListCurrent }
+        func isTaken() async -> Bool {
+            await model.answerQuestion(reply, turnID: "t1", in: "a", whileWorking: false).value
+        }
+        let first = await isTaken()
+        XCTAssertTrue(first)
+        XCTAssertFalse(replies.replies.contains(reply))
+        model.handle(.state(.waiting(retryAt: Date(), reason: "Closed")))
+        XCTAssertNil(model.nextStepsWait, "gone for a moment")
+        let lost = await isTaken()
+        XCTAssertFalse(lost)
+        XCTAssertTrue(replies.replies.contains(reply))
+        host.connect()
+        try await settle { model.isListCurrent }
+        let again = await isTaken()
+        XCTAssertTrue(again)
+        XCTAssertFalse(replies.replies.contains(reply))
     }
 
     func testAComputerOutOfReachStaysSoWhileItIsTriedAgain() async throws {

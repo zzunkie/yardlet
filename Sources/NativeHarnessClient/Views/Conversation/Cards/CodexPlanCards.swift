@@ -124,6 +124,7 @@ struct CodexQuestionOptions: View {
     @State private var input: ConversationRequestFormInput
     @State private var index = 0
     @State private var sent: ConversationRequestFormInput?
+    @State private var sentReply: String?
 
     init(questions: [CodexAsyncQuestion], answers: [String: ConversationQuestionAnswer]? = nil,
          onAnswer: ((String) -> Void)? = nil, input: ConversationRequestFormInput = .init()) {
@@ -167,7 +168,12 @@ struct CodexQuestionOptions: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)
+        .onChange(of: isUnsent) {
+            if isUnsent { (sent, sentReply) = (nil, nil) }
+        }
     }
+
+    private var isUnsent: Bool { sentReply.map(CodexUnsentReplies.shared.replies.contains) == true }
 
     private var canSend: Bool {
         onAnswer != nil && steps.allSatisfy(input.isSettled)
@@ -176,7 +182,8 @@ struct CodexQuestionOptions: View {
     private func send() {
         guard canSend, let onAnswer else { return }
         if let reply = Self.reply(questions, input: input) {
-            sent = input
+            CodexUnsentReplies.shared.remove(reply)
+            (sent, sentReply) = (input, reply)
             onAnswer(reply)
         } else {
             CodexQuestionSkips.shared.skip(questions)

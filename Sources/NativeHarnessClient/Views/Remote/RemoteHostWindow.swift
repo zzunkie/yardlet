@@ -1564,9 +1564,9 @@ struct RemoteTaskView: View {
             if model.offersRetry(in: conversation, isEditing: editing != nil) {
                 actions.retryTurn = { turnID in model.send(.nextStep(taskID: conversation.taskID, turnID: turnID, action: .retry)) }
                 actions.implementCodexPlan = { _ in sendNextStep(.implementPlan, turnID: nextTurnID) }
-                actions.answerQuestion = { sendNextStep(.answer, turnID: nextTurnID, text: $0) }
+                actions.answerQuestion = { answerQuestion($0, turnID: nextTurnID, whileWorking: false) }
             }
-            actions.answerQuestionWhileWorking = { sendNextStep(.answerWhileWorking, turnID: nextTurnID, text: $0) }
+            actions.answerQuestionWhileWorking = { answerQuestion($0, turnID: nextTurnID, whileWorking: true) }
         }
         if model.offersFileRewind, task?.harness == "claude-code", let session = railSession {
             actions.rewind = model.fileRewindActions(taskID: conversation.taskID, session: session)
@@ -1582,9 +1582,14 @@ struct RemoteTaskView: View {
         return actions
     }
 
-    private func sendNextStep(_ action: RemoteNextStep, turnID: String?, text: String? = nil) {
+    private func sendNextStep(_ action: RemoteNextStep, turnID: String?) {
         guard let turnID else { return }
-        model.send(.nextStep(taskID: conversation.taskID, turnID: turnID, action: action, text: text))
+        model.send(.nextStep(taskID: conversation.taskID, turnID: turnID, action: action))
+    }
+
+    private func answerQuestion(_ reply: String, turnID: String?, whileWorking: Bool) {
+        guard let turnID else { return CodexUnsentReplies.shared.add(reply) }
+        model.answerQuestion(reply, turnID: turnID, in: conversation.taskID, whileWorking: whileWorking)
     }
 
     private func requestSubtaskStop(_ activity: HarnessActivity) {

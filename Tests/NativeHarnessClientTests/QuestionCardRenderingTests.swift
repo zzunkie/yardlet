@@ -197,6 +197,30 @@ final class QuestionCardRenderingTests: XCTestCase {
         XCTAssertFalse(host.accessibilityElements().contains { $0.label == L10n.string("Skip") })
     }
 
+    func testACardOpensAgainWhenItsAnswerWasNotTaken() throws {
+        final class Replies { var sent: [String] = [] }
+        let replies = Replies()
+        let questions = [CodexAsyncQuestion(title: "Which tabs?", options: ["All", "Pinned"],
+                                            itemID: "unsent-\(UUID().uuidString)")]
+        let host = WindowlessRender.Host(Self.codexCard(questions, onAnswer: { replies.sent.append($0) },
+                                                        appearance: .light),
+                                         size: NSSize(width: 640, height: 240), appearance: .light)
+        defer { host.close() }
+        func shows(_ label: String) -> Bool { host.accessibilityElements().contains { $0.label == label } }
+        host.settle()
+        XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: "All"))
+        host.settle(passes: 2)
+        for count in 1...2 {
+            XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Send")))
+            host.settle(passes: 2)
+            XCTAssertEqual(replies.sent.count, count)
+            XCTAssertFalse(shows(L10n.string("Send")))
+            CodexUnsentReplies.shared.add(try XCTUnwrap(replies.sent.last))
+            host.settle(passes: 2)
+            XCTAssertTrue(shows(L10n.string("Send")), "the answer that was picked can be sent again")
+        }
+    }
+
     private static func codexCard(_ questions: [CodexAsyncQuestion], onAnswer: @escaping (String) -> Void,
                                   appearance: WindowlessRender.Appearance) -> some View {
         CodexQuestionOptions(questions: questions, onAnswer: onAnswer)

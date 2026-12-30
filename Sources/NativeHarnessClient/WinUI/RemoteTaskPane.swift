@@ -218,7 +218,7 @@ final class RemoteTaskPane {
             return
         }
         let shown = withObservationTracking {
-            _ = CodexQuestionSkips.shared.itemIDs
+            _ = (CodexQuestionSkips.shared.itemIDs, CodexUnsentReplies.shared.replies)
             return model.conversations[taskID].map { conversation in
                 Shown(conversation: conversation, presentation: conversation.presentation, task: model.task(taskID),
                       error: model.commandError,
@@ -478,8 +478,7 @@ final class RemoteTaskPane {
     private func answerQuestion(_ turnID: String, _ answer: String, whileWorking: Bool) {
         guard let taskID else { return }
         log.write("remote answered codex question: \(turnID)")
-        model.send(.nextStep(taskID: taskID, turnID: turnID,
-                             action: whileWorking ? .answerWhileWorking : .answer, text: answer))
+        model.answerQuestion(answer, turnID: turnID, in: taskID, whileWorking: whileWorking)
     }
 
     private func restoreFiles() {

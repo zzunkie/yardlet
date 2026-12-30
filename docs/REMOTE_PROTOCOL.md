@@ -3416,7 +3416,8 @@ connect on their own at launch and after sleep unless the person turns that off 
   it last changed, and the engine reads it, without live state such as pending requests or running marks, to list a
   host that is not connected. Nothing listens and nothing runs while no host window is open. Removing a host sends `forgetDevice` (§15.6) when the host can be reached and deletes
   all three; a cache folder whose host is no longer saved is removed when Yardlet starts.
-- **Notifications, Dock badge and menu bar:** while a host's window is open and connected, its tasks that need the person
+- **Notifications, Dock badge and menu bar:** while a host's window is open and connected (or was within the last half
+  second), its tasks that need the person
   count in this Mac's Dock badge alongside this Mac's own tasks and appear in this Mac's menu bar item under Running
   (while waiting) and Unread, labeled with the host's name; choosing one brings that host's window forward with the task
   selected. A task that starts waiting, finishes or fails posts a notification named after the host (unless it is the
