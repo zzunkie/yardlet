@@ -15,6 +15,7 @@ struct ConversationRowList: NSViewRepresentable {
     let onReturnToLatest: () -> Void
     let target: ConversationRowTarget?
     let scroller: ConversationRowListScroller
+    var marks: ConversationMarkTracker? = nil
 
     func makeCoordinator() -> ConversationRowListController { ConversationRowListController() }
 
@@ -69,6 +70,8 @@ struct ConversationRowTarget: Equatable {
     let placement: Placement
     var animated = false
     let token: Int
+    var itemID: String? = nil
+    var clearance: CGFloat = 0
 }
 
 final class ConversationRowListScrollView: NSScrollView {
@@ -289,6 +292,7 @@ final class ConversationRowListController: NSObject {
     private var lastSeen: (visible: CGRect, height: CGFloat)?
     private var arrivedUnderGesture: CGFloat = 0
     private var isUpdating = false
+    private weak var marks: ConversationMarkTracker?
 
     static func columnWidth(in width: CGFloat) -> CGFloat {
         ParityTheme.conversationColumnWidth(in: width)
@@ -332,7 +336,7 @@ final class ConversationRowListController: NSObject {
     }
 
     private enum Place {
-        case row(String, ConversationRowTarget.Placement, animated: Bool)
+        case row(String, ConversationRowTarget.Placement, animated: Bool, itemID: String? = nil, clearance: CGFloat = 0)
         case offset(CGFloat)
     }
 
@@ -340,6 +344,14 @@ final class ConversationRowListController: NSObject {
         guard !isDismantled else { return }
         parent = timeline
         timeline.readingTracker.rowFrame = { [weak self] id in self?.contentFrame(ofRowID: id) }
+        var environment = environment
+        if let tracker = timeline.marks {
+            environment.conversationMarkTracker = tracker
+            if marks !== tracker {
+                marks = tracker
+                tracker.requery = { [weak self] in self?.reportMarks() }
+            }
+        }
         self.environment = environment
         if let written, timeline.scrollState == written { self.written = nil }
         if written == nil { followState = timeline.scrollState }
@@ -368,7 +380,8 @@ final class ConversationRowListController: NSObject {
         }
         if let target = timeline.target, target.token != lastTargetToken {
             lastTargetToken = target.token
-            go(to: .row(target.rowID, target.placement, animated: target.animated))
+            go(to: .row(target.rowID, target.placement, animated: target.animated, itemID: target.itemID,
+                        clearance: target.clearance))
         }
 
         if !hasStarted {
@@ -442,21 +455,31 @@ final class ConversationRowListController: NSObject {
         guard let place = pendingPlace, scrollView.contentView.bounds.width >= 80 else { return }
         let viewport = scrollView.contentView.bounds.height
         switch place {
-        case let .row(id, placement, animated):
+        case let .row(id, placement, animated, itemID, clearance):
             guard let index = geometry.index(of: id) else { return }
             pendingPlace = nil
             change { _ = measure(index) }
             let frame = contentFrame(ofRow: index)
-            let y = placement == .center ? frame.midY - viewport / 2 : frame.minY
+            let y = placement == .center ? frame.midY - viewport / 2 : top(of: frame, itemID: itemID) - clearance
             scroll(toY: y, animated: animated) { [weak self] in
                 guard let self, let frame = contentFrame(ofRowID: id) else { return }
-                let corrected = placement == .center ? frame.midY - scrollView.contentView.bounds.height / 2 : frame.minY
+                let corrected = placement == .center ? frame.midY - scrollView.contentView.bounds.height / 2
+                    : top(of: frame, itemID: itemID) - clearance
                 scroll(toY: corrected)
+                guard itemID != nil else { return }
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, pendingPlace == nil, let frame = contentFrame(ofRowID: id) else { return }
+                    scroll(toY: top(of: frame, itemID: itemID) - clearance)
+                }
             }
         case let .offset(y):
             pendingPlace = nil
             scroll(toY: y)
         }
+    }
+
+    private func top(of frame: CGRect, itemID: String?) -> CGFloat {
+        frame.minY + (itemID.flatMap { marks?.span(of: $0)?.lowerBound } ?? 0)
     }
 
     func pauseFollowing() {
@@ -715,6 +738,16 @@ final class ConversationRowListController: NSObject {
            topLoading.shouldLoad(offset: visible.minY, userDriven: readerScrolled, key: parent.earlierKey) {
             DispatchQueue.main.async { loadEarlier() }
         }
+        reportMarks()
+    }
+
+    private func reportMarks() {
+        guard let marks, !isDismantled else { return }
+        let visible = scrollView.contentView.bounds
+        guard visible.width >= 80, visible.height >= 60 else { return }
+        let distance = geometry.distanceFromEnd(offset: visible.minY, viewportHeight: visible.height)
+        marks.observe(geometry, top: visible.minY, bottom: visible.maxY, atEnd: distance <= 1,
+                      deferred: isUpdating || adjusting > 0)
     }
 
     private func readerEndedScrolling() {

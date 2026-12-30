@@ -698,6 +698,11 @@
 "Next turn" = "Next turn";
 "Jump to latest" = "Jump to latest";
 "Load more history" = "Load more history";
+"%lld images" = "%lld images";
+"Go to this message" = "Go to this message";
+"Messages in this conversation" = "Messages in this conversation";
+"Message %lld of %lld" = "Message %lld of %lld";
+"Shows every message in a list" = "Shows every message in a list";
 "Load more items" = "Load more items";
 "Load the next page of items for this turn." = "Load the next page of items for this turn.";
 "Retry turn" = "Retry turn";

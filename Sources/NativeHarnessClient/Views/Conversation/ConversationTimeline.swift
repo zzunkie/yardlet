@@ -43,6 +43,7 @@ struct ConversationTimeline: View {
     @State private var rowListScroller = ConversationRowListScroller()
     @State private var rowTarget: ConversationRowTarget?
     @State private var conversationHeight: CGFloat = 0
+    @State private var marks = ConversationMarkTracker()
 
     @Environment(\.conversationFind) private var find
     @Environment(\.conversationPlace) private var place
@@ -68,6 +69,7 @@ struct ConversationTimeline: View {
         let hasEarlierTurns = hasEarlierTurns(presentation.earlier, firstDrawn: railTurns.first, rows: rows)
         let rowIDs = rendering.keep(turnIDs: turns.map(\.id))
         let context = itemContext(presentation, dockedPlanTurnID: planTurnID)
+        let _ = NewDesign.isOn ? marks.update(rows: turns) : ()
         let latestRequestID = latestRequest.id(
             firstTurnID: whole.turns.first?.id, latestTurnID: railTurns.last?.id,
             holds: { id in loaded.whole.turns.contains { $0.id == id } },
@@ -88,7 +90,8 @@ struct ConversationTimeline: View {
                                      before: windowed.turns.first?.id, revealing: revealed.progress, asksForMore: false)
                 },
                 earlierKey: presentation.earlier == .none ? nil : "\(presentation.earlier)|\(turns.first?.id ?? "")",
-                onReturnToLatest: returnToLatestTurns, target: rowTarget, scroller: rowListScroller
+                onReturnToLatest: returnToLatestTurns, target: rowTarget, scroller: rowListScroller,
+                marks: NewDesign.isOn ? marks : nil
             )
             .environment(\.pauseTranscriptFollowing, {
                 readingTracker.cancelRestoration()
@@ -151,11 +154,24 @@ struct ConversationTimeline: View {
                 scrollState.isFollowing = false
                 focus.turnID = targetTurnID
                 if let window, window.hides(targetTurnID, in: loaded.whole) { earliestReadTurnID = targetTurnID }
-                goTo(targetTurnID, .top)
+                goTo(targetTurnID, .top, clearance: NewDesign.isOn ? ConversationDesignPinnedMessage.clearance : 0)
             }
             .takesOfferedSize()
+            .overlay {
+                if NewDesign.isOn {
+                    ConversationDesignFinding(
+                        tracker: marks, pins: placement.paintsCanvas, hasMoreTurns: hasEarlierTurns,
+                        onJump: { jump(to: $0) },
+                        onLoadMore: {
+                            loadEarlierTurns(windowed.earlier, loadedTurnCount: loaded.whole.turns.count,
+                                             before: windowed.turns.first?.id, revealing: revealed.progress, asksForMore: true)
+                        }
+                    )
+                    .accessibilitySortPriority(ParityAccessibility.surfacePicker - 1)
+                }
+            }
             .overlay(alignment: .leading) {
-                if railTurns.count > 1 || hasEarlierTurns {
+                if !NewDesign.isOn, railTurns.count > 1 || hasEarlierTurns {
                     ConversationReadingRail(
                         marks: CodexTurnRail.marks(for: railTurns), isFollowing: scrollState.isFollowing, focus: focus, tracker: readingTracker,
                         turnID: { loaded.rows.turnID(of: $0) },
@@ -258,9 +274,16 @@ struct ConversationTimeline: View {
         )
     }
 
-    private func goTo(_ rowID: String, _ placement: ConversationRowTarget.Placement, animated: Bool = false) {
+    private func goTo(_ rowID: String, _ placement: ConversationRowTarget.Placement, animated: Bool = false,
+                      itemID: String? = nil, clearance: CGFloat = 0) {
         rowTarget = ConversationRowTarget(rowID: rowID, placement: placement, animated: animated,
-                                          token: (rowTarget?.token ?? 0) + 1)
+                                          token: (rowTarget?.token ?? 0) + 1, itemID: itemID, clearance: clearance)
+    }
+
+    private func jump(to mark: ConversationMark) {
+        readingTracker.cancelRestoration()
+        if scrollState.isFollowing { scrollState.isFollowing = false }
+        goTo(mark.rowID, .top, animated: true, itemID: mark.id, clearance: ConversationDesignPinnedMessage.clearance)
     }
 
     private var turnWindow: ConversationTurnWindow? {
