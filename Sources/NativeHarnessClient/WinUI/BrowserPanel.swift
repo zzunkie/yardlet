@@ -234,6 +234,7 @@ final class BrowserPanel {
             if let root { self?.setCovered(!root.isHostVisible) }
         }
         rootWatch = (root, watch)
+        setCovered(!root.isHostVisible)
         guard let content = root.content else { return }
         let focus = content.gotFocus.addHandler { [weak self] _, _ in
             guard let self else { return }
@@ -252,7 +253,13 @@ final class BrowserPanel {
     private func setCovered(_ covered: Bool) {
         guard !isStopped, covered != isCovered else { return }
         isCovered = covered
-        if let tab { client.setPanelOccluded(covered, on: tab) }
+        log.write("browser: the window is \(covered ? "hidden" : "shown")")
+        if let tab {
+            client.setPanelOccluded(covered, on: tab)
+            if tab.panel === self {
+                if covered { parkIfWatched(tab) } else { showPage(of: tab) }
+            }
+        }
         if !covered { draw() }
     }
 
@@ -389,12 +396,18 @@ final class BrowserPanel {
             guard let self, let tab, self.tab === tab else { return }
             self.used(use, on: tab)
         }
+        parkIfWatched(tab)
         AppBrowser.shared.host?.menu(of: tab.id)?.offers = { [weak self, weak tab] menu in
             guard let self, let tab, self.tab === tab else { return [] }
             let passwords = self.passwords?.menuOffers(isEditable: menu.isEditable == true) ?? []
             self.log.write("browser page menu: \(passwords.count) password entries")
             return passwords + self.pageOffers.offers(on: menu, of: tab)
         }
+    }
+
+    private func parkIfWatched(_ tab: BrowserTab) {
+        guard isCovered, tab.isRemotelyWatched else { return }
+        AppBrowser.shared.host?.park(tab.id, from: stage)
     }
 
     private func release(_ tab: BrowserTab) {

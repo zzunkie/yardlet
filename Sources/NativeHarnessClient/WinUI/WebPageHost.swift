@@ -147,7 +147,9 @@ final class WebPageHost: BrowserHostConnection {
 
     func watch(_ tab: BrowserTabID, isWatched: Bool) {
         if isWatched { watched.insert(tab) } else { watched.remove(tab) }
-        pages[tab]?.isWatched = isWatched
+        guard let page = pages[tab] else { return }
+        page.isWatched = isWatched
+        if isWatched, page.isBehindHiddenWindow { page.park(in: parking.opened()) }
     }
 
     func tookFiles(_ dialog: Int, in tab: BrowserTabID) -> Bool? {

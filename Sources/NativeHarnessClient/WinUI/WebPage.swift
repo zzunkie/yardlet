@@ -191,6 +191,8 @@ final class WebPage {
         WebPageRules.share(of: address).map { !openedShares.contains($0) } ?? false
     }
 
+    var isBehindHiddenWindow: Bool { !isParked && holder?.xamlRoot?.isHostVisible == false }
+
     func park(in grid: Grid) {
         onUse = { _ in }
         if !isParked, holder != nil, view.actualWidth > 0, view.actualHeight > 0 {
