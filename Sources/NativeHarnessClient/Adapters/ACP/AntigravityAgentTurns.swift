@@ -18,7 +18,7 @@ struct AntigravityAgentTurnFollower: Sendable {
     private var isAwake = false
     private var turnLines = Data()
     private var shown: [UUID: TranscriptEntryContent] = [:]
-    private var isRunning = false
+    private(set) var isRunning = false
     private var streamsLive = false
     private var lastLine: ContinuousClock.Instant
     private(set) var redelivery: AntigravityRedelivery

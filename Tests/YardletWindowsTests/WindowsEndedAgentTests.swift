@@ -222,6 +222,38 @@ final class WindowsEndedAgentTests: XCTestCase {
         assertFailed(await payloads.value)
     }
 
+    func testAntigravityThatEndedWhileItWorkedByItselfCountsAsStopped() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "ended-agy-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let logs = root.appending(path: "brain/session-1/.system_generated/logs", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let log = logs.appending(path: "transcript_full.jsonl")
+        try Data().write(to: log)
+        let agent = EndingAgent(), told = ToldPayloads()
+        let adapter = ACPAdapter(kind: .antigravityCLI, executableURL: URL(filePath: #"C:\none\agy.exe"#), launchArguments: ["acp"],
+                                 conversationStore: AntigravityConversationStore(root: root),
+                                 agentTurnReadInterval: .milliseconds(5), transportFactory: { agent })
+        let handle = try await adapter.createSession(request)
+        let stream = await adapter.events(for: handle)
+        let collector = Task { for await event in stream { await told.add(event.payload) } }
+        try await adapter.send("Build it", to: handle)
+        try await waitUntil { await agent.waitingCount == 1 }
+        await agent.endPrompts()
+        try await waitUntil { await told.all.contains(.turnCompleted) }
+        let line = #"{"step_index":10,"source":"SYSTEM","type":"SYSTEM_MESSAGE","status":"DONE","created_at":"2026-11-07T13:33:14Z","content":"Done."}"#
+        try Data((line + "\n").utf8).write(to: log)
+        try await waitUntil { await told.all.last == .sessionStatusChanged(.running) }
+        await agent.holdStops(losing: true)
+        try await adapter.interrupt(handle)
+        await agent.die(ending)
+        await collector.value
+        let all = await told.all
+        XCTAssertEqual(errors(in: all), [])
+        XCTAssertFalse(all.contains(.sessionStatusChanged(.failed)))
+        XCTAssertEqual(Array(all.suffix(2)), [.turnCompleted, .sessionStatusChanged(.ready)])
+        XCTAssertEqual(all.filter { $0 == .turnCompleted }.count, 2)
+    }
+
     private var request: CreateHarnessSessionRequest {
         CreateHarnessSessionRequest(localSessionID: UUID(), workspaceURL: URL(filePath: #"C:\work\shop"#, directoryHint: .isDirectory),
                                     initialPrompt: nil)
@@ -272,6 +304,12 @@ final class WindowsEndedAgentTests: XCTestCase {
     }
 }
 
+private actor ToldPayloads {
+    private(set) var all: [HarnessEventPayload] = []
+
+    func add(_ payload: HarnessEventPayload) { all.append(payload) }
+}
+
 private actor EndingAgent: ACPTransport, MuseTransport {
     private let frames = AsyncStream<ACPRawFrame>.makeStream()
     private var prompts: [CheckedContinuation<JSONValue, Error>] = []
@@ -290,6 +328,11 @@ private actor EndingAgent: ACPTransport, MuseTransport {
     }
 
     func refuseStops() { refusesStops = true }
+
+    func endPrompts() {
+        for prompt in prompts { prompt.resume(returning: .object(["stopReason": .string("end_turn")])) }
+        prompts = []
+    }
 
     func start(_ configuration: ACPLaunchConfiguration) async throws {}
 

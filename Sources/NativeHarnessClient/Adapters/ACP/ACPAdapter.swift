@@ -419,6 +419,7 @@ actor ACPAdapter:
     func interrupt(_ session: HarnessSessionHandle) async throws {
         try requireRegistered(session)
         let stopsRunningTurn = promptTasks[session.localSessionID] != nil
+        let worksByItself = agentTurnFollowers[session.localSessionID]?.isRunning == true
         if stopsRunningTurn { stoppingSessionIDs.insert(session.localSessionID) }
         do {
             for key in permissions.keys where key.sessionID == session.localSessionID {
@@ -431,7 +432,7 @@ actor ACPAdapter:
         } catch {
             if stopsRunningTurn, case HarnessAdapterError.processExited = error { return }
             stoppingSessionIDs.remove(session.localSessionID)
-            throw error
+            guard worksByItself, case HarnessAdapterError.processExited = error else { throw error }
         }
         emitAgentTurnPayloads(agentTurnFollowers[session.localSessionID]?.stop() ?? [], for: session.localSessionID)
     }
