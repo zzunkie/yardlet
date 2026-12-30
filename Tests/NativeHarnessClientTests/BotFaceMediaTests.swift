@@ -139,13 +139,14 @@ final class BotFaceMediaTests: XCTestCase {
         XCTAssertEqual(BotFaceDrawer.paths(in: "Saved: /Users/me/face.png, file:///tmp/a.jpg and file://localhost/tmp/b.webp"),
                        ["/Users/me/face.png", "/tmp/a.jpg", "/tmp/b.webp"])
         for reply in ["//attacker.example/share/face.png", "file://attacker.example/share/face.png",
-                      "relative/face.png", "/Users/me/face.txt", "smb://host/share/face.png"] {
+                      "relative/face.png", "/Users/me/face.txt", "smb://host/share/face.png",
+                      "/tmp/linked/../face.png", "/tmp/./face.png", "file:///tmp/linked/../face.png"] {
             XCTAssertEqual(BotFaceDrawer.paths(in: reply), [], reply)
         }
         XCTAssertEqual(BotFaceDrawer.paths(in: "C:/Users/alice/face.png", rules: .windows), ["C:/Users/alice/face.png"])
         XCTAssertEqual(BotFaceDrawer.paths(in: #"C:\Users\alice\face.png"#, rules: .windows), [#"C:\Users\alice\face.png"#])
         for reply in [#"\\host\share\face.png"#, "//host/share/face.png", #"C:\dir\secret.txt:face.png"#,
-                      #"\\?\C:\face.png"#] {
+                      #"\\?\C:\face.png"#, #"C:\CON\face.png"#, #"C:\dir:ads\face.png"#, #"C:\dir\..\face.png"#] {
             XCTAssertEqual(BotFaceDrawer.paths(in: reply, rules: .windows), [], reply)
         }
     }
@@ -158,6 +159,12 @@ final class BotFaceMediaTests: XCTestCase {
         try FileManager.default.createSymbolicLink(at: linked, withDestinationURL: real)
         XCTAssertNotNil(BotFaceDrawer.readable(real.appending(path: "face.png")))
         XCTAssertNil(BotFaceDrawer.readable(linked.appending(path: "face.png")))
+        let sub = real.appending(path: "sub", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: sub, withIntermediateDirectories: true)
+        let deep = root.appending(path: "deep")
+        try FileManager.default.createSymbolicLink(at: deep, withDestinationURL: sub)
+        XCTAssertNil(BotFaceDrawer.readable(deep.appending(path: "../face.png")))
+        XCTAssertNil(BotFaceDrawer.readable(real.appending(path: "sub/../face.png")))
 
         let folder = root.appending(path: "bots/one")
         let huge = folder.appending(path: "look.png")

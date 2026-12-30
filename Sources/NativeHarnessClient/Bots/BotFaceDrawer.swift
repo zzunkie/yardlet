@@ -87,16 +87,30 @@ final class BotFaceDrawer: Sendable {
             } else {
                 path = trimmed
             }
-            let name = rules.names(path).last ?? ""
+            let names = rules.names(path)
+            let name = names.last ?? ""
             guard !path.hasPrefix("//"), !path.hasPrefix("\\\\"), rules.isAbsolute(path), !rules.isNetworkOrDevice(path),
+                  !names.contains(where: isStepName), !(rules.isWindows && names.contains(where: isAnotherNameOnWindows)),
                   BotFolderNames.isPlainFileName(name),
                   pictureExtensions.contains(URL(filePath: name).pathExtension.lowercased()) else { return nil }
             return path
         }
     }
 
+    static func isStepName(_ name: String) -> Bool {
+        name == "." || name == ".."
+    }
+
+    static func isAnotherNameOnWindows(_ name: String) -> Bool {
+        let drive = name.count == 2 && name.first?.isLetter == true && name.last == ":"
+        return PathRules.isReadAsAnotherNameOnWindows(name) || (name.contains(":") && !drive)
+    }
+
     static func readable(_ file: URL) -> Data? {
-        guard !BotFiles.isLink(file), !passesThroughMadeLink(file),
+        let rules = PathRules.current
+        guard !rules.names(file.nativePath).contains(where: isStepName),
+              !rules.isNetworkOrDevice(rules.resolvingLinks(file).nativePath),
+              !BotFiles.isLink(file), !passesThroughMadeLink(file),
               let attributes = try? FileManager.default.attributesOfItem(atPath: file.nativePath),
               attributes[.type] as? FileAttributeType == .typeRegular,
               let size = attributes[.size] as? Int, size > 0, size <= BotFaceMedia.largestUpload else { return nil }
@@ -104,11 +118,13 @@ final class BotFaceDrawer: Sendable {
     }
 
     static func passesThroughMadeLink(_ file: URL) -> Bool {
+        let rules = PathRules.current
+        guard !rules.names(file.nativePath).contains(where: isStepName) else { return true }
         var folder = file.standardizedFileURL.deletingLastPathComponent()
         while folder.pathComponents.count > 1 {
             if BotFiles.isLink(folder) {
                 let owner = (try? FileManager.default.attributesOfItem(atPath: folder.nativePath))?[.ownerAccountID] as? Int
-                if owner != 0 { return true }
+                if rules.isWindows || owner != 0 { return true }
             }
             folder = folder.deletingLastPathComponent()
         }
