@@ -172,7 +172,7 @@ final class RemoteBrowserPane {
             let isHere = browser.taskID == taskID, tab = isHere ? browser.watchedTab : nil
             return Shown(host: model.name, tab: tab, mode: browser.viewportMode, note: browser.viewportNote,
                          isHolding: isHere && browser.isAgentHolding, heldPresses: browser.heldPresses,
-                         isConnected: model.isConnected, canControl: browser.canControlTabs, isHere: isHere,
+                         isConnected: model.looksConnected, canControl: browser.canControlTabs, isHere: isHere,
                          cover: browser.cover(isConnected: model.isConnected, isShortlyAway: model.isShortlyAway,
                                               hasPicture: hasPicture || browser.standIn != nil),
                          awayLine: model.awayLine,

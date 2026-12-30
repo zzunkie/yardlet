@@ -432,8 +432,8 @@ final class DiffReviewPane {
     private func followConnection() {
         guard case let .remote(model, taskID) = source else { return }
         let current = generation
-        let (isConnected, offersChanges) = withObservationTracking {
-            (model.isConnected, model.offersReviewChanges)
+        let (isConnected, isLit, offersChanges) = withObservationTracking {
+            (model.isConnected, model.looksConnected, model.offersReviewChanges)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
@@ -446,10 +446,10 @@ final class DiffReviewPane {
             remoteReading = remote
             if connected == isConnected { drawBar() }
         }
+        if isLit || refresh.focusState == .unfocused { refresh.isEnabled = isLit }
+        refresh.opacity = isLit ? 1 : 0.5
         guard isConnected != connected else { return }
         connected = isConnected
-        if isConnected || refresh.focusState == .unfocused { refresh.isEnabled = isConnected }
-        refresh.opacity = isConnected ? 1 : 0.5
         if isConnected {
             load(again: shown != nil)
         } else {

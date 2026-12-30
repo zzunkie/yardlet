@@ -350,7 +350,7 @@ final class WorkspaceFilesPane {
         }
     }
 
-    private typealias Reading = (Drawn.Place, Bool, Edits, Foundation.UUID, Bool)
+    private typealias Reading = (Drawn.Place, Bool, Bool, Edits, Foundation.UUID, Bool)
 
     private var isReading: Bool { state.isLoading || state.isIndexing }
     private var isAway: Bool { connected == false }
@@ -364,16 +364,20 @@ final class WorkspaceFilesPane {
     private func follow() {
         generation += 1
         let current = generation
-        let (place, isConnected, edits, asked, isReading) = withObservationTracking { () -> Reading in
+        let (place, isConnected, isLit, edits, asked, isReading) = withObservationTracking { () -> Reading in
             let isReading = isReading
-            let isConnected = if case let .remote(model, _) = source { model.isConnected } else { true }
+            let (isConnected, isLit) = if case let .remote(model, _) = source {
+                (model.isConnected, model.looksConnected)
+            } else {
+                (true, true)
+            }
             guard let place = isConnected ? currentPlace() : heldPlace else {
-                return (.unavailable(Self.awayWords), false, Edits(), state.navigationID, isReading)
+                return (.unavailable(Self.awayWords), false, isLit, Edits(), state.navigationID, isReading)
             }
             var edits = currentEdits()
             edits.reading = readingWords()
             edits.isAway = !isConnected
-            return (place, isConnected, edits, state.navigationID, isReading)
+            return (place, isConnected, isLit, edits, state.navigationID, isReading)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
@@ -387,7 +391,7 @@ final class WorkspaceFilesPane {
             load(force: true, keepsShown: true)
         }
         draw(Drawn(place: place))
-        for button in [refresh, fileBar.refresh] { hold(button, isReading || !isConnected) }
+        for button in [refresh, fileBar.refresh] { hold(button, isReading || !isLit) }
         if asked != navigated { showRequestedLine() }
         show(edits)
         if let document = state.document, editor?.color(document) == false { fileSlot.child = source(document) }

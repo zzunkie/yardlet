@@ -53,14 +53,14 @@ final class RemoteHostArchivePane {
     private func follow() {
         generation += 1
         let current = generation
-        let (read, hasMore, isConnected, tasks, isOffered, isReading) = withObservationTracking {
+        let (read, hasMore, isConnected, isLit, tasks, isOffered, isReading) = withObservationTracking {
             (ArchivedTaskList.State(
                 records: model.archivedTasks,
                 projects: Dictionary((model.archivedTasks ?? []).map {
                     ($0.id, model.archiveProjectNames[$0.id] ?? L10n.string("Chats"))
                 }, uniquingKeysWith: { first, _ in first }),
-                problem: model.commandError, restoring: model.restoringArchived, canRestore: model.isConnected),
-             model.archiveCursor != nil, model.isConnected, Set(model.tasks.map(\.id)), model.taskActions, model.readingArchive)
+                problem: model.commandError, restoring: model.restoringArchived, canRestore: model.looksConnected),
+             model.archiveCursor != nil, model.isConnected, model.looksConnected, Set(model.tasks.map(\.id)), model.taskActions, model.readingArchive)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.isShown, self.generation == current else { return }
@@ -69,7 +69,7 @@ final class RemoteHostArchivePane {
         }
         guard isOffered else { return list.page.onBack() }
         list.page.foot.visibility = hasMore ? .visible : .collapsed
-        more.isEnabled = isConnected
+        more.isEnabled = isLit
         PressUnderWay.show(isReading, on: more)
 
         if isConnected, !wasConnected || listedTasks != tasks { needsReading = true }
