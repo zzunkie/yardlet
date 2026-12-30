@@ -46,7 +46,7 @@ enum CLIProcess {
             let ended = await exit.wait(timeout: .seconds(10))
             timer.cancel()
             if await timer.value { return (-1, outputData, L10n.string("Timed out")) }
-            return (ended ? exit.status : -1, outputData, String(decoding: stderr, as: UTF8.self))
+            return (ended ? exit.status : -1, outputData, PrintedErrors.text(stderr))
         }.value
     }
 

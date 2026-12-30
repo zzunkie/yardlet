@@ -53,11 +53,22 @@ struct WindowsLetters: Hashable, Sendable {
         }
     }
 
-    static let ofThisPC: UINT = {
+    static let ofThisPC = page(LCTYPE(LOCALE_IDEFAULTANSICODEPAGE))
+    static let ofItsConsole = page(LCTYPE(LOCALE_IDEFAULTCODEPAGE))
+
+    private static func page(_ kind: LCTYPE) -> UINT {
         var digits = [WCHAR](repeating: 0, count: 8)
-        let count = GetLocaleInfoW(GetSystemDefaultLCID(), LCTYPE(LOCALE_IDEFAULTANSICODEPAGE), &digits, Int32(digits.count))
+        let count = GetLocaleInfoW(GetSystemDefaultLCID(), kind, &digits, Int32(digits.count))
         return UINT(String(decoding: digits.prefix(max(0, Int(count) - 1)), as: UTF16.self)) ?? 0
-    }()
+    }
+
+    static func printedText(_ data: Data, onPCWith page: UINT = ofItsConsole) -> String {
+        if let text = String(data: data, encoding: .utf8) { return text }
+        return data.split(separator: 0x0A, omittingEmptySubsequences: false).map { line in
+            let line = Data(line)
+            return String(data: line, encoding: .utf8) ?? olderText(line, onPCWith: page) ?? String(decoding: line, as: UTF8.self)
+        }.joined(separator: "\n")
+    }
 
     static func olderText(_ data: Data, onPCWith page: UINT = ofThisPC) -> String? {
         let own = [0, 1252, UINT(CP_UTF8)].contains(page) ? [] : [WindowsLetters(codePage: page)]

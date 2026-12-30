@@ -72,6 +72,16 @@ final class WindowsFileMarkTests: XCTestCase {
         XCTAssertNil(WindowsLetters.olderText(Data([0x61, 0x81, 0x20]), onPCWith: 1252))
     }
 
+    func testAnErrorInThePCsLettersIsRead() {
+        let command: [UInt8] = [0x27, 0x6E, 0x70, 0x78, 0x27, 0xC0, 0xBA, 0x28, 0xB4, 0xC2, 0x29, 0x0D, 0x0A]
+        let tail = Data("오류: 가나\n".utf8) + Data(command) + Data("end".utf8)
+        XCTAssertEqual(Array(WindowsLetters.printedText(tail, onPCWith: 949).utf8), Array("오류: 가나\n'npx'은(는)\r\nend".utf8))
+        XCTAssertEqual(WindowsLetters.printedText(Data([0x66, 0x81, 0x72]), onPCWith: 850), "für")
+        XCTAssertEqual(WindowsLetters.printedText(Data("가\r\n\n".utf8), onPCWith: 949), "가\r\n\n")
+        XCTAssertEqual(WindowsLetters.printedText(Data([0x61, 0xFF, 0xFF]), onPCWith: 949), "a\u{FFFD}\u{FFFD}")
+        XCTAssertEqual(WindowsLetters.printedText(Data(), onPCWith: 949), "")
+    }
+
     func testLettersOfNoKindSaySo() throws {
         let broken = try read([0x61, 0xFF, 0xFF, 0x2C, 0x81, 0x20, 0x0A], as: "broken.csv")
         XCTAssertTrue(broken.hasGaps)

@@ -193,7 +193,7 @@ final class LineDelimitedProcessChannel: @unchecked Sendable {
         }
 
         private static func text(_ tail: Data) -> String {
-            String(decoding: tail, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            PrintedErrors.text(tail).trimmingCharacters(in: .whitespacesAndNewlines)
         }
     }
 }
