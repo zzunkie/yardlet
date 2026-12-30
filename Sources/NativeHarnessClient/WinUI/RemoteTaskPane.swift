@@ -37,7 +37,7 @@ final class RemoteTaskPane {
     private var offersSuggestions: SuggestionPlace?
     private var offersAgents: AgentPlace?
     private var offersAnswerWhileWorking: Bool?
-    private var offersLinks: LinkPlace?
+    private var offersLinks: RemoteLinkOffers?
     private var loggedAnswer: String?
     private var isPaused = false
     private var answers: [String: Task<Bool, Never>] = [:]
@@ -51,12 +51,6 @@ final class RemoteTaskPane {
         var changes: @MainActor (String) -> Void = { _ in }
         var page: @MainActor (URL) -> Void = { _ in }
         var hostPage: @MainActor (URL) -> Void = { _ in }
-    }
-
-    private struct LinkPlace: Equatable {
-        let files: Bool
-        let changes: Bool
-        let pages: Bool
     }
 
     private struct SuggestionPlace: Equatable {
@@ -83,7 +77,7 @@ final class RemoteTaskPane {
         let suggestionOptions: Bool
         let subtasks: Bool
         let limit: TaskProviderNotices?
-        let links: LinkPlace
+        let links: RemoteLinkOffers
         let handedOver: String?
         let isStartingTurn: Bool
     }
@@ -233,7 +227,7 @@ final class RemoteTaskPane {
                       edits: model.taskControls, restores: model.offersFileRewind,
                       answersWhileWorking: model.nextSteps && model.looksConnected,
                       suggestionOptions: model.offersSuggestionOptions, subtasks: model.offersSubtasks,
-                      limit: model.limitNotices(for: conversation), links: linkPlace,
+                      limit: model.limitNotices(for: conversation), links: model.linkOffers,
                       handedOver: model.browser.taskID == taskID ? model.browser.watchedTab?.requestId : nil,
                       isStartingTurn: model.isStartingTurn(taskID))
             }
@@ -336,27 +330,31 @@ final class RemoteTaskPane {
         logAnswer(presentation, title: task?.title)
     }
 
-    private var linkPlace: LinkPlace {
-        let host = DesktopHostCapabilities.remote(model)
-        return LinkPlace(files: model.offersTaskFiles, changes: host.offersReviewPanel,
-                         pages: model.offersPages)
+    private func opens(_ door: @MainActor () -> Void) {
+        guard model.hasSnapshot else {
+            model.commandError = RemoteHostModel.message(for: RemoteHostModel.notConnected, host: model.name)
+            return
+        }
+        door()
     }
 
-    private func links(_ place: LinkPlace) -> ConversationLinks {
+    private func links(_ place: RemoteLinkOffers) -> ConversationLinks {
         var links = ConversationLinks()
         links.filesAreOnHost = true
         links.openTask = { [weak self] in self?.openLink.task($0, $1) }
         links.openWeb = { [weak self] in self?.openLink.web($0) }
         if place.files {
-            links.openFile = { [weak self] in self?.openLink.file($0) }
+            links.openFile = { [weak self] url in self?.opens { self?.openLink.file(url) } }
             links.openCopy = { [weak self] url, place in
                 guard let self, let taskID = self.taskID, let file = RemoteFileReference.location(url) else { return }
-                self.model.openCopy(of: file.relativePath, taskID: taskID, in: place, doors: .thisPC)
+                self.opens { self.model.openCopy(of: file.relativePath, taskID: taskID, in: place, doors: .thisPC) }
             }
         }
-        if place.pages { links.openInPanel = { [weak self] in self?.openLink.page($0) } }
-        if place.files, place.pages { links.openHostPage = { [weak self] in self?.openLink.hostPage($0) } }
-        if place.changes { links.openChanges = { [weak self] in self?.openLink.changes($0) } }
+        if place.pages { links.openInPanel = { [weak self] url in self?.opens { self?.openLink.page(url) } } }
+        if place.files, place.pages {
+            links.openHostPage = { [weak self] url in self?.opens { self?.openLink.hostPage(url) } }
+        }
+        if place.changes { links.openChanges = { [weak self] path in self?.opens { self?.openLink.changes(path) } } }
         return links
     }
 

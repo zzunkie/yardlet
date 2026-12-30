@@ -12,6 +12,9 @@ public struct RemoteSavedHost: Codable, Equatable, Identifiable, Sendable {
     public var pairedAt: Date
     public var lastConnectedAt: Date?
     public var fullConversation: Bool?
+    public var taskFiles: Bool?
+    public var reviewReading: Bool?
+    public var tabControls: Bool?
     public var autoConnect: Bool?
 
     public var connectsAutomatically: Bool { autoConnect != false }

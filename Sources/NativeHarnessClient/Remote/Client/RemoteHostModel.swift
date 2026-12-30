@@ -574,6 +574,7 @@ final class RemoteHostModel: Identifiable {
             browser.canControlTabs = response.tabControls == true
             browser.answersPermissions = response.tabPermissions == true
             browser.copiesFromPage = response.browserTabs == true && response.tabCopy == true
+            rememberLinks()
             browser.listsTabs = response.browserTabs == true && response.tabLists == true
             browser.takesFramesInFlight = response.browserTabs == true && response.tabFramesInFlight == true
             offersHostAccounts = response.hostAccounts == true
@@ -592,6 +593,13 @@ final class RemoteHostModel: Identifiable {
             readShown()
             sendReadMarks()
         }
+    }
+
+    private func rememberLinks() {
+        let links = RemoteLinkOffers(files: offersTaskFiles, changes: offersReview, pages: offersPages)
+        guard links != RemoteLinkOffers(host) else { return }
+        (host.taskFiles, host.reviewReading, host.tabControls) = (links.files, links.changes, links.pages)
+        saveHost()
     }
 
     private func takeNewTask(_ offered: RemoteNewTask?) {

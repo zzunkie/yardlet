@@ -29,11 +29,12 @@ struct ConversationLinks {
         let changes: Bool
         let settings: Bool
         let schedules: Bool
+        let hostPages: Bool
     }
 
     var doors: Doors {
         Doors(tasks: openTask != nil, files: openFile != nil, changes: openChanges != nil, settings: openSettings != nil,
-              schedules: schedules != nil)
+              schedules: schedules != nil, hostPages: filesAreOnHost && openInPanel != nil)
     }
 
     var ofSubagent: ConversationLinks {

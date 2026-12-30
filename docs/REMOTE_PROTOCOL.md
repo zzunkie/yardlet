@@ -3404,7 +3404,9 @@ connect on their own at launch and after sleep unless the person turns that off 
   0600): the snapshot's projects and tasks, and the latest page of each conversation open last (at most 6, each cut
   to the size of Yardlet's first page, §4.2: 10 whole turns, 120 items, about 384 KB), and the words of its unsent
   drafts (`drafts.json`, kept a moment after typing stops and when the window closes). Reopening the window shows
-  them at once, before it connects; the snapshot and subscriptions replace them once it does. The cache is written a
+  them at once, before it connects; the snapshot and subscriptions replace them once it does. `hosts.json` also
+  keeps whether the host offered `taskFiles`, `reviewReading` and `tabControls`, so that the links of a saved page are
+  drawn as they will be; until the host answers, pressing one says that it can't be reached. The cache is written a
   moment after changes stop (at least every 10 s while they go on) and when the window closes, a conversation only
   when it changed. A mail being written that the host does not have yet stays there as well (`mail.json`: recipients,
   subject, words and the paths of its files, removed once it is saved, sent or discarded; docs/MAILBOX.md, "What is

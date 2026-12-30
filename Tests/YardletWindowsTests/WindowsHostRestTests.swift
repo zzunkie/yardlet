@@ -19,10 +19,12 @@ final class WindowsHostRestTests: XCTestCase {
         var misnames = false
         var listed = ["a", "b", "c"]
         var answersPages = true
+        var offers = false
 
-        init(sentFull: Bool? = nil, cache: RemoteHostCache? = nil) {
+        init(sentFull: Bool? = nil, cache: RemoteHostCache? = nil, offered: Bool? = nil) {
             var saved = RemoteSavedHost(name: "Host", hostKey: Data(repeating: 7, count: 32), direct: [])
             saved.fullConversation = sentFull
+            (saved.taskFiles, saved.reviewReading, saved.tabControls) = (offered, offered, offered)
             model = RemoteHostModel(host: saved, clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil,
                                     cache: cache)
             model.deliver = { [weak self] id, request in await self?.take(id, request) ?? false }
@@ -49,6 +51,8 @@ final class WindowsHostRestTests: XCTestCase {
                 asked.append("list")
                 response.taskControls = true
                 response.fullConversation = true
+                (response.taskFiles, response.reviewReading) = (offers, offers)
+                (response.browserTabs, response.tabControls) = (offers, offers)
                 response.tasks = listed.map {
                     RemoteTask(id: $0, title: $0, harness: "codex", harnessName: "Codex", projectId: nil, attention: .idle,
                                unread: false, lastActivityAt: 1)
@@ -263,6 +267,27 @@ final class WindowsHostRestTests: XCTestCase {
         model.takeAgain("task 1")
         try await settle { model.currentConversations.contains("task 1") }
         XCTAssertEqual(again.newestItems.last?.text, "from now")
+    }
+
+    func testTheLinksOfTheLastTimeAreOfferedBeforeTheHostAnswers() async throws {
+        let all = RemoteLinkOffers(files: true, changes: true, pages: true)
+        let none = RemoteLinkOffers(files: false, changes: false, pages: false)
+        let host = Host(), model = host.model
+        XCTAssertEqual(model.linkOffers, none)
+        host.offers = true
+        host.connect()
+        try await settle { model.isListCurrent }
+        XCTAssertEqual(model.linkOffers, all)
+        let encoded = try JSONEncoder().encode(model.host)
+        XCTAssertEqual(RemoteLinkOffers(try JSONDecoder().decode(RemoteSavedHost.self, from: encoded)), all)
+
+        let next = Host(offered: true)
+        XCTAssertEqual(next.model.linkOffers, all)
+        XCTAssertFalse(next.model.offersTaskFiles || next.model.offersReview, "only the links are drawn ahead")
+        next.connect()
+        try await settle { next.model.isListCurrent }
+        XCTAssertEqual(next.model.linkOffers, none, "a host that no longer offers them")
+        XCTAssertEqual(RemoteLinkOffers(next.model.host), none)
     }
 
     func testWhatIsKeptOfTasksThatWereLeftIsBounded() {
