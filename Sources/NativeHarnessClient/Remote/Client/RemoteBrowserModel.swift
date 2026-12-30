@@ -67,6 +67,8 @@ final class RemoteBrowserModel {
     @ObservationIgnored private var drawn: Frame?
     @ObservationIgnored private var lastPictures: [(taskID: String, tabID: String, frame: Frame)] = []
     @ObservationIgnored var standInLimit: Duration = .seconds(3)
+    @ObservationIgnored var closedPageLimit: Duration = .seconds(1)
+    @ObservationIgnored private var closedHere: Set<String> = []
     nonisolated static let lastPictureLimit = 6
     private(set) var isListed = false
     private(set) var isUnlisted = false
@@ -399,22 +401,27 @@ final class RemoteBrowserModel {
     func takesInput(on frame: Frame?) -> Bool { frame.map { $0.isLive && $0.tabID == tabID } == true }
 
     private func leavePage(for next: String?) {
-        if let taskID, let tabID, var last = drawn, last.tabID == tabID, tabs.contains(where: { $0.tabId == tabID }) {
+        var closed: Frame?
+        if let taskID, let tabID, var last = drawn, last.tabID == tabID {
             last.isLive = false
-            lastPictures.removeAll { $0.taskID == taskID && $0.tabID == tabID }
-            lastPictures.append((taskID, tabID, last))
-            if lastPictures.count > Self.lastPictureLimit { lastPictures.removeFirst() }
+            if tabs.contains(where: { $0.tabId == tabID }) {
+                lastPictures.removeAll { $0.taskID == taskID && $0.tabID == tabID }
+                lastPictures.append((taskID, tabID, last))
+                if lastPictures.count > Self.lastPictureLimit { lastPictures.removeFirst() }
+            } else if next != nil, !closedHere.contains(tabID) {
+                closed = last
+            }
         }
         frame = nil
         drawn = nil
         askedAt = nil
-        standIn = lastPictures.first { $0.taskID == taskID && $0.tabID == next }?.frame
+        standIn = lastPictures.first { $0.taskID == taskID && $0.tabID == next }?.frame ?? closed
     }
 
     private func waitForPicture() {
         endPictureWait()
         guard frame == nil else { return }
-        let standing = standIn == nil ? .zero : min(standInLimit, pictureLimit)
+        let standing = standIn.map { min($0.tabID == tabID ? standInLimit : closedPageLimit, pictureLimit) } ?? .zero
         pictureWait = Task { [weak self, pictureLimit] in
             try? await Task.sleep(for: standing)
             guard !Task.isCancelled else { return }
@@ -540,8 +547,11 @@ final class RemoteBrowserModel {
 
     func closeTab(_ tabID: String) {
         guard canControlTabs, let taskID else { return }
+        closedHere.insert(tabID)
         send(.closeTab(taskID: taskID, tabID: tabID)) { [weak self] response in
-            guard let self, self.taskID == taskID else { return }
+            guard let self else { return }
+            if !response.ok { self.closedHere.remove(tabID) }
+            guard self.taskID == taskID else { return }
             if !response.ok { self.refusal = Self.refusal(response.error, host: self.hostName) }
         }
     }

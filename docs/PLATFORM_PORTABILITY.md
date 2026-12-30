@@ -754,8 +754,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   small one does. A picture may also leave out the page's scroll bars. The page
   then stands where the size the host was asked for puts it, and the last picture with the bar stays below.
   A tab that was shown before shows its last picture, which takes no clicks, for up to three seconds until the host sends a new
-  one. A bar over the page that waits for an answer (a handoff, a permission, a wait) doesn't change the size the host draws it
-  at: the picture is drawn a little smaller while the bar is there, so all of the page can be reached and it isn't laid out
+  one; when the watched tab is closed there, its own last picture stays for up to a second. A bar that waits for an answer here
+  (a handoff, a permission) doesn't change the size the host draws the page at: the picture is drawn a little smaller while the bar is there, so all of the page can be reached and it isn't laid out
   anew each time one comes or goes. Only where less than 70 % of the height is left does the host get the smaller size. A
   press or a key that the host refuses because the page went on brings no bar. One refused because a window or a dialog waits
   there does, until a press is taken again; that bar, as any refusal's, lies over the upper edge of the page, which stays

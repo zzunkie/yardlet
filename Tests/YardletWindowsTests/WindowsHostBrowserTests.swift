@@ -118,6 +118,42 @@ final class WindowsHostBrowserTests: XCTestCase {
         XCTAssertNil(browser.standIn, "a closed tab's picture is dropped")
     }
 
+    func testATabTheAgentClosesStaysInSightUntilTheNextOneComes() async throws {
+        let browser = RemoteBrowserModel()
+        browser.closedPageLimit = .milliseconds(30)
+        browser.canControlTabs = true
+        browser.send = { _, _ in }
+        func see(_ number: Int, of tab: String) throws {
+            browser.receive(picture(number, of: tab))
+            browser.drew(try XCTUnwrap(browser.frame))
+        }
+        browser.show(taskID: "task", tabID: "one")
+        browser.receive(list(["one", "two", "three", "four"]))
+        try see(1, of: "one")
+        browser.receive(list(["two", "three", "four"]))
+        XCTAssertEqual(browser.tabID, "two")
+        XCTAssertNil(browser.frame)
+        XCTAssertEqual(browser.standIn?.number, 1)
+        XCTAssertFalse(browser.takesInput(on: browser.standIn))
+        browser.receive(picture(2, of: "two"))
+        XCTAssertNil(browser.standIn)
+        browser.drew(try XCTUnwrap(browser.frame))
+
+        browser.receive(list(["three", "four"]))
+        XCTAssertEqual(browser.standIn?.number, 2)
+        for _ in 0..<100 where browser.standIn != nil { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertNil(browser.standIn, "the closed page doesn't stay for long")
+        try see(3, of: "three")
+        browser.receive(list(["three", "five", "four"]))
+        browser.closeTabs(["three", "five"], in: "task")
+        browser.receive(list(["four"]))
+        XCTAssertEqual(browser.tabID, "four")
+        XCTAssertNil(browser.standIn, "tabs closed here go at once")
+        try see(4, of: "four")
+        browser.receive(list([]))
+        XCTAssertNil(browser.standIn, "no tab is left")
+    }
+
     private final class Line {
         var inputs: [RemoteTabInput] = []
         var answers: [((RemoteResponse) -> Void)?] = []
