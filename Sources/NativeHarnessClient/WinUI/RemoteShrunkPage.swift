@@ -28,9 +28,10 @@ struct RemotePageLight: Equatable, Sendable {
         return RemotePageLight(pixels)
     }
 
-    func sight(after page: RemotePageLight) -> Sight {
+    func sight(after page: RemotePageLight, apart most: Int = 2) -> Sight {
         let columns = min(width, page.width), rows = min(height, page.height)
-        guard max(width, page.width) - columns <= 2, max(height, page.height) - rows <= 2, columns >= 16, rows >= 16 else { return .other }
+        guard max(width, page.width) - columns <= most, max(height, page.height) - rows <= most, columns >= 16, rows >= 16
+        else { return .other }
         return cut(to: columns, rows).compared(with: page.cut(to: columns, rows))
     }
 
@@ -155,7 +156,8 @@ final class RemoteShrunkPages {
             settle()
             return .draw
         }
-        let sight = await Self.sight(of: light, after: known), waited = heldSince.map { now() - $0 }
+        let sight = await Self.sight(of: light, after: known, apart: Self.lacksBar(page.frame, frame) ? 8 : 2)
+        let waited = heldSince.map { now() - $0 }
         switch sight {
         case .small:
             guard let waited else {
@@ -177,13 +179,18 @@ final class RemoteShrunkPages {
     }
 
     private static func areAlikeInSize(_ one: RemoteBrowserModel.Frame, _ other: RemoteBrowserModel.Frame) -> Bool {
-        abs(one.viewportWidth - other.viewportWidth) <= 2 && abs(one.viewportHeight - other.viewportHeight) <= 2
-            && abs(one.width - other.width) <= 4 && abs(one.height - other.height) <= 4
+        let scrollBar = 20.0, pixels = 4 + scrollBar * Double(one.width) / max(one.viewportWidth, 1)
+        return abs(one.viewportWidth - other.viewportWidth) <= scrollBar && abs(one.viewportHeight - other.viewportHeight) <= scrollBar
+            && Double(abs(one.width - other.width)) <= pixels && Double(abs(one.height - other.height)) <= pixels
+    }
+
+    private static func lacksBar(_ one: RemoteBrowserModel.Frame, _ other: RemoteBrowserModel.Frame) -> Bool {
+        abs(one.viewportWidth - other.viewportWidth) > 2 || abs(one.viewportHeight - other.viewportHeight) > 2
     }
 
     @concurrent private nonisolated static func sight(
-        of light: RemotePageLight, after page: RemotePageLight
+        of light: RemotePageLight, after page: RemotePageLight, apart: Int
     ) async -> RemotePageLight.Sight {
-        light.sight(after: page)
+        light.sight(after: page, apart: apart)
     }
 }

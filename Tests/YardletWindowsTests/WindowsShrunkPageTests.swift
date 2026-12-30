@@ -45,10 +45,12 @@ final class WindowsShrunkPageTests: XCTestCase {
     }
 
     @MainActor
-    private static func frame(_ number: Int, _ values: [UInt8], viewport: Double = 1_280) async throws -> RemoteBrowserModel.Frame {
-        let pixels = WindowsPixels(bytes: values.flatMap { [$0, $0, $0, 255] }, width: Self.width, height: Self.height)
+    private static func frame(_ number: Int, _ values: [UInt8], viewport: Double = 1_280,
+                              columns: Int = width) async throws -> RemoteBrowserModel.Frame {
+        let kept = (0..<height).flatMap { values[($0 * width)..<($0 * width + columns)] }
+        let pixels = WindowsPixels(bytes: kept.flatMap { [$0, $0, $0, 255] }, width: columns, height: Self.height)
         let picture = try await pixels.png()
-        return RemoteBrowserModel.Frame(number: number, image: try XCTUnwrap(picture), width: Self.width, height: Self.height,
+        return RemoteBrowserModel.Frame(number: number, image: try XCTUnwrap(picture), width: columns, height: Self.height,
                                         viewportWidth: viewport, viewportHeight: 800)
     }
 
@@ -108,6 +110,7 @@ final class WindowsShrunkPageTests: XCTestCase {
         let whole = try await Self.frame(1, Self.page()), small = try await Self.frame(2, Self.page(at: 0.5))
         let larger = try await Self.frame(3, Self.page(at: 0.547)), back = try await Self.frame(4, Self.page())
         let resizedPage = try await Self.frame(5, Self.page(at: 0.5), viewport: 640)
+        let noBar = try await Self.frame(6, Self.page(at: 0.5), viewport: 1_265, columns: 123)
         func verdict(_ frame: RemoteBrowserModel.Frame, after wait: Duration = .zero) async -> RemoteShrunkPages.Verdict {
             await pages.verdict(on: frame) { start + wait }
         }
@@ -131,6 +134,8 @@ final class WindowsShrunkPageTests: XCTestCase {
         XCTAssertEqual(usual, .draw)
         let next = await verdict(small, after: .seconds(4))
         XCTAssertEqual(next, .hold, "the time counts anew")
+        let barless = await verdict(noBar, after: .milliseconds(4_100))
+        XCTAssertEqual(barless, .hold, "a picture without the scroll bar is of the same page")
         let resized = await verdict(resizedPage, after: .seconds(4))
         XCTAssertEqual(resized, .draw, "a page of another size is no small picture of this one")
         pages.forget()
