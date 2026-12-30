@@ -9,22 +9,59 @@ extension RemotePageDetail {
 
 @MainActor
 final class RemoteSharpPage {
-    enum Change: Equatable { case none, whole, part(RemotePagePart) }
+    enum Change: Equatable {
+        case none, whole, parts([RemotePagePart])
+
+        var parts: [RemotePagePart] {
+            if case let .parts(parts) = self { parts } else { [] }
+        }
+
+        var isLarge: Bool { self == .whole || parts.share >= RemoteSharpPage.leastLarge }
+    }
 
     static let most = 0.6
+    nonisolated static let leastLarge = 0.1
+    static let patience: Duration = .milliseconds(700)
+    static let calm: Duration = .milliseconds(500)
+    static let longest: Duration = .milliseconds(1_500)
     private var page: (frame: RemoteBrowserModel.Frame, steps: Int?, details: [RemotePageGrid: RemotePageDetail])?
+    private var places: [RemotePagePart] = []
     private var wholeChanges = 0
+    private var held: (number: Int, since: ContinuousClock.Instant)?
+    private var movement: (began: ContinuousClock.Instant, last: ContinuousClock.Instant)?
 
     var frame: RemoteBrowserModel.Frame? { page?.frame }
 
     func shown(_ frame: RemoteBrowserModel.Frame) {
         page = (frame, RemotePictureGrade.steps(in: frame.image), [:])
-        wholeChanges = 0
+        places = []
+        settle()
     }
 
     func forget() {
         page = nil
+        places = []
+        movement = nil
+        settle()
+    }
+
+    func settle() {
         wholeChanges = 0
+        held = nil
+    }
+
+    func rest(before frame: RemoteBrowserModel.Frame, now: ContinuousClock.Instant = .now) -> Duration? {
+        let began = movement.flatMap { now - $0.last < Self.calm ? $0.began : nil } ?? now, first = held ?? (frame.number, now)
+        movement = (began, now)
+        held = first
+        let waited = now - first.since
+        guard waited < Self.patience, first.number == frame.number || now - began < Self.longest else { return nil }
+        return Self.patience - waited
+    }
+
+    func places(changedBy change: Change) -> [RemotePagePart] {
+        places = change.parts.isEmpty ? [] : places.grown(by: change.parts)
+        return places
     }
 
     func isShown(_ frame: RemoteBrowserModel.Frame) -> Bool {
@@ -50,22 +87,21 @@ final class RemoteSharpPage {
         guard let new = await RemotePageDetail.read(frame.image, as: newGrid), self.page?.frame == page.frame, let known
         else { return .whole }
         self.page?.details[grid] = known
-        guard let part = await Self.part(of: new, changedSince: known) else {
-            wholeChanges = 0
-            return .none
-        }
-        guard part.share < Self.most else {
+        let parts = await Self.parts(of: new, changedSince: known)
+        guard parts.share < Self.most else {
             wholeChanges += 1
             return .whole
         }
+        let change: Change = parts.isEmpty ? .none : .parts(parts)
         wholeChanges = 0
-        return .part(part)
+        if !change.isLarge { settle() }
+        return change
     }
 
-    @concurrent private nonisolated static func part(
+    @concurrent private nonisolated static func parts(
         of new: RemotePageDetail, changedSince page: RemotePageDetail
-    ) async -> RemotePagePart? {
-        new.part(changedSince: page)
+    ) async -> [RemotePagePart] {
+        new.parts(changedSince: page)
     }
 
     private static func areOfOnePage(_ one: RemoteBrowserModel.Frame, _ other: RemoteBrowserModel.Frame) -> Bool {

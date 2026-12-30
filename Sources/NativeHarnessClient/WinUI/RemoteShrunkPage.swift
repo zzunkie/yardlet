@@ -28,6 +28,13 @@ struct RemotePageLight: Equatable, Sendable {
         return RemotePageLight(pixels)
     }
 
+    var isFlat: Bool {
+        let count = Float(values.count), mean = values.reduce(0, +) / count
+        return !Self.isVaried(values.reduce(0) { $0 + ($1 - mean) * ($1 - mean) }, count)
+    }
+
+    private static func isVaried(_ spread: Float, _ count: Float) -> Bool { spread > count * 9 }
+
     func sight(after page: RemotePageLight, apart most: Int = 2) -> Sight {
         let columns = min(width, page.width), rows = min(height, page.height)
         guard max(width, page.width) - columns <= most, max(height, page.height) - rows <= most, columns >= 16, rows >= 16
@@ -94,7 +101,7 @@ struct RemotePageLight: Equatable, Sendable {
             otherSpread += otherStep * otherStep
             shared += step * otherStep
         }
-        guard spread > count * 9, otherSpread > count * 9 else { return 0 }
+        guard isVaried(spread, count), isVaried(otherSpread, count) else { return 0 }
         return shared / (spread * otherSpread).squareRoot()
     }
 }
@@ -156,8 +163,12 @@ final class RemoteShrunkPages {
             settle()
             return .draw
         }
-        let sight = await Self.sight(of: light, after: known, apart: Self.lacksBar(page.frame, frame) ? 8 : 2)
         let waited = heldSince.map { now() - $0 }
+        if light.isFlat, !known.isFlat, page.frame.tabID == frame.tabID, waited.map({ $0 < Self.patience }) ?? true {
+            if heldSince == nil { heldSince = now() }
+            return .hold
+        }
+        let sight = await Self.sight(of: light, after: known, apart: Self.lacksBar(page.frame, frame) ? 8 : 2)
         switch sight {
         case .small:
             guard let waited else {

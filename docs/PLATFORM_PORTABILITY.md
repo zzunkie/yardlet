@@ -744,8 +744,14 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   A host sends a coarser picture while its page moves and a sharp one once it rests; a Mac up to 0.11.37 does so as soon as two
   pictures come within 180 ms, so the text of a page that only paints would go soft and sharp again and again. A picture whose
   JPEG tables are coarser than those of the page shown is therefore compared with it at an eighth of its size
-  (`WinUI/RemoteSharpPage.swift`): when nothing changed it isn't drawn, and when less than 60 % did only that part of it is
-  drawn over the sharp page (`WinUI/RemotePagePictures.swift`). A picture may also leave out the page's scroll bars. The page
+  (`WinUI/RemoteSharpPage.swift`): when nothing changed it isn't drawn, and when less than 60 % did only the changed places,
+  joined into at most three, are drawn over the sharp page (`WinUI/RemotePagePictures.swift`); until the next sharp picture
+  these places only grow, so no edge between sharp and soft jumps to and fro. When a tenth or more changed, a coarser picture of
+  such a Mac waits up to 0.7 seconds for the sharp one, so a page that took a step goes from sharp to sharp. A page that has
+  moved for 1.5 seconds without half a second's rest is drawn as it comes, only the first coarser picture after a sharp one
+  still waits for the next; one the person has just used is drawn at once. A newer host sends a coarser picture only after two
+  seconds of movement, so there is nothing to wait for. An empty picture between two pages waits up to 0.6 seconds as a
+  small one does. A picture may also leave out the page's scroll bars. The page
   then stands where the size the host was asked for puts it, and the last picture with the bar stays below.
   A tab that was shown before shows its last picture, which takes no clicks, for up to three seconds until the host sends a new
   one. A bar over the page that waits for an answer (a handoff, a permission, a wait) doesn't change the size the host draws it

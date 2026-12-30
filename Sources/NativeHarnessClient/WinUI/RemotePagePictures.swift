@@ -35,14 +35,34 @@ struct RemotePageStack: Equatable {
 final class RemotePagePictures {
     typealias Size = RemotePageSheet.Size
 
+    @MainActor
     private final class Layer {
-        let image = Image()
+        let view = Grid()
+        let images = (0..<RemotePageDetail.mostParts).map { _ in Image() }
         var isOpen = false
         var page = ""
         var size: Size?
-        var part: RemotePagePart?
-        var placed: RemotePagePart?
+        var parts: [RemotePagePart] = []
+        var placed: [RemotePagePart]?
         var fit: RemotePageFit?
+
+        var image: Image { images[0] }
+
+        init() {
+            for image in images {
+                image.stretch = .fill
+                image.horizontalAlignment = .left
+                image.verticalAlignment = .top
+                view.children.append(image)
+            }
+        }
+
+        func show(_ bitmap: BitmapImage?) {
+            for (number, image) in images.enumerated() {
+                let wanted = number < max(parts.count, 1) ? bitmap : nil
+                if wanted != nil || image.source != nil { image.source = wanted }
+            }
+        }
     }
 
     private static let count = 4
@@ -61,15 +81,12 @@ final class RemotePagePictures {
 
     init() {
         for (index, layer) in layers.enumerated() {
-            layer.image.stretch = .fill
-            layer.image.horizontalAlignment = .left
-            layer.image.verticalAlignment = .top
             layer.image.imageOpened.addHandler { [weak self] _, _ in
                 guard let self else { return }
                 self.layers[index].isOpen = true
                 if self.coming == index { self.onOpen() } else { self.clearSoon() }
             }
-            view.children.append(layer.image)
+            view.children.append(layer.view)
         }
     }
 
@@ -89,7 +106,7 @@ final class RemotePagePictures {
         for index in layers.indices { empty(index) }
     }
 
-    func begin(_ size: Size, of page: String, part: RemotePagePart?) -> BitmapImage {
+    func begin(_ size: Size, of page: String, parts: [RemotePagePart]) -> BitmapImage {
         let index = stack.free(of: Self.count, after: last), bitmap = BitmapImage()
         coming = index
         last = index
@@ -97,9 +114,9 @@ final class RemotePagePictures {
         layers[index].isOpen = false
         layers[index].page = page
         layers[index].size = size
-        layers[index].part = part
+        layers[index].parts = parts
         place(index)
-        layers[index].image.source = bitmap
+        layers[index].show(bitmap)
         return bitmap
     }
 
@@ -115,7 +132,7 @@ final class RemotePagePictures {
         let isSamePage = base?.page == layers[coming].page && base?.size.map {
             RemotePageSheet.areAlike(sheet.size(for: $0, area: area), whole)
         } == true
-        if !isSamePage { layers[coming].part = nil }
+        if !isSamePage { layers[coming].parts = [] }
         let isBase = stack.put(coming, over: over, isWhole: size == whole, isSamePage: isSamePage)
         arrange()
         if isSamePage { clearSoon() } else { clearFree() }
@@ -139,18 +156,22 @@ final class RemotePagePictures {
         let layer = layers[index]
         guard let size = layer.size,
               let fit = RemotePageFit(width: size.width, height: size.height, area: area, sheet: sheet) else { return }
-        guard fit != layer.fit || layer.part != layer.placed else { return }
+        guard fit != layer.fit || layer.parts != layer.placed else { return }
         layer.fit = fit
-        layer.placed = layer.part
-        layer.image.margin = Thickness(left: fit.left, top: 0, right: 0, bottom: 0)
-        layer.image.width = fit.width
-        layer.image.height = fit.height
-        layer.image.clip = layer.part.map { part in
-            let shape = RectangleGeometry()
-            shape.rect = Rect(x: Float(part.left * fit.width), y: Float(part.top * fit.height),
-                              width: Float((part.right - part.left) * fit.width), height: Float((part.bottom - part.top) * fit.height))
-            return shape
+        layer.placed = layer.parts
+        for (number, image) in layer.images.enumerated() {
+            image.margin = Thickness(left: fit.left, top: 0, right: 0, bottom: 0)
+            image.width = fit.width
+            image.height = fit.height
+            image.clip = layer.parts.indices.contains(number) ? Self.shape(of: layer.parts[number], in: fit) : nil
         }
+    }
+
+    private static func shape(of part: RemotePagePart, in fit: RemotePageFit) -> RectangleGeometry {
+        let shape = RectangleGeometry()
+        shape.rect = Rect(x: Float(part.left * fit.width), y: Float(part.top * fit.height),
+                          width: Float((part.right - part.left) * fit.width), height: Float((part.bottom - part.top) * fit.height))
+        return shape
     }
 
     private func arrange() {
@@ -178,8 +199,8 @@ final class RemotePagePictures {
     }
 
     private func empty(_ index: Int) {
-        if layers[index].image.source != nil { layers[index].image.source = nil }
+        layers[index].show(nil)
         layers[index].size = nil
-        layers[index].part = nil
+        layers[index].parts = []
     }
 }

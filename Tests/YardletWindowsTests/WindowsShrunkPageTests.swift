@@ -149,6 +149,37 @@ final class WindowsShrunkPageTests: XCTestCase {
     }
 
     @MainActor
+    func testAnEmptyPictureBetweenTwoPagesIsHeldForAMoment() async throws {
+        let pages = RemoteShrunkPages(), start = ContinuousClock.now
+        let page = Self.page(), empty = page.map { _ in UInt8(255) }, dark = page.map { _ in UInt8(18) }
+        let shown = try await Self.frame(1, page), white = try await Self.frame(2, empty)
+        let next = try await Self.frame(3, Self.page(other: true)), black = try await Self.frame(4, dark)
+        func verdict(_ frame: RemoteBrowserModel.Frame, after wait: Duration) async -> RemoteShrunkPages.Verdict {
+            await pages.verdict(on: frame) { start + wait }
+        }
+        pages.shown(shown)
+        let first = await verdict(white, after: .zero)
+        XCTAssertEqual(first, .hold)
+        XCTAssertEqual(pages.rest(now: start), RemoteShrunkPages.patience)
+        let filled = await verdict(next, after: .milliseconds(200))
+        XCTAssertEqual(filled, .draw)
+        pages.shown(shown)
+        _ = await verdict(white, after: .seconds(1))
+        let still = await verdict(black, after: .milliseconds(1_300))
+        XCTAssertEqual(still, .hold)
+        let late = await verdict(white, after: .seconds(1) + RemoteShrunkPages.patience)
+        XCTAssertEqual(late, .draw, "a page that stays empty is shown")
+        pages.shown(shown)
+        var otherTab = white
+        otherTab.tabID = "other"
+        let elsewhere = await verdict(otherTab, after: .seconds(2))
+        XCTAssertEqual(elsewhere, .draw, "another tab that is empty is shown at once")
+        pages.shown(white)
+        let after = await verdict(black, after: .seconds(3))
+        XCTAssertEqual(after, .draw, "nothing is lost when an empty page follows an empty one")
+    }
+
+    @MainActor
     func testAPageThatIsTheSameAgainWaitsForItsSharpPicture() async throws {
         let pages = RemoteShrunkPages(), start = ContinuousClock.now
         let whole = try await Self.frame(1, Self.page()), small = try await Self.frame(2, Self.page(at: 0.5))

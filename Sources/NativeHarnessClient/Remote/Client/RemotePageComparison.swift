@@ -7,6 +7,55 @@ struct RemotePagePart: Equatable, Sendable {
     let bottom: Double
 
     var share: Double { (right - left) * (bottom - top) }
+
+    fileprivate func holds(_ other: RemotePagePart) -> Bool {
+        left <= other.left && top <= other.top && right >= other.right && bottom >= other.bottom
+    }
+
+    fileprivate func touches(_ other: RemotePagePart) -> Bool {
+        left <= other.right && other.left <= right && top <= other.bottom && other.top <= bottom
+    }
+
+    fileprivate func joined(with other: RemotePagePart) -> RemotePagePart {
+        RemotePagePart(left: min(left, other.left), top: min(top, other.top),
+                       right: max(right, other.right), bottom: max(bottom, other.bottom))
+    }
+}
+
+extension [RemotePagePart] {
+    var share: Double { reduce(0) { $0 + $1.share } }
+
+    func grown(by parts: [RemotePagePart]) -> [RemotePagePart] {
+        parts.reduce(self) { places, part in
+            guard !places.contains(where: { $0.holds(part) }) else { return places }
+            return places.filter { !$0.touches(part) }
+                + [places.filter { $0.touches(part) }.reduce(part) { $0.joined(with: $1) }]
+        }.few
+    }
+
+    private var few: [RemotePagePart] {
+        guard count > RemotePageDetail.mostParts else { return self }
+        let pairs = indices.flatMap { one in
+            indices.dropFirst(one + 1).map { other in
+                let joined = self[one].joined(with: self[other])
+                return (one: one, other: other, joined: joined, added: joined.share - self[one].share - self[other].share)
+            }
+        }
+        guard let least = pairs.min(by: { $0.added < $1.added }) else { return self }
+        return (indices.filter { $0 != least.one && $0 != least.other }.map { self[$0] } + [least.joined]).few
+    }
+}
+
+private struct RemotePageBox {
+    var rows: Range<Int>
+    var columns: Range<Int>
+
+    var area: Int { rows.count * columns.count }
+
+    func joined(with other: RemotePageBox) -> RemotePageBox {
+        RemotePageBox(rows: min(rows.lowerBound, other.rows.lowerBound)..<max(rows.upperBound, other.rows.upperBound),
+                      columns: min(columns.lowerBound, other.columns.lowerBound)..<max(columns.upperBound, other.columns.upperBound))
+    }
 }
 
 struct RemotePageGrid: Hashable, Sendable {
@@ -36,6 +85,8 @@ struct RemotePageDetail: Sendable {
     private static let leastLight = 10
     private static let leastColor = 40
     private static let border = 2
+    private static let gap = 8
+    static let mostParts = 3
 
     let bytes: [UInt8]
     let width: Int
@@ -48,25 +99,57 @@ struct RemotePageDetail: Sendable {
         self.height = height
     }
 
-    func part(changedSince page: RemotePageDetail) -> RemotePagePart? {
-        let oldWidth = page.width, oldHeight = page.height
-        var columns = (first: width, last: -1), rows = (first: height, last: -1)
+    func parts(changedSince page: RemotePageDetail) -> [RemotePagePart] {
+        let oldWidth = page.width, high = Self.shared(height, page.height), wide = Self.shared(width, oldWidth)
+        var changed = [Bool](repeating: false, count: high * wide)
         bytes.withUnsafeBufferPointer { new in
             page.bytes.withUnsafeBufferPointer { old in
-                for row in 0..<Self.shared(height, oldHeight) {
-                    for column in 0..<Self.shared(width, oldWidth)
+                for row in 0..<high {
+                    for column in 0..<wide
                     where Self.isChanged(new, (row * width + column) * 4, old, (row * oldWidth + column) * 4) {
-                        columns = (min(columns.first, column), max(columns.last, column))
-                        rows = (min(rows.first, row), max(rows.last, row))
+                        changed[row * wide + column] = true
                     }
                 }
             }
         }
-        guard columns.last >= 0 else { return nil }
-        return RemotePagePart(left: Double(max(columns.first - Self.border, 0)) / Double(width),
-                              top: Double(max(rows.first - Self.border, 0)) / Double(height),
-                              right: Double(min(columns.last + 1 + Self.border, width)) / Double(width),
-                              bottom: Double(min(rows.last + 1 + Self.border, height)) / Double(height))
+        let boxes = Self.runs(0..<high) { row in (0..<wide).contains { changed[row * wide + $0] } }.flatMap { rows in
+            Self.runs(0..<wide) { column in rows.contains { changed[$0 * wide + column] } }.compactMap { columns in
+                let own = rows.filter { row in columns.contains { changed[row * wide + $0] } }
+                return own.last.map { RemotePageBox(rows: own[0]..<($0 + 1), columns: columns) }
+            }
+        }
+        return Self.few(boxes).map(part)
+    }
+
+    private func part(_ box: RemotePageBox) -> RemotePagePart {
+        RemotePagePart(left: Double(max(box.columns.lowerBound - Self.border, 0)) / Double(width),
+                       top: Double(max(box.rows.lowerBound - Self.border, 0)) / Double(height),
+                       right: Double(min(box.columns.upperBound + Self.border, width)) / Double(width),
+                       bottom: Double(min(box.rows.upperBound + Self.border, height)) / Double(height))
+    }
+
+    private static func runs(_ places: Range<Int>, _ isChanged: (Int) -> Bool) -> [Range<Int>] {
+        places.filter(isChanged).reduce(into: []) { runs, place in
+            if let last = runs.last, place - last.upperBound < gap {
+                runs[runs.count - 1] = last.lowerBound..<(place + 1)
+            } else {
+                runs.append(place..<(place + 1))
+            }
+        }
+    }
+
+    private static func few(_ boxes: [RemotePageBox]) -> [RemotePageBox] {
+        var boxes = boxes
+        while boxes.count > mostParts {
+            let joined = (1..<boxes.count).map { place in
+                let both = boxes[place - 1].joined(with: boxes[place])
+                return (place: place, both: both, added: both.area - boxes[place - 1].area - boxes[place].area)
+            }
+            guard let least = joined.min(by: { $0.added < $1.added }) else { break }
+            boxes[least.place - 1] = least.both
+            boxes.remove(at: least.place)
+        }
+        return boxes
     }
 
     private static func shared(_ one: Int, _ other: Int) -> Int { one == other ? one : max(min(one, other) - 1, 0) }

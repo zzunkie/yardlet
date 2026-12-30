@@ -21,6 +21,7 @@ final class RemoteBrowserPage {
     private static let drawLimit: Duration = .milliseconds(500)
     private static let dragStart = 3.0
     private static let leastPart = 0.7
+    private static let useCalm: Duration = .seconds(1)
 
     let view = Grid()
     var windowHandle: @MainActor () -> UInt64 = { 0 }
@@ -38,6 +39,8 @@ final class RemoteBrowserPage {
     private var typing = TerminalTyping()
     private var clicks = RemotePageClicks()
     private var drag: Drag?
+    private var usedAt: ContinuousClock.Instant?
+    private var waitedFor: Int?
     private var spot = (x: 12.0, y: 12.0)
     private var tab: String?
     private var latest: RemoteBrowserModel.Frame?
@@ -177,7 +180,8 @@ extension RemoteBrowserPage {
             return keep()
         }
         drawing = draw
-        let mayBeSmall = shrunk.hasPage && (browser.isAgentsPage || RemoteShrunkPages.isExpected(from: browser.hostVersion))
+        let isOldHost = RemoteShrunkPages.isExpected(from: browser.hostVersion)
+        let mayBeSmall = shrunk.hasPage && (browser.isAgentsPage || isOldHost)
         let isCoarser = sharp.isCoarser(frame), hasBars = pictures.hasBars
         guard mayBeSmall || isCoarser else { return self.draw(frame, as: draw) }
         Task { [weak self, shrunk, sharp] in
@@ -188,12 +192,18 @@ extension RemoteBrowserPage {
             guard let self, draw == self.drawing else { return }
             switch (verdict, change) {
             case (.draw, .none): self.keep()
-            case let (.draw, .part(part)): self.draw(frame, as: draw, over: true, part: part)
-            case (.draw, .whole): self.draw(frame, as: draw, over: isCoarser)
-            case (.hold, _): self.hold(frame)
+            case (.draw, _):
+                let rest = isCoarser && isOldHost && change.isLarge ? sharp.rest(before: frame) : nil
+                if let rest, !self.isJustUsed, self.waitedFor != frame.number {
+                    self.log.write("host page: waits for the sharp picture")
+                    self.hold(frame, for: rest)
+                } else {
+                    self.draw(frame, as: draw, over: isCoarser, parts: sharp.places(changedBy: change))
+                }
+            case (.hold, _): self.holdShrunk(frame)
             case (.ask, _):
                 self.browser.askForAnotherPicture()
-                self.hold(frame)
+                self.holdShrunk(frame)
             }
         }
     }
@@ -201,16 +211,24 @@ extension RemoteBrowserPage {
     private func keep() {
         log.write("host page: kept the sharp picture")
         drawing = nil
+        sharp.settle()
         pictures.dropTop()
         if let frame = sharp.frame { stands(frame) }
         drawNext()
     }
 
-    private func hold(_ frame: RemoteBrowserModel.Frame) {
+    private var isJustUsed: Bool { usedAt.map { .now - $0 < Self.useCalm } == true }
+
+    private func holdShrunk(_ frame: RemoteBrowserModel.Frame) {
         log.write("host page: held a shrunk picture")
+        waitedFor = frame.number
+        hold(frame, for: shrunk.rest())
+    }
+
+    private func hold(_ frame: RemoteBrowserModel.Frame, for rest: Duration) {
         drawing = nil
         guard waiting == nil else { return drawNext() }
-        let draw = draws, rest = shrunk.rest()
+        let draw = draws
         Task { [weak self] in
             try? await Task.sleep(for: rest)
             guard let self, draw == self.draws, self.latest == frame else { return }
@@ -219,11 +237,11 @@ extension RemoteBrowserPage {
         }
     }
 
-    private func draw(_ frame: RemoteBrowserModel.Frame, as draw: Int, over isOver: Bool = false, part: RemotePagePart? = nil) {
+    private func draw(_ frame: RemoteBrowserModel.Frame, as draw: Int, over isOver: Bool = false, parts: [RemotePagePart] = []) {
         shrunk.shown(frame)
         decoding = (frame, isOver)
         place()
-        let bitmap = pictures.begin((frame.viewportWidth, frame.viewportHeight), of: frame.tabID, part: part)
+        let bitmap = pictures.begin((frame.viewportWidth, frame.viewportHeight), of: frame.tabID, parts: parts)
         Task { [weak self] in
             guard await PackagedImage.read(frame.image, into: bitmap) else { return self?.failed(draw) ?? () }
             try? await Task.sleep(for: Self.drawLimit)
@@ -342,6 +360,7 @@ extension RemoteBrowserPage {
             return
         }
         drag.movedAt = .now
+        usedAt = .now
         drag.x = x
         drag.y = y
         drag.page = page
@@ -356,6 +375,7 @@ extension RemoteBrowserPage {
             guard let page = pagePoint(x, y) ?? pagePoint(drag.x, drag.y) ?? drag.page else { return }
             browser.input(RemoteTabInput(kind: .mouse, x: page.x, y: page.y, action: "up"))
         } else if let page = pagePoint(x, y) {
+            usedAt = .now
             let count = clicks.count(x: x, y: y, within: .milliseconds(Int(GetDoubleClickTime())))
             browser.input(.click(x: page.x, y: page.y, clickCount: count > 1 ? count : nil, modifiers: Self.modifiers))
         }
@@ -364,6 +384,7 @@ extension RemoteBrowserPage {
     private func wheelTurned(_ distance: Double, isSideways: Bool, at x: Double, _ y: Double) {
         guard let (size, fit) = pictures.shown, let page = pagePoint(x, y),
               let factor = browser.pagePoint(x: 1, y: 1, drawnWidth: fit.width, pageWidth: size.width)?.x else { return }
+        usedAt = .now
         if isSideways {
             browser.scroll(x: page.x, y: page.y, deltaX: distance * factor, deltaY: 0)
         } else if TaskKeys.isShiftDown {
@@ -442,7 +463,9 @@ extension RemoteBrowserPage {
             guard let text = WindowsClipboard.text(window: windowHandle()) else { break }
             send(text.replacingOccurrences(of: "\r\n", with: "\n"))
         case .press where repeats && browser.keysPileUp: break
-        case let .press(key): browser.input(.key(key))
+        case let .press(key):
+            usedAt = .now
+            browser.input(.key(key))
         }
         return true
     }
@@ -487,6 +510,7 @@ extension RemoteBrowserPage {
 
     private func send(_ words: String) {
         guard !words.isEmpty else { return }
+        if !isHeld { usedAt = .now }
         browser.input(.text(String(words.prefix(RemoteProtocol.maxTabInputCharacters))))
     }
 }

@@ -24,13 +24,14 @@ final class RemotePageComparisonTests: XCTestCase {
         XCTAssertFalse(RemotePictureGrade.isCoarser(sharpSteps, than: coarseSteps))
         XCTAssertFalse(RemotePictureGrade.isCoarser(sharpSteps, than: sharpSteps))
         XCTAssertTrue(RemotePictureGrade.isCoarser(Self.chromiumCoarse, than: sharpSteps), "before a picture the browser made")
-        XCTAssertNil(second.part(changedSince: first), "light \(most.light), color \(most.color)")
+        XCTAssertEqual(second.parts(changedSince: first), [], "light \(most.light), color \(most.color)")
     }
 
     func testOneTypedLetterIsSeenInACoarserPicture() throws {
         let sharp = try Self.detail(of: Self.picture(of: Self.page(), quality: RemoteTabBridge.jpegQuality))
         let typed = try Self.detail(of: Self.picture(of: Self.page(typed: "w"), quality: RemoteTabBridge.motionJPEGQuality))
-        let part = try XCTUnwrap(typed.part(changedSince: sharp))
+        let parts = typed.parts(changedSince: sharp), part = try XCTUnwrap(parts.first)
+        XCTAssertEqual(parts.count, 1)
         XCTAssertLessThan(part.left, 600.0 / Double(Self.width))
         XCTAssertGreaterThan(part.right, 606.0 / Double(Self.width))
         XCTAssertLessThan(part.top, 350.0 / Double(Self.height))
