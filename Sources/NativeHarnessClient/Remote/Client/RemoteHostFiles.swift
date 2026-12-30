@@ -204,7 +204,7 @@ final class RemoteHostFiles {
 
     nonisolated static func copyName(for name: String) -> String {
 #if os(Windows)
-        MailAttachmentDownload.safeName(name)
+        MailAttachmentDownload.safeName(name, longest: 100)
 #else
         RemoteFileDownload.safeName(URL(filePath: name).lastPathComponent)
 #endif

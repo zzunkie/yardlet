@@ -35,7 +35,7 @@ private struct SessionRailInfoOutputs: View {
         SessionRailInfoLabel(text: SessionRailInfoGroup.outputs.title)
         SessionRailLimitedList(items: content.outputs, limit: 5, moreInset: ParitySpace.s12) { output in
             SessionRailInfoRow(systemName: SessionRailOutputsCard.symbol(output.url), title: output.name,
-                               action: { openURL(output.url) }, help: output.url.path(percentEncoded: false))
+                               action: { openURL(output.url) }, help: PathRules.written(output.url.path(percentEncoded: false)))
                 .contextMenu {
                     Button(L10n.string("Open in its app")) { actions.openURL(output.url) }
                     Button(L10n.string("Show in Finder")) { actions.revealInFinder(output.url) }

@@ -130,20 +130,22 @@ public enum RemoteFileDownload {
         [.control, .format, .lineSeparator, .paragraphSeparator].contains(scalar.properties.generalCategory)
     }
 
-    public static func safeName(_ name: String) -> String {
-        let cleaned = String(visible(name).unicodeScalars.filter { $0 != "/" && $0 != "\\" }).trimmingCharacters(in: .whitespaces)
+    public static func safeName(_ name: String, longest: Int = maxNameBytes) -> String {
+        let cleaned = String(visible(name.precomposedStringWithCanonicalMapping).unicodeScalars.filter { $0 != "/" && $0 != "\\" })
+            .trimmingCharacters(in: .whitespaces)
         if cleaned.isEmpty || cleaned == "." || cleaned == ".." { return "file" }
-        guard cleaned.utf8.count > maxNameBytes else { return cleaned }
+        guard cleaned.utf8.count > maxNameBytes || cleaned.utf16.count > longest else { return cleaned }
         let ext = (cleaned as NSString).pathExtension
         let suffix = !ext.isEmpty && ext.count <= 16 ? "." + ext : ""
         var stem = ""
         for character in cleaned.dropLast(suffix.count) {
-            guard stem.utf8.count + String(character).utf8.count + suffix.utf8.count <= maxNameBytes else { break }
+            let longer = stem + String(character) + suffix
+            guard longer.utf8.count <= maxNameBytes, longer.utf16.count <= longest else { break }
             stem.append(character)
         }
         let trimmed = stem.trimmingCharacters(in: .whitespaces)
         return (trimmed.isEmpty ? "file" : trimmed) + suffix
     }
 
-    static let maxNameBytes = 200
+    public static let maxNameBytes = 200
 }

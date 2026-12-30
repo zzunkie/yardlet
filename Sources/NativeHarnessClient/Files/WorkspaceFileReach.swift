@@ -1,6 +1,7 @@
 import Foundation
 #if os(Windows)
 import WinSDK
+import YardletRemote
 #endif
 
 extension WorkspaceFileLocation {
@@ -20,11 +21,10 @@ extension WorkspaceFileLocation {
 
     static func onDrive(_ path: String, from workspace: URL?) -> String {
 #if os(Windows)
-        guard let match = path.wholeMatch(of: /\/([A-Za-z])(\/.*)/), let letter = match.1.uppercased().utf8.first else { return path }
+        guard RemoteFileReader.isDrivePath(ofShell: path) else { return path }
         if let own = workspace.flatMap({ DiskLook.root(of: PathRules.current.path(of: $0)) }), !own.hasPrefix("//"),
            DiskLook.isQuick(own + path), FileManager.default.fileExists(atPath: own + path) { return own + path }
-        let bit = DWORD(letter - UInt8(ascii: "A"))
-        return GetLogicalDrives() & (1 << bit) == 0 ? path : "\(match.1.uppercased()):\(match.2)"
+        return RemoteFileReader.drivePath(ofShellPath: path) ?? path
 #else
         return path
 #endif

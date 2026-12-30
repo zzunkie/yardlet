@@ -146,7 +146,8 @@ struct RemoteUploadStore {
     }
 
     static func safeName(_ name: String) -> String {
-        let last = name.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? ""
+        let last = (name.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init) ?? "")
+            .precomposedStringWithCanonicalMapping
         var cleaned = String(RemoteFileDownload.visible(last).unicodeScalars.filter { $0 != "/" && $0 != "\\" && $0 != ":" })
             .trimmingCharacters(in: .whitespaces)
         while cleaned.hasPrefix(".") { cleaned.removeFirst() }

@@ -74,7 +74,7 @@ struct SessionRailOutputsCard: View {
             }
             .buttonStyle(.plain)
             .parityPointer()
-            .help(output.url.path(percentEncoded: false))
+            .help(PathRules.written(output.url.path(percentEncoded: false)))
             .contextMenu {
                 Button(L10n.string("Open in its app")) { actions.openURL(output.url) }
                 Button(L10n.string("Show in Finder")) { actions.revealInFinder(output.url) }
@@ -143,11 +143,11 @@ struct SessionRailEnvironmentCard: View {
                 }
                 .buttonStyle(.plain)
                 .parityPointer()
-                .help(folderURL.path(percentEncoded: false))
+                .help(PathRules.written(folderURL.path(percentEncoded: false)))
                 .accessibilityHint(L10n.string("Show in Finder"))
                 .contextMenu {
                     Button(L10n.string("Show in Finder")) { actions.revealInFinder(folderURL) }
-                    Button(L10n.string("Copy path")) { Self.copy(folderURL.path(percentEncoded: false)) }
+                    Button(L10n.string("Copy path")) { Self.copy(PathRules.written(folderURL.path(percentEncoded: false))) }
                 }
             } else {
                 SessionRailRow(systemName: "folder", title: environment.folderName)

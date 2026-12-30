@@ -31,7 +31,7 @@ enum FileMenuActions {
         return true
     }
 
-    static func copyPath(_ url: URL) { TranscriptClipboard.copy(url.path(percentEncoded: false)) }
+    static func copyPath(_ url: URL) { TranscriptClipboard.copy(PathRules.written(url.path(percentEncoded: false))) }
 
     static func openInPreview(_ url: URL) {
         guard let preview = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Preview") else {

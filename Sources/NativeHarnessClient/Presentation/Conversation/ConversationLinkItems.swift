@@ -123,7 +123,8 @@ enum ConversationLinkMenu {
 
     static func copiedPath(_ url: URL) -> String {
         RemoteConversationFileLink.path(url)
-            ?? (PathRules.current.isWindows ? PathRules.current.nativePath(of: url) : url.path(percentEncoded: false))
+            ?? (PathRules.current.isWindows ? PathRules.current.nativePath(of: url)
+                : PathRules.written(url.path(percentEncoded: false)))
     }
 
     static func copiedLink(_ url: URL, text: String?) -> String {

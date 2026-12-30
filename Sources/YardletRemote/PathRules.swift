@@ -105,14 +105,20 @@ public struct PathRules: Equatable, Sendable {
         nativePath(path(of: url))
     }
 
+    public static func written(_ path: String) -> String {
+        windows.startsWithSlashAndDrive(Array(path.unicodeScalars.prefix(4))) ? windows.nativePath(path) : path
+    }
+
+    private func startsWithSlashAndDrive(_ scalars: [Unicode.Scalar]) -> Bool {
+        scalars.count >= 3 && scalars[0] == "/" && Self.isDrive(String(String.UnicodeScalarView(scalars[1...2])))
+            && (scalars.count == 3 || isSeparator(scalars[3]))
+    }
+
     public func nativePath(_ path: String) -> String {
         guard isWindows else { return path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path }
         let backslash: Unicode.Scalar = "\\"
         var scalars = Array(path.unicodeScalars)
-        if scalars.count >= 3, scalars[0] == "/", Self.isDrive(String(String.UnicodeScalarView(scalars[1...2]))),
-           scalars.count == 3 || isSeparator(scalars[3]) {
-            scalars.removeFirst()
-        }
+        if startsWithSlashAndDrive(scalars) { scalars.removeFirst() }
         var written = String(String.UnicodeScalarView(scalars.map { isSeparator($0) ? backslash : $0 }))
         if written.count > 1, written.hasSuffix("\\"), !Self.isDrive(String(written.dropLast())) { written.removeLast() }
         return written

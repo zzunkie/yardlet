@@ -728,6 +728,7 @@ final class RemoteProtocolTests: XCTestCase {
         XCTAssertEqual(RemoteUploadStore.safeName(".zshrc"), "zshrc")
         XCTAssertEqual(RemoteUploadStore.safeName("a:b\u{0007}.txt"), "ab.txt")
         XCTAssertEqual(RemoteUploadStore.safeName("..."), "file")
+        XCTAssertEqual(Array(RemoteUploadStore.safeName("보고서.pdf".decomposedStringWithCanonicalMapping).utf8), Array("보고서.pdf".utf8))
         let long = RemoteUploadStore.safeName(String(repeating: "x", count: 200) + ".pdf")
         XCTAssertEqual(long.count, 120)
         XCTAssertTrue(long.hasSuffix(".pdf"))

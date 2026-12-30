@@ -42,7 +42,15 @@ extension RemoteFileReader {
         if path == "~" { return home }
         if path.hasPrefix("~/") || path.hasPrefix("~\\") { return home + "\\" + path.dropFirst(2) }
         if rules.isAbsolute(path) { return path }
-        return rules.isRelative(path) ? folder + "\\" + path : nil
+        return rules.isRelative(path) ? folder + "\\" + path : drivePath(ofShellPath: path)
+    }
+
+    public static func isDrivePath(ofShell path: String) -> Bool { path.wholeMatch(of: /\/[A-Za-z]\/.*/) != nil }
+
+    public static func drivePath(ofShellPath path: String) -> String? {
+        guard let match = path.wholeMatch(of: /\/([A-Za-z])(\/.*)/), let letter = match.1.uppercased().utf8.first,
+              GetLogicalDrives() & (1 << DWORD(letter - UInt8(ascii: "A"))) != 0 else { return nil }
+        return "\(match.1.uppercased()):\(match.2)"
     }
 
     static func windowsNames(_ relative: String) -> [String] {

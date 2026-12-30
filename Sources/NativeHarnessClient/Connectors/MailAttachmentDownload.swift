@@ -17,10 +17,10 @@ enum MailAttachmentDownload {
         return name == folderName(taskID: task, id: id)
     }
 
-    static func safeName(_ filename: String) -> String {
+    static func safeName(_ filename: String, longest: Int = RemoteFileDownload.maxNameBytes) -> String {
         let leaf = filename.split { $0 == "/" || $0 == "\\" }.last.map(String.init) ?? ""
         let cleaned = leaf.components(separatedBy: CharacterSet(charactersIn: ":*?\"<>|")).joined(separator: "_")
-        var name = RemoteFileDownload.safeName(cleaned).trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+        var name = RemoteFileDownload.safeName(cleaned, longest: longest).trimmingCharacters(in: CharacterSet(charactersIn: ". "))
         if name.isEmpty { name = "attachment" }
         if PathRules.isReadAsAnotherNameOnWindows(name) { name = "attachment-" + name }
         return name
