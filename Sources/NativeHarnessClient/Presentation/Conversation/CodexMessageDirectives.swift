@@ -111,6 +111,10 @@ struct CodexDirectiveSyntax: Equatable, Sendable {
         }
     }
 
+    static func lines(_ text: String) -> [String] {
+        text.utf8.split(separator: 10, omittingEmptySubsequences: false).map { String(decoding: $0, as: UTF8.self) }
+    }
+
     static func isNameCharacter(_ character: Character) -> Bool {
         character.isASCII && (character.isLetter || character.isNumber || character == "-" || character == "_")
     }
@@ -393,7 +397,7 @@ struct CodexVisualization: Equatable, Sendable {
     }
 
     init?(referenceLine line: String) {
-        var text = line.trimmingCharacters(in: .whitespaces)
+        var text = line.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.hasPrefix(Self.referenceStart), text.hasSuffix(Self.referenceEnd) {
             text = String(text.dropFirst().dropLast())
             guard text.hasPrefix("visualize" + Self.referenceMiddle) else { return nil }
@@ -420,10 +424,10 @@ struct CodexVisualization: Equatable, Sendable {
         while let start = rest.range(of: referenceStart), let end = rest[start.upperBound...].range(of: referenceEnd) {
             let before = rest[..<start.lowerBound]
             result += before
-            if !before.isEmpty, before.last != "\n" { result += "\n" }
+            if before.last?.isNewline == false { result += "\n" }
             result += rest[start.lowerBound..<end.upperBound]
             rest = rest[end.upperBound...]
-            if !rest.isEmpty, rest.first != "\n" { result += "\n" }
+            if rest.first?.isNewline == false { result += "\n" }
         }
         return result + rest
     }
@@ -463,7 +467,7 @@ enum CodexMessageDirectives {
 
     static func locatedBlocks(_ text: String) -> [(block: CodexMessageBlock, line: Int)] {
         guard mayHoldDirectives(text) else { return [(.markdown(text), 0)] }
-        let lines = CodexVisualization.separatingReferences(text).components(separatedBy: "\n")
+        let lines = CodexDirectiveSyntax.lines(CodexVisualization.separatingReferences(text))
         var blocks: [(block: CodexMessageBlock, line: Int)] = []
         var index = 0
         var pending: [String] = []
@@ -617,7 +621,7 @@ enum CodexMessageDirectives {
         guard mayHoldDirectives(text) else { return text }
         var lines: [String] = []
         var fence: Fence?
-        let source = CodexVisualization.separatingReferences(text).components(separatedBy: "\n")
+        let source = CodexDirectiveSyntax.lines(CodexVisualization.separatingReferences(text))
         var index = 0
         while index < source.count {
             let line = source[index]
@@ -669,7 +673,7 @@ enum CodexMessageDirectives {
         guard text.contains(":codex-") || text.contains("【") else { return text }
         var result = ""
         var fence: Fence?
-        let lines = text.components(separatedBy: "\n")
+        let lines = CodexDirectiveSyntax.lines(text)
         for (number, line) in lines.enumerated() {
             if number > 0 { result += "\n" }
             if let open = fence {

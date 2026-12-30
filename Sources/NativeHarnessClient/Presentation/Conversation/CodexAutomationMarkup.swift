@@ -100,7 +100,7 @@ enum CodexDirectiveMarkup {
 
     static func displayText(_ text: String, isStreaming: Bool) -> String {
         guard text.contains("::") || (isStreaming && text.contains(":codex-")) else { return text }
-        let lines = text.components(separatedBy: "\n")
+        let lines = CodexDirectiveSyntax.lines(text)
         var kept: [String] = []
         var fence: (marker: Character, length: Int)?
         var removed = false

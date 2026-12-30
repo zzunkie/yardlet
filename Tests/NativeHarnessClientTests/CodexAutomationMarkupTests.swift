@@ -175,6 +175,7 @@ final class CodexAutomationMarkupTests: XCTestCase {
         """), "Pushed the branch.\n\nThe pull request is next.")
         XCTAssertEqual(shown("A\n  ::inbox-item[Note]{title=\"a } b\" summary=\"c\"}  \nB"), "A\nB")
         XCTAssertEqual(shown("Charted it.\n::codex-live-vis{}"), "Charted it.")
+        XCTAssertEqual(shown("Pushed it.\r\n::git-push{cwd=\"/a\"}\r\n"), "Pushed it.")
         let comment = "::code-comment{title=\"Off by one\" body=\"Use <=\" file=\"a.swift\" start=3}"
         XCTAssertEqual(shown(comment), comment)
         XCTAssertEqual(shown("Reviewed.\n\(comment)", streaming: true), "Reviewed.")

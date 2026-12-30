@@ -22,7 +22,7 @@ struct CodexUserQuestion: Equatable, Sendable {
         var heading: String?
         var hint: [String] = []
         var options: [(label: String, detail: [String])] = []
-        for raw in body.components(separatedBy: "\n") {
+        for raw in CodexDirectiveSyntax.lines(body) {
             let line = raw.hasSuffix("\r") ? String(raw.dropLast()) : raw
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             if trimmed.isEmpty { continue }

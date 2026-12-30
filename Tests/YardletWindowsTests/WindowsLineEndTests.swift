@@ -30,6 +30,23 @@ final class WindowsLineEndTests: XCTestCase {
         XCTAssertEqual(CodexFileChangeDiff.lineCounts(for: change).additions, 2)
     }
 
+    func testCodexDirectivesAreFoundBetweenWindowsLineEnds() {
+        for isStreaming in [false, true] {
+            XCTAssertEqual(CodexDirectiveMarkup.displayText("Done.\r\n::git-commit{cwd=\"C:/a\"}\r\n", isStreaming: isStreaming), "Done.")
+            let kept = "```\r\n::git-commit{cwd=\"C:/a\"}\r\n```\r\nDone."
+            XCTAssertEqual(CodexDirectiveMarkup.displayText(kept, isStreaming: isStreaming), kept)
+        }
+        let task = "Next:\r\n:::task-stub{title=\"Tidy up\"}\r\nRemove it\r\n:::\r\n::codex-inline-vis{file=\"a.html\"}\r\nvisualize{\"path\":\"b.html\"}\r\n"
+        let blocks = CodexMessageDirectives.locatedBlocks(task)
+        XCTAssertEqual(blocks.map(\.line), [0, 2, 4, 5])
+        XCTAssertEqual(blocks.dropFirst().map(\.block), [
+            .suggestedTask(CodexSuggestedTask(title: "Tidy up", prompt: "Remove it\r")),
+            .visualization(CodexVisualization(title: "a", file: "a.html")),
+            .visualization(CodexVisualization(title: "b", file: "b.html"))
+        ])
+        XCTAssertFalse(CodexMessageDirectives.copyText(task).contains("visualize"))
+    }
+
     func testCommandsAndEventStreamsAreReadLineByLine() throws {
         XCTAssertEqual(TerminalCodeBlockCommand.command(language: "console", code: "$ git status\r\nclean\r\n$ git log\r\n"),
                        "git status\ngit log")

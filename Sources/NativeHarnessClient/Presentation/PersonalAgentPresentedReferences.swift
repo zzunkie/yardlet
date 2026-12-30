@@ -11,7 +11,7 @@ enum PersonalAgentPresentedReferences {
         var found: [PresentedReference] = []
         var fence: CodexMessageDirectives.Fence?
         var html: HTMLBlock?
-        for line in text.components(separatedBy: "\n") {
+        for line in CodexDirectiveSyntax.lines(text) {
             if let open = fence {
                 if open.closes(line) { fence = nil }
                 continue
