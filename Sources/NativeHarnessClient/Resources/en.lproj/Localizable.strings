@@ -714,6 +714,7 @@
 "This file cannot be saved." = "This file cannot be saved.";
 "Discard unsaved changes?" = "Discard unsaved changes?";
 "What you typed here is not saved yet." = "What you typed here is not saved yet.";
+"What you changed may already be saved. Save it again to make sure." = "What you changed may already be saved. Save it again to make sure.";
 "Discard changes" = "Discard changes";
 "Stage all" = "Stage all";
 "Unstage all" = "Unstage all";
@@ -2306,7 +2307,7 @@
 "This harness doesn't take these pictures or files." = "This harness doesn't take these pictures or files.";
 "%@ no longer has this message's files. Send it again." = "%@ no longer has this message's files. Send it again.";
 "%@ doesn't have enough free disk space for this file." = "%@ doesn't have enough free disk space for this file.";
-"What you wrote or attached changed while its files were being sent, so nothing was sent. Send it when it is ready." = "What you wrote or attached changed while its files were being sent, so nothing was sent. Send it when it is ready.";
+"What you wrote, attached or chose changed while the files were being sent, so nothing was sent. Send it when it is ready." = "What you wrote, attached or chose changed while the files were being sent, so nothing was sent. Send it when it is ready.";
 "%@ hasn't answered, so this message may not have been sent. Send it again unchanged: it won't be sent twice." = "%@ hasn't answered, so this message may not have been sent. Send it again unchanged: it won't be sent twice.";
 "The connection to %@ was lost before the files had arrived, so nothing was sent. Send it again." = "The connection to %@ was lost before the files had arrived, so nothing was sent. Send it again.";
 "%@ didn't accept the connection." = "%@ didn't accept the connection.";

@@ -464,7 +464,7 @@ struct RemoteComposer: View {
         let messageID = draft.messageID()
         let message = RemoteComposerMentionIndex.message(text, mentions: hostMentions)
         let followUp = mode.flatMap { RemoteFollowUpMode(rawValue: $0.rawValue) }
-        let sending = RemoteFileSending(draft: draft, messageID: messageID) { model.selection == .task(taskID) }
+        let sending = RemoteFileSending(draft: draft, messageID: messageID) { model.isShowingTask(taskID) }
         isSending = true
         Task {
             defer { isSending = false }
@@ -474,6 +474,7 @@ struct RemoteComposer: View {
                                                             files: parts.files, clientMessageID: messageID),
                                                press: sending.press) { sending.goesOnAfterLoss }
             guard sent else {
+                if !attachments.isEmpty, sending.tellUnanswered(by: model) { return }
                 draft.notice = model.refusalForDraft
                 return
             }

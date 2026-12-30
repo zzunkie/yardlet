@@ -76,6 +76,7 @@ final class RemoteScheduleDesk: ScheduleEditorDesk {
             model.schedules.load()
             if options.picks == sentPicks, let id = UUID(uuidString: id) { return .saved(id) }
         case .missing: break
+        case .unknown: return .failed(L10n.string("What you changed may already be saved. Save it again to make sure."))
         case .unreached: return .unreached(RemoteHostModel.message(for: RemoteHostModel.notConnected, host: model.name))
         }
         return .failed(L10n.string("What you typed here is not saved yet."))

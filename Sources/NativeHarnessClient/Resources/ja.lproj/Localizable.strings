@@ -709,6 +709,7 @@
 "This file cannot be saved." = "このファイルは保存できません。";
 "Discard unsaved changes?" = "保存されていない変更を破棄しますか？";
 "What you typed here is not saved yet." = "ここに入力した内容はまだ保存されていません。";
+"What you changed may already be saved. Save it again to make sure." = "変更はすでに保存されている可能性があります。確実にするには、もう一度保存してください。";
 "Discard changes" = "変更を破棄";
 "Stage all" = "すべてステージ";
 "Unstage all" = "すべてアンステージ";
@@ -2233,7 +2234,7 @@
 "This harness doesn't take these pictures or files." = "このハーネスはこれらの画像やファイルに対応していません。";
 "%@ no longer has this message's files. Send it again." = "%@ にこのメッセージのファイルはもうありません。もう一度送信してください。";
 "%@ doesn't have enough free disk space for this file." = "%@ にはこのファイルを保存できるだけのディスクの空き容量がありません。";
-"What you wrote or attached changed while its files were being sent, so nothing was sent. Send it when it is ready." = "ファイルの送信中に文章または添付が変更されたため、何も送信されていません。準備ができたら送信してください。";
+"What you wrote, attached or chose changed while the files were being sent, so nothing was sent. Send it when it is ready." = "ファイルの送信中に文章、添付、または選択が変更されたため、何も送信されていません。準備ができたら送信してください。";
 "%@ hasn't answered, so this message may not have been sent. Send it again unchanged: it won't be sent twice." = "%@ から応答がないため、このメッセージは送信されていない可能性があります。変更せずにもう一度送信しても、二重には送信されません。";
 "The connection to %@ was lost before the files had arrived, so nothing was sent. Send it again." = "ファイルが届く前に %@ との接続が切れたため、何も送信されていません。もう一度送信してください。";
 "%@ didn't accept the connection." = "%@ が接続を受け入れませんでした。";

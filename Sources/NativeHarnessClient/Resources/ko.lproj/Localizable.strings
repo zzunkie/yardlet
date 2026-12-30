@@ -709,6 +709,7 @@
 "This file cannot be saved." = "이 파일을 저장할 수 없습니다.";
 "Discard unsaved changes?" = "저장하지 않은 편집 내용을 버릴까요?";
 "What you typed here is not saved yet." = "여기에 입력한 내용은 아직 저장되지 않았습니다.";
+"What you changed may already be saved. Save it again to make sure." = "바꾼 내용이 이미 저장되었을 수도 있습니다. 확실히 하려면 다시 저장하세요.";
 "Discard changes" = "변경 버리기";
 "Stage all" = "모두 스테이지";
 "Unstage all" = "모두 스테이지 해제";
@@ -2233,7 +2234,7 @@
 "This harness doesn't take these pictures or files." = "이 하네스는 이 그림이나 파일을 받지 않습니다.";
 "%@ no longer has this message's files. Send it again." = "%@에 이 메시지의 파일이 더 이상 없습니다. 다시 보내세요.";
 "%@ doesn't have enough free disk space for this file." = "%@에 이 파일을 저장할 디스크 여유 공간이 부족합니다.";
-"What you wrote or attached changed while its files were being sent, so nothing was sent. Send it when it is ready." = "파일을 보내는 동안 글이나 첨부가 바뀌어 아무것도 보내지 않았습니다. 준비되면 다시 보내세요.";
+"What you wrote, attached or chose changed while the files were being sent, so nothing was sent. Send it when it is ready." = "파일을 보내는 동안 글, 첨부 또는 선택이 바뀌어 아무것도 보내지 않았습니다. 준비되면 다시 보내세요.";
 "%@ hasn't answered, so this message may not have been sent. Send it again unchanged: it won't be sent twice." = "%@이(가) 답하지 않아 이 메시지가 전송되지 않았을 수 있습니다. 내용을 바꾸지 않고 다시 보내면 두 번 전송되지 않습니다.";
 "The connection to %@ was lost before the files had arrived, so nothing was sent. Send it again." = "파일이 다 전송되기 전에 %@와(과)의 연결이 끊겨 아무것도 보내지 않았습니다. 다시 보내세요.";
 "%@ didn't accept the connection." = "%@에서 연결을 받지 않았습니다.";

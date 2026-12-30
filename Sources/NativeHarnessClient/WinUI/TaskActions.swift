@@ -64,7 +64,7 @@ final class TaskActions {
             tasks.forEach(ends)
             answered(response.ok)
             guard !response.ok, !tellRefusal(response.error) else { return }
-            model.commandError = RemoteHostModel.message(for: response.error, host: model.name)
+            model.refuse(response.error, of: request.taskID)
         }
     }
 
@@ -547,7 +547,7 @@ final class TaskActions {
                 if response.ok, let forked = response.taskId {
                     if place == self.shownPlace() { self.onOpenRemoteTask(forked) }
                 } else if !response.ok, !self.tellRefusal(response.error) {
-                    model.commandError = RemoteHostModel.message(for: response.error, host: model.name)
+                    model.refuse(response.error, of: session.id.uuidString)
                 }
             }
         }

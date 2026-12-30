@@ -27,6 +27,7 @@ final class RemoteScheduleSaving {
     enum Found: Equatable {
         case saved(String)
         case missing
+        case unknown
         case unreached
     }
 
@@ -79,8 +80,8 @@ final class RemoteScheduleSaving {
         guard list.ok else { return .unreached }
         let listed = list.schedules ?? []
         if let savedID {
-            guard let listedBefore, !last.stands(in: listedBefore),
-                  listed.contains(where: { $0.id == savedID && last.stands(in: $0) }) else { return .missing }
+            guard let now = listed.first(where: { $0.id == savedID }), last.stands(in: now) else { return .missing }
+            guard let listedBefore, !last.stands(in: listedBefore) else { return .unknown }
             return .saved(savedID)
         }
         guard let made = created(in: listed), made.attempt.isSame(as: last) else { return .missing }

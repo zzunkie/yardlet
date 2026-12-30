@@ -34,6 +34,12 @@ final class RemoteNewTaskForm {
         self.startLimit = startLimit
         self.model = model
         self.draft = draft
+    }
+
+    private var hasStart: Bool { draft.text.hasWords || !draft.hostMentions.isEmpty }
+
+    private func restoreChoices() {
+        guard !keepsChoices else { return }
         if hasStart, let kept = draft.startChoices {
             projectID = kept.projectID
             harness = kept.harness
@@ -43,8 +49,6 @@ final class RemoteNewTaskForm {
         }
         keepsChoices = true
     }
-
-    private var hasStart: Bool { draft.text.hasWords || !draft.hostMentions.isEmpty }
 
     private func keepChoices() {
         guard keepsChoices else { return }
@@ -152,6 +156,8 @@ final class RemoteNewTaskForm {
 
     func appear() {
         isLeft = false
+        restoreChoices()
+        dropUnavailableProject()
         if projectID == nil {
             projectID = projects.first(where: { $0.kind != .chats })?.id
         }
@@ -159,6 +165,7 @@ final class RemoteNewTaskForm {
 
     func take(chosenProjectID chosen: String) -> Bool {
         guard projects.contains(where: { $0.id == chosen }) else { return false }
+        restoreChoices()
         projectID = chosen
         return true
     }
@@ -366,7 +373,11 @@ final class RemoteNewTaskForm {
         let chosen = chosen
         let messageID = draft.messageID(with: chosen)
         let number = draft.beginStart()
-        let sending = RemoteFileSending(draft: draft, messageID: messageID) { [weak self] in
+        let isAsChosen: @MainActor () -> Bool = { [weak self] in
+            guard let self, !isLeft else { return true }
+            return self.chosen == chosen
+        }
+        let sending = RemoteFileSending(draft: draft, messageID: messageID, isAsChosen: isAsChosen) { [weak self] in
             guard let self else { return false }
             return !isLeft && draft.isLatestStart(number) && self.chosen == chosen
         }

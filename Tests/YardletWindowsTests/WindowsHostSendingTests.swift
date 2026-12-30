@@ -19,6 +19,9 @@ final class WindowsHostSendingTests: XCTestCase {
                     if case .snapshot = request {
                         var list = RemoteResponse(re: id)
                         list.clientMessageIds = knowsIDs ? true : nil
+                        list.projects = ["A", "B"].map {
+                            RemoteProject(id: $0, name: $0, kind: .project, canCreateTask: true)
+                        }
                         self.model.handle(.response(list))
                     }
                     return true
@@ -83,8 +86,9 @@ final class WindowsHostSendingTests: XCTestCase {
     }
 
     private func prepare(_ draft: TaskComposerDraft, for host: Host,
+                         isAsChosen: @escaping @MainActor () -> Bool = { true },
                          isSeen: @escaping @MainActor () -> Bool = { true }) -> Task<[String]?, Never> {
-        let sending = RemoteFileSending(draft: draft, messageID: draft.messageID(), isSeen: isSeen)
+        let sending = RemoteFileSending(draft: draft, messageID: draft.messageID(), isAsChosen: isAsChosen, isSeen: isSeen)
         return Task {
             await RemoteAttachments.prepare(draft.attachments, for: host.model, acceptsImages: false, acceptsFiles: true,
                                             telling: draft, sending: sending)?.files
@@ -115,7 +119,7 @@ final class WindowsHostSendingTests: XCTestCase {
         draft.text = "Read this"
         draft.attachments = [try file("a.txt")]
         var isSeen = true
-        let files = prepare(draft, for: host) { isSeen }
+        let files = prepare(draft, for: host, isSeen: { isSeen })
         try await settle { host.parts.count == 1 }
         isSeen = false
         host.lose()
@@ -129,7 +133,7 @@ final class WindowsHostSendingTests: XCTestCase {
         XCTAssertEqual(draft.attachments.count, 1)
 
         isSeen = true
-        let again = prepare(draft, for: host) { isSeen }
+        let again = prepare(draft, for: host, isSeen: { isSeen })
         try await settle { host.parts.count == 2 }
         XCTAssertNil(draft.notice, "the words go with the next press")
         host.take(1)
@@ -183,9 +187,23 @@ final class WindowsHostSendingTests: XCTestCase {
         }
     }
 
+    func testAChoiceChangedWhileTheFilesAreSentHoldsTheStartBack() async throws {
+        let host = Host(), draft = TaskComposerDraft()
+        draft.text = "Read this"
+        draft.attachments = [try file("a.txt")]
+        var isAsChosen = true
+        let files = prepare(draft, for: host, isAsChosen: { isAsChosen })
+        try await settle { host.parts.count == 1 }
+        isAsChosen = false
+        host.take(0)
+        let sent = await files.value
+        XCTAssertNil(sent)
+        XCTAssertEqual(draft.notice, changed)
+    }
+
     private var changed: String {
         L10n.string(
-            "What you wrote or attached changed while its files were being sent, so nothing was sent. Send it when it is ready.")
+            "What you wrote, attached or chose changed while the files were being sent, so nothing was sent. Send it when it is ready.")
     }
 
     func testAHostWithoutRoomForAFileSaysSo() async throws {
@@ -203,7 +221,9 @@ final class WindowsHostSendingTests: XCTestCase {
 
     func testAnUnsentStartKeepsItsPlaceAgentAccountAndChoices() async throws {
         let host = Host(), draft = TaskComposerDraft()
+        try await settle { host.model.hasSnapshot }
         let first = RemoteNewTaskForm(model: host.model, draft: draft)
+        first.appear()
         first.projectID = "B"
         first.chooseHarness("codex")
         first.chooseAccount("work")
@@ -227,19 +247,37 @@ final class WindowsHostSendingTests: XCTestCase {
         try await settle { !again.isStarting }
         draft.text = "Another one"
         let next = RemoteNewTaskForm(model: host.model, draft: draft)
-        XCTAssertNil(next.projectID)
+        next.appear()
+        XCTAssertEqual(next.projectID, "A")
         XCTAssertNil(next.harness)
     }
 
-    func testAPageLeftWithoutWordsStartsAfresh() {
+    func testAKeptProjectThatIsGoneIsDropped() async throws {
         let host = Host(), draft = TaskComposerDraft()
+        try await settle { host.model.hasSnapshot }
+        draft.text = "Run the tests"
+        draft.startChoices = RemoteStartChoices(projectID: "gone", harness: "codex")
+        let form = RemoteNewTaskForm(model: host.model, draft: draft)
+        form.appear()
+        XCTAssertEqual(form.projectID, "A")
+        XCTAssertEqual(form.harness, "codex")
+        let chosen = RemoteNewTaskForm(model: host.model, draft: draft)
+        XCTAssertTrue(chosen.take(chosenProjectID: "B"))
+        XCTAssertEqual([chosen.projectID, chosen.harness], ["B", "codex"])
+    }
+
+    func testAPageLeftWithoutWordsStartsAfresh() async throws {
+        let host = Host(), draft = TaskComposerDraft()
+        try await settle { host.model.hasSnapshot }
         let first = RemoteNewTaskForm(model: host.model, draft: draft)
+        first.appear()
         first.projectID = "B"
         first.chooseHarness("codex")
         first.leave()
         draft.text = "Written elsewhere"
         let again = RemoteNewTaskForm(model: host.model, draft: draft)
-        XCTAssertNil(again.projectID)
+        again.appear()
+        XCTAssertEqual(again.projectID, "A")
         XCTAssertNil(again.harness)
     }
 
@@ -267,6 +305,7 @@ final class WindowsHostSendingTests: XCTestCase {
         draft.text = "Run the tests"
         draft.startChoices = RemoteStartChoices(projectID: "B", harness: "pi", picks: ["model": "b"], accountID: "work")
         let form = RemoteNewTaskForm(model: host.model, draft: draft)
+        form.appear()
         let read = Task { await form.readOptions() }
         try await settle { host.options.count == 1 }
         host.model.handle(.response(.failure(host.options[0], RemoteError(.notAllowed, "gone", reason: .harness))))

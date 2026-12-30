@@ -628,7 +628,8 @@ final class WindowsHostWaitsTests: XCTestCase {
     }
 
     func testALostChangeThatTheListCannotTellIsNotCalledSaved() async throws {
-        for (typed, expected) in [("Sum up", false), ("Sum up the notes", true)] {
+        for (typed, isListed, expected) in [("Sum up", true, RemoteScheduleSaving.Found.unknown), ("Sum up the notes", true, nil),
+                                            ("Sum up the notes", false, .missing)] {
             let host = Host(), old = schedule("Sum up")
             host.model.schedules.load()
             try await settle { host.schedules.count == 1 }
@@ -645,9 +646,9 @@ final class WindowsHostWaitsTests: XCTestCase {
             let asked = host.schedules.count
             let look = Task { await saving.lookForLost() }
             try await settle { host.schedules.count > asked }
-            for id in host.schedules[asked...] { host.list(id, [changed]) }
+            for id in host.schedules[asked...] { host.list(id, [isListed ? changed : old]) }
             let found = await look.value
-            XCTAssertEqual(found, expected ? .saved(old.id.uuidString) : .missing)
+            XCTAssertEqual(found, expected ?? .saved(old.id.uuidString))
         }
     }
 

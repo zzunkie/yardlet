@@ -6,14 +6,17 @@ final class RemoteFileSending {
     private let draft: TaskComposerDraft
     private let messageID: String
     private let isSeen: @MainActor () -> Bool
+    private let isAsChosen: @MainActor () -> Bool
 
-    init(draft: TaskComposerDraft, messageID: String, isSeen: @escaping @MainActor () -> Bool) {
+    init(draft: TaskComposerDraft, messageID: String, isAsChosen: @escaping @MainActor () -> Bool = { true },
+         isSeen: @escaping @MainActor () -> Bool) {
         self.draft = draft
         self.messageID = messageID
+        self.isAsChosen = isAsChosen
         self.isSeen = isSeen
     }
 
-    var isUnchanged: Bool { draft.awaitsAnswer(to: messageID) }
+    var isUnchanged: Bool { draft.awaitsAnswer(to: messageID) && isAsChosen() }
 
     var goesOnAfterLoss: Bool { isUnchanged && isSeen() }
 
@@ -25,7 +28,7 @@ final class RemoteFileSending {
         guard isUnchanged else {
             guard !draft.isMessageEmpty else { return }
             return draft.refuseAttachment(L10n.string(
-                "What you wrote or attached changed while its files were being sent, so nothing was sent. Send it when it is ready."))
+                "What you wrote, attached or chose changed while the files were being sent, so nothing was sent. Send it when it is ready."))
         }
         guard model.commandError == RemoteHostModel.message(for: RemoteHostModel.notConnected, host: model.name) else { return }
         model.commandError = nil

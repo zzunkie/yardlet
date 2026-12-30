@@ -709,6 +709,7 @@
 "This file cannot be saved." = "无法保存此文件。";
 "Discard unsaved changes?" = "要放弃未保存的更改吗？";
 "What you typed here is not saved yet." = "此处输入的内容尚未保存。";
+"What you changed may already be saved. Save it again to make sure." = "更改可能已经保存。为确保无误，请再保存一次。";
 "Discard changes" = "放弃更改";
 "Stage all" = "全部暂存";
 "Unstage all" = "全部取消暂存";
@@ -2233,7 +2234,7 @@
 "This harness doesn't take these pictures or files." = "此引擎不支持接收这些图片或文件。";
 "%@ no longer has this message's files. Send it again." = "%@ 上已不再有此消息的文件。请重新发送。";
 "%@ doesn't have enough free disk space for this file." = "%@ 的磁盘可用空间不足，无法存放此文件。";
-"What you wrote or attached changed while its files were being sent, so nothing was sent. Send it when it is ready." = "发送文件期间，文字或附件有改动，因此没有发送任何内容。准备好后再发送。";
+"What you wrote, attached or chose changed while the files were being sent, so nothing was sent. Send it when it is ready." = "发送文件期间，文字、附件或选项有改动，因此没有发送任何内容。准备好后再发送。";
 "%@ hasn't answered, so this message may not have been sent. Send it again unchanged: it won't be sent twice." = "%@ 没有回应，此消息可能尚未发送。不作更改再次发送，不会重复发送。";
 "The connection to %@ was lost before the files had arrived, so nothing was sent. Send it again." = "文件送达之前与 %@ 的连接已断开，因此没有发送任何内容。请重新发送。";
 "%@ didn't accept the connection." = "%@ 未接受连接。";
