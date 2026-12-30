@@ -192,6 +192,7 @@
 "Close panel" = "关闭面板";
 "Show or hide this task panel" = "显示或隐藏此任务面板";
 "Connect harnesses and check account status." = "连接引擎并查看账户状态。";
+"Harness process exited (%@)" = "引擎进程已退出 (%@)";
 "Harness process exited (%@): %@" = "引擎进程已退出 (%@)：%@";
 "Hide sidebar" = "隐藏边栏";
 "Loading diff…" = "正在加载差异…";
@@ -237,7 +238,6 @@
 "This task is archived. Unarchive it to keep working in it." = "此任务已归档。请取消归档以继续在其中工作。";
 "Yardlet can't show archived %@ conversations. Unarchive the task to open it." = "Yardlet 无法显示已归档的 %@ 对话。请取消归档任务以打开它。";
 "This conversation could not be read from %@'s history." = "无法从 %@ 的历史记录中读取此对话。";
-"No process error detail" = "无进程错误详情";
 "No matching tasks." = "没有匹配的任务。";
 "No working tree changes" = "工作树无更改";
 "Unstaged" = "未暂存";

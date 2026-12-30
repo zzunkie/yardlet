@@ -121,8 +121,7 @@ enum HarnessAdapterError: Error, Equatable, Sendable {
 
 extension HarnessAdapterError {
     static func ending(code: Int32, printed: String) -> HarnessAdapterError? {
-        let words = PrintedReason.words(in: printed, seeksSignIn: false)
-        return code == 0 && words == nil ? nil : .processExited(code: code, message: words ?? "")
+        code == 0 && !PrintedReason.isNamed(in: printed) ? nil : .processExited(code: code, message: printed)
     }
 
     static func shown(_ code: Int32) -> String {
@@ -146,7 +145,9 @@ extension HarnessAdapterError: LocalizedError {
         case let .capabilityUnavailable(message), let .invalidProviderEvent(message):
             return message
         case let .processExited(code, message):
-            let detail = PrintedReason.words(in: message) ?? L10n.string("No process error detail")
+            guard let detail = PrintedReason.words(in: message) else {
+                return L10n.format("Harness process exited (%@)", Self.shown(code))
+            }
             return L10n.format("Harness process exited (%@): %@", Self.shown(code), detail)
         case let .attachmentUnreadable(url):
             return L10n.format(

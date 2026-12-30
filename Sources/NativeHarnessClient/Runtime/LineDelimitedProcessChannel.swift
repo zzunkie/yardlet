@@ -72,6 +72,8 @@ final class LineDelimitedProcessChannel: @unchecked Sendable {
 
     var stderrText: String { output.stderrText }
 
+    var lastWords: String { output.lastWords }
+
     func write(_ data: Data) throws {
         try lock.withLock {
             guard isRunning, !isInputClosed else {
@@ -135,6 +137,8 @@ final class LineDelimitedProcessChannel: @unchecked Sendable {
         private let processRegistry: TaskProcessRegistry
         private var lines: LineSplitter
         private var stderrTail = Data()
+        private var recentErrors: LastWords
+        private var exitTime: ContinuousClock.Instant?
         private var stdoutEnded = false
         private var stderrEnded = false
         private var exitCode: Int32?
@@ -146,6 +150,7 @@ final class LineDelimitedProcessChannel: @unchecked Sendable {
             self.stdout = stdout
             self.stderr = stderr
             self.stderrLimit = max(0, stderrLimit)
+            recentErrors = LastWords(limit: self.stderrLimit)
             lines = LineSplitter(limit: lineLimit.map { max(1, $0) })
             self.continuation = continuation
             self.resourceOwner = resourceOwner
@@ -154,6 +159,10 @@ final class LineDelimitedProcessChannel: @unchecked Sendable {
 
         var stderrText: String {
             lock.withLock { Self.text(stderrTail) }
+        }
+
+        var lastWords: String {
+            lock.withLock { recentErrors.text(before: exitTime ?? .now) }
         }
 
         func startReading() {
@@ -177,6 +186,7 @@ final class LineDelimitedProcessChannel: @unchecked Sendable {
         func processExited(_ processID: Int32, code: Int32, drainGrace: Duration) {
             let published = lock.withLock {
                 exitCode = code
+                exitTime = .now
                 if let resourceOwner { processRegistry.unregister(processID, owner: resourceOwner) }
                 publishExitOnceRead()
                 return finished
@@ -203,8 +213,8 @@ final class LineDelimitedProcessChannel: @unchecked Sendable {
         private func keep(_ chunk: Data) {
             lock.withLock {
                 guard !finished else { return }
-                stderrTail.append(chunk)
-                if stderrTail.count > stderrLimit { stderrTail = Data(stderrTail.suffix(stderrLimit).drop { $0 & 0xC0 == 0x80 }) }
+                stderrTail = LastWords.tail(of: stderrTail + chunk, stderrLimit)
+                recentErrors.add(chunk, at: .now)
             }
         }
 

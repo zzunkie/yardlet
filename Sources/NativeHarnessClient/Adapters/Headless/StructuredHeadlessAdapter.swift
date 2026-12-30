@@ -16,6 +16,7 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
     private var hasAssistantText: Set<UUID> = []
     private var terminalSessionIDs: Set<UUID> = []
     private var stderrBySessionID: [UUID: Data] = [:]
+    private var lastWordsBySessionID: [UUID: LastWords] = [:]
     private var interruptedSessionIDs: Set<UUID> = []
     private var activitiesBySessionID: [UUID: [String: HarnessActivity]] = [:]
     private var optionsByLocalSessionID: [UUID: StructuredHeadlessSessionOptions] = [:]
@@ -137,6 +138,7 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
         hasAssistantText.remove(session.localSessionID)
         terminalSessionIDs.remove(session.localSessionID)
         stderrBySessionID.removeValue(forKey: session.localSessionID)
+        lastWordsBySessionID.removeValue(forKey: session.localSessionID)
         completeOwnedActivities(for: session.localSessionID)
         promptsBySessionID[session.localSessionID] = prompt
         streamedSessionIDs.remove(session.localSessionID)
@@ -334,6 +336,7 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
         hasAssistantText.remove(session.localSessionID)
         terminalSessionIDs.remove(session.localSessionID)
         stderrBySessionID.removeValue(forKey: session.localSessionID)
+        lastWordsBySessionID.removeValue(forKey: session.localSessionID)
         interruptedSessionIDs.remove(session.localSessionID)
         activitiesBySessionID.removeValue(forKey: session.localSessionID)
         optionsByLocalSessionID.removeValue(forKey: session.localSessionID)
@@ -391,6 +394,7 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
     }
 
     private func processDidTerminate(_ process: Process, status: Int32, for localSessionID: UUID) async {
+        let ended = ContinuousClock.now
         await readerTasks[localSessionID]?.value
         await stderrReaderTasks[localSessionID]?.value
         guard handles[localSessionID] != nil else {
@@ -413,7 +417,8 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
         let detail = PrintedErrors.text(stderrBySessionID.removeValue(forKey: localSessionID) ?? Data())
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let reachedResult = terminalSessionIDs.remove(localSessionID) != nil
-        guard let words = Self.failure(status: status, printed: detail, reachedResult: reachedResult) else { return }
+        let recent = lastWordsBySessionID.removeValue(forKey: localSessionID)?.text(before: ended) ?? ""
+        guard let words = Self.failure(status: status, printed: recent, reachedResult: reachedResult) else { return }
         if status != 0, !streamedSessionIDs.contains(localSessionID), !trustedRunSessionIDs.contains(localSessionID),
            Self.asksForWorkspaceTrust(detail), let folder = handles[localSessionID]?.workspaceURL {
             let request = "cursor-workspace-trust-\(UUID().uuidString.lowercased())"
@@ -429,7 +434,8 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
     nonisolated static func failure(status: Int32, printed: String, reachedResult: Bool) -> String? {
         guard !reachedResult else { return nil }
         guard status == 0 else { return HarnessAdapterError.processExited(code: status, message: printed).localizedDescription }
-        return PrintedReason.words(in: printed) ?? L10n.string("Harness process exited without a terminal result")
+        return (PrintedReason.isNamed(in: printed) ? PrintedReason.words(in: printed) : nil)
+            ?? L10n.string("Harness process exited without a terminal result")
     }
 
     nonisolated static func asksForWorkspaceTrust(_ stderr: String) -> Bool {
@@ -476,6 +482,7 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
         buffer.append(data)
         if buffer.count > 16 * 1024 { buffer.removeFirst(buffer.count - 16 * 1024) }
         stderrBySessionID[localSessionID] = buffer
+        lastWordsBySessionID[localSessionID, default: LastWords()].add(data, at: .now)
     }
 
     private enum CursorChatCreation: Sendable {

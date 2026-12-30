@@ -172,7 +172,7 @@ actor ACPProcessTransport: ACPTransport {
                 )
             }
         case let .exited(code, stderr):
-            ended = .ending(code: code, printed: stderr)
+            ended = .ending(code: code, printed: channel?.lastWords ?? "")
             _runningPID.withLock { $0 = nil }
             failPending(HarnessAdapterError.processExited(code: code, message: stderr))
             messageContinuation.finish()

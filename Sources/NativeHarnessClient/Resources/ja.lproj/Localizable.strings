@@ -192,6 +192,7 @@
 "Close panel" = "パネルを閉じる";
 "Show or hide this task panel" = "このタスクパネルを表示または非表示にします";
 "Connect harnesses and check account status." = "ハーネスを接続し、アカウントの状態を確認します。";
+"Harness process exited (%@)" = "ハーネスプロセスが終了しました (%@)";
 "Harness process exited (%@): %@" = "ハーネスプロセスが終了しました (%@): %@";
 "Hide sidebar" = "サイドバーを非表示";
 "Loading diff…" = "差分を読み込み中…";
@@ -237,7 +238,6 @@
 "This task is archived. Unarchive it to keep working in it." = "このタスクはアーカイブされています。作業を続けるにはアーカイブを解除してください。";
 "Yardlet can't show archived %@ conversations. Unarchive the task to open it." = "Yardlet ではアーカイブ済みの %@ の会話を表示できません。開くにはタスクのアーカイブを解除してください。";
 "This conversation could not be read from %@'s history." = "%@ の履歴からこの会話を読み込めませんでした。";
-"No process error detail" = "プロセスエラーの詳細はありません";
 "No matching tasks." = "一致するタスクはありません。";
 "No working tree changes" = "作業ツリーに変更はありません";
 "Unstaged" = "未ステージ";

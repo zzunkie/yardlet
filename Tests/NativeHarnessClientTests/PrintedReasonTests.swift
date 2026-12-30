@@ -57,14 +57,36 @@ final class PrintedReasonTests: XCTestCase {
         XCTAssertFalse(ProviderSignIn.asksToSignIn(HarnessAdapterError.processExited(code: 1, message: code).localizedDescription))
     }
 
-    func testWhatAProgramPrintedLongBeforeItEndedIsNoReason() throws {
-        let earlier = "Failed to authenticate with a tool server\nError: no answer\n"
-        let printed = earlier + (1...60).map { "line \($0)" }.joined(separator: "\n")
-        let ending = try XCTUnwrap(HarnessAdapterError.ending(code: 1, printed: printed))
-        XCTAssertFalse(ProviderSignIn.asksToSignIn(ending.localizedDescription))
-        XCTAssertFalse(ending.localizedDescription.contains("no answer"))
-        XCTAssertEqual(HarnessAdapterError.ending(code: 1, printed: missingModule)?.localizedDescription,
-                       HarnessAdapterError.processExited(code: 1, message: missingModule).localizedDescription)
+    func testOnlyWhatAProgramPrintedAtItsEndIsItsReason() {
+        let start = ContinuousClock.now
+        func told(_ printed: [(Int, String)], endingAt end: Int, code: Int32 = 1) -> String? {
+            var words = LastWords()
+            for (second, text) in printed { words.add(Data(text.utf8), at: start + .seconds(second)) }
+            return HarnessAdapterError.ending(code: code, printed: words.text(before: start + .seconds(end)))?.localizedDescription
+        }
+        let codeAlone = L10n.format("Harness process exited (%@)", "1")
+        XCTAssertEqual(told([(0, "Failed to authenticate with a tool server\nunexpected status 503\n")], endingAt: 60), codeAlone)
+        XCTAssertEqual(told([], endingAt: 0), codeAlone)
+        XCTAssertEqual(told([(0, "Error: no disk\n")], endingAt: 8), L10n.format("Harness process exited (%@): %@", "1", "Error: no disk"))
+        XCTAssertEqual(told([(0, "Please run /login\n"), (60, "Error: no "), (61, "disk\n")], endingAt: 65),
+                       L10n.format("Harness process exited (%@): %@", "1", "Error: no disk"))
+        XCTAssertEqual(told([(60, "Please run /login\n")], endingAt: 61).map(ProviderSignIn.asksToSignIn), true)
+        XCTAssertNil(told([(0, "a warning\n")], endingAt: 1, code: 0))
+        XCTAssertNil(told([(0, "Error: no disk\n")], endingAt: 60, code: 0))
+        XCTAssertEqual(told([(0, "Error: no disk\n")], endingAt: 1, code: 0),
+                       L10n.format("Harness process exited (%@): %@", "0", "Error: no disk"))
+    }
+
+    func testTheLastWordsKeepOnlyAsMuchAsTheyMay() {
+        let start = ContinuousClock.now
+        var words = LastWords(limit: 6)
+        for index in 0..<50 { words.add(Data("가\(index % 10)\n".utf8), at: start + .milliseconds(index * 100)) }
+        XCTAssertEqual(words.text(before: start + .seconds(5)), "가9")
+        XCTAssertEqual(words.text(before: start + .seconds(60)), "")
+    }
+
+    func testAnEndKeepsTheWholeTextItWasGiven() {
+        XCTAssertEqual(HarnessAdapterError.ending(code: 1, printed: missingModule), .processExited(code: 1, message: missingModule))
         XCTAssertNil(HarnessAdapterError.ending(code: 0, printed: "\n"))
         XCTAssertEqual(HarnessAdapterError.ending(code: 3, printed: ""), .processExited(code: 3, message: ""))
     }

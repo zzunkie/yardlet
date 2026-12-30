@@ -60,6 +60,8 @@ final class WindowsEndedAgentTests: XCTestCase {
         XCTAssertEqual(words(1, "Error: early", false), HarnessAdapterError.processExited(code: 1, message: "Error: early").localizedDescription)
         XCTAssertEqual(words(0, "", false), L10n.string("Harness process exited without a terminal result"))
         XCTAssertEqual(words(0, "Error: early", false), "Error: early")
+        XCTAssertEqual(words(0, "a warning", false), L10n.string("Harness process exited without a terminal result"))
+        XCTAssertEqual(words(4, "", false), L10n.format("Harness process exited (%@)", "4"))
     }
 
     func testATaskThatIsClosedDuringATurnTellsNoReason() async throws {

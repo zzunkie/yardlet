@@ -193,7 +193,7 @@ actor CodexProcessTransport: CodexTransport {
                 )
             }
         case let .exited(code, stderr):
-            ended = ended ?? .ending(code: code, printed: stderr)
+            ended = ended ?? .ending(code: code, printed: launch == launches ? channel?.lastWords ?? "" : "")
             failPending(HarnessAdapterError.processExited(code: code, message: stderr), sentTo: launch)
             notificationContinuation.finish()
         }

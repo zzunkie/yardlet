@@ -193,6 +193,7 @@
 "Close panel" = "Close panel";
 "Show or hide this task panel" = "Show or hide this task panel";
 "Connect harnesses and check account status." = "Connect harnesses and check account status.";
+"Harness process exited (%@)" = "Harness process exited (%@)";
 "Harness process exited (%@): %@" = "Harness process exited (%@): %@";
 "Hide sidebar" = "Hide sidebar";
 "Loading diff…" = "Loading diff…";
@@ -238,7 +239,6 @@
 "This task is archived. Unarchive it to keep working in it." = "This task is archived. Unarchive it to keep working in it.";
 "Yardlet can't show archived %@ conversations. Unarchive the task to open it." = "Yardlet can't show archived %@ conversations. Unarchive the task to open it.";
 "This conversation could not be read from %@'s history." = "This conversation could not be read from %@'s history.";
-"No process error detail" = "No process error detail";
 "No matching tasks." = "No matching tasks.";
 "No working tree changes" = "No working tree changes";
 "Unstaged" = "Unstaged";
