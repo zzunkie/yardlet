@@ -189,6 +189,31 @@ final class WindowsHostScheduleTests: XCTestCase {
         }
     }
 
+    func testOnlyTheChoiceThatWentIsDropped() async {
+        answer = { [offer = offered()] _ in offer }
+        let options = options(), target = RemoteScheduleOptions.Target(place: .chat, harness: .codex, accountID: nil)
+        _ = await options.follow(target)
+        options.choose("model", "b", for: target)
+        options.choose("effort", "high", for: target)
+        options.choose("permission", "all", for: target)
+        requests = []
+        answer = { [offer = offered()] request in
+            guard case let .scheduledTaskOptions(_, _, settings, _, _) = request,
+                  let gone = ["model", "effort"].first(where: { settings[$0] != nil }) else { return offer }
+            return RemoteResponse(re: "1", ok: false, error: RemoteError(.notAllowed, "\(gone) is gone", reason: .setting, setting: gone))
+        }
+        _ = await options.follow(target)
+        XCTAssertEqual(requests.map { sent($0)?.settings },
+                       [["model": "b", "effort": "high", "permission": "all"], ["effort": "high", "permission": "all"],
+                        ["permission": "all"]])
+        XCTAssertTrue(options.isCurrent(target))
+        XCTAssertEqual(options.picks, ["model": "a", "effort": "low", "permission": "all"])
+        XCTAssertEqual(options.problem, "model is gone")
+        XCTAssertTrue(options.hasPicked)
+        XCTAssertFalse(options.hasConsent)
+        XCTAssertNotNil(options.question)
+    }
+
     func testARefusedAccountIsAskedForOnlyOnceAndKeepsTheChoices() async {
         answer = { [offer = offered()] _ in offer }
         let options = options()

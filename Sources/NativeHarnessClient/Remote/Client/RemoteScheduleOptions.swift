@@ -100,11 +100,11 @@ final class RemoteScheduleOptions {
         var response = await ask(request(wanted))
         guard current == generation else { return nil }
         var refusal: String?
-        if !settings.isEmpty, response.refusesSetting {
-            refusal = explain(response.error)
-            settings = [:]
-            hasPicked = false
-            wanted.settings = [:]
+        while !settings.isEmpty, response.refusesSetting {
+            refusal = refusal ?? explain(response.error)
+            if let named = response.error?.setting, settings[named] != nil { settings[named] = nil } else { settings = [:] }
+            if settings.isEmpty { hasPicked = false }
+            wanted.settings = settings
             reading = wanted
             response = await ask(request(wanted))
             guard current == generation else { return nil }
