@@ -66,7 +66,7 @@ struct TranscriptMarkdownPicture: Equatable, Sendable {
         if !alt.isEmpty { return alt }
         if source.hasPrefix("data:") { return L10n.string("Image") }
         let path = source.split(separator: "?", maxSplits: 1).first.map(String.init) ?? source
-        return path.split(separator: "/").last.map(String.init)?.removingPercentEncoding ?? source
+        return PathRules.current.names(path).last { !$0.isEmpty }?.removingPercentEncoding ?? source
     }
 }
 

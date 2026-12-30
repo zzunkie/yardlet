@@ -30,6 +30,23 @@ final class WindowsAnswerPictureTests: XCTestCase {
         XCTAssertFalse(TranscriptPictureTarget("https://example.test/a.png", workspace: workspace).isLocalFile)
     }
 
+    func testAPictureIsNamedAfterItsFile() {
+        func label(_ source: String, _ alt: String = "") -> String { TranscriptMarkdownPicture(source: source, alt: alt).label }
+        for source in [#"C:\out\plot.png"#, "C:/out/plot.png", "out/plot.png", "https://example.test/a/plot.png?x=1/2"] {
+            XCTAssertEqual(label(source), "plot.png", source)
+        }
+        XCTAssertEqual(label("out/a%20b.png"), "a b.png")
+        XCTAssertEqual(label(#"C:\out\plot.png"#, "Sales"), "Sales")
+        let png = Data([0x89, 0x50, 0x4E, 0x47])
+        for long in [String(repeating: "a", count: 400), String(repeating: "가", count: 400) + ".png"] {
+            let name = ImageActions.savedName(for: long, data: png)
+            XCTAssertLessThanOrEqual(name.utf16.count, 130)
+            XCTAssertTrue(name.hasSuffix(".png"), name)
+        }
+        XCTAssertEqual(ImageActions.savedName(for: "plot.png", data: png), "plot.png")
+        XCTAssertEqual(ImageActions.savedName(for: "Sales", data: png), "Sales.png")
+    }
+
     func testTheViewerGoesThroughThePicturesOfTheWholeAnswer() {
         func pictures(_ sources: String...) -> TranscriptMarkdownBlock {
             .pictures(sources.map { TranscriptMarkdownPicture(source: $0, alt: "") })

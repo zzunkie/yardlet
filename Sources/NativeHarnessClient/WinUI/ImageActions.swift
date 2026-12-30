@@ -32,11 +32,21 @@ enum ImageActions {
         return true
     }
 
+    nonisolated static func savedName(for name: String, data: Data) -> String {
+        let whole = ImageFileKind.fileName(for: name, data: data), longest = 120
+        let ending = "." + (whole as NSString).pathExtension
+        var stem = whole.dropLast(ending.count)
+        guard stem.utf16.count > longest else { return whole }
+        stem = stem.prefix(longest)
+        while stem.utf16.count > longest { stem.removeLast() }
+        return stem.trimmingCharacters(in: .whitespaces) + ending
+    }
+
     @discardableResult
     static func save(_ data: Data, name: String, over root: XamlRoot?) async -> (any Swift.Error)? {
         let window = root?.contentIslandEnvironment?.appWindowId.value ?? 0
         guard let file = await WindowsFolderPicker.chooseSavePlace(window: window, title: saveTitle,
-                                                                   name: ImageFileKind.fileName(for: name, data: data)) else { return nil }
+                                                                   name: savedName(for: name, data: data)) else { return nil }
         do {
             try await Task.detached(priority: .userInitiated) { try KeptFile.replace(file, with: data) }.value
             QAEventLog.shared.write("image saved: \(data.count) bytes")
