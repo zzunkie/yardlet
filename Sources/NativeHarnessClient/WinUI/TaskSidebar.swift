@@ -1627,8 +1627,7 @@ final class SidebarProjectSection {
         for (button, glyph, name) in [(options, "\u{E712}", L10n.string("Project options")),
                                       (newTask, "\u{E70F}", L10n.string("New task in project"))] {
             SidebarStyle.stylePlain(button)
-            button.width = 24
-            button.height = 24
+            SidebarStyle.leastSquare(24, of: button)
             button.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
             button.cornerRadius = CornerRadius(topLeft: 6, topRight: 6, bottomRight: 6, bottomLeft: 6)
             button.isTabStop = false

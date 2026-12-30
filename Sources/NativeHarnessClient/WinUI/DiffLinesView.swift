@@ -161,14 +161,13 @@ final class DiffLinesView {
             guard let self, let args, self.view.focusState != .unfocused, self.take(args.key) else { return }
             args.handled = true
         }
-        plus.width = 18
-        plus.height = 18
         plus.content = ConversationStyle.icon("\u{E710}", size: 9, brush: ConversationStyle.prominentForeground.brush)
         ComposerParts.styleFlat(plus, rest: WindowsTheme.accent.brush, pointerOver: WindowsTheme.accent.brush,
                                 pressed: WindowsTheme.accent.brush, radius: 4)
         plus.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         plus.horizontalAlignment = .left
         plus.verticalAlignment = .top
+        SidebarStyle.leastSquare(18, of: plus)
         try? AutomationProperties.setName(plus, L10n.string("Request changes"))
         try? ToolTipService.setToolTip(plus, L10n.string("Request changes"))
         plus.click.addHandler { [weak self] _, _ in

@@ -164,8 +164,7 @@ final class SidebarHostHeader {
         newTask.click.addHandler { [weak self] _, _ in self?.onNewTask() }
         for (button, glyph) in [(options, "\u{E712}"), (newTask, "\u{E710}")] {
             SidebarStyle.stylePlain(button)
-            button.width = 24
-            button.height = 24
+            SidebarStyle.leastSquare(24, of: button)
             button.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
             button.cornerRadius = CornerRadius(topLeft: 6, topRight: 6, bottomRight: 6, bottomLeft: 6)
             button.isTabStop = false
