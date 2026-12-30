@@ -156,6 +156,12 @@ final class WindowsMoreWindowsTests: XCTestCase {
         XCTAssertNil(places.take(.picture, in: 2))
     }
 
+    func testAQuestionWithOnlyATitleGivesWayToQuit() {
+        XCTAssertTrue(WindowDialogs.isQuestion(nil))
+        XCTAssertTrue(WindowDialogs.isQuestion("Unsaved words go."))
+        XCTAssertFalse(WindowDialogs.isQuestion(1))
+    }
+
     func testARequestIsAskedOnceInAllWindows() {
         var review = AskedOnce<UUID>(), archive = AskedOnce(after: 0)
         let request = UUID()
