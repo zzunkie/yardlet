@@ -2651,7 +2651,7 @@ struct MainWindow: View {
             projectName: projects.displayName(for: session),
             instructionSources: { model.instructionSources(for: session) },
             account: { [connections = model.connections] in
-                SessionRailAccount(choice: connections.choice(for: session.harness, connection: session.connection))
+                connections.railAccount(for: session.harness, connection: session.connection)
             },
             accountMenu: TaskAccountSwitch.supports(session.harness) ? .local(
                 session: session, store: model.connections, runtimes: model.runtimeSelections,

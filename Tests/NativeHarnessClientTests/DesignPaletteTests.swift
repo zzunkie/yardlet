@@ -186,7 +186,7 @@ final class DesignPaletteTests: XCTestCase {
         XCTAssertEqual(ParityType.allCases.map(\.size), [12, 13, 14, 18, 24])
         XCTAssertEqual(ParityTheme.sidebarWidth, 244)
         XCTAssertEqual(ParityTheme.conversationColumnWidth(in: 2000), DesignMetrics.column)
-        XCTAssertEqual(SessionRailPlacement.width, 288)
+        XCTAssertEqual(SessionRailPlacement.width, 278)
         XCTAssertEqual(SidePanelWidth.standard(areaWidth: 1400, windowHeight: 900, keepsRail: false), 468)
         XCTAssertEqual(ParityMotion.easeOut(reduceMotion: false), .easeOut(duration: 0.12))
         XCTAssertEqual(ParityMotion.easeInOut(reduceMotion: false), .snappy(duration: 0.22))

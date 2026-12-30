@@ -44,6 +44,10 @@ extension RemoteHostModel {
         )
     }
 
+    func hostAccountChoices(_ harness: HarnessKind) -> [AccountChoice] {
+        RemoteTaskSettingsProjection.accountChoices(hostAccountsState?.accounts ?? [], harness: harness)
+    }
+
     var remoteAccountHarnessUsage: AccountHarnessScope.Usage {
         let withTasks = Set((hostAccountsState?.harnessesWithTasks ?? tasks.map(\.harness)).map(HarnessKind.init(rawValue:)))
         let withSubagents = Set((hostAccountsState?.harnessesWithSubagents ?? []).map(HarnessKind.init(rawValue:)))

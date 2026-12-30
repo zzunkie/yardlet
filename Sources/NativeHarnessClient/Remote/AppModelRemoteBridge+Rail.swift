@@ -173,7 +173,7 @@ extension AppModelRemoteBridge {
             providerCapabilities: model.composerProviderCapabilities(for: session),
             providerUsage: model.providerUsageBySessionID[session.id], codexTokenUsage: tokenUsage,
             entries: entries, isAttached: model.isAttached(session.id))
-        let account = SessionRailAccount(choice: model.connections.choice(for: session.harness, connection: session.connection))
+        let account = model.connections.railAccount(for: session.harness, connection: session.connection)
         let roots = [session.workspaceURL] + session.additionalRoots.map { URL(filePath: $0) }
         var sources = instructionSources ?? TaskInstructionSources(origin: .detected, paths: [])
         sources.paths = sources.paths.filter { path in roots.contains { RemoteFileReader.relativePath(path, in: $0) != nil } }

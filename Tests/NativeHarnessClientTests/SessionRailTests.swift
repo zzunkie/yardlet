@@ -359,16 +359,16 @@ final class SessionRailTests: XCTestCase {
         NewDesign.isOn = true
         defer { NewDesign.isOn = false }
         func room(_ width: CGFloat, info: Bool = false, panel: Bool = false) -> NarrowWindowLayout.Room {
-            NarrowWindowLayout.Room(windowWidth: width, sidebarWidth: 245, infoWidth: info ? 288 : nil,
+            NarrowWindowLayout.Room(windowWidth: width, sidebarWidth: 245, infoWidth: info ? DesignMetrics.info : nil,
                                     panelWidth: panel ? 474 : nil)
         }
         XCTAssertTrue(NarrowWindowLayout.resolve(room(1200), wantsSidebar: true).showsSidebar)
         XCTAssertTrue(NarrowWindowLayout.resolve(room(819), wantsSidebar: true).hidesSidebarForRoom)
         XCTAssertTrue(NarrowWindowLayout.resolve(room(820), wantsSidebar: true).showsSidebar)
-        XCTAssertTrue(NarrowWindowLayout.resolve(room(1002, info: true), wantsSidebar: true).hidesSidebarForRoom)
-        XCTAssertTrue(NarrowWindowLayout.resolve(room(1003, info: true), wantsSidebar: true).showsSidebar)
-        XCTAssertTrue(NarrowWindowLayout.resolve(room(1476, info: true, panel: true), wantsSidebar: true).hidesSidebarForRoom)
-        XCTAssertTrue(NarrowWindowLayout.resolve(room(1477, info: true, panel: true), wantsSidebar: true).showsSidebar)
+        XCTAssertTrue(NarrowWindowLayout.resolve(room(992, info: true), wantsSidebar: true).hidesSidebarForRoom)
+        XCTAssertTrue(NarrowWindowLayout.resolve(room(993, info: true), wantsSidebar: true).showsSidebar)
+        XCTAssertTrue(NarrowWindowLayout.resolve(room(1466, info: true, panel: true), wantsSidebar: true).hidesSidebarForRoom)
+        XCTAssertTrue(NarrowWindowLayout.resolve(room(1467, info: true, panel: true), wantsSidebar: true).showsSidebar)
         XCTAssertTrue(NarrowWindowLayout.resolve(room(900, info: true), wantsSidebar: true, keepsSidebar: true).showsSidebar)
         func room(ratio: Double? = nil, width: Double = TaskWorkspaceSizes.defaultPanelWidth, info: Bool,
                   window: CGFloat) -> NarrowWindowLayout.Room {
@@ -384,11 +384,11 @@ final class SessionRailTests: XCTestCase {
             }
             XCTAssertTrue(crowds(room(ratio: 1, info: info, window: 1040)), "\(info)")
         }
-        XCTAssertNil(room(width: 592, info: true, window: 1600).infoWidth)
+        XCTAssertNil(room(width: 602, info: true, window: 1600).infoWidth)
         XCTAssertEqual(room(width: 300, info: true, window: 1600).infoWidth, SessionRailPlacement.width)
         XCTAssertEqual(room(info: true, window: 1400).panelWidth, DesignMetrics.panel + SidePanelWidth.divider)
-        XCTAssertTrue(crowds(room(info: true, window: 1476)))
-        XCTAssertFalse(crowds(room(info: true, window: 1477)))
+        XCTAssertTrue(crowds(room(info: true, window: 1466)))
+        XCTAssertFalse(crowds(room(info: true, window: 1467)))
         XCTAssertTrue(crowds(room(info: false, window: 1188)))
         XCTAssertFalse(crowds(room(info: false, window: 1189)))
         let closed = NarrowWindowLayout.resolve(room(800), wantsSidebar: false)
@@ -400,9 +400,9 @@ final class SessionRailTests: XCTestCase {
             TaskWorkspaceMetrics.resolve(size: CGSize(width: width, height: 700), trailing: trailing, terminal: false,
                                          preferredWidth: DesignMetrics.panel, preferredHeight: 240, rail: true)
         }
-        XCTAssertFalse(metrics(757, trailing: false).railFits)
-        XCTAssertEqual(metrics(758, trailing: false).chatWidth, 470)
-        let besideRail = metrics(1232, trailing: true)
+        XCTAssertFalse(metrics(747, trailing: false).railFits)
+        XCTAssertEqual(metrics(748, trailing: false).chatWidth, 470)
+        let besideRail = metrics(1222, trailing: true)
         XCTAssertTrue(besideRail.showsRail)
         XCTAssertEqual(besideRail.chatWidth, 470)
         let withoutRail = metrics(1000, trailing: true)
@@ -430,32 +430,59 @@ final class SessionRailTests: XCTestCase {
         let claude = content(.claudeCode, options: claudeOptions, entries: entries, connectors: connectors, account: account,
                              git: SessionRailGitInfo(branch: "main", branchURL: nil,
                                                      changes: GitChangeSummary(changedFiles: 3, additions: 40, deletions: 2)))
-        XCTAssertEqual(claude.infoGroups(SessionRailPreferences()),
-                       [.changes, .progress, .running, .outputs, .place, .settings, .usage])
+        XCTAssertEqual(claude.infoGroups(SessionRailPreferences()), [.work, .running, .outputs, .harness])
         XCTAssertTrue(claude.switchesAccountMidTask)
         XCTAssertTrue(claude.showsConnectorsInfo)
         XCTAssertEqual(claude.infoUsage.context, SessionRailInfoUsage.Context(usedTokens: 120_000, fraction: 0.6))
-        XCTAssertEqual(claude.infoUsage.limits.map(\.name), ["5 hour limit"])
+        XCTAssertEqual(claude.infoUsage.limits.map(\.label), ["5 hour"])
         XCTAssertEqual(claude.infoUsage.tokens.map(\.label), [L10n.string("Last reported")])
-        XCTAssertEqual(claude.infoTrailing(.progress), L10n.format("%lld of %lld", 1, 3))
 
         var preferences = SessionRailPreferences()
         preferences.setHidden(.agents, true)
         XCTAssertTrue(claude.infoGroups(preferences).contains(.running))
         preferences.setHidden(.backgroundTasks, true)
         XCTAssertFalse(claude.infoGroups(preferences).contains(.running))
+        var reordered = SessionRailPreferences()
+        reordered.move(.harness, by: -2, among: [.work, .running, .outputs, .harness])
+        XCTAssertEqual(claude.infoGroups(reordered), [.work, .harness, .running, .outputs])
+        reordered.setHidden(.harness, true)
+        XCTAssertEqual(claude.infoGroups(reordered), [.work, .running, .outputs])
+        reordered.setHidden(.work, true)
+        XCTAssertTrue(claude.infoGroups(reordered).contains(.work))
+        func snapshot(_ id: String, _ email: String, _ organization: String? = nil) -> HarnessAccountSnapshot {
+            HarnessAccountSnapshot(id: id, harness: .claudeCode, providerID: nil, state: .signedIn, accountLabel: email,
+                                   accountOrganization: organization, detail: "", credentialOwner: "Claude",
+                                   checkedAt: .distantPast, usage: [], canLogin: false, canLogout: false)
+        }
+        func choices(_ added: [(String, String?)]) -> [AccountChoice] {
+            let connections = added.indices.map {
+                ProviderConnection(id: "c\($0)", name: "Claude Code account \($0 + 2)", harness: .claudeCode, providerID: nil,
+                                   homePath: "/tmp/c\($0)", credentialSelector: nil)
+            }
+            return AccountChoiceProjection.choices(harnesses: [.claudeCode], connections: connections,
+                defaults: [.claudeCode: snapshot("native", "jpark@example.com")],
+                snapshots: Dictionary(uniqueKeysWithValues: added.indices.map { ("c\($0)", snapshot("c\($0)", added[$0].0, added[$0].1)) }))
+        }
+        let alone = choices([("dana@example.org", nil)])
+        XCTAssertEqual(alone.map { SessionRailAccountLabel.label($0, among: alone) }, ["jpark", "dana"])
+        let shared = choices([("jpark@example.org", "Acme")])
+        XCTAssertEqual(shared.map { SessionRailAccountLabel.label($0, among: shared) }, ["jpark@example.com", "jpark@example.org"])
+        let organizations = choices([("jpark@example.org", "Acme"), ("jpark@example.org", "Beta")])
+        XCTAssertEqual(SessionRailAccountLabel.label(organizations[1], among: organizations), "jpark@example.org (Acme)")
+        XCTAssertEqual(SessionRailAccountLabel.label(named: shared[1].fullTitle, among: shared), "jpark@example.org")
+        XCTAssertEqual(SessionRailAccountLabel.label(named: "jpark@example.org", among: []), "jpark@example.org")
 
         let cursorOptions = ComposerSessionOptions(harnessName: "Cursor Agent",
                                                    input: HarnessComposerInputPolicy(harness: .cursorAgent),
                                                    submission: .providerInput)
         let cursor = content(.cursorAgent, options: cursorOptions, connectors: connectors,
                              account: SessionRailAccount(name: "me@example.com"))
-        XCTAssertEqual(cursor.infoGroups(SessionRailPreferences()), [.place, .settings])
+        XCTAssertEqual(cursor.infoGroups(SessionRailPreferences()), [.work, .harness])
         XCTAssertFalse(cursor.showsConnectorsInfo)
         XCTAssertFalse(cursor.switchesAccountMidTask)
         var planOnly = cursor
         planOnly.settings = SessionRailContent.Settings(model: nil, mode: .planIndicator, permission: nil, accountName: nil)
-        XCTAssertEqual(planOnly.infoGroups(SessionRailPreferences()), [.place])
+        XCTAssertEqual(planOnly.infoGroups(SessionRailPreferences()), [.work, .harness])
 
         var openCodeOptions = ComposerSessionOptions(harnessName: "OpenCode", input: HarnessComposerInputPolicy(harness: .openCode),
                                                      submission: .providerInput)
@@ -463,7 +490,7 @@ final class SessionRailTests: XCTestCase {
             inputTokens: nil, cachedInputTokens: nil, outputTokens: nil, reasoningTokens: nil, totalCostUSD: nil,
             contextWindowTokens: nil, contextUsedTokens: 18_000, extensionValues: [:])
         let openCode = content(.openCode, options: openCodeOptions)
-        XCTAssertEqual(openCode.infoGroups(SessionRailPreferences()), [.place, .usage])
+        XCTAssertEqual(openCode.infoGroups(SessionRailPreferences()), [.work, .harness])
         XCTAssertEqual(openCode.infoUsage.context, SessionRailInfoUsage.Context(usedTokens: 18_000, fraction: nil))
         XCTAssertTrue(openCode.infoUsage.limits.isEmpty)
 

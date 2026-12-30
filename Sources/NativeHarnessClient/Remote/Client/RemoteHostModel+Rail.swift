@@ -213,7 +213,8 @@ enum RemoteRailProjection {
     static func content(session: SessionRecord, projectName: String, options: ComposerSessionOptions?,
                         outputs: [RemoteOutput], hostName: String?, facts: RemoteRailFacts?,
                         connectors: ComposerConnectorList? = nil,
-                        suggestions: [ConversationTaskSuggestion] = [], fallbackAccountName: String? = nil) -> SessionRailContent {
+                        suggestions: [ConversationTaskSuggestion] = [], fallbackAccountName: String? = nil,
+                        accountChoices: [AccountChoice] = []) -> SessionRailContent {
         var options = options ?? ComposerSessionOptions(harnessName: session.harness.displayName,
             input: HarnessComposerInputPolicy(harness: session.harness), submission: .providerInput)
         if let facts { applyContext(facts, to: &options) }
@@ -224,7 +225,8 @@ enum RemoteRailProjection {
                 state: TranscriptActivityState(rawValue: $0.state) ?? .running))
         }
         let account = (facts?.accountName ?? fallbackAccountName).map { name in
-            SessionRailAccount(name: name, windows: (facts?.accountWindows ?? []).map {
+            SessionRailAccount(name: name, label: SessionRailAccountLabel.label(named: name, among: accountChoices),
+                               windows: (facts?.accountWindows ?? []).map {
                 AccountLimitWindow(id: $0.id, name: $0.name, remainingPercent: $0.remainingPercent,
                     resetsAt: $0.resetsAt.map(date), evidence: UsageEvidenceKind(rawValue: $0.evidence) ?? .notExposed)
             }, checkedAt: facts?.accountCheckedAt.map(date))
@@ -272,7 +274,11 @@ enum RemoteRailProjection {
         content.outputs = outputRows(outputs)
         content.suggestions = suggestions
         if let facts, !facts.agents.isEmpty {
-            content.agents = SessionRailAgents(agents: facts.agents.compactMap(agent))
+            content.agents = SessionRailAgents(agents: facts.agents.compactMap(agent).map { agent in
+                var agent = agent
+                if agent.harnessLabel == nil { agent.harness = session.harness }
+                return agent
+            })
         }
         return content
     }

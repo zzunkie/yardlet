@@ -91,7 +91,8 @@ final class RemoteRailFeed: RailSource {
             options: options, outputs: model.offersTaskFiles ? model.files.outputs[taskID] ?? [] : [], hostName: model.name,
             facts: model.taskRailFacts[taskID], connectors: model.composerStates[taskID]?.connectorList,
             suggestions: model.conversations[taskID]?.openSuggestions ?? [],
-            fallbackAccountName: model.task(taskID)?.accountName)
+            fallbackAccountName: model.task(taskID)?.accountName,
+            accountChoices: model.hostAccountChoices(session.harness))
         if var changes = content.changes {
             model.showAsked(in: &changes, of: taskID)
             content.changes = changes

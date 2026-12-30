@@ -2,17 +2,19 @@ import Foundation
 
 struct SessionRailAccount: Equatable, Sendable {
     var name: String
+    var label: String
     var windows: [AccountLimitWindow]
     var checkedAt: Date?
 
-    init(name: String, windows: [AccountLimitWindow] = [], checkedAt: Date? = nil) {
+    init(name: String, label: String? = nil, windows: [AccountLimitWindow] = [], checkedAt: Date? = nil) {
         self.name = name
+        self.label = label ?? name
         self.windows = windows
         self.checkedAt = checkedAt
     }
 
-    init(choice: AccountChoice) {
-        self.init(name: choice.fullTitle,
+    init(choice: AccountChoice, among choices: [AccountChoice] = []) {
+        self.init(name: choice.fullTitle, label: SessionRailAccountLabel.label(choice, among: choices),
                   windows: MenuBarMenuProjection.summaryMetrics(choice.quotas).map { AccountLimitWindow(metric: $0.metric) },
                   checkedAt: choice.snapshot?.checkedAt)
     }
@@ -60,6 +62,7 @@ struct SessionRailContent: Equatable {
         var mode: ComposerModeSlot?
         var permission: ComposerPermissionSlot?
         var accountName: String?
+        var accountLabel: String?
 
         var summary: String? {
             let mode: String? = switch self.mode {
@@ -188,7 +191,8 @@ struct SessionRailContent: Equatable {
             harness: session.harness)
 
         let settings = Settings(model: options.model.flatMap { $0.menu.isEmpty ? nil : $0 }, mode: options.mode,
-                                permission: options.permission, accountName: account?.name ?? session.connection?.name)
+                                permission: options.permission, accountName: account?.name ?? session.connection?.name,
+                                accountLabel: account?.label ?? session.connection?.name)
         let hasSettings = settings.model != nil || settings.mode != nil || settings.permission != nil
             || settings.accountName != nil
 

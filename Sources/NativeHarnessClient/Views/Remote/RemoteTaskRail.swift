@@ -10,6 +10,7 @@ struct RemoteTaskRail: View {
     var hostName: String? = nil
     var facts: RemoteRailFacts? = nil
     var fallbackAccountName: String? = nil
+    var accountChoices: [AccountChoice] = []
     var connectors: ComposerConnectorList? = nil
     var suggestions: [ConversationTaskSuggestion] = []
     var preview: SessionRailPreview? = nil
@@ -23,7 +24,13 @@ struct RemoteTaskRail: View {
     let revealInFinder: (URL) -> Void
 
     var body: some View {
-        SessionRailView(content: content, folds: $folds, preferences: preferences, actions: actions)
+        Group {
+            if NewDesign.isOn {
+                SessionRailInfoView(content: content, preferences: preferences, actions: actions)
+            } else {
+                SessionRailView(content: content, folds: $folds, preferences: preferences, actions: actions)
+            }
+        }
             .environment(\.openURL, OpenURLAction { url in
                 open(url)
                 return .handled
@@ -33,7 +40,8 @@ struct RemoteTaskRail: View {
     var content: SessionRailContent {
         var content = RemoteRailProjection.content(session: session, projectName: projectName, options: options,
                                                    outputs: outputs, hostName: hostName, facts: facts, connectors: connectors,
-                                                   suggestions: suggestions, fallbackAccountName: fallbackAccountName)
+                                                   suggestions: suggestions, fallbackAccountName: fallbackAccountName,
+                                                   accountChoices: accountChoices)
         content.preview = preview
         return content
     }

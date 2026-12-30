@@ -2,6 +2,10 @@ import Foundation
 import YardletRemote
 
 enum RemoteTaskSettingsProjection {
+    static func accountChoices(_ accounts: [RemoteAccount], harness: HarnessKind) -> [AccountChoice] {
+        accounts.filter { $0.harness == harness.rawValue }.map { $0.choice(harness: harness) }
+    }
+
     static func options(_ settings: [RemoteSetting], task: RemoteTask?) -> ComposerSessionOptions {
         let harness = HarnessKind(rawValue: task?.harness ?? HarnessKind.claudeCode.rawValue)
         var options = ComposerSessionOptions(harnessName: task?.harnessName ?? harness.displayName,
