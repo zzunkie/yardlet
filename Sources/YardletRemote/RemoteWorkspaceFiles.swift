@@ -8,6 +8,16 @@ public struct RemoteWorkspaceFileIndex: Sendable {
     public var isLimited: Bool
 }
 
+public enum BuildOutputFolder {
+    private static let names: Set<String> = [".vs", "bin", "obj", "debug", "release", "x64"]
+
+    public static func isOne(_ name: String, beside: () -> [String]) -> Bool {
+        let name = name.lowercased()
+        guard name == "packages" else { return names.contains(name) }
+        return beside().contains { $0.lowercased().hasSuffix(".sln") || $0.lowercased().hasSuffix(".slnx") }
+    }
+}
+
 extension RemoteFileReader {
     static let indexSkipped: Set<String> = [".git", ".build", "node_modules", ".next", ".venv", "__pycache__", ".swiftpm"]
 
@@ -21,6 +31,10 @@ extension RemoteFileReader {
         var paths: [String] = []
         var visited = 0, bytes = 0
         var limited = false
+        var built: [(path: String, depth: Int)] = [], isAmongBuilt = false
+        func names(in prefix: String) -> [String] {
+            (try? FileManager.default.contentsOfDirectory(atPath: root + "/" + prefix)) ?? []
+        }
         func walk(_ descriptor: Int32, _ prefix: String, depth: Int) {
             guard depth < 64 else { limited = true; return }
             let copy = dup(descriptor)
@@ -39,6 +53,10 @@ extension RemoteFileReader {
                 guard fstatat(descriptor, name, &info, AT_SYMLINK_NOFOLLOW) == 0 else { continue }
                 if info.st_mode & S_IFMT == S_IFDIR {
                     guard !indexSkipped.contains(name) else { continue }
+                    if !isAmongBuilt, BuildOutputFolder.isOne(name, beside: { names(in: prefix) }) {
+                        built.append((path, depth + 1))
+                        continue
+                    }
                     let child = openat(descriptor, name, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
                     if child >= 0 { walk(child, path + "/", depth: depth + 1); close(child) }
                 } else if info.st_mode & S_IFMT == S_IFREG {
@@ -49,6 +67,11 @@ extension RemoteFileReader {
             }
         }
         walk(descriptor, "", depth: 0)
+        isAmongBuilt = true
+        for folder in built where !limited {
+            let child = openat(descriptor, folder.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
+            if child >= 0 { walk(child, folder.path + "/", depth: folder.depth); close(child) }
+        }
         return .success(.init(paths: paths.sorted { $0.localizedStandardCompare($1) == .orderedAscending }, isLimited: limited))
         #elseif os(Windows)
         return windowsIndex(in: scope, home: home)

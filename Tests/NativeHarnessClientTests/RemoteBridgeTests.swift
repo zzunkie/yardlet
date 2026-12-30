@@ -1674,6 +1674,25 @@ final class RemoteBridgeTests: XCTestCase {
         await model.shutdown()
     }
 
+    func testBuildOutputIsReadAfterTheSourcesForOtherDevices() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "remote-solution-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        func write(_ path: String) throws {
+            let file = root.appending(path: path)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data().write(to: file)
+        }
+        let long = String(repeating: "a", count: 90)
+        for number in 0..<1_500 { try write("App/bin/\(number)\(long).dll") }
+        try write("App/src/main.cs")
+        try write("packages/one/lib.dll")
+        try write("Shop.sln")
+        let index = try RemoteFileReader.index(in: RemoteFileScope(folder: root)).get()
+        XCTAssertTrue(index.isLimited)
+        XCTAssertTrue(index.paths.contains { $0.hasPrefix("App/bin/") })
+        XCTAssertTrue(Set(index.paths).isSuperset(of: ["App/src/main.cs", "Shop.sln"]))
+    }
+
     func testWorkspaceFileIndexAndWritesUseTheReadFileBoundary() async throws {
         let manager = FileManager.default
         let base = manager.temporaryDirectory.appending(path: "remote-index-\(UUID())")

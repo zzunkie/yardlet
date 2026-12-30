@@ -2350,7 +2350,8 @@ The listing shares `readFile`'s folder boundary: a home folder or a folder conta
 Traversal uses directory descriptors, skips symbolic links and non-regular files, and does not enter
 `.git`, `.build`, `node_modules`, `.next`, `.venv`, `__pycache__`, or `.swiftpm`. It stops at 20,000 names,
 128 KiB of path bytes, 100,000 visited entries, or 64 directory levels; a stopped listing says
-`filesLimited: true`. Additional task folders and outputs outside the primary folder remain available
+`filesLimited: true`. Folders of build output (`BuildOutputFolder`) are read last, as in the host's own list, so
+they never take the room of the sources. Additional task folders and outputs outside the primary folder remain available
 through their existing links and Outputs card, rather than being enumerated here.
 
 Content uses `readFile` (§15.22), including its scope checks, size limit, rate budget and audit records.

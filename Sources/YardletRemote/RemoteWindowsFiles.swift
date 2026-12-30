@@ -205,6 +205,14 @@ extension RemoteFileReader {
         var paths: [String] = []
         var visited = 0, bytes = 0
         var limited = false
+        var built: [(name: String, location: String, path: String, depth: Int)] = [], isAmongBuilt = false
+        func enter(_ name: String, in location: String, _ path: String, depth: Int) {
+            guard let child = WindowsScopedFolder.open(WindowsScopedFolder.child(location, name),
+                                                       directory: true, asItself: true) else { return }
+            defer { CloseHandle(child.handle) }
+            guard let resolved = WindowsScopedFolder.childFinalPath(of: child.handle, in: location) else { return }
+            walk(child.handle, resolved, path + "/", depth: depth)
+        }
         func walk(_ handle: HANDLE, _ location: String, _ prefix: String, depth: Int) {
             guard depth < 64 else { limited = true; return }
             guard visited < 100_000, let entries = WindowsScopedFolder.entries(of: handle, limit: 100_000 - visited) else {
@@ -217,13 +225,12 @@ extension RemoteFileReader {
                 guard !entry.isLink, WindowsScopedFolder.isPlainName(entry.name) else { continue }
                 let path = prefix + entry.name
                 if entry.isDirectory {
-                    guard !indexSkipped.contains(entry.name.lowercased()),
-                          let child = WindowsScopedFolder.open(WindowsScopedFolder.child(location, entry.name),
-                                                               directory: true, asItself: true) else { continue }
-                    if let resolved = WindowsScopedFolder.childFinalPath(of: child.handle, in: location) {
-                        walk(child.handle, resolved, path + "/", depth: depth + 1)
+                    guard !indexSkipped.contains(entry.name.lowercased()) else { continue }
+                    if !isAmongBuilt, BuildOutputFolder.isOne(entry.name, beside: { entries.map(\.name) }) {
+                        built.append((entry.name, location, path, depth + 1))
+                    } else {
+                        enter(entry.name, in: location, path, depth: depth + 1)
                     }
-                    CloseHandle(child.handle)
                 } else {
                     guard paths.count < 20_000, bytes + path.utf8.count <= 128 * 1024 else { limited = true; break }
                     paths.append(path)
@@ -232,6 +239,8 @@ extension RemoteFileReader {
             }
         }
         walk(top.handle, location, "", depth: 0)
+        isAmongBuilt = true
+        for folder in built where !limited { enter(folder.name, in: folder.location, folder.path, depth: folder.depth) }
         return .success(.init(paths: paths.sorted { $0.localizedStandardCompare($1) == .orderedAscending }, isLimited: limited))
     }
 

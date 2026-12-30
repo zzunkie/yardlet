@@ -82,6 +82,27 @@ final class WindowsRemoteFilesTests: XCTestCase {
         XCTAssertEqual(RemoteReviewReader.failure(.timedOut), RemoteError(.unavailable))
     }
 
+    func testBuildOutputIsReadAfterTheSources() throws {
+        func write(_ path: String) throws {
+            let file = workspace.appending(path: path)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data().write(to: file)
+        }
+        try write("packages/one/lib.dll")
+        let whole = try RemoteFileReader.index(in: RemoteFileScope(folder: workspace)).get()
+        XCTAssertTrue(whole.paths.contains("packages/one/lib.dll"))
+        XCTAssertFalse(whole.isLimited)
+        let long = String(repeating: "a", count: 90)
+        for number in 0..<1_500 { try write("App/bin/\(number)\(long).dll") }
+        try write("App/src/main.cs")
+        try write("Shop.sln")
+        let limited = try RemoteFileReader.index(in: RemoteFileScope(folder: workspace)).get()
+        XCTAssertTrue(limited.isLimited)
+        XCTAssertTrue(limited.paths.contains { $0.hasPrefix("App/bin/") })
+        XCTAssertTrue(Set(limited.paths).isSuperset(of: ["App/src/main.cs", "Shop.sln", "Sources/Deep/App.swift", "notes.txt"]))
+        XCTAssertEqual(limited.paths, limited.paths.sorted { $0.localizedStandardCompare($1) == .orderedAscending })
+    }
+
     func testRefusesPathsOutsideTheWorkspace() throws {
         let scope = RemoteFileScope(folder: workspace)
         let native = PathRules.windows.nativePath(of: workspace)

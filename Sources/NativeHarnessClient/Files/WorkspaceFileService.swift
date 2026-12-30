@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 struct WorkspaceFileLocation: Equatable, Sendable {
     let relativePath: String
@@ -322,7 +323,6 @@ enum WorkspaceFileService {
     private static let skippedDirectories = driveDirectories.union([
         ".git", ".build", "node_modules", ".next", ".venv", "__pycache__", ".swiftpm"
     ])
-    private static let builtFolders: Set<String> = [".vs", "bin", "obj", "debug", "release", "x64"]
 
     static func index(in workspace: URL, limit: Int = 20_000) throws -> WorkspaceFileIndex {
         let root = workspace.standardizedFileURL.resolvingSymlinksInPath()
@@ -365,10 +365,9 @@ enum WorkspaceFileService {
     }
 
     private static func holdsBuildOutput(_ folder: URL) -> Bool {
-        let name = folder.lastPathComponent.lowercased()
-        guard name == "packages" else { return builtFolders.contains(name) }
-        let beside = try? FileManager.default.contentsOfDirectory(atPath: folder.deletingLastPathComponent().nativePath)
-        return beside?.contains { $0.lowercased().hasSuffix(".sln") || $0.lowercased().hasSuffix(".slnx") } == true
+        BuildOutputFolder.isOne(folder.lastPathComponent) {
+            (try? FileManager.default.contentsOfDirectory(atPath: folder.deletingLastPathComponent().nativePath)) ?? []
+        }
     }
 
     private static func fileInside(_ root: URL, at url: URL) -> String? {
