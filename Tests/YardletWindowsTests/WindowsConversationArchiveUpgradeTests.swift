@@ -253,6 +253,33 @@ final class WindowsConversationArchiveUpgradeTests: XCTestCase {
         await next.close()
     }
 
+    func testADeletionThatFailsInAnOpenArchiveIsTriedOnceMore() async throws {
+        let first = SQLiteConversationArchiveStore(databaseURL: file)
+        _ = try await texts(first)
+        await first.close()
+        var database: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(file.path(percentEncoded: false), &database), SQLITE_OK)
+        defer { sqlite3_close(database) }
+        sqlite3_busy_timeout(database, 5_000)
+        XCTAssertEqual(sqlite3_exec(database, "CREATE TRIGGER stay BEFORE DELETE ON archive_tasks BEGIN SELECT RAISE(ABORT, 'no'); END;",
+                                    nil, nil, nil), SQLITE_OK)
+        try JSONEncoder().encode([taskID.uuidString]).write(to: note)
+        let store = SQLiteConversationArchiveStore(databaseURL: file, upgradeWaits: ConversationArchiveUpgradeWaits(beforeAnotherTry: 3))
+        let kept = try await texts(store)
+        XCTAssertEqual(kept, ["송장 정리", "정리했습니다"])
+        XCTAssertEqual(sqlite3_exec(database, "DROP TRIGGER stay;", nil, nil, nil), SQLITE_OK)
+        let end = ContinuousClock.now + .seconds(20)
+        var left = kept
+        while !left.isEmpty, ContinuousClock.now < end {
+            try await Task.sleep(for: .milliseconds(100))
+            left = try await texts(store)
+        }
+        XCTAssertEqual(left, [])
+        let waiting = try await noted()
+        XCTAssertEqual(waiting, [])
+        await store.close()
+    }
+
     func testATaskThatComesBackIsNotDeletedAtTheNextStart() async throws {
         let other = Foundation.UUID()
         try JSONEncoder().encode([taskID.uuidString, other.uuidString]).write(to: note)

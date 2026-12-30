@@ -113,6 +113,7 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
     private var hasCheckedDamage = false
     private var nextUpgrade: Date?
     private var copiesInVain = 0
+    private var triesDeletionsAgain = true
     private let upgradeWaits: ConversationArchiveUpgradeWaits
     private let appVersion: String?
     private let upgradeLock = NSLock()
@@ -382,7 +383,16 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
 
     private func deleteWaitingLocked() {
         for taskID in deletions?.all() ?? [] {
-            do { try deleteTaskLocked(taskID) } catch { return }
+            do { try deleteTaskLocked(taskID) } catch { return deleteWaitingLater() }
+        }
+    }
+
+    private func deleteWaitingLater() {
+        guard triesDeletionsAgain else { return }
+        triesDeletionsAgain = false
+        queue.asyncAfter(deadline: .now() + upgradeWaits.beforeAnotherTry) { [weak self] in
+            guard let self, self.database != nil else { return }
+            self.deleteWaitingLocked()
         }
     }
 

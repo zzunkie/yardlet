@@ -248,9 +248,9 @@ read nothing in it, whatever mode the files inside have.
   archive is begun.
   Deleting a task removes its archive records. Until that is done, the task's id stands in
   `conversation-archive-deletions.json` beside the archive (`ConversationArchiveDeletions`, task ids only), so a deletion
-  the archive could not take before Yardlet quit is done when the archive is next open; a task that comes back leaves the
-  list, and a damaged list is passed over. Removing a provider's native transcript leaves
-  Yardlet's archive intact. Local keyword search (`Store/ConversationArchiveSearch.swift`, `Store/ConversationArchiveStore+Search.swift`)
+  the archive could not take before Yardlet quit is done when the archive is next open, and tried once more ten minutes
+  later if it fails then; a task that comes back leaves the list, and a damaged list is passed over. Removing a
+  provider's native transcript leaves Yardlet's archive intact. Local keyword search (`Store/ConversationArchiveSearch.swift`, `Store/ConversationArchiveStore+Search.swift`)
   uses a portable SQLite B-tree bigram index across macOS, Linux, and Windows without FTS5, scoped to a single task or
   a caller-specified set of allowed task IDs. It supports partial matching across multi-term queries, Korean particle
   stem tolerance for 3+ character Hangul terms without a dictionary (while preserving 1-2 character Korean, CJK, and
