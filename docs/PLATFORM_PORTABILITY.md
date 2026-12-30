@@ -759,7 +759,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   anew each time one comes or goes. Only where less than 70 % of the height is left does the host get the smaller size. A
   press or a key that the host refuses because the page went on brings no bar. One refused because a window or a dialog waits
   there does, until a press is taken again; that bar, as any refusal's, lies over the upper edge of the page, which stays
-  where it is, on the Mac too. A drag has at most three places on their way and then sends only the newest, and a held key is left out while
+  where it is, on the Mac too. So does the line that names a window or a dialog somebody has to answer there; it comes only
+  after a second, as an agent answers most of them by itself, not beside a refusal, and can be closed. A tab keeps its width for
+  the first 1.5 seconds its page loads and shows the ring only after half a second. A drag has at most three places on their way and then sends only the newest, and a held key is left out while
   four are unanswered, so neither goes on after the hand stops.
   While a turn runs there and the panel shows no page, the rail names the page the host's agent last acted on, the same on
   the Mac, and opens it (`RemoteHostModel.railBrowser`); it has no picture, as a connection watches one page at a time.

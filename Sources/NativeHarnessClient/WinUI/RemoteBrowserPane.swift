@@ -25,6 +25,7 @@ final class RemoteBrowserPane {
         var cover: RemoteBrowserModel.Cover
         var awayLine: String
         var refusal: String?
+        var wait: String?
         var bars: Bars
     }
 
@@ -32,11 +33,10 @@ final class RemoteBrowserPane {
         var handoff: String?
         var reason = ""
         var permission: RemoteTabPermission?
-        var wait: String?
         var isAnswering = false
-
-        var questions: Bars { Bars(handoff: handoff, reason: reason, permission: permission) }
     }
+
+    private static let waitRest: Duration = .seconds(1)
 
     let view = Grid()
     let headerActions: [FrameworkElement]
@@ -59,6 +59,9 @@ final class RemoteBrowserPane {
     private let toolbar = Grid()
     private let bars = StackPanel()
     private let refusal = StackPanel()
+    private let wait = StackPanel()
+    private var closedWait: String?
+    private lazy var lateWait = LateSign(after: Self.waitRest) { [weak self] _ in self?.drawWait() }
     private let cover = Border()
     private let note = Border()
     private let noteText = ConversationStyle.prose("", size: ConversationStyle.calloutSize, semibold: true)
@@ -189,9 +192,9 @@ final class RemoteBrowserPane {
                          cover: browser.cover(isConnected: model.isConnected, isShortlyAway: model.isShortlyAway,
                                               hasPicture: hasPicture || browser.standIn != nil),
                          awayLine: model.awayLine, refusal: browser.refusal,
+                         wait: isHere && browser.refusal == nil ? browser.waitNotice(host: model.name) : nil,
                          bars: Bars(handoff: tab?.requestId, reason: tab?.reason ?? "",
                                     permission: isHere ? browser.shownPermission : nil,
-                                    wait: isHere ? browser.waitNotice(host: model.name) : nil,
                                     isAnswering: tab?.requestId.map { model.asks.waits(Self.handoffKey($0)) } == true))
         } onChange: { [weak self] in
             Task { @MainActor in
@@ -221,15 +224,18 @@ final class RemoteBrowserPane {
         if next.isHolding, let before, before.heldPresses != next.heldPresses { hold.answer() }
         if let words = next.note?.words { WholeWords.show(words, in: noteText) }
         note.visibility = next.note == nil ? .collapsed : .visible
-        if before?.bars.questions != next.bars.questions { barPlace.appear() }
         var answered = before?.bars
         answered?.isAnswering = next.bars.isAnswering
+        if answered != next.bars { barPlace.appear() }
         if answered == next.bars, before?.host == next.host {
             showAnswering(next.bars.isAnswering)
         } else {
             drawBars(next.bars, host: next.host)
         }
         if before?.refusal != next.refusal { drawRefusal(next.refusal) }
+        if next.wait == nil && browser.refusal == nil || before?.tab?.tabId != next.tab?.tabId { closedWait = nil }
+        lateWait.show(next.wait != nil)
+        if before?.wait != next.wait, lateWait.isShown { drawWait() }
         drawCover(next)
         enterPage()
     }
@@ -326,11 +332,25 @@ final class RemoteBrowserPane {
                 self.browser.answerPermission(RemoteTabPermissionAnswer($0), to: permission.prompt)
             }, named: "permission \(permission.prompt)", to: bars)
         }
-        if let wait = next.wait { bars.children.append(BrowserPanelParts.bar("\u{E7C9}", wait, actions: [])) }
         BrowserPanelParts.giveKeyboard(back: held, in: bars) { [weak self] in self?.focusShown() }
-        let words = [next.handoff.map { _ in "handoff" }, next.permission.map { _ in "permission" },
-                     next.wait.map { _ in "wait" }].compactMap { $0 }
+        let words = [next.handoff.map { _ in "handoff" }, next.permission.map { _ in "permission" }].compactMap { $0 }
         log.write("host page bars: \(words)")
+    }
+
+    private func drawWait() {
+        guard !isStopped else { return }
+        let held = KeptKeyboard(in: wait)
+        wait.children.clear()
+        if let words = shown?.wait, words != closedWait {
+            BrowserPanelParts.append(BrowserPanelParts.bar("\u{E7C9}", words, actions: [
+                BrowserPanelParts.closeButton { [weak self] in
+                    self?.closedWait = words
+                    self?.drawWait()
+                }
+            ]), named: "wait", to: wait)
+        }
+        BrowserPanelParts.giveKeyboard(back: held, in: wait) { [weak self] in self?.focusShown() }
+        log.write("host page wait: \(wait.children.size == 0 ? "gone" : "shown")")
     }
 
     private func drawRefusal(_ words: String?) {
@@ -389,10 +409,10 @@ extension RemoteBrowserPane {
         note.isHitTestVisible = false
         note.visibility = .collapsed
         cover.visibility = .collapsed
-        refusal.background = WindowsTheme.canvas.brush
+        for bar in [refusal, wait] { bar.background = WindowsTheme.canvas.brush }
         let over = StackPanel()
         over.verticalAlignment = .top
-        for part in [refusal, note] as [UIElement] { over.children.append(part) }
+        for part in [refusal, wait, note] as [UIElement] { over.children.append(part) }
         let area = Grid()
         for part in [page.view, cover, over, hold.view] as [UIElement] { area.children.append(part) }
         for (row, part) in ([toolbar, bars, area] as [FrameworkElement]).enumerated() {

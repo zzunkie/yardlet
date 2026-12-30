@@ -12,6 +12,7 @@ final class SidePanelTabView {
     let view = Grid()
     var perform: @MainActor (SidePanelStrip.Action) -> Void = { _ in }
     var fill: @MainActor (MenuFlyout) -> Void = { _ in }
+    var onWidth: @MainActor () -> Void = {}
     private(set) var naturalWidth: Double = 0
     private let kind: SidePanelStrip.Kind
     private let button = Button()
@@ -26,6 +27,14 @@ final class SidePanelTabView {
     private var drawn: SidePanelStrip.Item?
     private var isTitled = true
     private var titleWidth: Double = 0
+    private var settledTitle: Double?
+    private var partsWidth: Double = 0
+    private lazy var loading = LateSign(after: .milliseconds(500)) { [weak self] _ in self?.drawMark() }
+    private lazy var longLoad = LateSign(after: .milliseconds(1_500)) { [weak self] isLong in
+        guard isLong, let self, let drawn = self.drawn else { return }
+        self.measure(drawn)
+        self.onWidth()
+    }
     private var roomForTitle = Double.infinity
     private var isUnderPointer = false
     private var hasKeyboard = false
@@ -132,7 +141,9 @@ final class SidePanelTabView {
         title.weight = item.isShown ? 500 : 400
         title.foreground = (item.isShown ? WindowsTheme.text : WindowsTheme.secondaryText).brush
         close.isEnabled = tab.isClosable
-        if before.map({ Self.looks($0.tab) != Self.looks(tab) }) ?? true { icon.child = Self.mark(tab) }
+        loading.show(tab.isLoading)
+        longLoad.show(tab.isLoading)
+        if before == nil || !tab.isLoading && before.map({ Self.looks($0.tab) != Self.looks(tab) }) == true { drawMark() }
         if before?.tab.audio != tab.audio || before?.tab.title != tab.title { drawMute(tab) }
         waits.visibility = tab.waitNote == nil ? .collapsed : .visible
         agent.visibility = tab.isAgentUsing ? .visible : .collapsed
@@ -146,21 +157,27 @@ final class SidePanelTabView {
 
     func fitWords() {
         fitSigns()
+        settledTitle = nil
         if let drawn { measure(drawn) }
     }
 
     private func measure(_ item: SidePanelStrip.Item) {
         title.view.visibility = .visible
         titleWidth = HomeRows.width(title.view).rounded(.up)
-        naturalWidth = 2 * Self.line + Self.side + Self.iconSize + Self.gap + titleWidth
-            + trailing(offersClose: item.isShown) + Self.pixelRounding
+        if !item.tab.isLoading || longLoad.isShown { settledTitle = titleWidth }
+        partsWidth = 2 * Self.line + Self.side + Self.iconSize + Self.gap + trailing(offersClose: item.isShown) + Self.pixelRounding
+        naturalWidth = partsWidth + max(settledTitle ?? titleWidth, min(titleWidth, Self.leastTitle))
         layOut()
+    }
+
+    private func drawMark() {
+        if let tab = drawn?.tab { icon.child = Self.mark(tab, isLoading: loading.isShown) }
     }
 
     func fit(_ width: Double) {
         view.width = width
         isTitled = width >= min(Double(PanelTabMetrics.titledWidth), naturalWidth) - 0.5
-        roomForTitle = width - naturalWidth + titleWidth
+        roomForTitle = width - partsWidth
         layOut()
     }
 
@@ -253,8 +270,8 @@ final class SidePanelTabView {
               symbol: tab.systemName)
     }
 
-    private static func mark(_ tab: WorkSurfaceTab) -> UIElement {
-        if tab.isLoading { return ConversationStyle.spinner(size: 12) }
+    private static func mark(_ tab: WorkSurfaceTab, isLoading: Bool) -> UIElement {
+        if isLoading { return ConversationStyle.spinner(size: 12) }
         guard tab.isDiscarded else { return SidePanelTabGlyphs.element(for: tab) }
         let ring = Ellipse(), dash = DoubleCollection(), mark = Grid()
         for length in [2, 1.5] { dash.append(length) }

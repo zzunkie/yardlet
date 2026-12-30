@@ -220,6 +220,7 @@ final class SidePanelStrip {
         let tab = SidePanelTabView(id, kind: kind)
         tab.perform = { [weak self] action in self?.perform(action, id) }
         tab.fill = { [weak self] menu in self?.fill(menu, for: id) }
+        tab.onWidth = { [weak self] in self?.fit() }
         offerDrag(on: tab)
         return tab
     }
