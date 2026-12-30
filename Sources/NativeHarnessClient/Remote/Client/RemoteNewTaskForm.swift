@@ -307,6 +307,9 @@ final class RemoteNewTaskForm {
                 clientMessageID: messageID)))
             guard response.ok, let taskID = response.taskId else {
                 model.commandError = RemoteHostModel.message(for: response.error, host: model.name)
+                if let error = response.error, error.code == .notAllowed, error.reason != .terminal {
+                    Task { await readOptions() }
+                }
                 return
             }
             if draft.text == originalText { draft.text = "" }

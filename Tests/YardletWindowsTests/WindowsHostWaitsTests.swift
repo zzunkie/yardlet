@@ -224,6 +224,27 @@ final class WindowsHostWaitsTests: XCTestCase {
         }
     }
 
+    func testAStartRefusedForAStaleChoiceReadsTheChoicesAgain() async throws {
+        let host = Host(), form = form(host)
+        let read = Task { await form.readOptions() }
+        try await settle { host.options.count == 1 }
+        host.answer(host.options[0], [setting("effort", "a", role: "effort")])
+        await read.value
+        form.start()
+        try await settle { host.starts.count == 1 }
+        let error = RemoteError(.notAllowed, "effort has no such choice now", reason: .setting, setting: "effort")
+        host.model.handle(.response(.failure(host.starts[0], error)))
+        try await settle { host.options.count == 2 && !form.isStarting }
+        XCTAssertNotNil(host.model.commandError)
+        host.answer(host.options[1], [setting("effort", "b", role: "effort")])
+        try await settle { !form.isReadingOptions }
+        XCTAssertNotNil(host.model.commandError, "the reason stays to be read")
+        form.start()
+        try await settle { host.starts.count == 2 }
+        guard case let .createTask(start) = host.asked.last?.request else { return XCTFail("no second start") }
+        XCTAssertEqual(start.settings, ["effort": "b"])
+    }
+
     func testAnEnterIsForgottenWhenSomethingChangesTheReadFailsOrThePageIsLeft() async throws {
         for step in 0..<3 {
             let host = Host(), form = form(host)
