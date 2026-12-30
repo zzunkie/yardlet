@@ -56,7 +56,23 @@ struct AgentCommandInTerminal: Equatable {
 }
 
 enum WindowsGitBash {
-    static let installed = program()
+    struct Search {
+        static let pause: Duration = .seconds(30)
+        private var found: String?
+        private var lastLook: ContinuousClock.Instant?
+
+        mutating func program(now: ContinuousClock.Instant = .now, look: () -> String? = { WindowsGitBash.program() }) -> String? {
+            if let found { return found }
+            if let lastLook, now - lastLook < Self.pause { return nil }
+            lastLook = now
+            found = look()
+            return found
+        }
+    }
+
+    @MainActor private static var search = Search()
+
+    @MainActor static var installed: String? { search.program() }
 
     static func program(environment: [String: String] = RuntimeProcessEnvironment.app,
                         lookup: ExecutableLookup = .current) -> String? {

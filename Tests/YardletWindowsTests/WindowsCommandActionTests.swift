@@ -80,6 +80,23 @@ final class WindowsCommandActionTests: XCTestCase {
             .text(bash: "bash.exe", terminal: "pwsh.exe"), "& 'bash.exe' -c 'powershell -Command ''Get-Date'''")
     }
 
+    func testGitBashIsFoundOnceItIsInstalled() {
+        var search = WindowsGitBash.Search(), looks = 0
+        let start = ContinuousClock.now
+        func found(after seconds: Int, _ answer: String?) -> String? {
+            search.program(now: start + .seconds(seconds)) {
+                looks += 1
+                return answer
+            }
+        }
+        XCTAssertNil(found(after: 0, nil))
+        XCTAssertNil(found(after: 29, "bash.exe"))
+        XCTAssertEqual(looks, 1)
+        XCTAssertEqual(found(after: 30, "bash.exe"), "bash.exe")
+        XCTAssertEqual(found(after: 90, nil), "bash.exe")
+        XCTAssertEqual(looks, 2)
+    }
+
     func testGitBashGetsTheScriptWithItsQuotes() throws {
         guard let bash = WindowsGitBash.program() else { throw XCTSkip("Git Bash is not installed") }
         let script = #"printf '%s|' "a \"b\" c" 'd''e' "\\x\\" "$((1 + 2))" it’s"# + " 'x\ty'"
