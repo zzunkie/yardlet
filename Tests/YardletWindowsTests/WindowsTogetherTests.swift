@@ -168,6 +168,21 @@ final class WindowsTogetherTests: XCTestCase {
         XCTAssertEqual(answers.map(\.result), [.object(["decision": .string("accept")])])
     }
 
+    func testAnApprovalNobodyAnsweredEndsWithItsTurn() async throws {
+        let (transport, adapter, handle) = try await askingCodex()
+        await transport.tell("turn/completed", .object([
+            "threadId": .string("thread-1"),
+            "turn": .object(["id": .string("turn-1"), "status": .string("completed"), "items": .array([])])
+        ]))
+        try await waitUntil {
+            try await adapter.presentationState(for: handle).serverRequestsByID["i:4"]?.resolution != .pending
+        }
+        await isAnswered { try await adapter.respond(to: "i:4", decision: .allow, in: handle) }
+        try await adapter.interrupt(handle)
+        let answers = await transport.answers
+        XCTAssertTrue(answers.isEmpty, "Codex waits for none of them any more")
+    }
+
     func testAnApprovalWhoseAnswerDidNotArriveCanBeAnsweredAgain() async throws {
         let (transport, adapter, handle) = try await askingCodex()
         await transport.failNextAnswer()
@@ -346,6 +361,11 @@ private actor AskingTransport: CodexTransport {
         frames.continuation.yield(CodexRawFrame(message: CodexRPCIncomingMessage(
             id: .integer(4), method: "item/commandExecution/requestApproval", params: params, result: nil, error: nil,
             emittedAtMs: nil), data: Data("{}".utf8)))
+    }
+
+    func tell(_ method: String, _ params: JSONValue) {
+        frames.continuation.yield(CodexRawFrame(message: CodexRPCIncomingMessage(
+            id: nil, method: method, params: params, result: nil, error: nil, emittedAtMs: nil), data: Data("{}".utf8)))
     }
 
     func holdAnswers() { holds = true }

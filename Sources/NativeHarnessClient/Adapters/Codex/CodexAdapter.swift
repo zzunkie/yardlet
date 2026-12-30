@@ -668,6 +668,13 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         }
     }
 
+    private func dropSettledRequests(in state: CodexTaskState, for localSessionID: UUID) {
+        serverRequestContexts = serverRequestContexts.filter { id, context in
+            guard context.localSessionID == localSessionID, let request = state.serverRequestsByID[id] else { return true }
+            return request.resolution == .pending
+        }
+    }
+
     private func declinePendingServerRequests(for localSessionID: UUID) async -> Bool {
         let pending = serverRequestContexts
             .filter { $0.value.localSessionID == localSessionID }
@@ -1932,6 +1939,9 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
             ) {
                 syncActiveTurnID(from: state, for: localSessionID)
                 publish(state, for: localSessionID, within: Self.publicationDelay(for: method))
+            }
+            if method == "turn/completed" || method == "serverRequest/resolved" {
+                dropSettledRequests(in: state, for: localSessionID)
             }
         }
 
