@@ -82,7 +82,8 @@ extension AppModelRemoteBridge {
         let tasks = page.records.map { record in
             RemoteArchivedTask(task: RemoteTaskProjection.task(record.session,
                 projectID: model.project(for: record.session)?.id.uuidString,
-                detail: nil, isShellBusy: false, isPinned: record.session.isPinned, nestedUnder: nil),
+                detail: nil, isShellBusy: false, isPinned: record.session.isPinned,
+                nestedUnder: record.session.startedFromTaskID),
                 archivedAt: RemoteJSON.milliseconds(record.archivedAt ?? record.session.updatedAt),
                 projectName: model.projects.displayName(for: record.session))
         }

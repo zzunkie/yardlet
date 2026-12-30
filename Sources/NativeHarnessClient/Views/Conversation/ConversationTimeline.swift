@@ -196,6 +196,9 @@ struct ConversationTimeline: View {
             if placement.paintsCanvas { ParityTheme.canvas }
         }
         .environment(\.transcriptWebImages, webImages)
+        .transformEnvironment(\.taskMessageSenders) { [placement] senders in
+            if placement == .panel { senders = nil }
+        }
         .task(id: revealed.progress) { await revealArrivedTurns(revealed.progress) }
         .onDisappear { handledInitialSearch = false }
         .sheet(isPresented: $showsFileRewind) {

@@ -1802,6 +1802,7 @@ struct MainWindow: View {
         })
         .environment(\.taskSuggestionActions, model.taskSuggestionActions(
             for: session, askForFolder: { $0(NewTaskDestination.askForFolder()) }, openTask: { activateTask($0) }))
+        .environment(\.taskMessageSenders, model.taskMessageSenders(for: session))
         .environment(\.scheduledTaskRowActions, scheduledTaskRowActions)
         .environment(\.openSettings, { presentSettings($0) })
         .environment(\.agentRunActions, agentRunActions(for: session, opensInPanel: !conversationOnly))
@@ -2399,6 +2400,7 @@ struct MainWindow: View {
                                     isUnarchiving: model.unarchivingSessionIDs.contains(archivedReading.record.id),
                                     onUnarchive: { unarchiveShownTask(archivedReading.record) },
                                     onReadEarlier: { Task { await model.readEarlierArchivedHistory(archivedReading) } })
+                                .environment(\.taskMessageSenders, model.taskMessageSenders(for: archivedReading.session))
                             }
                             .onChange(of: model.store.archivedSessions) { _, archived in
                                 guard archived?.contains(where: { $0.id == archivedReading.record.id }) == false else { return }

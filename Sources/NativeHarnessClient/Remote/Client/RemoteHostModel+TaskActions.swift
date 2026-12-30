@@ -88,6 +88,26 @@ extension RemoteHostModel {
         readKeptAgain(taskID)
     }
 
+    func taskMessageSenders(in conversation: RemoteConversationModel) -> TaskMessageSenderLookup {
+        let taskID = conversation.taskID
+        return TaskMessageSenderLookup(
+            receiver: {
+                .init(id: UUID(uuidString: taskID), startedFromTaskID: self.taskMessagePeer(taskID)?.startedFromTaskID,
+                      device: self.name)
+            },
+            peer: { self.taskMessagePeer($0.uuidString) })
+    }
+
+    private func taskMessagePeer(_ id: String) -> TaskMessageSender.Peer? {
+        if let live = task(id) {
+            return .init(title: live.title, harness: HarnessKind(rawValue: live.harness),
+                         startedFromTaskID: live.parentTaskId.flatMap(UUID.init(uuidString:)))
+        }
+        return archivedTasks?.first { $0.id.uuidString == id }.map {
+            .init(title: $0.session.title, harness: $0.session.harness, startedFromTaskID: $0.session.startedFromTaskID)
+        }
+    }
+
     func suggestionActions(in conversation: RemoteConversationModel,
                            openTask: @escaping @MainActor (UUID) -> Void) -> TaskSuggestionActions {
         let taskID = conversation.taskID

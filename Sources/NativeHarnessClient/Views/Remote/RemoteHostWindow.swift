@@ -1217,6 +1217,7 @@ struct RemoteTaskView: View {
         }
         .focusedSceneValue(\.yardletConversationFind, find)
         .environment(\.taskSuggestionActions, suggestionActions)
+        .environment(\.taskMessageSenders, model.taskMessageSenders(in: conversation))
         .environment(\.transcriptOpensLocalFiles, false)
         .environment(\.openTaskFileChanges, fileChangesAction)
         .transformEnvironment(\.conversationLinkPlaces) { [taskPlace, browserPanel, fileElsewhere] places in

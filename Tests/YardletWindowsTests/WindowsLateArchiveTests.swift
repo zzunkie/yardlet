@@ -147,6 +147,10 @@ final class WindowsLateArchiveTests: XCTestCase {
         let archived = try await repository.loadArchivedSessions()
         XCTAssertEqual(Set(outline), Set(archived.map(ArchivedSessionOutline.init)))
         XCTAssertEqual(Set(outline.map(\.id)), [step.id, plain.id])
+        let stepOutline = outline.first { $0.id == step.id }
+        XCTAssertEqual(stepOutline?.title, "step")
+        XCTAssertEqual(stepOutline?.harness, .claudeCode)
+        XCTAssertEqual(stepOutline?.startedFromTaskID, top.id)
         XCTAssertEqual(archived.first { $0.id == step.id }?.session.providerOptions, ["model": "one"])
         XCTAssertEqual(archived.first { $0.id == plain.id }?.session.providerOptions, [:])
     }
