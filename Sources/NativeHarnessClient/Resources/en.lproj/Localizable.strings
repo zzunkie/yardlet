@@ -4301,6 +4301,7 @@
 "A window or dialog over this page waits on %@." = "A window or dialog over this page waits on %@.";
 "This tab is closed." = "This tab is closed.";
 "The page didn't take that." = "The page didn't take that.";
+"What you just typed or clicked may not have reached %@." = "What you just typed or clicked may not have reached %@.";
 "Waiting on you" = "Waiting on you";
 "Browser page on %@" = "Browser page on %@";
 

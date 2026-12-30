@@ -77,6 +77,7 @@ final class RemoteBrowserModel {
     @ObservationIgnored var pictureLimit: Duration = .seconds(8)
     var refusal: String?
     @ObservationIgnored private var inputRefusal: String?
+    @ObservationIgnored private var lostInput: String?
     var canControlTabs = false
     var answersPermissions = false
     var copiesFromPage = false
@@ -645,14 +646,25 @@ final class RemoteBrowserModel {
     }
 
     private func heard(_ response: RemoteResponse, to input: RemoteTabInput, tabID: String, taskID: String, isNewestPress: Bool) {
+        let isPress = [.click, .text, .key].contains(input.kind) || input.action == "up"
         guard !response.ok else {
-            if let inputRefusal, [.click, .text, .key].contains(input.kind) || input.action == "up" {
+            if let inputRefusal, isPress {
                 if refusal == inputRefusal { refusal = nil }
                 self.inputRefusal = nil
             }
+            if let lostInput, input.kind == .click {
+                if refusal == lostInput { refusal = nil }
+                self.lostInput = nil
+            }
             return
         }
-        if response.error == RemoteHostModel.notConnected || response.error?.code == .notAllowed && isAgentHolding { return }
+        if response.error == RemoteHostModel.notConnected {
+            guard isPress else { return }
+            refusal = L10n.format("What you just typed or clicked may not have reached %@.", hostName)
+            lostInput = refusal
+            return
+        }
+        if response.error?.code == .notAllowed && isAgentHolding { return }
         if response.error?.pageWentOn == true {
             guard response.error == .pageMoved, isNewestPress, input.kind == .click || input.action == "up" else { return }
             return send(.tabInput(taskID: taskID, tabID: tabID,

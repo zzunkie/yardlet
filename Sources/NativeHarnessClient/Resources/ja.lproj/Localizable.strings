@@ -4140,6 +4140,7 @@
 "A window or dialog over this page waits on %@." = "このページ上のウインドウまたはダイアログが %@ で応答を待っています。";
 "This tab is closed." = "このタブは閉じられました。";
 "The page didn't take that." = "ページが入力を受け付けませんでした。";
+"What you just typed or clicked may not have reached %@." = "今の入力やクリックは%@に届いていない可能性があります。";
 "Waiting on you" = "応答待ち";
 "Browser page on %@" = "%@ のブラウザページ";
 "Waiting until the task is available" = "タスクが利用可能になるまで待機中";

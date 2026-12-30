@@ -4140,6 +4140,7 @@
 "A window or dialog over this page waits on %@." = "이 페이지 위의 창이나 대화상자가 %@에서 답을 기다립니다.";
 "This tab is closed." = "이 탭은 닫혔습니다.";
 "The page didn't take that." = "페이지가 이 입력을 받지 않았습니다.";
+"What you just typed or clicked may not have reached %@." = "방금 입력하거나 클릭한 내용이 %@에 전달되지 않았을 수 있습니다.";
 "Waiting on you" = "답을 기다림";
 "Browser page on %@" = "%@의 브라우저 페이지";
 "Waiting until the task is available" = "작업이 메시지를 받을 수 있을 때까지 대기 중";

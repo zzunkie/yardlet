@@ -761,7 +761,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   there does, until a press is taken again; that bar, as any refusal's, lies over the upper edge of the page, which stays
   where it is, on the Mac too. So does the line that names a window or a dialog somebody has to answer there; it comes only
   after a second, as an agent answers most of them by itself, not beside a refusal, and can be closed. A tab keeps its width for
-  the first 1.5 seconds its page loads and shows the ring only after half a second. A drag has at most three places on their way and then sends only the newest, and a held key is left out while
+  the first 1.5 seconds its page loads and shows the ring only after half a second. Letters, keys and clicks that a short
+  loss of the line may have swallowed aren't sent again, as the page may have gone on; a bar like a refusal's says so and stays
+  until the next click arrives, on the Mac too. A drag has at most three places on their way and then sends only the newest, and a held key is left out while
   four are unanswered, so neither goes on after the hand stops.
   While a turn runs there and the panel shows no page, the rail names the page the host's agent last acted on, the same on
   the Mac, and opens it (`RemoteHostModel.railBrowser`); it has no picture, as a connection watches one page at a time.

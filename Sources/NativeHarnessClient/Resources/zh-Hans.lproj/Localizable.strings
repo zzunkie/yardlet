@@ -4140,6 +4140,7 @@
 "A window or dialog over this page waits on %@." = "此页面上方有一个窗口或对话框正在 %@ 上等待处理。";
 "This tab is closed." = "此标签页已关闭。";
 "The page didn't take that." = "页面未接受该操作。";
+"What you just typed or clicked may not have reached %@." = "刚才的输入或点击可能没有传到 %@。";
 "Waiting on you" = "等待你处理";
 "Browser page on %@" = "%@ 上的浏览器页面";
 "Waiting until the task is available" = "正在等待任务可用";

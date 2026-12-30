@@ -177,6 +177,30 @@ final class WindowsHostBrowserTests: XCTestCase {
         return (browser, line)
     }
 
+    func testWhatIsTypedWhileTheLineIsAwayIsToldUntilTheNextClick() {
+        let (browser, line) = pageShown()
+        let lost = L10n.format("What you just typed or clicked may not have reached %@.", "Mac")
+        browser.input(.text("a"))
+        line.answer(RemoteHostModel.notConnected)
+        XCTAssertEqual(browser.refusal, lost)
+        browser.input(.text("b"))
+        line.answer()
+        browser.input(.key("Backspace"))
+        line.answer()
+        XCTAssertEqual(browser.refusal, lost, "letters that arrive later don't bring the lost ones back")
+        browser.input(.click(x: 5, y: 7))
+        line.answer()
+        XCTAssertNil(browser.refusal)
+
+        for press in [RemoteTabInput.key("Enter"), .click(x: 1, y: 2),
+                      RemoteTabInput(kind: .mouse, x: 1, y: 2, action: "up")] {
+            browser.input(press)
+            line.answer(RemoteHostModel.notConnected)
+            XCTAssertEqual(browser.refusal, lost)
+            browser.refusal = nil
+        }
+    }
+
     func testAPageThatWentOnLeavesNoWordsBehind() {
         let (browser, line) = pageShown()
         for error in [RemoteError.pageMoved, .watchEnded, .notWatched] {
@@ -185,9 +209,9 @@ final class WindowsHostBrowserTests: XCTestCase {
             XCTAssertNil(browser.refusal, error.message)
         }
         XCTAssertEqual(line.inputs.count, 3)
-        browser.input(.text("a"))
+        browser.input(RemoteTabInput(kind: .mouse, x: 5, y: 7, action: "move"))
         line.answer(RemoteHostModel.notConnected)
-        XCTAssertNil(browser.refusal, "the panel says itself that the line is away")
+        XCTAssertNil(browser.refusal, "nothing of the person's is lost with a move")
         browser.input(.click(x: 5, y: 7))
         line.answer(.pageMoved)
         XCTAssertNil(browser.refusal)
