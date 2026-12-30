@@ -1170,9 +1170,14 @@ final class RemoteHostModel: Identifiable {
         }
     }
 
-    func upload(_ url: URL, name fileName: String? = nil, mediaType: String) async -> String? {
-        let result = await RemoteFileUpload.send(url, name: fileName, mediaType: mediaType) { [weak self] part in
-            await self?.response(to: .uploadFile(part)) ?? .failure("", RemoteError(.unavailable))
+    func upload(_ url: URL, name fileName: String? = nil, mediaType: String, sending: RemoteFileSending? = nil) async -> String? {
+        let send: @Sendable (RemoteUploadPart) async -> RemoteResponse = { [weak self] part in
+            guard let sending else { return await self?.response(to: .uploadFile(part)) ?? .failure("", RemoteError(.unavailable)) }
+            return await self?.sendPart(part, of: sending) ?? .failure("", RemoteError(.unavailable))
+        }
+        var result = await RemoteFileUpload.send(url, name: fileName, mediaType: mediaType, through: send)
+        if sending?.goesOnAfterLoss == true, case let .failure(.refused(error)) = result, error?.code == .notFound {
+            result = await RemoteFileUpload.send(url, name: fileName, mediaType: mediaType, through: send)
         }
         switch result {
         case let .success(uploadID):

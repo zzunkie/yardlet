@@ -464,13 +464,15 @@ struct RemoteComposer: View {
         let messageID = draft.messageID()
         let message = RemoteComposerMentionIndex.message(text, mentions: hostMentions)
         let followUp = mode.flatMap { RemoteFollowUpMode(rawValue: $0.rawValue) }
+        let sending = RemoteFileSending(draft: draft, messageID: messageID) { model.selection == .task(taskID) }
         isSending = true
         Task {
             defer { isSending = false }
             guard let parts = await RemoteAttachments.prepare(attachments, for: model, acceptsImages: task?.acceptsImages == true,
-                                                             acceptsFiles: task?.acceptsFiles == true) else { return }
-            let sent = await model.perform(.sendMessage(taskID: taskID, text: message, images: parts.images, followUp: followUp,
-                                                        files: parts.files, clientMessageID: messageID))
+                                                             acceptsFiles: task?.acceptsFiles == true, sending: sending) else { return }
+            let sent = await model.sendMessage(.sendMessage(taskID: taskID, text: message, images: parts.images, followUp: followUp,
+                                                            files: parts.files, clientMessageID: messageID),
+                                               press: sending.press) { sending.goesOnAfterLoss }
             guard sent else {
                 draft.notice = model.refusalForDraft
                 return

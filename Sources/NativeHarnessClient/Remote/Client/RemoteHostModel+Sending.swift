@@ -21,15 +21,25 @@ struct RemoteMessagePress {
 extension RemoteHostModel {
     func sendMessage(_ request: RemoteRequest, press: RemoteMessagePress = RemoteMessagePress(at: .now),
                      isUnchanged: @MainActor () -> Bool) async -> Bool {
+        let answer = await answer(to: request, press: press, isUnchanged: isUnchanged)
+        if !answer.ok { refuse(answer.error, of: request.taskID) }
+        return answer.ok
+    }
+
+    func sendPart(_ part: RemoteUploadPart, of sending: RemoteFileSending) async -> RemoteResponse {
+        let answer = await answer(to: .uploadFile(part), press: sending.press, isRepeatSafe: true) { sending.goesOnAfterLoss }
+        if answer.ok { sending.arrived() }
+        return answer
+    }
+
+    private func answer(to request: RemoteRequest, press: RemoteMessagePress, isRepeatSafe: Bool = false,
+                        isUnchanged: @MainActor () -> Bool) async -> RemoteResponse {
         while true {
             let quiet = askingLineWhenQuiet()
             let answer = await response(to: request)
             quiet.cancel()
-            if answer.ok { return true }
-            guard answer.error == Self.notConnected, await isBack(for: press, isUnchanged: isUnchanged) else {
-                refuse(answer.error, of: request.taskID)
-                return false
-            }
+            guard answer.error == Self.notConnected,
+                  await isBack(for: press, isRepeatSafe: isRepeatSafe, isUnchanged: isUnchanged) else { return answer }
         }
     }
 
@@ -40,10 +50,10 @@ extension RemoteHostModel {
         }
     }
 
-    private func isBack(for press: RemoteMessagePress, isUnchanged: @MainActor () -> Bool) async -> Bool {
+    private func isBack(for press: RemoteMessagePress, isRepeatSafe: Bool, isUnchanged: @MainActor () -> Bool) async -> Bool {
         while true {
             let comesBack = connection != .removed && connection != .stopped && (isConnected || host.connectsAutomatically)
-            switch press.next(at: .now, hostKnowsIDs: offersMessageIDs, isUnchanged: isUnchanged(),
+            switch press.next(at: .now, hostKnowsIDs: isRepeatSafe || offersMessageIDs, isUnchanged: isUnchanged(),
                               isBack: isConnected && isListCurrent, comesBack: comesBack) {
             case .sendAgain: return true
             case .giveUp: return false

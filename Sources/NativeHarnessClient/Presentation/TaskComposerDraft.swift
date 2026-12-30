@@ -45,6 +45,8 @@ final class TaskComposerDraft {
         return id
     }
 
+    func awaitsAnswer(to messageID: String) -> Bool { unansweredMessageID == messageID }
+
     func beginStart() -> Int {
         isStartingTask = true
         startNumber += 1

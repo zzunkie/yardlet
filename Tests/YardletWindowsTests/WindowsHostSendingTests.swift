@@ -1,0 +1,178 @@
+import Foundation
+import XCTest
+import YardletRemote
+@testable import NativeHarnessClient
+
+@MainActor
+final class WindowsHostSendingTests: XCTestCase {
+    @MainActor
+    private final class Host {
+        let model = RemoteHostModel(host: RemoteSavedHost(name: "Studio", hostKey: Data(repeating: 7, count: 32), direct: []),
+                                    clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)
+        var asked: [(id: String, request: RemoteRequest)] = []
+
+        init() {
+            model.deliver = { [weak self] id, request in
+                await MainActor.run {
+                    guard let self else { return false }
+                    self.asked.append((id, request))
+                    if case .snapshot = request {
+                        var list = RemoteResponse(re: id)
+                        list.clientMessageIds = true
+                        self.model.handle(.response(list))
+                    }
+                    return true
+                }
+            }
+            connect()
+        }
+
+        var parts: [(id: String, part: RemoteUploadPart)] {
+            asked.compactMap { one in
+                if case let .uploadFile(part) = one.request { (one.id, part) } else { nil }
+            }
+        }
+
+        var messages: [String] {
+            asked.compactMap { one in if case .sendMessage = one.request { one.id } else { nil } }
+        }
+
+        func connect() { model.handle(.state(.connected(.relay, RemoteHandshakeReply(ok: true)))) }
+
+        func lose() { model.handle(.state(.waiting(retryAt: Date().addingTimeInterval(5), reason: "Closed"))) }
+
+        func take(_ index: Int) {
+            var response = RemoteResponse(re: parts[index].id)
+            response.received = parts[index].part.offset + parts[index].part.data.count
+            model.handle(.response(response))
+        }
+
+        func refuse(_ index: Int, _ code: RemoteErrorCode) {
+            model.handle(.response(.failure(parts[index].id, RemoteError(code))))
+        }
+    }
+
+    private var folder = URL(filePath: "")
+
+    override func setUp() async throws {
+        folder = FileManager.default.temporaryDirectory.appending(path: "host-sending-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() async throws { try? FileManager.default.removeItem(at: folder) }
+
+    private func file(_ name: String) throws -> CodexUserInput {
+        let url = folder.appending(path: name)
+        try Data(name.utf8).write(to: url)
+        return .mention(name: name, path: url)
+    }
+
+    private func settle(_ done: () -> Bool) async throws {
+        for _ in 0..<500 where !done() { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertTrue(done())
+    }
+
+    private func prepare(_ draft: TaskComposerDraft, for host: Host,
+                         isSeen: @escaping @MainActor () -> Bool = { true }) -> Task<[String]?, Never> {
+        let sending = RemoteFileSending(draft: draft, messageID: draft.messageID(), isSeen: isSeen)
+        return Task {
+            await RemoteAttachments.prepare(draft.attachments, for: host.model, acceptsImages: false, acceptsFiles: true,
+                                            telling: draft, sending: sending)?.files
+        }
+    }
+
+    func testAPartWithoutAnAnswerIsSentAgainOnceTheLineIsBack() async throws {
+        let host = Host(), draft = TaskComposerDraft()
+        draft.text = "Read this"
+        draft.attachments = [try file("a.txt")]
+        let files = prepare(draft, for: host)
+        try await settle { host.parts.count == 1 }
+        host.lose()
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertEqual(host.parts.count, 1, "not while the line is down")
+        host.connect()
+        try await settle { host.parts.count == 2 }
+        XCTAssertEqual(host.parts[0].part, host.parts[1].part)
+        host.take(1)
+        let sent = await files.value
+        XCTAssertEqual(sent, [host.parts[0].part.uploadID])
+        XCTAssertNil(host.model.commandError)
+        XCTAssertNil(draft.notice)
+    }
+
+    func testAFileOfATaskThatWasLeftIsNotSentAfterALossAndTheWordsStay() async throws {
+        let host = Host(), draft = TaskComposerDraft()
+        draft.text = "Read this"
+        draft.attachments = [try file("a.txt")]
+        var isSeen = true
+        let files = prepare(draft, for: host) { isSeen }
+        try await settle { host.parts.count == 1 }
+        isSeen = false
+        host.lose()
+        let sent = await files.value
+        XCTAssertNil(sent)
+        host.connect()
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertEqual(host.parts.count, 1)
+        XCTAssertEqual(draft.notice, L10n.format(
+            "The connection to %@ was lost before the files had arrived, so nothing was sent. Send it again.", host.model.name))
+        XCTAssertEqual(draft.attachments.count, 1)
+
+        isSeen = true
+        let again = prepare(draft, for: host) { isSeen }
+        try await settle { host.parts.count == 2 }
+        XCTAssertNil(draft.notice, "the words go with the next press")
+        host.take(1)
+        let isSent = await again.value != nil
+        XCTAssertTrue(isSent)
+    }
+
+    func testAFileIsSentAnewWhenTheHostForgotItsBeginning() async throws {
+        let host = Host(), draft = TaskComposerDraft()
+        draft.text = "Read this"
+        draft.attachments = [try file("a.txt")]
+        let files = prepare(draft, for: host)
+        try await settle { host.parts.count == 1 }
+        host.refuse(0, .notFound)
+        try await settle { host.parts.count == 2 }
+        XCTAssertEqual(host.parts[1].part.offset, 0)
+        XCTAssertNotEqual(host.parts[0].part.uploadID, host.parts[1].part.uploadID)
+        host.take(1)
+        let sent = await files.value
+        XCTAssertEqual(sent, [host.parts[1].part.uploadID])
+    }
+
+    func testTheLimitCountsFromTheLastPartThatArrived() async throws {
+        let draft = TaskComposerDraft()
+        let sending = RemoteFileSending(draft: draft, messageID: draft.messageID()) { true }
+        let pressed = sending.press.at
+        try await Task.sleep(for: .milliseconds(20))
+        sending.arrived()
+        XCTAssertGreaterThan(sending.press.at, pressed)
+        XCTAssertTrue(sending.goesOnAfterLoss)
+        draft.text = "Something else"
+        XCTAssertFalse(sending.goesOnAfterLoss)
+    }
+
+    func testAMessageThatWasGivenUpSaysThatItMayNotHaveBeenSent() async throws {
+        let host = Host(), draft = TaskComposerDraft()
+        try await settle { host.model.isListCurrent }
+        draft.text = "Read this"
+        let messageID = draft.messageID()
+        var isSeen = true
+        let sending = RemoteFileSending(draft: draft, messageID: messageID) { isSeen }
+        let request = RemoteRequest.sendMessage(taskID: "A", text: draft.text, clientMessageID: messageID)
+        let sent = Task { await host.model.sendMessage(request, press: sending.press) { sending.goesOnAfterLoss } }
+        try await settle { host.messages.count == 1 }
+        isSeen = false
+        host.lose()
+        let isSent = await sent.value
+        XCTAssertFalse(isSent)
+        XCTAssertTrue(sending.tellUnanswered(by: host.model))
+        host.connect()
+        XCTAssertEqual(draft.notice, L10n.format(
+            "%@ hasn't answered, so this message may not have been sent. Send it again unchanged: it won't be sent twice.",
+            host.model.name))
+        XCTAssertTrue(draft.awaitsAnswer(to: messageID))
+    }
+}

@@ -42,9 +42,11 @@ enum RemoteAttachments {
 
     static func prepare(_ attachments: [CodexUserInput], for model: RemoteHostModel, acceptsImages: Bool,
                         acceptsFiles: Bool,
-                        telling draft: TaskComposerDraft? = nil) async -> (images: [RemoteImage], files: [String])? {
+                        telling draft: TaskComposerDraft? = nil,
+                        sending: RemoteFileSending? = nil) async -> (images: [RemoteImage], files: [String])? {
         model.commandError = nil
         draft?.dropAttachmentNotice()
+        sending?.begin()
         var parcel = Parcel()
         defer { for copy in parcel.copies { try? FileManager.default.removeItem(at: copy.deletingLastPathComponent()) } }
         do {
@@ -59,7 +61,10 @@ enum RemoteAttachments {
         }
         var files: [String] = []
         for file in parcel.files {
-            guard let id = await model.upload(file.url, name: file.name, mediaType: file.mediaType) else { return nil }
+            guard let id = await model.upload(file.url, name: file.name, mediaType: file.mediaType, sending: sending) else {
+                sending?.tellNothingSent(by: model)
+                return nil
+            }
             files.append(id)
         }
         return (parcel.images, files)

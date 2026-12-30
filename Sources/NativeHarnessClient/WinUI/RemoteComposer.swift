@@ -659,19 +659,24 @@ final class RemoteComposer {
         let acceptsImages = shown.acceptsImages, acceptsFiles = shown.acceptsFiles
         log.write("remote sent" + (followUp.map { " (\($0.rawValue))" } ?? "") + ": \(QAEventLog.masked(text))")
         tasks.begin(taskID)
-        let press = RemoteMessagePress(at: .now)
+        let sending = RemoteFileSending(draft: draft, messageID: messageID) { [weak self] in
+            guard let self else { return false }
+            return attachments.isEmpty || (self.taskID == taskID && !self.isPaused)
+        }
         Task { [weak self, model] in
             guard let parts = await RemoteAttachments.prepare(attachments, for: model, acceptsImages: acceptsImages,
-                                                              acceptsFiles: acceptsFiles, telling: draft) else {
+                                                              acceptsFiles: acceptsFiles, telling: draft,
+                                                              sending: sending) else {
                 self?.tasks.end(taskID)
                 if self?.taskID != taskID, draft.attachmentNotice == nil { Self.keepRefusal(of: model, in: draft, isShown: false) }
                 return
             }
             let sent = await model.sendMessage(.sendMessage(
                 taskID: taskID, text: message, images: parts.images, followUp: followUp, files: parts.files,
-                clientMessageID: messageID), press: press) { [weak self] in self != nil && draft.messageID() == messageID }
+                clientMessageID: messageID), press: sending.press) { sending.goesOnAfterLoss }
             defer { self?.tasks.end(taskID) }
             guard sent else {
+                if !attachments.isEmpty, sending.tellUnanswered(by: model) { return }
                 Self.keepRefusal(of: model, in: draft, isShown: self?.taskID == taskID)
                 return
             }
