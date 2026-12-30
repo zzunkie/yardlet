@@ -1915,7 +1915,8 @@ for what they read beyond §6's items, and so do the phone apps.
   "image/jpeg", "data": "<base64>", "name": "login-page.png"}`, at most 480 pixels on the long side, in the message's
   order. A picture the Mac cannot read (or one on the web, which it never fetches) has none, and a preview being made
   arrives as a change once it is ready; `imageCount` still counts them all, so a client shows the rest by name.
-  The desktop client keeps the previews it holds when the item comes again with the same `imageCount` and fewer of them.
+  The desktop client keeps the previews it holds when the item comes again with the same `imageCount` and fewer of them,
+  and those in a tool's result (`body.mcp`) when it comes again with the same blocks but fewer pictures.
 - **`subagent`** on an `activity` item with `activity` `subagent`, the subagent card's own fields (its title and status
   are the item's):
 

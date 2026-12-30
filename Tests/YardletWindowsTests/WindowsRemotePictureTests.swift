@@ -89,6 +89,33 @@ final class WindowsRemotePictureTests: XCTestCase {
         XCTAssertEqual(names(conversation), ["a", "b"])
     }
 
+    private func result(_ blocks: [String]) -> RemoteItem {
+        var item = RemoteItem(id: "call", turnId: "t1", kind: .activity)
+        item.status = "completed"
+        item.body = RemoteConversationBody()
+        item.body?.mcp = blocks.map { name in
+            name.hasPrefix("picture") ? .init(kind: "image", image: RemoteImagePreview(data: Data(name.utf8)))
+                : .init(kind: "text", text: name)
+        }
+        return item
+    }
+
+    func testPicturesInAToolsResultStayWhenItComesAgainWithoutThem() {
+        let conversation = RemoteConversationModel(taskID: "A", harness: .codex, hostName: "Host")
+        let whole = result(["before", "picture 1", "between", "picture 2"])
+        conversation.load([whole], cursor: nil, hasOlder: false)
+        conversation.load([result(["before", "between"])], cursor: nil, hasOlder: false)
+        XCTAssertEqual(conversation.newestItems, [whole])
+        XCTAssertTrue(conversation.apply([.upsert(result(["before", "between", "picture 2"]), after: nil)]))
+        XCTAssertEqual(conversation.newestItems, [whole], "one preview is made before the other")
+
+        for changed in [result(["before", "other"]), result(["before"]), result(["before", "picture 3", "between"]), result([])] {
+            conversation.load([whole], cursor: nil, hasOlder: false)
+            conversation.load([changed], cursor: nil, hasOlder: false)
+            XCTAssertEqual(conversation.newestItems, [changed])
+        }
+    }
+
     func testPicturesThatChangedOrWentAreNotKept() {
         let conversation = RemoteConversationModel(taskID: "A", harness: .codex, hostName: "Host")
         conversation.load([message(["a", "b"], count: 2)], cursor: nil, hasOlder: false)

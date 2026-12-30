@@ -85,7 +85,7 @@ final class RemoteConversationModel {
     }
 
     private func keepingPictures(_ item: RemoteItem) -> RemoteItem {
-        guard item.missesPictures, let held = run(containing: item.id)?.items.first(where: { $0.id == item.id }) else { return item }
+        guard item.mayMissPictures, let held = run(containing: item.id)?.items.first(where: { $0.id == item.id }) else { return item }
         return item.keepingPictures(of: held)
     }
 
