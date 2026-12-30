@@ -51,6 +51,7 @@ struct RailCards {
     var showAll: @MainActor (Bool) -> Void = { _ in }
     var requestCards: RailRequestCards?
     var browserPicture: RailBrowserPicture?
+    var computerPicture: RailComputerPicture?
     var pullRequestParts: RailPullRequestGroup?
 
     static func isSame(_ kind: SessionRailCardKind, _ a: RailFeed.Reading, _ b: RailFeed.Reading) -> Bool {

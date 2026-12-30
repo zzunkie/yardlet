@@ -290,10 +290,9 @@ extension RailCards {
     func preview(_ preview: SessionRailPreview) -> UIElement? {
         if case .hostBrowser = preview.source { return hostBrowser(preview) }
         guard case let .computer(frame) = preview.source else { return browserPreview(preview) }
+        guard let computerPicture else { return nil }
         let picture = ConversationPicture(key: frame.id, name: preview.title, source: .data(frame.data))
-        let image = Image()
-        image.source = ConversationImages.bitmap(for: picture, upTo: 640)
-        let tile = ConversationStyle.plainButton(RailBrowserPicture.frame(image), name: preview.title) {}
+        let tile = ConversationStyle.plainButton(computerPicture.framed(picture), name: preview.title) {}
         tile.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         tile.cornerRadius = ConversationStyle.corners(6)
         tile.horizontalAlignment = .stretch

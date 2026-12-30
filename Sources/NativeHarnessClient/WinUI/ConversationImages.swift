@@ -168,18 +168,21 @@ enum ConversationImages {
     static func bitmap(for picture: ConversationPicture, upTo height: Int32) -> BitmapImage? {
         guard picture.canShow else { return nil }
         let bitmap = BitmapImage()
-        Task {
-            if let file = picture.file {
-                let size = await AnswerPictureReading.size(ofFile: file)
-                if let size, size.height > Int(height) { bitmap.decodePixelHeight = height }
-                await PackagedImage.read(file, into: bitmap)
-            } else if let own = picture.inlineData {
-                let data = await DrawingPictures.picture(of: own)?.png ?? own
-                if let size = ImagePixelSize(head: data), size.height > Int(height) { bitmap.decodePixelHeight = height }
-                await PackagedImage.read(data, into: bitmap)
-            }
-        }
+        Task { await read(picture, upTo: height, into: bitmap) }
         return bitmap
+    }
+
+    @discardableResult
+    static func read(_ picture: ConversationPicture, upTo height: Int32, into bitmap: BitmapImage) async -> Bool {
+        if let file = picture.file {
+            let size = await AnswerPictureReading.size(ofFile: file)
+            if let size, size.height > Int(height) { bitmap.decodePixelHeight = height }
+            return await PackagedImage.read(file, into: bitmap)
+        }
+        guard let own = picture.inlineData else { return false }
+        let data = await DrawingPictures.picture(of: own)?.png ?? own
+        if let size = ImagePixelSize(head: data), size.height > Int(height) { bitmap.decodePixelHeight = height }
+        return await PackagedImage.read(data, into: bitmap)
     }
 }
 

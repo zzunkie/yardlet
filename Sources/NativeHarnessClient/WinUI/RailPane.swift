@@ -31,6 +31,7 @@ final class RailPane {
     private var showsAll: Set<SessionRailCardKind> = []
     private let requestCards = RailRequestCards()
     private let browserPicture = RailBrowserPicture()
+    private let computerPicture = RailComputerPicture()
     private lazy var pullRequestParts = RailPullRequestGroup { [weak self] in self?.redrawChanges() }
     private var clock: (eachSecond: Bool, task: Task<Void, Never>)?
     private var connectors: (list: ComposerConnectorList, task: Task<Void, Never>)?
@@ -62,6 +63,7 @@ final class RailPane {
             showsAll = []
             pullRequestParts.forget()
             for card in cards.values { card.put(nil, drawing: nil) }
+            computerPicture.hide()
             followConnectors(nil)
             makeActions(next).chips.leaveTask()
             _ = try? view.changeView(nil, 0, nil, true)
@@ -120,6 +122,7 @@ final class RailPane {
             body.showAll = { [weak self] in self?.showAll(kind, $0) }
             body.requestCards = requestCards
             body.browserPicture = browserPicture
+            body.computerPicture = computerPicture
             body.pullRequestParts = pullRequestParts
             let held = kind == .agents ? requestCards.heldFocus : []
             let place = kind == .changes ? pullRequestParts.leave() : nil
@@ -129,7 +132,10 @@ final class RailPane {
             card.restore(kept)
             if kind == .changes { pullRequestParts.restore(place) }
         }
-        if !kinds.contains(.preview) || folds.isFolded(.preview) { browserPicture.hide() }
+        if !kinds.contains(.preview) || folds.isFolded(.preview) {
+            browserPicture.hide()
+            computerPicture.hide()
+        }
         if kinds != order {
             let shown = order.compactMap { cards[$0]?.view }, held = KeptKeyboard(in: stack)
             order = kinds
