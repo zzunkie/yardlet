@@ -287,7 +287,7 @@ final class AgentComposer {
             if case let .files(urls) = input {
                 self?.attach(urls, to: target)
             } else if case let .unsaved(names) = input {
-                target.draft.editor.notice = WindowsClipboard.unsavedNotice(names)
+                target.draft.editor.refuseAttachment(WindowsClipboard.unsavedNotice(names))
             } else if let png = input.png {
                 Task { await center.attachImage(to: target, encode: png) }
             }

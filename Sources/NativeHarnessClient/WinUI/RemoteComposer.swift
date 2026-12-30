@@ -662,9 +662,9 @@ final class RemoteComposer {
         let press = RemoteMessagePress(at: .now)
         Task { [weak self, model] in
             guard let parts = await RemoteAttachments.prepare(attachments, for: model, acceptsImages: acceptsImages,
-                                                              acceptsFiles: acceptsFiles) else {
+                                                              acceptsFiles: acceptsFiles, telling: draft) else {
                 self?.tasks.end(taskID)
-                if self?.taskID != taskID { Self.keepRefusal(of: model, in: draft, isShown: false) }
+                if self?.taskID != taskID, draft.attachmentNotice == nil { Self.keepRefusal(of: model, in: draft, isShown: false) }
                 return
             }
             let sent = await model.sendMessage(.sendMessage(

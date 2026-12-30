@@ -172,7 +172,7 @@ final class ComposerAttachments {
                     log.write("\(how) files: \(QAEventLog.masked(urls.map(\.lastPathComponent).joined(separator: ", ")))")
                 }
             } else if case let .unsaved(names) = input {
-                draft.notice = WindowsClipboard.unsavedNotice(names)
+                draft.refuseAttachment(WindowsClipboard.unsavedNotice(names))
                 log.write("\(how) files: \(names.count) without a place on disk")
             } else if let png = input.png {
                 let attaching = draft.attachPastedImage(policy: policy, png: png)
@@ -274,7 +274,7 @@ final class ComposerAttachments {
     }
 
     private func took(_ copy: URL?, _ use: (URL) -> Void) {
-        if let copy { use(copy) } else { target()?.draft.notice = L10n.string("The image could not be opened.") }
+        if let copy { use(copy) } else { target()?.draft.refuseAttachment(L10n.string("The image could not be opened.")) }
     }
 
     static func labelChip(_ name: String, glyph: String, tint: ThemeColor = WindowsTheme.secondaryText, isBusy: Bool = false,

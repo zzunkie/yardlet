@@ -15,6 +15,7 @@ final class NewTaskDraft {
     var hostMentions: [WorkspaceFileMatch] = []
     var attachments: [CodexUserInput] = [] { didSet { if attachments != oldValue { onChange?() } } }
     var notice: String?
+    @ObservationIgnored var attachmentNotice: String?
     var workspaceURL: URL? { didSet { if workspaceURL != oldValue { onChange?() } } }
     var projectID: UUID? { didSet { if projectID != oldValue { onChange?() } } }
     var startsChat: Bool { workspaceURL == nil && hasPreparedWorkspace }

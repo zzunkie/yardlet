@@ -299,7 +299,7 @@ final class RemoteNewTaskForm {
         Task {
             defer { isStarting = false }
             guard let parts = await RemoteAttachments.prepare(attachments, for: model, acceptsImages: acceptsImages,
-                                                             acceptsFiles: acceptsFiles) else { return }
+                                                             acceptsFiles: acceptsFiles, telling: draft) else { return }
             let response = await model.response(to: .createTask(RemoteTaskStart(
                 projectID: projectID, text: text, harness: selectedHarness, settings: settings, worktree: selectedWorktree,
                 images: parts.images, files: parts.files, accountID: selectedAccount, confirmed: confirmed,

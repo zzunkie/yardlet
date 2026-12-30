@@ -130,7 +130,11 @@ final class PersonalAgentDraft {
             files.append(copy)
             added.append(copy.id)
         }
-        if refused { editor.notice = PersonalAgentFailure.attachmentLimit.message }
+        if refused {
+            editor.refuseAttachment(PersonalAgentFailure.attachmentLimit.message)
+        } else if !added.isEmpty {
+            editor.dropAttachmentNotice()
+        }
         if !added.isEmpty, !save() {
             for id in added { if let index = files.firstIndex(where: { $0.id == id }) { files[index].state = .failed(.draftStorage) } }
             return []

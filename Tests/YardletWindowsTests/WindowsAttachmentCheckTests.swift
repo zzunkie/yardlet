@@ -82,6 +82,33 @@ final class WindowsAttachmentCheckTests: XCTestCase {
     }
 
     @MainActor
+    func testARefusedFilesNoticeGoesWithTheNextFileThatIsAdded() async throws {
+        let folder = try folder()
+        let note = try file("note.txt", Data("a".utf8), in: folder)
+        for draft in [TaskComposerDraft(), NewTaskDraft()] as [any ComposerDraftEditing] {
+            draft.refuseAttachment("large.png is too large")
+            draft.attachFiles([], policy: Self.claude)
+            XCTAssertEqual(draft.notice, "large.png is too large")
+            draft.attachFiles([note], policy: Self.claude)
+            XCTAssertNil(draft.notice)
+            draft.add(chosen: [])
+            XCTAssertNotNil(draft.notice)
+            draft.add(chosen: ComposerAttachmentIntake.chosenInputs([note], policy: Self.claude))
+            XCTAssertNil(draft.notice)
+            draft.refuseAttachment("large.png is too large")
+            draft.notice = "Something else"
+            draft.attachFiles([note], policy: Self.claude)
+            XCTAssertEqual(draft.notice, "Something else", "only the notice about an attachment goes")
+        }
+        let draft = TaskComposerDraft()
+        draft.attachments = [.localImage(folder.appending(path: "gone.png"))]
+        _ = await draft.takeWhenReady(for: Self.claude) { nil }
+        XCTAssertNotNil(draft.notice)
+        draft.attachFiles([note], policy: Self.claude)
+        XCTAssertNil(draft.notice)
+    }
+
+    @MainActor
     func testADraftKeepsEverythingWhenAFileCannotBeSent() async throws {
         let folder = try folder()
         let draft = TaskComposerDraft()

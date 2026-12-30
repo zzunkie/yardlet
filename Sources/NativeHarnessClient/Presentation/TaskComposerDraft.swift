@@ -22,6 +22,7 @@ final class TaskComposerDraft {
         }
     }
     var notice: String?
+    @ObservationIgnored var attachmentNotice: String?
     var blockedAction: CodexComposerAction?
     private(set) var isCheckingFiles = false
     private(set) var isReadingEdit = false
@@ -119,7 +120,7 @@ final class TaskComposerDraft {
             let checked = try await AttachmentCheck.ready(submission.inputs, for: policy)
             ready.attachments = Array(checked.filter { if case .text = $0 { false } else { true } }.prefix(submitted.attachments.count))
         } catch {
-            notice = error.localizedDescription
+            refuseAttachment(error.localizedDescription)
             return nil
         }
         let typed = snapshot

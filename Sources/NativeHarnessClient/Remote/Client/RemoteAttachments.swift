@@ -41,14 +41,20 @@ enum RemoteAttachments {
     nonisolated private static let largestImages = (RemoteProtocol.maxSecureClientMessageBytes - 512 * 1024) / 4 * 3
 
     static func prepare(_ attachments: [CodexUserInput], for model: RemoteHostModel, acceptsImages: Bool,
-                        acceptsFiles: Bool) async -> (images: [RemoteImage], files: [String])? {
+                        acceptsFiles: Bool,
+                        telling draft: TaskComposerDraft? = nil) async -> (images: [RemoteImage], files: [String])? {
         model.commandError = nil
+        draft?.dropAttachmentNotice()
         var parcel = Parcel()
         defer { for copy in parcel.copies { try? FileManager.default.removeItem(at: copy.deletingLastPathComponent()) } }
         do {
             try await sort(attachments, into: &parcel, acceptsImages: acceptsImages, acceptsFiles: acceptsFiles)
         } catch {
-            model.commandError = error.localizedDescription
+            if let draft {
+                draft.refuseAttachment(error.localizedDescription)
+            } else {
+                model.commandError = error.localizedDescription
+            }
             return nil
         }
         var files: [String] = []

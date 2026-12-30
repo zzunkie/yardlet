@@ -7,6 +7,7 @@ protocol ComposerDraftEditing: AnyObject, Observable {
     var attachments: [CodexUserInput] { get set }
     var hostMentions: [WorkspaceFileMatch] { get set }
     var notice: String? { get set }
+    var attachmentNotice: String? { get set }
     var selection: Range<String.Index>? { get }
     func rememberSelection(_ range: NSRange, in value: String)
 
@@ -29,6 +30,16 @@ extension ComposerDraftEditing {
         rememberSelection(NSRange(location: text.utf16.count, length: 0), in: text)
     }
 
+    func refuseAttachment(_ words: String) {
+        notice = words
+        attachmentNotice = words
+    }
+
+    func dropAttachmentNotice() {
+        if let attachmentNotice, notice == attachmentNotice { notice = nil }
+        attachmentNotice = nil
+    }
+
     func removeAttachment(at index: Int) {
         guard attachments.indices.contains(index) else { return }
         attachments.remove(at: index)
@@ -36,9 +47,10 @@ extension ComposerDraftEditing {
 
     func add(chosen inputs: [CodexUserInput]) {
         guard !inputs.isEmpty else {
-            notice = L10n.string("Context unavailable")
+            refuseAttachment(L10n.string("Context unavailable"))
             return
         }
+        dropAttachmentNotice()
         attachments.append(contentsOf: inputs)
     }
 
@@ -61,14 +73,18 @@ extension ComposerDraftEditing {
         let result = ComposerAttachmentIntake.inputs(forFiles: urls, policy: policy, isDirectory: isDirectory)
         let added = result.inputs.filter { !attachments.contains($0) }
         attachments += added
-        if let notice = result.notice { self.notice = notice }
+        if let notice = result.notice {
+            refuseAttachment(notice)
+        } else if !result.inputs.isEmpty {
+            dropAttachmentNotice()
+        }
     }
 
     @discardableResult
     func attachPastedImage(policy: HarnessComposerInputPolicy,
                            png: @escaping @Sendable () -> Data?) -> Task<Void, Never>? {
         guard policy.takesPastedImages else {
-            notice = L10n.string("Unsupported attachment type")
+            refuseAttachment(L10n.string("Unsupported attachment type"))
             return nil
         }
         return Task { await attachPastedImage(png) }
@@ -79,10 +95,11 @@ extension ComposerDraftEditing {
             png().flatMap { try? ComposerAttachmentIntake.storePastedImage($0) }
         }.value
         guard let image = stored.flatMap(CodexUserInput.localAttachment(for:)) else {
-            notice = L10n.string("The pasted image could not be attached.")
+            refuseAttachment(L10n.string("The pasted image could not be attached."))
             return
         }
         attachments.append(image)
+        dropAttachmentNotice()
     }
 }
 

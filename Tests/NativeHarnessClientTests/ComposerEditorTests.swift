@@ -114,7 +114,8 @@ final class ComposerEditorTests: XCTestCase {
             XCTAssertEqual(draft.notice, L10n.string("Unsupported attachment type"), name)
             XCTAssertEqual(draft.attachments.count, 2, name)
 
-            draft.notice = nil
+            draft.attachFiles([source], policy: HarnessComposerInputPolicy(harness: .claudeCode))
+            XCTAssertNil(draft.notice, "The next file that is taken ends the notice (\(name))")
             draft.receive(.image(Data([1, 2, 3]), type: .png),
                           policy: HarnessComposerInputPolicy(harness: .kimiCode, negotiatedImageInput: false))
             XCTAssertEqual(draft.notice, L10n.string("Unsupported attachment type"), name)
