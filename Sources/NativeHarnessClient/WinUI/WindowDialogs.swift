@@ -58,6 +58,13 @@ enum WindowDialogs {
         return popups.compactMap { $0?.child as? ContentDialog }
     }
 
+    static func isQuestion(_ content: Any?) -> Bool { content is String || content is TextBlock }
+
+    static func cancelQuestion(over root: XamlRoot) {
+        guard !DialogLeaving.holdsTyping else { return }
+        for dialog in open(over: root) where isQuestion(dialog.content) { try? dialog.hide() }
+    }
+
     static func end(in window: UInt64, over root: XamlRoot?) {
         for dialog in open(over: root) { try? dialog.hide() }
         places.forget(window)

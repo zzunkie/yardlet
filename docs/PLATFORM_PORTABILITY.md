@@ -931,7 +931,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   subclassing its window procedure, which is put back when the window is destroyed. Quit Yardlet, and a close while
   the icon is off or could not be added, quit through `WinUI/AppQuit.swift`: while local tasks work, a dialog in the
   main window names the ones that stop and the ones that continue when Yardlet opens again, in the Mac's words
-  (`QuitConfirmation`), and Cancel keeps the app as it was. An enlarged picture gives way to it. It also names what idle tasks still run in the background
+  (`QuitConfirmation`), and Cancel keeps the app as it was. An enlarged picture gives way to it, and so does
+  an open question of words alone, which is answered as Cancel would; a dialog with anything to fill in or choose stays,
+  and quitting asks once it is closed. It also names what idle tasks still run in the background
   (`backgroundWorkQuitEnds`: Claude Code's background commands and agents and a task's servers; Windows also asks Codex
   for its background terminals, for at most a second). Waiting for tasks to finish (Restart When Tasks Finish) does not
   wait for these, since a server may never end. Then the work in progress is recorded, the window hides, and

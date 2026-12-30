@@ -166,6 +166,7 @@ final class AppQuit {
                 return (try? await operation.get()) ?? ContentDialogResult.none
             }
             ImageViewer.close(over: root)
+            WindowDialogs.cancelQuestion(over: root)
             try? await Task.sleep(for: Self.pause)
         }
         return nil
