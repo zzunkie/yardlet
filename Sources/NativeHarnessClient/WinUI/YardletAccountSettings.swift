@@ -40,6 +40,7 @@ final class YardletAccountSettings {
     private let copiedWords = SettingsGroup.text(L10n.string("Copied"))
     private var copies = 0
     private var drawn: State?
+    private var drawnMacs: MacList?
     private var generation = 0
 
     init(service: RemoteControlService, directory: RemoteHostDirectory, log: QAEventLog, isPart: Bool = false) {
@@ -169,6 +170,8 @@ final class YardletAccountSettings {
             accountRow.columnSpacing = accountSpacing
         }
         if let held, !held.returns(to: accessory) { KeyboardRest.take(in: accessory) }
+        let heldNote = KeptKeyboard(in: notes)
+        defer { if let heldNote, !heldNote.returns(to: notes) { KeyboardRest.take(in: accessory) } }
         (copiedWords.parent as? StackPanel)?.children.clear()
         notes.children.clear()
         if let url = state.browserURL {
@@ -267,7 +270,24 @@ final class YardletAccountSettings {
         drawMacs()
     }
 
+    private struct MacList: Equatable {
+        let account: String?
+        let macs: [RemoteAccountClient.Mac]
+        let available: [RemoteAccountClient.Mac]
+        let isLoading: Bool
+        let isHeld: Bool
+        let connectingRoom: String?
+        let number: String?
+        let error: String?
+    }
+
     private func drawMacs() {
+        let paired = Set(directory.hosts.map(\.hostKey))
+        let available = macs.filter { !paired.contains($0.macKey) }
+        let now = MacList(account: service.account?.id, macs: macs, available: available, isLoading: isLoadingMacs,
+                          isHeld: isHeld, connectingRoom: connectingRoom, number: number, error: macError)
+        guard now != drawnMacs else { return }
+        drawnMacs = now
         let held = KeptKeyboard(in: macsPanel)
         defer { held?.restore(in: macsPanel) }
         macsPanel.children.clear()
@@ -290,9 +310,7 @@ final class YardletAccountSettings {
         try? Grid.setColumn(refresh, 1)
         header.children.append(refresh)
         macsPanel.children.append(header)
-        let paired = Set(directory.hosts.map(\.hostKey))
-        let available = macs.filter { !paired.contains($0.macKey) }
-        if isLoadingMacs {
+        if isLoadingMacs, macs.isEmpty {
             let spinner = ConversationStyle.spinner(size: 16)
             spinner.horizontalAlignment = .left
             try? AutomationProperties.setName(spinner, L10n.string("Loading…"))

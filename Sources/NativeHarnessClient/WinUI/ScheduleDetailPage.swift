@@ -67,6 +67,7 @@ final class ScheduleDetailPage {
     private let header: ScheduleDetailHeader
     private let empty: ScheduleEmptyPage
     private var runButtons: [UUID: Button] = [:]
+    private var details: (rows: [ScheduledTaskDetailProjection.Row], values: [TextBlock], card: FrameworkElement)?
     private lazy var parts = KeyedRows<Part>(spacing: 18) { [unowned self] in self.make($0.row) }
 
     init(doors: Doors) {
@@ -127,7 +128,7 @@ final class ScheduleDetailPage {
     private func make(_ part: Part) -> FrameworkElement {
         switch part {
         case let .notice(notice): Self.box(of: notice)
-        case let .details(rows): Self.card(of: rows)
+        case let .details(rows): card(of: rows)
         case let .prompt(words): Self.card(of: words)
         case let .runs(days): history(days)
         case let .words(words): ConversationStyle.prose(words, size: 12, tone: .secondary)
@@ -171,18 +172,27 @@ final class ScheduleDetailPage {
         return card
     }
 
-    private static func card(of rows: [ScheduledTaskDetailProjection.Row]) -> FrameworkElement {
-        card(lines: rows.map { row in
+    private func card(of rows: [ScheduledTaskDetailProjection.Row]) -> FrameworkElement {
+        if let details, details.rows.map(\.title) == rows.map(\.title) {
+            for (place, row) in rows.enumerated() where details.rows[place] != row {
+                WholeWords.show(row.value, in: details.values[place])
+            }
+            self.details?.rows = rows
+            return details.card
+        }
+        let values = rows.map { ConversationStyle.prose($0.value, size: 13) }
+        let card = Self.card(lines: zip(rows, values).map { row, value in
             let line = Grid()
             line.columnSpacing = 12
             line.padding = Thickness(left: 14, top: 8, right: 14, bottom: 8)
             SidebarStyle.columns(line, [SidebarStyle.words(120, size: 13, atMost: 220), SidebarStyle.star])
             line.children.append(ConversationStyle.prose(row.title, size: 13, tone: .secondary, selectable: false))
-            let value = ConversationStyle.prose(row.value, size: 13)
             try? Grid.setColumn(value, 1)
             line.children.append(value)
             return line
         })
+        details = (rows, values, card)
+        return card
     }
 
     private static func caption(_ title: String) -> TextBlock {

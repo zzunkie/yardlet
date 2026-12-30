@@ -1,4 +1,5 @@
 import UWP
+@preconcurrency import WindowsFoundation
 import WinUI
 
 @MainActor
@@ -6,6 +7,7 @@ struct KeptKeyboard {
     private let key: String?
     private let earlier: [String]
     private let state: FocusState
+    private let wasInSight: Bool
 
     init?(in part: UIElement?) {
         let controls = Self.controls(in: part)
@@ -15,6 +17,7 @@ struct KeptKeyboard {
         key = single.contains(keys[index]) ? keys[index] : nil
         earlier = keys[..<index].reversed().filter(single.contains)
         state = controls[index].focusState
+        wasInSight = Self.isInSight(controls[index])
     }
 
     func restore(in part: UIElement?, or fallback: WinUI.Control? = nil) {
@@ -22,13 +25,33 @@ struct KeptKeyboard {
         let next = fallback ?? earlier.lazy.compactMap(Self.enabled(in: part)).first
         guard let next else { return }
         try? next.updateLayout()
-        WindowKeyboard.give(state, to: next)
+        if wasInSight {
+            WindowKeyboard.give(state, to: next)
+        } else {
+            next.holdStill { WindowKeyboard.give(state, to: next) }
+        }
     }
 
     func returns(to part: UIElement?) -> Bool {
         guard let control = key.flatMap(Self.enabled(in: part)) else { return false }
         try? control.updateLayout()
-        return WindowKeyboard.waits(for: control) { _ = returns(to: part) } || (try? control.focus(state)) == true
+        if WindowKeyboard.waits(for: control, { _ = returns(to: part) }) { return true }
+        guard !wasInSight else { return (try? control.focus(state)) == true }
+        var isGiven = false
+        control.holdStill { isGiven = (try? control.focus(state)) == true }
+        return isGiven
+    }
+
+    private static func isInSight(_ control: WinUI.Control) -> Bool {
+        var above = try? VisualTreeHelper.getParent(control)
+        while let part = above {
+            if let scroller = part as? ScrollViewer {
+                guard let top = try? control.transformToVisual(scroller)?.transformPoint(Point(x: 0, y: 0)).y else { return true }
+                return Double(top) + control.actualHeight > 0 && Double(top) < scroller.actualHeight
+            }
+            above = try? VisualTreeHelper.getParent(part)
+        }
+        return true
     }
 
     private static func enabled(in part: UIElement?) -> (String) -> WinUI.Control? {

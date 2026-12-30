@@ -143,7 +143,7 @@ final class PasswordLiveCode {
     private var copiedAt: Date?
     private var ticking: Task<Void, Never>?
 
-    init(vault: VaultCenter, secret: OneTimeCodeSecret) {
+    init(vault: VaultCenter, secret: OneTimeCodeSecret, key: String? = nil) {
         self.vault = vault
         self.secret = secret
         view.orientation = .horizontal
@@ -163,6 +163,7 @@ final class PasswordLiveCode {
         let copy = MailParts.iconButton(ConversationStyle.Glyph.copy, name: L10n.string("Copy Code")) { [weak self] in
             self?.copy()
         }
+        if let key { KeptKeyboard.name(copy, key) }
         copyButton = copy
         for part in [digits, ConnectorSetupParts.line(spacing: 4, [left, seconds]), copy] as [FrameworkElement] {
             part.verticalAlignment = .center

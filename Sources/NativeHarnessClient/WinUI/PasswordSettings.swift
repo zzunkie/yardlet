@@ -221,6 +221,7 @@ private final class PasswordCodeList {
     private var query = ""
     private var read: [VaultItem]?
     private var reading: Task<Void, Never>?
+    private var drawn: (items: [VaultItem], secrets: [UUID: OneTimeCodeSecret])?
 
     init(vault: VaultCenter) {
         self.vault = vault
@@ -258,14 +259,21 @@ private final class PasswordCodeList {
     }
 
     private func draw() {
-        let shown = items.filter { $0.matches(query) }, group = SettingsGroup()
+        let shown = items.filter { $0.matches(query) }.map { item in
+            var item = item
+            item.lastUsedAt = nil
+            return item
+        }
+        guard drawn?.items != shown || drawn?.secrets != secrets else { return }
+        drawn = (shown, secrets)
+        let held = KeptKeyboard(in: list), group = SettingsGroup()
         live = []
         for item in shown {
             let words = PasswordParts.words(item.name, detail: [item.identity, item.sites.joined(separator: ", ")]
                 .filter { !$0.isEmpty }.joined(separator: " · "))
             var controls: [FrameworkElement] = []
             if let secret = secrets[item.id] {
-                let code = PasswordLiveCode(vault: vault, secret: secret)
+                let code = PasswordLiveCode(vault: vault, secret: secret, key: "code \(item.id)")
                 code.isPaused = isPaused
                 live.append(code)
                 controls.append(code.view)
@@ -274,6 +282,7 @@ private final class PasswordCodeList {
         }
         list.child = group.view
         ConnectorSetupParts.show(view, when: !shown.isEmpty)
+        held?.restore(in: list)
     }
 }
 
