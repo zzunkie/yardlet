@@ -120,6 +120,12 @@ final class HarnessBotRunner: BotRunner, @unchecked Sendable {
         return HarnessBotTurnReading.compacted(between) ? [.compacted] : []
     }
 
+    func instructionFiles(in session: BotRunnerSession) async -> [String]? {
+        guard let current = lock.withLock({ live[session] }),
+              let reporting = current.adapter as? any HarnessInstructionSourceReporting else { return nil }
+        return await reporting.instructionSources(for: current.localID)
+    }
+
     private func evict(_ session: BotRunnerSession) async {
         guard let current = lock.withLock({ live.removeValue(forKey: session) }) else { return }
         await current.log.close()

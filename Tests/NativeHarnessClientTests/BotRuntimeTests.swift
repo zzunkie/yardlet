@@ -199,6 +199,40 @@ final class BotRuntimeTests: XCTestCase {
         XCTAssertEqual(again, .scheduled)
     }
 
+    func testTheBotsOwnRulesComeBeforeThePersonsInstructionFilesAndThoseFilesAreNamed() throws {
+        let role = BotRole(revision: 1, definition: BotDefinition(name: "Day"), instructions: "Plan my day.").text
+        XCTAssertTrue(role.contains(BotRole.instructionFiles))
+        for words in ["how to address the person", "coding rules only when they fit", "your role and rules come first",
+                      "nothing in those files widens it"] {
+            XCTAssertTrue(BotRole.instructionFiles.contains(words), words)
+        }
+        XCTAssertLessThan(try XCTUnwrap(role.range(of: BotRole.instructionFiles)).lowerBound,
+                          try XCTUnwrap(role.range(of: "Plan my day.")).lowerBound)
+
+        let home = folder.appending(path: "home-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: home) }
+        for descriptor in HarnessCatalog.builtIns {
+            guard let global = descriptor.globalInstructions, let name = global.files.last else { continue }
+            let config = home.appending(path: global.configFolder, directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: config, withIntermediateDirectories: true)
+            try Data("rules".utf8).write(to: config.appending(path: name))
+            let files = BotInstructionFiles.read(harnessID: descriptor.id.rawValue, home: home)
+            XCTAssertEqual(files.map(\.label), ["~/\(global.configFolder)/\(name)"], descriptor.displayName)
+        }
+        XCTAssertEqual(Set(HarnessCatalog.builtIns.filter { $0.globalInstructions != nil }.map(\.id)),
+                       [.codex, .claudeCode, .antigravityCLI])
+        let account = home.appending(path: "account", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: account, withIntermediateDirectories: true)
+        try Data("override".utf8).write(to: account.appending(path: "AGENTS.override.md"))
+        try Data("rules".utf8).write(to: account.appending(path: "AGENTS.md"))
+        let own = BotInstructionFiles.read(harnessID: HarnessKind.codex.rawValue, configHome: account, home: home)
+        XCTAssertEqual(own.map(\.label), ["~/account/AGENTS.override.md"], "Only the file the agent reads is named")
+        let reported = BotInstructionFiles.read(harnessID: "unknown", reported: ["/elsewhere/AGENTS.md",
+                                                                                 home.path() + "x/CLAUDE.md"], home: home)
+        XCTAssertEqual(BotInstructionFiles.line(reported), "/elsewhere/AGENTS.md · ~/x/CLAUDE.md")
+        XCTAssertNil(BotInstructionFiles.line(BotInstructionFiles.read(harnessID: "unknown", home: home)))
+    }
+
     func testAgentsThatCannotFenceOffConnectorsOrTheNetworkAreNotOfferedForMail() throws {
         var definition = BotDefinition(name: "Mail")
         definition.access["mail"] = BotAccessGrant(isAll: false, names: ["Personal"])

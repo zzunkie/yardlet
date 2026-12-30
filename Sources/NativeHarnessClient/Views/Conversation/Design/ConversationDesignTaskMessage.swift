@@ -103,6 +103,8 @@ struct TaskMessageSenderFace: View {
             switch face {
             case let .harness(harness):
                 HarnessIdentityIcon(harness: harness, size: size)
+            case let .bot(_, look?):
+                BotFaceView(source: look, size: size)
             case .bot:
                 ZStack {
                     Circle().fill(ParityTheme.selectedFill)

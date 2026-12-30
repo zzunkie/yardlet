@@ -157,7 +157,7 @@ fake. Bot conversations do not go through the task list, so they never show up a
 
 ### What each harness can do
 
-Each harness descriptor states seven bot capabilities. A capability is on only where Yardlet has checked
+Each harness descriptor states eight bot capabilities. A capability is on only where Yardlet has checked
 it; everything else is off and the runtime uses the fallback.
 
 | Capability | When it is off |
@@ -169,19 +169,20 @@ it; everything else is off and the runtime uses the fallback.
 | Shell and web blocked | The harness cannot run a bot with mail, calendar or web access |
 | Runs without tools | The bot's memory is not cleaned up at night ("Nightly memory cleanup") |
 | Unattended runs confirmed | Schedules and events run only when `enabled: true` is written for them, and cleanup only when `memory_cleanup: daily` is written ("Speaking first") |
+| Draws images | The harness is not offered for drawing a bot's look ("Looks") |
 
 Only Claude Code runs without tools (`--tools ""`). No harness has unattended runs confirmed yet.
 
-`BotAgentFit.reasons` names which of the last two a harness lacks (`connectorsStayOn`, `shellAndWebStayOpen`), so a
+`BotAgentFit.reasons` names which of "Connectors off" and "Shell and web blocked" a harness lacks (`connectorsStayOn`, `shellAndWebStayOpen`), so a
 screen can say why a harness cannot be chosen for a bot that reads mail, calendars or the web.
 
-| Harness | Instructions | Compaction | Memory off | Connectors off | Shell and web blocked |
-| --- | --- | --- | --- | --- | --- |
-| Claude Code | yes | yes | yes | yes | yes |
-| Codex | yes | yes | yes | yes | yes |
-| Antigravity | yes | yes | no | no | no |
-| Grok Build, Pi | yes | no | no | no | no |
-| Others | no | no | no | no | no |
+| Harness | Instructions | Compaction | Memory off | Connectors off | Shell and web blocked | Draws images |
+| --- | --- | --- | --- | --- | --- | --- |
+| Claude Code | yes | yes | yes | yes | yes | no |
+| Codex | yes | yes | yes | yes | yes | yes |
+| Antigravity | yes | yes | no | no | no | yes |
+| Grok Build, Pi | yes | no | no | no | no | no |
+| Others | no | no | no | no | no | no |
 
 The bot session policy applies only to the bot's own sessions; ordinary tasks keep the person's memory,
 connectors and tools. On a harness that can, every bot session runs with its connectors off and its shell and web
@@ -203,6 +204,19 @@ instead of passing silently.
 Codex reads its settings before a bot thread starts so it can name the servers to turn off; if it cannot,
 the bot session does not start. A bot session has no one to answer a question or a form, so Codex's
 requests for one are refused at once. The runner denies every approval request.
+
+### The person's instruction files
+
+A bot session reads the person's global instruction files for its harness, as any session does; Yardlet
+does not block them, because not every harness can and a bot should not change its manner when it moves. The
+role tells the bot to follow the personal preferences in them (how to address the person, language, tone),
+to follow their coding rules only when they fit the bot's work, and to put its own role and rules first when
+they conflict. Yardlet enforces what a bot may do, so nothing in those files widens it.
+
+Each descriptor names where its harness keeps the global file (`globalInstructions`: the config folder and
+the file names in the order the harness prefers them). `BotInstructionFiles` lists the file a bot's harness
+reads, from the account's own config folder when it has one, and prefers the paths the adapter reports for
+the session (`BotRunner.instructionFiles`). "About this bot" shows them on one line.
 
 ### What each turn carries
 
@@ -244,6 +258,48 @@ from the web: that session is closed before the turn either way, and a fresh sta
 
 The first time a bot moves to a harness from another model company, the runtime asks for confirmation and
 returns a transfer summary of what will be sent. Once confirmed, that company is not asked about again.
+
+## Looks
+
+A bot's look is a garden creature or a picture. The creatures come in four styles and twelve kinds, each cut
+into 288-pixel layers (body, eyes, brows or wings, a sleeping `off` pose, and masks for the part a color
+changes), with their eye positions, pivots and base color in `creatures.json`. The files ship in
+`Sources/NativeHarnessClient/Creatures/`, copied whole into the app bundle on macOS and Windows and left out
+of the Linux host and engine builds. A missing or unknown style, creature, color or file falls back to the
+clay owl with its natural color, and a damaged file draws nothing rather than stopping the app.
+
+A color keeps each pixel's lightness and moves its hue and chroma toward the swatch in CIELAB, only inside the
+mask (`BotCreatureTinting`). A tinted layer is painted once, kept in memory and saved to the app's cache
+folder, keyed by the creatures file's hash so new artwork never reads an old tint.
+
+### Pictures
+
+"My image" takes a PNG or JPEG of up to 25 MB, and "Draw" takes a description. Either is stored in the bot's
+definition folder as `look.png`, shrunk to 512 pixels on its longest side, with `look-small.png`: a 96-pixel
+square the person places and zooms, used wherever the face is 24 points or smaller, and `look-crop.json`
+with that square. Writing refuses a folder that is a link or lies outside the bots folder and replaces a
+link at the file's name instead of following it; reading takes only a regular file of up to 25 MB inside the
+bot's folder. Every picture is measured before it is decoded: one wider or taller than 16,384 pixels, or larger
+than 64 million pixels, is refused, and the rest are decoded only as a thumbnail of at most 512 pixels that
+follows the photo's orientation.
+
+Drawing is offered when any connected harness draws images, whatever harness the bot runs on, and shows
+which harness and account will draw, since it uses that account's limits. It starts only when the person
+presses Draw: `BotFaceDrawer` opens one short session through `BotRunner` in a scratch folder, which never
+appears in the task list, asks for the description in the chosen style with "square, centered, solid
+background, no text", reads the picture the agent saved there or named in its reply, then closes the
+session and removes the folder. A path in the reply counts only when it is a local absolute path to a plain
+PNG, JPEG or WebP file name, not a network share, device path or remote `file:` address, and not reached
+through a link the person or an agent made.
+
+### Motion
+
+A creature has five moods: resting, working, needing an answer, a new answer and a device that is off. Working
+and off differ for each creature. A face moves continuously only in the conversation title and "About this
+bot"; in the sidebar it moves once, when a new answer arrives or its device goes off, and then stops. A
+picture moves only as a whole body. A face stops completely, with no timeline running, under Reduce Motion,
+when its window is hidden, minimized or covered, and when it scrolls off screen (`BotFaceMotionGate`).
+VoiceOver reads only the bot's name.
 
 ## Memories and promises
 

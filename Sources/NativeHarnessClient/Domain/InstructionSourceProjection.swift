@@ -38,6 +38,11 @@ enum InstructionSourceProjection {
         return result
     }
 
+    static func firstExisting(in folder: URL, fileNames: [String], fileManager: FileManager = .default) -> String? {
+        fileNames.lazy.map { folder.appending(path: $0).standardizedFileURL.nativePath }
+            .first { fileManager.fileExists(atPath: $0) }
+    }
+
     static func folderChain(from cwd: URL) -> [URL] {
         var chain = [cwd.parentFolder == nil ? cwd : cwd.standardizedFileURL]
         while let parent = chain[chain.count - 1].parentFolder { chain.append(parent) }

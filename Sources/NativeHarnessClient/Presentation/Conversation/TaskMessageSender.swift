@@ -3,7 +3,7 @@ import Foundation
 struct TaskMessageSender: Equatable {
     enum Face: Equatable {
         case harness(HarnessKind)
-        case bot(id: String)
+        case bot(id: String, look: BotFaceSource?)
         case task
         case schedule
         case externalAgent
@@ -51,13 +51,13 @@ struct TaskMessageSender: Equatable {
     }
 
     static func resolve(_ message: TaskMessage, receiver: Receiver, peer: Peer?, isBot: Bool = false,
-                        canOpen: Bool) -> Self {
+                        botLook: BotFaceSource? = nil, canOpen: Bool) -> Self {
         let senderID = UUID(uuidString: message.senderID)
         let relation = relation(of: message, senderID: senderID, receiver: receiver, peer: peer)
         let face: Face = if relation == .externalAgent {
             .externalAgent
         } else if isBot {
-            .bot(id: message.senderID)
+            .bot(id: message.senderID, look: botLook)
         } else if let harness = peer?.harness {
             .harness(harness)
         } else {
@@ -94,11 +94,13 @@ struct TaskMessageSenderLookup {
     var receiver: @MainActor () -> TaskMessageSender.Receiver
     var peer: @MainActor (UUID) -> TaskMessageSender.Peer?
     var isBot: @MainActor (String) -> Bool = { _ in false }
+    var botLook: @MainActor (String) -> BotFaceSource? = { _ in nil }
 
     @MainActor
     func sender(of message: TaskMessage, canOpen: Bool) -> TaskMessageSender {
         let peer = UUID(uuidString: message.senderID).flatMap(peer)
-        return TaskMessageSender.resolve(message, receiver: receiver(), peer: peer, isBot: isBot(message.senderID),
-                                         canOpen: canOpen)
+        let isBot = isBot(message.senderID)
+        return TaskMessageSender.resolve(message, receiver: receiver(), peer: peer, isBot: isBot,
+                                         botLook: isBot ? botLook(message.senderID) : nil, canOpen: canOpen)
     }
 }

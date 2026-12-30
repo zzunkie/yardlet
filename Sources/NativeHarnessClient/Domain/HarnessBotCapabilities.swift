@@ -8,6 +8,7 @@ struct HarnessBotCapabilities: Codable, Hashable, Sendable {
     var blocksShellAndWebExfiltration: Bool
     var runsWithoutTools = false
     var unattendedRunsConfirmed = false
+    var drawsImages = false
 
     static let none = HarnessBotCapabilities(separateInstructions: false, detectsCompaction: false,
                                              turnsOffMemoryPerSession: false, turnsOffConnectors: false,
@@ -26,6 +27,11 @@ struct HarnessBotSessionPolicy: Equatable, Hashable, Sendable {
                                                       blocksShellAndWeb: false)
     static let toolFree = HarnessBotSessionPolicy(turnsOffMemory: true, turnsOffConnectors: true, blocksShellAndWeb: true,
                                                   withoutTools: true)
+}
+
+struct HarnessGlobalInstructions: Codable, Hashable, Sendable {
+    var configFolder: String
+    var files: [String]
 }
 
 protocol HarnessBotSessionConfiguring: Actor {
