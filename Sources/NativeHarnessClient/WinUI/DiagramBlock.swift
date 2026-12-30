@@ -65,7 +65,7 @@ final class DiagramBlock {
         picture.horizontalAlignment = .stretch
         picture.horizontalContentAlignment = .center
         picture.cornerRadius = ConversationStyle.corners(8)
-        try? ToolTipService.setToolTip(picture, L10n.string("Expand diagram"))
+        HoverHint.show(L10n.string("Expand diagram"), on: picture)
         let actions = actions()
         let content = Grid()
         content.children.append(picture)

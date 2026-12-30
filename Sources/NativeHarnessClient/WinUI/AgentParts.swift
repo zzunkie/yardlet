@@ -188,13 +188,12 @@ enum AgentParts {
             frame.padding = padding
             content.verticalAlignment = .center
             frame.child = content
-            if let help { try? AutomationProperties.setHelpText(frame, help) }
             chip = frame
         }
         SidebarStyle.least(isFile ? 28 : 24, of: chip)
         chip.horizontalAlignment = .left
         try? AutomationProperties.setName(chip, title)
-        try? ToolTipService.setToolTip(chip, help ?? title)
+        HoverHint.show(help ?? title, on: chip)
         return chip
     }
 

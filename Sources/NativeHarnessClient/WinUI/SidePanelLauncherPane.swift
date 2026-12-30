@@ -156,7 +156,11 @@ final class SidePanelLauncherPane {
         button.isEnabled = tab.isAvailable
         try? AutomationProperties.setName(button, tab.title)
         try? AutomationProperties.setItemStatus(button, tab.detail ?? "")
-        try? ToolTipService.setToolTip(button, help ?? tab.detail.map { "\(tab.title) · \($0)" } ?? tab.title)
+        if let help {
+            HoverHint.show(help, on: button)
+        } else {
+            try? ToolTipService.setToolTip(button, tab.detail.map { "\(tab.title) · \($0)" } ?? tab.title)
+        }
         button.click.addHandler { _, _ in action() }
         return button
     }

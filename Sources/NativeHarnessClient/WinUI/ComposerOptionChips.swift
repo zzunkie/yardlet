@@ -140,7 +140,7 @@ final class ComposerOptionChips {
             guard let turnOffPlanMode else { return nil }
             let indicator = ComposerParts.control(title: L10n.string("Plan mode indicator"),
                                                   glyph: ComposerParts.Glyph.plan)
-            try? ToolTipService.setToolTip(indicator, L10n.string("Turn plan mode off"))
+            HoverHint.show(L10n.string("Turn plan mode off"), on: indicator)
             indicator.click.addHandler { _, _ in turnOffPlanMode() }
             if let mark = (indicator.content as? StackPanel)?.children.getAt(0) as? FontIcon {
                 indicator.pointerEntered.addHandler { _, _ in mark.glyph = ComposerParts.Glyph.remove }
@@ -171,7 +171,7 @@ final class ComposerOptionChips {
         let control = ComposerParts.control(title: permission.title,
                                             glyph: ComposerParts.Glyph.shield,
                                             chevron: true, tint: tint, name: L10n.string("Permissions"))
-        try? ToolTipService.setToolTip(control, permission.help ?? permission.accessibilityHint)
+        HoverHint.show(permission.help ?? permission.accessibilityHint, on: control)
         attach(key: "permission", to: control, canChoose: !permission.preparesBeforeOpening) { [weak self] in
             self?.flyout(ComposerChoicesFlyout(permission), apply: permission.apply, confirmations: permission.confirmations)
         }
@@ -181,7 +181,7 @@ final class ComposerOptionChips {
     private func skillsControl(_ options: ComposerSessionOptions) -> Button? {
         guard let skills = options.skills?.skills, let insertSkill else { return nil }
         let control = ComposerParts.control(title: L10n.string("Skills"), glyph: ComposerParts.Glyph.skill, chevron: true)
-        try? ToolTipService.setToolTip(control, L10n.string("Insert skill"))
+        HoverHint.show(L10n.string("Insert skill"), on: control)
         attach(key: "skills", to: control, canChoose: true) { [manageSkills] in
             let menu = MenuFlyout()
             for skill in skills {

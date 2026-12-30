@@ -165,7 +165,7 @@ extension RailCards {
                 : content.backgroundTerminals.filter { !reading.stopping.contains($0.id) }.count)
         if stoppable > 1, let stopAll = actions.stopEverything {
             let button = Self.textButton(L10n.string("Stop all"), action: stopAll)
-            try? ToolTipService.setToolTip(button, L10n.string("Stop all running tasks?"))
+            HoverHint.show(L10n.string("Stop all running tasks?"), on: button)
             list.children.append(button)
         }
         return list
@@ -191,9 +191,9 @@ extension RailCards {
         let row = twoLines(job.kind == .once ? ConversationStyle.Glyph.clock : ComposerParts.Glyph.retry, title) {
             SessionJobText.detail(job, now: Date())
         }
-        try? ToolTipService.setToolTip(row, job.prompt)
         let tell = { _ = try? AutomationProperties.setName(row, "\(title), \(SessionJobText.detail(job, now: Date()))") }
         tell()
+        HoverHint.show(job.prompt, on: row)
         ticks.add(eachSecond: false, tell)
         return row
     }
@@ -298,7 +298,7 @@ extension RailCards {
         tile.cornerRadius = ConversationStyle.corners(6)
         tile.horizontalAlignment = .stretch
         tile.horizontalContentAlignment = .stretch
-        try? ToolTipService.setToolTip(tile, L10n.string("View the image"))
+        HoverHint.show(L10n.string("View the image"), on: tile)
         ConversationImages.opensViewer(tile, [picture], at: 0)
         let stack = Self.stack([tile, Self.caption(of: preview)], spacing: 8)
         try? AutomationProperties.setName(stack, L10n.format("%@ preview", preview.title))

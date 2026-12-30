@@ -41,7 +41,7 @@ final class BrowserAgentHold {
         self.take = take
         take.cornerRadius = ComposerParts.corners(12)
         take.verticalAlignment = .center
-        try? ToolTipService.setToolTip(take, L10n.string("Use this page yourself. The agent is told you are using it."))
+        HoverHint.show(L10n.string("Use this page yourself. The agent is told you are using it."), on: take)
         let row = StackPanel()
         row.orientation = .horizontal
         row.spacing = 8

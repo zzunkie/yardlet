@@ -13,7 +13,7 @@ enum ToolResourceLink {
         let name = links.text(link.label, to: url, size: 12.5, color: WindowsTheme.accentText)
         name.fontWeight = UWP.FontWeight(weight: 500)
         name.verticalAlignment = .center
-        try? ToolTipService.setToolTip(name, link.uri)
+        HoverHint.show(link.uri, on: name)
         var title: [(element: UIElement, shrinks: Bool)] = [(name, true)]
         if let mimeType = link.mimeType {
             let kind = ConversationStyle.text(mimeType, size: 11, tone: .tertiary, selectable: false, wraps: false)

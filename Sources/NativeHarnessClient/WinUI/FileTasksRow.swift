@@ -69,7 +69,7 @@ final class FileTasksRow {
             names.append(name)
             let button = ConversationStyle.plainButton(ConversationStyle.row([name, fixed(words(day))], spacing: 4),
                                                        name: "\(title), \(day)") { [weak self] in self?.open(item) }
-            try? ToolTipService.setToolTip(button, item.help)
+            HoverHint.show(item.help, on: button)
             parts.append(button)
         }
         if let title = tasks.moreTitle { parts.append(moreButton(title, tasks)) }
@@ -83,7 +83,7 @@ final class FileTasksRow {
                                            wraps: false)
         let content = ConversationStyle.row([words, ConversationStyle.icon("\u{E70D}", size: 8)], spacing: 4)
         let button = ConversationStyle.plainButton(content, name: title) {}
-        try? ToolTipService.setToolTip(button, L10n.string("Tasks that edited or read this file"))
+        HoverHint.show(L10n.string("Tasks that edited or read this file"), on: button)
         let menu = MenuFlyout()
         menu.placement = .bottomEdgeAlignedLeft
         let groups = [(L10n.string("Edited in"), tasks.more), (L10n.string("Only read in"), tasks.readOnly)]

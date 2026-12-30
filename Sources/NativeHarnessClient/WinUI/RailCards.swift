@@ -150,7 +150,7 @@ struct RailCards {
         button.horizontalContentAlignment = .stretch
         button.margin = Thickness(left: -4, top: 0, right: -4, bottom: 0)
         button.padding = Thickness(left: 4, top: 0, right: 4, bottom: 0)
-        if let help { try? ToolTipService.setToolTip(button, help) }
+        if let help { HoverHint.show(help, on: button) }
         return button
     }
 
@@ -202,7 +202,7 @@ struct RailCards {
         if let url = environment.folderURL, let reveal = actions.reveal {
             let path = ProjectSidebarPresentation.displayPath(for: url)
             let button = Self.button(folder, name: environment.folderName, help: path) { reveal(url) }
-            try? AutomationProperties.setHelpText(button, L10n.string("Show in File Explorer"))
+            HoverHint.show(path, on: button, after: L10n.string("Show in File Explorer"))
             button.contextFlyout = Self.menu([MenuEntry(L10n.string("Show in File Explorer")) { reveal(url) },
                                               MenuEntry(L10n.string("Copy path")) { ConversationStyle.copy(path) }])
             list.children.append(button)
@@ -210,11 +210,10 @@ struct RailCards {
             list.children.append(folder)
         }
         if !environment.additionalRoots.isEmpty {
-            let row = Self.row(Glyph.moreFolders, L10n.string("Additional folders"), trailing: [
-                Self.words(String(environment.additionalRoots.count), color: WindowsTheme.secondaryText)
-            ])
+            let count = Self.words(String(environment.additionalRoots.count), color: WindowsTheme.secondaryText)
+            let row = Self.row(Glyph.moreFolders, L10n.string("Additional folders"), trailing: [count])
             let folders = environment.additionalRoots.map { actions.isOnHost ? $0 : PathRules.current.nativePath($0) }
-            try? ToolTipService.setToolTip(row, folders.joined(separator: "\n"))
+            HoverHint.show(folders.joined(separator: "\n"), on: count, over: row)
             list.children.append(row)
         }
         if let branch = environment.branch { list.children.append(self.branch(branch, environment.branchURL)) }

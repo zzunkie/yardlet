@@ -221,7 +221,7 @@ enum AnswerMedia {
         let button = ConversationStyle.plainButton(content, name: name, action: play)
         button.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         button.cornerRadius = ConversationStyle.corners(8)
-        try? ToolTipService.setToolTip(button, L10n.string("Play"))
+        HoverHint.show(L10n.string("Play"), on: button)
         return button
     }
 }

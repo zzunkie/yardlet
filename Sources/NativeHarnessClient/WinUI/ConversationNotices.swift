@@ -69,7 +69,8 @@ enum ConversationNotices {
             : notice.details
         let words = StackPanel()
         words.spacing = 2
-        words.children.append(ConversationStyle.prose(notice.displayMessage, size: ConversationStyle.captionSize, tone: .secondary))
+        let message = ConversationStyle.prose(notice.displayMessage, size: ConversationStyle.captionSize, tone: .secondary)
+        words.children.append(message)
         if let details, !details.allSatisfy(\.isWhitespace) {
             words.children.append(ConversationStyle.prose(details, size: ConversationStyle.captionSize, tone: .tertiary))
         }
@@ -87,7 +88,7 @@ enum ConversationNotices {
         try? Grid.setColumn(words, 1)
         row.children.append(mark)
         row.children.append(words)
-        if let path = notice.path, !path.isEmpty { try? ToolTipService.setToolTip(row, path) }
+        if let path = notice.path, !path.isEmpty { HoverHint.show(path, on: message, over: row) }
         try? AutomationProperties.setName(row, L10n.string("Notice"))
         return row
     }

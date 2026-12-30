@@ -76,7 +76,7 @@ final class PanelPicker {
 
     private func describe(_ title: String, help: String) {
         try? AutomationProperties.setName(button, "\(name), \(title)")
-        try? ToolTipService.setToolTip(button, help)
+        HoverHint.show(help, on: button)
     }
 
     private func fill() {

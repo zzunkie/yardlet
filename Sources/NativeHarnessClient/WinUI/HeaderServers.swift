@@ -118,7 +118,7 @@ final class HeaderServers {
             address.text = first.address
             try? AutomationProperties.setName(link, TaskServerWords.opening(first))
             let help = TaskServerWords.help(next)
-            try? ToolTipService.setToolTip(link, help)
+            HoverHint.show(help, on: link)
             try? ToolTipService.setToolTip(others, help)
         }
         if let count = TaskServerWords.others(than: next) {

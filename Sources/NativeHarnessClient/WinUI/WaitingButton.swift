@@ -19,7 +19,6 @@ final class WaitingButton {
         let reason = isReady ? nil : reason
         guard reason != self.reason else { return }
         self.reason = reason
-        try? ToolTipService.setToolTip(view, reason)
-        try? AutomationProperties.setHelpText(button, reason ?? "")
+        HoverHint.show(reason, on: button, over: view)
     }
 }

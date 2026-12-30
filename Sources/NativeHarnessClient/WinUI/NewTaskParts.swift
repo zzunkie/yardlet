@@ -125,7 +125,7 @@ enum NewTaskParts {
         let title = L10n.string(startsInNew ? "New worktree" : "Local")
         let button = ComposerParts.control(title: title, glyph: startsInNew ? RailCards.Glyph.branch : RailCards.Glyph.computer,
                                            chevron: true, name: L10n.string("Where to run") + ", " + title)
-        try? ToolTipService.setToolTip(button, L10n.string("Select where to run the task"))
+        HoverHint.show(L10n.string("Select where to run the task"), on: button)
         let menu = MenuFlyout()
         menu.placement = .top
         for (words, value) in [("Work locally", false), ("New worktree", true)] {

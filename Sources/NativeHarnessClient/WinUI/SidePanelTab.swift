@@ -137,7 +137,7 @@ final class SidePanelTabView {
         try? AutomationProperties.setName(button, tab.title)
         try? AutomationProperties.setItemStatus(button, Self.lines([item.isShown ? L10n.string("Selected") : ""] + states, ", "))
         try? AutomationProperties.setName(close, kind.closeName(tab.title))
-        try? ToolTipService.setToolTip(button, Self.lines([tab.title, tab.detail ?? item.page?.address ?? ""] + states, "\n"))
+        HoverHint.show(Self.lines([tab.title, tab.detail ?? item.page?.address ?? ""] + states, "\n"), on: button)
         measure(item)
     }
 

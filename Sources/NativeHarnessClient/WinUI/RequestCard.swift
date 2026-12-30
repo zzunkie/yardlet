@@ -725,8 +725,7 @@ final class RequestCard {
         RequestParts.size(button)
         button.click.addHandler { [weak self] _, _ in PressOnce.act { self?.send(first) } }
         try? AutomationProperties.setName(button, title)
-        try? AutomationProperties.setHelpText(button, L10n.string("More allow options"))
-        try? ToolTipService.setToolTip(button, first.title)
+        HoverHint.show(first.title, on: button, after: L10n.string("More allow options"))
         let menu = MenuFlyout()
         for response in wider {
             let scope = ConversationAllowScope(response)

@@ -537,11 +537,11 @@ final class NewTaskHomeListsView {
             row.children.append(more)
         }
         button.content = row
-        try? ToolTipService.setToolTip(button, panel.help)
         try? AutomationProperties.setName(button, panel.name)
         HomeRows.tell([panel.isChosen ? L10n.string("New tasks start here") : nil, panel.facts,
                        panel.pill.map { "#\($0.number) \($0.title)" },
                        panel.otherPullRequests?.help.replacingOccurrences(of: "\n", with: ", ")], of: button)
+        HoverHint.show(panel.help, on: button)
         let action = panel.choose
         let url = panel.pill?.url
         button.click.addHandler { [weak self] _, _ in
@@ -758,7 +758,7 @@ final class NewTaskHomeListsView {
         button.content = row
         try? AutomationProperties.setName(button, project.name)
         HomeRows.tell([project.workLeft, project.time], of: button)
-        try? ToolTipService.setToolTip(button, project.help)
+        HoverHint.show(project.help, on: button)
         let choose = project.choose
         let open = project.open
         let url = project.pullRequestURL

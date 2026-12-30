@@ -535,7 +535,7 @@ final class AccountEntryView {
             guard !status.isEmpty else { return column }
             let words = Self.detail(status)
             words.textAlignment = isStacked ? .left : .right
-            if let help { try? ToolTipService.setToolTip(words, help) }
+            if let help { HoverHint.show(help, on: words) }
             column.children.append(words)
             return column
         }
@@ -580,8 +580,7 @@ final class AccountEntryView {
         }
         if let checkedAt = block.checkedAt {
             let checked = AccountLimits.checked(checkedAt)
-            try? ToolTipService.setToolTip(button, checked)
-            try? AutomationProperties.setHelpText(button, checked)
+            HoverHint.show(checked, on: button)
         }
         column.children.append(button)
         return column

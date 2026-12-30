@@ -34,7 +34,7 @@ enum SentAttachmentChips {
             try? AutomationProperties.setName(face, name)
             chip = face
         }
-        try? ToolTipService.setToolTip(chip, content.help ?? content.title)
+        HoverHint.show(content.help ?? content.title, on: chip)
         return chip
     }
 

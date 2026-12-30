@@ -126,7 +126,7 @@ final class NewTaskRecentTasks {
         }
         button.verticalAlignment = .center
         try? AutomationProperties.setName(button, name)
-        try? ToolTipService.setToolTip(button, help)
+        HoverHint.show(help, on: button)
         return button
     }
 

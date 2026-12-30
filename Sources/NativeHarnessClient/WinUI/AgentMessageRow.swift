@@ -328,7 +328,7 @@ enum AgentPictureTiles {
                              _ doors: AgentMessageRow.Doors) {
         state.hasFailed = false
         try? AutomationProperties.setName(button, picture.name)
-        try? ToolTipService.setToolTip(button, picture.name)
+        HoverHint.show(picture.name, on: button)
         button.content = picture.isLoading ? ConversationStyle.spinner(size: 14) : nil
         guard !picture.isLoading else { return }
         Task {
@@ -342,7 +342,7 @@ enum AgentPictureTiles {
                 let mark = ConversationStyle.icon(ComposerParts.Glyph.retry, size: 12)
                 button.content = ConnectorSetupParts.column(spacing: 4, [mark, again])
                 try? AutomationProperties.setName(button, L10n.format("Load %@ again", picture.name))
-                try? ToolTipService.setToolTip(button, L10n.string("This image could not be loaded."))
+                HoverHint.show(L10n.string("This image could not be loaded."), on: button)
                 return
             }
             let image = Image()
@@ -356,7 +356,7 @@ enum AgentPictureTiles {
             frame.child = image
             button.content = frame
             state.isShown = true
-            try? ToolTipService.setToolTip(button, L10n.string("View the image"))
+            HoverHint.show(L10n.string("View the image"), on: button)
         }
     }
 }

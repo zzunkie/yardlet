@@ -36,7 +36,7 @@ final class GoogleClientEntry {
             WindowsBrowser.openLink(GoogleOAuth.personalModeURL)
         }
         button.horizontalAlignment = .left
-        try? ToolTipService.setToolTip(button, GoogleOAuth.personalModeURL.absoluteString)
+        HoverHint.show(GoogleOAuth.personalModeURL.absoluteString, on: button)
         return button
     }
 
@@ -160,8 +160,7 @@ final class ConnectorAccountList {
                 controls = [button]
             } else if mail == .missing {
                 let button = SettingsGroup.button(L10n.string("Show in Mail")) { [weak self] in self?.showInMail() }
-                try? ToolTipService.setToolTip(
-                    button, L10n.string("Gmail's agent tools are connected, but Mail signs in separately."))
+                HoverHint.show(L10n.string("Gmail's agent tools are connected, but Mail signs in separately."), on: button)
                 controls = [button]
             }
             if let button = controls.last as? Button { KeptKeyboard.name(button, "sign in") }
@@ -235,7 +234,7 @@ final class ConnectorAccountList {
             }
             KeptKeyboard.name(button, "service \(chip.service.rawValue)")
             try? AutomationProperties.setName(button, chip.service.name + ", " + chip.value)
-            try? ToolTipService.setToolTip(button, chip.help)
+            HoverHint.show(chip.help, on: button)
             return button
         }
 

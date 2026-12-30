@@ -229,8 +229,8 @@ final class TaskSuggestionCard {
         let explained = Border()
         explained.background = SidebarStyle.clear
         explained.child = choices
-        try? ToolTipService.setToolTip(explained, row.optionsUnavailable ?? L10n.string("taskSuggestion.optionsHelp"))
-        try? AutomationProperties.setHelpText(choices, Self.title(suggestion))
+        HoverHint.show(row.optionsUnavailable ?? L10n.string("taskSuggestion.optionsHelp"), on: choices, over: explained,
+                       after: Self.title(suggestion))
         choices.click.addHandler { [weak self] sender, _ in
             guard let control = sender as? FrameworkElement else { return }
             self?.showOptions(for: suggestion, at: control)

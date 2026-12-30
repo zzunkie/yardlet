@@ -42,8 +42,9 @@ final class SidebarUpdateStrip {
         let clock = SidebarStyle.glyph("\u{E823}", size: 11, color: WindowsTheme.tertiaryText)
         clock.verticalAlignment = .center
         row.children.append(clock)
-        row.children.append(SidebarStyle.label(line.title, size: SidebarStyle.titleFontSize))
-        try? ToolTipService.setToolTip(view, line.help)
+        let title = SidebarStyle.label(line.title, size: SidebarStyle.titleFontSize)
+        row.children.append(title)
+        HoverHint.show(line.help, on: title, over: view)
         return row
     }
 
@@ -66,8 +67,8 @@ final class SidebarUpdateStrip {
         button.content = row
         button.pointerEntered.addHandler { _, _ in arrow.foreground = WindowsTheme.secondaryText.brush }
         button.pointerExited.addHandler { _, _ in arrow.foreground = WindowsTheme.tertiaryText.brush }
-        try? ToolTipService.setToolTip(view, line.help)
         try? AutomationProperties.setName(button, line.title)
+        HoverHint.show(line.help, on: button, over: view)
         button.click.addHandler { [weak self] _, _ in
             if self?.place.takesPress == true { self?.onRestart() }
         }

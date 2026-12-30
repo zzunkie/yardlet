@@ -308,7 +308,7 @@ final class TaskTerminalPanel {
             let words = L10n.format("This terminal opened in %@, outside the task's folder.", folder.lastPathComponent)
             WholeWords.show(words, in: noticeText)
             noticeButton.content = L10n.format("Restart in %@", target.folder.lastPathComponent)
-            try? ToolTipService.setToolTip(noticeButton, target.folder.nativePath)
+            HoverHint.show(target.folder.nativePath, on: noticeButton)
         }
         if next.note != before.note {
             note.text = next.note ?? ""

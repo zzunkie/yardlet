@@ -343,7 +343,7 @@ final class AnswerPictures {
         button.horizontalContentAlignment = .stretch
         button.verticalContentAlignment = .stretch
         try? AutomationProperties.setName(button, picture.name)
-        try? ToolTipService.setToolTip(button, L10n.string("View the image"))
+        HoverHint.show(L10n.string("View the image"), on: button)
         button.click.addHandler { sender, _ in open((sender as? UIElement)?.xamlRoot) }
         button.contextFlyout = menu(for: picture, link: link, links: links, home: home, open: open)
         return button
@@ -411,7 +411,7 @@ final class AnswerPictures {
         default:
             let button = load(L10n.string("Load image"), url, from: web)
             let help = L10n.format("Loads it from %@, without cookies.", url.host() ?? url.absoluteString)
-            try? ToolTipService.setToolTip(button, help)
+            HoverHint.show(help, on: button)
             return [button]
         }
     }
@@ -444,13 +444,13 @@ final class AnswerPictures {
         let title = [name, detail].compactMap { $0 }.joined(separator: ", ")
         guard let action else {
             try? AutomationProperties.setName(frame, title)
-            try? ToolTipService.setToolTip(frame, help)
+            HoverHint.show(help, on: frame)
             return frame
         }
         let button = ConversationStyle.plainButton(frame, name: title, action: action)
         button.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         button.cornerRadius = ConversationStyle.corners(6)
-        try? ToolTipService.setToolTip(button, help)
+        HoverHint.show(help, on: button)
         return button
     }
 }

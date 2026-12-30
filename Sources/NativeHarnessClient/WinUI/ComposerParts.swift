@@ -346,7 +346,7 @@ final class ComposerCard {
             button.fontSize = 12
             button.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         }
-        try? ToolTipService.setToolTip(reportButton, L10n.string("Tell the Yardlet team privately what happened"))
+        HoverHint.show(L10n.string("Tell the Yardlet team privately what happened"), on: reportButton)
         reportButton.click.addHandler { [weak self] _, _ in
             if let self, let report = self.report { FeedbackDialog.open(report, from: self.view) }
         }

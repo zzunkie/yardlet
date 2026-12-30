@@ -38,7 +38,7 @@ final class ComposerAttachments {
         connectorList = ComposerConnectorsFlyout(log: log)
         plusButton = ComposerParts.iconButton(ComposerParts.Glyph.plus, name: L10n.string("Add files and more"),
                                               foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
-        try? ToolTipService.setToolTip(plusButton, L10n.string("Add files and more"))
+        HoverHint.show(L10n.string("Add files and more"), on: plusButton)
         plusButton.visibility = .collapsed
 
         chips.orientation = .horizontal
@@ -56,7 +56,7 @@ final class ComposerAttachments {
         guard let policy, policy.carriesImages != menuCarriesImages else { return }
         menuCarriesImages = policy.carriesImages
         if offersFolders {
-            try? ToolTipService.setToolTip(plusButton, L10n.string("Add files and more · Type @ to mention a file"))
+            HoverHint.show(L10n.string("Add files and more · Type @ to mention a file"), on: plusButton)
         }
         let menu = MenuFlyout()
         menu.placement = .topEdgeAlignedLeft
@@ -208,7 +208,7 @@ final class ComposerAttachments {
             self?.removeReviewComments()
         }
         try? AutomationProperties.setName(chip, title)
-        try? ToolTipService.setToolTip(chip, DiffComment.help(comments))
+        HoverHint.show(DiffComment.help(comments), on: chip)
         guard comments.count > 1 else { return chip }
         let choose = ConversationStyle.plainButton(ConversationStyle.icon("\u{E70D}", size: 8), name: L10n.string("Remove…")) {}
         choose.minWidth = 16
@@ -232,7 +232,7 @@ final class ComposerAttachments {
         guard let image = comment.image else {
             let chip = Self.labelChip(comment.chipLabel, glyph: "\u{E8B0}", remove: remove)
             try? AutomationProperties.setName(chip, name)
-            try? ToolTipService.setToolTip(chip, comment.chipHelp)
+            HoverHint.show(comment.chipHelp, on: chip)
             return chip
         }
         let words = ComposerParts.label(comment.chipLabel, size: 11, weight: 400)
@@ -248,7 +248,7 @@ final class ComposerAttachments {
         }, remove: remove))
         row.children.append(words)
         try? AutomationProperties.setName(row, name)
-        try? ToolTipService.setToolTip(row, comment.chipHelp)
+        HoverHint.show(comment.chipHelp, on: row)
         return row
     }
 

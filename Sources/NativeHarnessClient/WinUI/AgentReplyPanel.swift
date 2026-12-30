@@ -32,7 +32,7 @@ enum AgentReplyParts {
         button.content = line
         button.click.addHandler { _, _ in action() }
         try? AutomationProperties.setName(button, L10n.string("Reply to") + ", " + quote.line)
-        try? ToolTipService.setToolTip(button, L10n.string("View replies"))
+        HoverHint.show(L10n.string("View replies"), on: button)
         return button
     }
 
@@ -181,7 +181,7 @@ final class AgentReplyPanel {
         for part in [newestShadow.view, newest] as [UIElement] { newestPlace.children.append(part) }
         newest.click.addHandler { [weak self] _, _ in self?.scroll.showEnd() }
         try? AutomationProperties.setName(newest, L10n.string("New replies"))
-        try? ToolTipService.setToolTip(newest, L10n.string("Scroll to new replies"))
+        HoverHint.show(L10n.string("Scroll to new replies"), on: newest)
         try? Grid.setRow(newestPlace, 2)
         rows.children.append(newestPlace)
         for part in [failure, earlier, empty, newestPlace] as [UIElement] { ConnectorSetupParts.show(part, when: false) }
@@ -249,12 +249,11 @@ final class AgentReplyPanel {
         if old?.failure != next.failure {
             let held = KeptKeyboard(in: failure)
             failure.child = next.failure.map { detail in
-                let notice = AgentParts.notice(L10n.string("Replies could not be refreshed."), buttons: [
-                    ConversationStyle.grayButton(L10n.string("Try again")) { [center] in
-                        Task { await center.refreshFocusedReplies() }
-                    }
-                ])
-                try? ToolTipService.setToolTip(notice, detail)
+                let again = ConversationStyle.grayButton(L10n.string("Try again")) { [center] in
+                    Task { await center.refreshFocusedReplies() }
+                }
+                let notice = AgentParts.notice(L10n.string("Replies could not be refreshed."), buttons: [again])
+                HoverHint.show(detail, on: again, over: notice)
                 return notice
             }
             ConnectorSetupParts.show(failure, when: next.failure != nil)
@@ -296,7 +295,7 @@ final class AgentReplyPanel {
             earlier.children.append(held == nil ? words(L10n.string("Loading earlier replies…")) : read("Load earlier replies"))
         case let .failed(detail):
             let note = words(L10n.string("Earlier replies could not be loaded."))
-            try? ToolTipService.setToolTip(note, detail)
+            HoverHint.show(detail, on: note)
             earlier.children.append(note)
             earlier.children.append(read("Try again"))
         }

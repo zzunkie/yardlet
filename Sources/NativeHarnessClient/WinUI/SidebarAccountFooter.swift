@@ -190,7 +190,11 @@ final class SidebarAccountFooter {
 
     private static func write(_ entry: SidebarAccountMenu.Item, to item: MenuFlyoutItem) {
         item.text = [entry.title, entry.subtitle].compactMap { $0 }.joined(separator: "\n")
-        if let help = entry.help { try? ToolTipService.setToolTip(item, help) }
+        if case .accountUsage = entry.destination {
+            try? ToolTipService.setToolTip(item, entry.help)
+        } else if let help = entry.help {
+            HoverHint.show(help, on: item)
+        }
         item.isEnabled = entry.isEnabled
     }
 

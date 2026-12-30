@@ -36,7 +36,7 @@ final class UsageResetButton {
         let mark = ComposerParts.glyph(ComposerParts.Glyph.retry, size: 10.5, color: WindowsTheme.accent)
         let content: UIElement = placement == .limitCard ? words : ConversationStyle.row([mark, words], spacing: 4)
         let button = ConversationStyle.plainButton(content, name: "") {}
-        try? ToolTipService.setToolTip(button, L10n.string("Use a reset to restore this account's usage limits now"))
+        HoverHint.show(L10n.string("Use a reset to restore this account's usage limits now"), on: button)
         KeyboardRest.prepare(card)
         card.width = 360
         card.spacing = 12
@@ -155,8 +155,7 @@ final class UsageResetButton {
                 WindowsBrowser.openLink(url)
             }
             buy.verticalAlignment = .center
-            try? ToolTipService.setToolTip(buy, L10n.string(
-                "Not a banked reset: buying one resets your limits at once. You pay on ChatGPT."))
+            HoverHint.show(L10n.string("Not a banked reset: buying one resets your limits at once. You pay on ChatGPT."), on: buy)
             last.children.append(buy)
         }
         let actions = ConversationStyle.row(actions(shown), spacing: 8)

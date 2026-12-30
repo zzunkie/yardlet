@@ -31,7 +31,7 @@ final class ConversationLatestButton {
         view.verticalAlignment = .bottom
         view.visibility = .collapsed
         try? AutomationProperties.setName(view, L10n.string("Latest response"))
-        try? ToolTipService.setToolTip(view, L10n.string("Return to the latest response and follow new messages"))
+        HoverHint.show(L10n.string("Return to the latest response and follow new messages"), on: view)
         view.click.addHandler { [weak self] _, _ in self?.onPress() }
     }
 }

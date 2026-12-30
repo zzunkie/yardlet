@@ -77,7 +77,7 @@ final class LimitRows {
             last = words(note, noteColor)
             place(last, 3)
         }
-        if let runsOutAt { try? ToolTipService.setToolTip(last, AccountLimits.pace(window, runsOutAt: runsOutAt)) }
+        if let runsOutAt { HoverHint.show(AccountLimits.pace(window, runsOutAt: runsOutAt), on: last) }
     }
 
     private func addRow() {

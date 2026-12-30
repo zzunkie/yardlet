@@ -75,7 +75,7 @@ enum MarkdownReviewPage {
         button.horizontalAlignment = .stretch
         button.horizontalContentAlignment = .left
         try? AutomationProperties.setName(button, title)
-        try? ToolTipService.setToolTip(button, L10n.string("Show unchanged blocks"))
+        HoverHint.show(L10n.string("Show unchanged blocks"), on: button)
         let opened = StackPanel()
         button.click.addHandler { sender, _ in
             let shown = StackPanel()

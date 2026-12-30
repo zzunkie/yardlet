@@ -279,7 +279,7 @@ struct RailPullRequest {
             }
             RailCards.shrink(fix)
             PressUnderWay.show(isAsked, on: fix)
-            try? ToolTipService.setToolTip(fix, L10n.string("Put a request to fix the failing checks in the composer"))
+            HoverHint.show(L10n.string("Put a request to fix the failing checks in the composer"), on: fix)
             buttons.append(parts.keep(fix, at: .fix))
         }
         if failed.contains(where: { $0.runID != nil }) {
@@ -353,8 +353,9 @@ struct RailPullRequest {
         toggle.verticalAlignment = .center
         let line = ConversationStyle.row([RailCards.words(title), parts.keep(toggle, at: .autoFix)], spacing: 8)
         line.background = SidebarStyle.clear
-        try? ToolTipService.setToolTip(line, L10n.string(
-            "Sends the task a message to fix the checks when they fail, once per failure, while Yardlet is open."))
+        HoverHint.show(
+            L10n.string("Sends the task a message to fix the checks when they fail, once per failure, while Yardlet is open."),
+            on: toggle, over: line)
         let list = RailCards.stack([line])
         if isOn, let sent = record?.lastSentAt {
             let label = RailCards.words("", color: WindowsTheme.tertiaryText)

@@ -61,7 +61,7 @@ enum ComposerFollowUps {
             menuItem(L10n.string("Retry"), .retry)
         } else if shown.contains(.sendNow), let send = chip.send {
             let control = rowChip(send.label, glyph: ComposerParts.Glyph.steer)
-            try? ToolTipService.setToolTip(control, send.help)
+            HoverHint.show(send.help, on: control)
             place(control, .sendNow, once: true)
             menuItem(send.label, .sendNow)
         } else if shown.contains(.stopAndSend), let stop = chip.stopAndSend {
@@ -83,8 +83,8 @@ enum ComposerFollowUps {
         try? Grid.setColumn(buttons, 3)
         row.children.append(buttons)
         row.contextFlyout = menu
-        if let help = chip.help { try? ToolTipService.setToolTip(words, help) }
         try? AutomationProperties.setName(row, "\(L10n.string("Queue")), \(chip.status): \(title)")
+        if let help = chip.help { HoverHint.show(help, on: row, over: words) }
         return (row, made)
     }
 

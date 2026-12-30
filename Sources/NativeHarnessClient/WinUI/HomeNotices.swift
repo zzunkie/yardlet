@@ -126,7 +126,7 @@ final class HomeUsageBand {
         }
         header.content = row
         try? AutomationProperties.setHeadingLevel(header, .level2)
-        try? ToolTipService.setToolTip(header, L10n.string("Open Settings › Usage"))
+        HoverHint.show(L10n.string("Open Settings › Usage"), on: header)
         header.click.addHandler { [weak self] _, _ in self?.onOpen() }
         view.children.append(header)
         details.margin = Thickness(left: 34, top: 2, right: 12, bottom: 0)
@@ -259,7 +259,7 @@ final class HomeUsageBand {
                 value.inlines.append(AccountEntryView.run(" · " + L10n.format("runs out in %@", left), ComposerParts.orange))
             }
             let times = AccountLimits.pace(window, runsOutAt: limit.runsOutAt)
-            if !times.isEmpty { try? ToolTipService.setToolTip(value, times) }
+            if !times.isEmpty { HoverHint.show(times, on: value) }
             place(value, 2)
             values.append(value)
         }

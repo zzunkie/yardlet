@@ -287,7 +287,7 @@ final class AgentDetailsPane {
                                 retry: @escaping @MainActor () -> Void) -> FrameworkElement {
         let text = RailCards.words(words, color: WindowsTheme.secondaryText)
         WholeWords.wrap(text)
-        try? ToolTipService.setToolTip(text, detail)
+        HoverHint.show(detail, on: text)
         let again = RailCards.textButton(L10n.string("Try again"), action: retry)
         if let key { KeptKeyboard.name(again, key) }
         if isStacked { return RailCards.stack([text, again]) }
@@ -332,9 +332,9 @@ final class AgentDetailsPane {
         button.padding = Thickness(left: 8, top: room, right: 8, bottom: room)
         button.minHeight = 24
         button.cornerRadius = ConversationStyle.corners(8)
-        try? ToolTipService.setToolTip(button, help)
         let states = status + [isOpened ? L10n.string("Selected") : nil]
         try? AutomationProperties.setItemStatus(button, states.compactMap { $0 }.joined(separator: ", "))
+        HoverHint.show(help, on: button)
         return button
     }
 

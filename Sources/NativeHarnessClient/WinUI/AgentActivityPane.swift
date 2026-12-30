@@ -166,7 +166,7 @@ final class AgentActivityPane {
                 }
             }
             let line = AgentParts.notice(notice.words, isWorking: notice.isWorking, buttons: [button])
-            try? ToolTipService.setToolTip(line, notice.failure?.message)
+            HoverHint.show(notice.failure?.message, on: button, over: line)
             notices.children.append(line)
             return button
         }

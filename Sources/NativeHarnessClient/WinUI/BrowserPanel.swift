@@ -1169,8 +1169,8 @@ extension BrowserPanel {
         BrowserPanelParts.enable(pick, tab != nil && tab?.openFailure == nil)
         pickFill.background = picker == nil ? nil : WindowsTheme.selectedFill.brush
         try? AutomationProperties.setItemStatus(pick, picker == nil ? "" : L10n.string("Selected"))
-        try? ToolTipService.setToolTip(pick, L10n.string(picker == nil ? "Select an element to attach to your message"
-            : "Stop selecting (Esc)"))
+        HoverHint.show(L10n.string(picker == nil ? "Select an element to attach to your message" : "Stop selecting (Esc)"),
+                       on: pick)
     }
 
     private func togglePicking() {

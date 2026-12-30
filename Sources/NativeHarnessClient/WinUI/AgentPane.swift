@@ -563,7 +563,7 @@ final class AgentPane {
             older.children.append(held == nil ? words(L10n.string("Loading earlier messages…")) : read("Load earlier messages"))
         case let .failed(detail):
             let note = words(L10n.string("Earlier messages could not be loaded."))
-            try? ToolTipService.setToolTip(note, detail)
+            HoverHint.show(detail, on: note)
             older.children.append(note)
             older.children.append(read("Try again"))
         }

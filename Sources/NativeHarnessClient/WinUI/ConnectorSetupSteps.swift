@@ -213,7 +213,7 @@ final class ConnectorSetupSteps {
             guard let link = step.link else { return }
             opener.content = ConnectorSetupParts.titled(link.title, glyph: ConnectorSetupParts.outside)
             try? AutomationProperties.setName(opener, "\(link.title), \(step.title)")
-            try? ToolTipService.setToolTip(opener, link.url.absoluteString)
+            HoverHint.show(link.url.absoluteString, on: opener)
         }
 
         private func copyButton(_ label: String) -> Button {

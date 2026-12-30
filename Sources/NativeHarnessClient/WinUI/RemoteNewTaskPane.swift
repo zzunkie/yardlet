@@ -565,7 +565,7 @@ final class RemoteNewTaskPane {
             item.text = choice.name
             item.groupName = setting.id
             item.isChecked = choice.value == value
-            if let description = choice.description { try? ToolTipService.setToolTip(item, description) }
+            if let description = choice.description { HoverHint.show(description, on: item) }
             let id = setting.id, picked = choice.value
             item.click.addHandler { [weak self] _, _ in
                 self?.log.write("remote new task \(id): \(picked)")

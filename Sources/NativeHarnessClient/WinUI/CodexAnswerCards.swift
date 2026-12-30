@@ -176,7 +176,7 @@ enum CodexAnswerCards {
         button.horizontalAlignment = .stretch
         button.horizontalContentAlignment = .stretch
         button.verticalContentAlignment = .center
-        try? ToolTipService.setToolTip(button, comment.body)
+        HoverHint.show(comment.body, on: button)
         if let url = link(to: comment, links: links).flatMap(links.target) {
             button.contextFlyout = links.menu(for: url, text: comment.title)
         }

@@ -265,7 +265,7 @@ final class ScheduleDetailPage {
         button.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         button.content = line
         try? AutomationProperties.setName(button, run.spokenName)
-        try? ToolTipService.setToolTip(button, L10n.string("Open task"))
+        HoverHint.show(L10n.string("Open task"), on: button)
         button.click.addHandler { [doors] _, _ in doors.openTask(taskID) }
         runButtons[run.id] = button
         return button

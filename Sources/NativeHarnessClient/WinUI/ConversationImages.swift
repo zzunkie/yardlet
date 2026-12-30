@@ -123,7 +123,7 @@ enum ConversationImages {
         let button = ConversationStyle.plainButton(frame, name: name) {}
         button.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         button.cornerRadius = ConversationStyle.corners(corner)
-        try? ToolTipService.setToolTip(button, L10n.string("View the image"))
+        HoverHint.show(L10n.string("View the image"), on: button)
         return button
     }
 

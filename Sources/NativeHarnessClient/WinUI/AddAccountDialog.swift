@@ -247,7 +247,7 @@ enum FoundAccountRows {
         try? AutomationProperties.setName(button, L10n.format("Add %@", home.title))
         try? Grid.setColumn(button, 2)
         row.children.append(button)
-        try? ToolTipService.setToolTip(row, URL(filePath: home.path).nativePath)
+        HoverHint.show(URL(filePath: home.path).nativePath, on: button, over: row)
         return row
     }
 }

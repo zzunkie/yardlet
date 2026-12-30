@@ -71,7 +71,7 @@ final class BrowserPanelHead {
     private func button(for profile: Profile) -> Button {
         let button = ComposerParts.control(title: profile.title, glyph: profile.glyph, chevron: true,
                                            name: L10n.format("Browser profile: %@", profile.title)) { self.pillWord = $0.title }
-        try? ToolTipService.setToolTip(button, profile.help)
+        HoverHint.show(profile.help, on: button)
         button.click.addHandler { [weak self] sender, _ in
             guard let self, let button = sender as? Button else { return }
             let menu = MenuFlyout()

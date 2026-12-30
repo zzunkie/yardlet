@@ -51,7 +51,7 @@ final class FeedbackDialog {
         link.fontSize = 12
         link.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         link.click.addHandler { sender, _ in (sender as? HyperlinkButton).map(open) }
-        try? ToolTipService.setToolTip(link, L10n.string("Tell the Yardlet team privately what happened"))
+        HoverHint.show(L10n.string("Tell the Yardlet team privately what happened"), on: link)
         return link
     }
 

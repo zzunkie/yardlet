@@ -172,7 +172,7 @@ struct ContextUsageDetails {
 
     fileprivate func offer(_ compact: Compact, _ button: Button, in row: FrameworkElement) {
         button.isEnabled = compact.isAvailable
-        try? ToolTipService.setToolTip(row, compact.isAvailable ? nil : compact.reason)
+        HoverHint.show(compact.isAvailable ? nil : compact.reason, on: button, over: row)
     }
 
     fileprivate func limitRow(_ slot: ComposerContextLimitSlot,
@@ -181,7 +181,7 @@ struct ContextUsageDetails {
         let current = selector.choices.first { $0.value == selector.currentValue }?.name ?? selector.currentValue
         let control = ComposerParts.control(title: current, chevron: true, name: selector.name)
         if let description = selector.description, !description.isEmpty {
-            try? ToolTipService.setToolTip(control, description)
+            HoverHint.show(description, on: control)
         }
         let menu = MenuFlyout()
         let choose = chooseLimit

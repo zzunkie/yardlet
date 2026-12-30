@@ -114,7 +114,7 @@ enum BrowserStartPageView {
         button.horizontalContentAlignment = .stretch
         button.padding = Thickness(left: 6, top: 10, right: 6, bottom: 10)
         try? AutomationProperties.setName(button, site.title)
-        try? ToolTipService.setToolTip(button, site.address)
+        HoverHint.show(site.address, on: button)
         button.click.addHandler { _, _ in actions.open(site.address) }
         button.contextFlyout = menu(L10n.string("Remove from history")) { actions.removeSite(site.address) }
         return button

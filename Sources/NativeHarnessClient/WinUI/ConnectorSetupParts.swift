@@ -185,7 +185,7 @@ enum ConnectorSetupParts {
         let button = link(title) { WindowsBrowser.openLink(url) }
         button.content = titled(title, glyph: outside)
         try? AutomationProperties.setName(button, title)
-        try? ToolTipService.setToolTip(button, url.absoluteString)
+        HoverHint.show(url.absoluteString, on: button)
         return button
     }
 

@@ -259,7 +259,7 @@ enum ConversationMessages {
         var buttons: [FrameworkElement] = []
         if let continueElsewhere {
             let button = ConversationStyle.grayButton(L10n.string("Continue with another account"), action: continueElsewhere)
-            if let otherAccount { try? ToolTipService.setToolTip(button, L10n.format("Continue with %@", otherAccount)) }
+            if let otherAccount { HoverHint.show(L10n.format("Continue with %@", otherAccount), on: button) }
             buttons.append(button)
         }
         if let unarchive {
@@ -278,7 +278,7 @@ enum ConversationMessages {
         if let retry { buttons.append(ConversationStyle.grayButton(L10n.string("Retry"), action: retry)) }
         if let editRequest {
             let edit = ConversationStyle.grayButton(L10n.string("Edit request"), action: editRequest)
-            try? ToolTipService.setToolTip(edit, L10n.string("Restore this request to the composer without sending"))
+            HoverHint.show(L10n.string("Restore this request to the composer without sending"), on: edit)
             buttons.append(edit)
         }
         if let settings { buttons.append(settings) }
@@ -289,7 +289,7 @@ enum ConversationMessages {
             FeedbackDialog.open(.problem(surface: surface, harness: harness, failure: .init(kind: kind), message: error.message),
                                 from: button)
         }
-        try? ToolTipService.setToolTip(report, L10n.string("Tell the Yardlet team privately what happened"))
+        HoverHint.show(L10n.string("Tell the Yardlet team privately what happened"), on: report)
         buttons.append(report)
         if let movingAccount {
             card.children.append(ConversationStyle.prose(movingAccount, size: ConversationStyle.calloutSize))

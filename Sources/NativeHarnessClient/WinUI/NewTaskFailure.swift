@@ -35,7 +35,7 @@ final class NewTaskFailure {
         try? Grid.setColumn(words, 1)
         view.children.append(words)
         view.children.append(links)
-        try? ToolTipService.setToolTip(report, L10n.string("Tell the Yardlet team privately what happened"))
+        HoverHint.show(L10n.string("Tell the Yardlet team privately what happened"), on: report)
         report.click.addHandler { [weak self] _, _ in
             if let self, let context = self.report { FeedbackDialog.open(context, from: self.view) }
         }

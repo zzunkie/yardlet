@@ -28,8 +28,7 @@ final class SidebarGroupingButton {
             button.isEnabled = isAvailable
             button.opacity = isAvailable ? 1 : 0.5
             let reason = isAvailable ? nil : L10n.string("Turn off the activity view to group tasks")
-            try? ToolTipService.setToolTip(view, reason)
-            try? AutomationProperties.setHelpText(button, reason ?? "")
+            HoverHint.show(reason, on: button, over: view)
         }
     }
 

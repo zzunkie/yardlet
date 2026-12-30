@@ -129,8 +129,8 @@ final class ConversationAgentMessage {
                 labelTexts = labels
             }
             if isSummary {
-                try? ToolTipService.setToolTip(words, L10n.string(
-                    "A summary that came as thinking. Claude's own wording did not come through."))
+                HoverHint.show(L10n.string("A summary that came as thinking. Claude's own wording did not come through."),
+                               on: words)
             }
             body.children.append(words)
         }
