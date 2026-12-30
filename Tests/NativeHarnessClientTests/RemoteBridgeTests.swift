@@ -2124,6 +2124,33 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(signals.changes.count, told, "a tab no one watches tells nothing")
     }
 
+    func testOnlyALongMovementSendsCoarserPictures() async throws {
+        let task = SessionRecord(harness: .claudeCode, workspaceURL: URL(filePath: "/tmp/remote-bridge-quality", directoryHint: .isDirectory),
+                                 runtimeExecutableURL: URL(filePath: "/tmp/claude"), title: "Watch a page move")
+        let model = try Self.model(sessions: [task], transcripts: [:])
+        let connection = AnsweringHostConnection()
+        let client = BrowserHostClient(idleGrace: .seconds(60), agentVisibleWindow: .milliseconds(20)) { connection }
+        let bridge = AppModelRemoteBridge(model: model, browser: RemoteTabBridge.Environment(
+            client: { client }, usesMacEditingCommands: true, marksTypedSecrets: { true }))
+        let tab = try client.openTab(forSession: task.id, url: "https://example.com", viewport: .offscreenDefault)
+        let taskID = task.id.uuidString, tabID = tab.key.uuidString
+        await bridge.setWatchedTabs([RemoteTabWatch(taskID: taskID, tabID: tabID)])
+        func nextQuality() async throws -> Int64? {
+            _ = try await bridge.captureTab(taskID: taskID, tabID: tabID, maxWidth: 640, maxHeight: 640).get()
+            return connection.calls.last { $0.method == "Page.captureScreenshot" }?.params["quality"]?.integerValue
+        }
+        for _ in 0..<3 {
+            let quality = try await nextQuality()
+            XCTAssertEqual(quality, RemoteTabBridge.jpegQuality, "a short movement keeps the sharp picture")
+        }
+        let usual = RemoteTabBridge.coarseAfter
+        RemoteTabBridge.coarseAfter = .zero
+        defer { RemoteTabBridge.coarseAfter = usual }
+        var quality: Int64?
+        for _ in 0..<20 where quality != RemoteTabBridge.motionJPEGQuality { quality = try await nextQuality() }
+        XCTAssertEqual(quality, RemoteTabBridge.motionJPEGQuality)
+    }
+
     func testATextFieldThatTakesFocusIsListedForTheDevicesKeyboard() async throws {
         let settle = RemoteTabBridge.tapSettle
         RemoteTabBridge.tapSettle = .milliseconds(30)
@@ -2879,6 +2906,9 @@ final class RemoteBridgeTests: XCTestCase {
     }
 
     func testRemoteTabCaptureAwaitsResizeKeepsViewportTruthAndUsesFastIOSurfacePath() async throws {
+        let usual = RemoteTabBridge.coarseAfter
+        RemoteTabBridge.coarseAfter = .zero
+        defer { RemoteTabBridge.coarseAfter = usual }
         let folder = FileManager.default.temporaryDirectory.appending(path: "remote-tab-surface-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }

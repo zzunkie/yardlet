@@ -77,7 +77,8 @@ final class RemoteTabBridge {
     private var watchOrder: [UUID: [RemoteTabViewport: UInt64]] = [:]
     private var frameGuards: [BrowserTabID: FrameGuard] = [:]
     private var lastCaptureAt: [UUID: ContinuousClock.Instant] = [:]
-    private var lastCaptureWasMotion: [UUID: Bool] = [:]
+    private var motionBegan: [UUID: ContinuousClock.Instant] = [:]
+    private var lastCaptureWasCoarse: [UUID: Bool] = [:]
     private var settleTasks: [UUID: Task<Void, Never>] = [:]
     private var agentShown: [BrowserTabID: (driving: Bool, holding: Bool)] = [:]
     private var drivingEnds: [BrowserTabID: Task<Void, Never>] = [:]
@@ -238,7 +239,7 @@ final class RemoteTabBridge {
             observeTabs(of: session, in: client)
         }
         paintTold = paintTold.filter { key in followed.values.contains { $0.watched[key] != nil } }
-        let cadenceKeys = Set(settleTasks.keys).union(lastCaptureAt.keys).union(lastCaptureWasMotion.keys)
+        let cadenceKeys = Set(settleTasks.keys).union(lastCaptureAt.keys).union(lastCaptureWasCoarse.keys)
         for key in cadenceKeys where !activeKeys.contains(key) {
             clearCaptureCadence(for: key)
         }
@@ -248,7 +249,8 @@ final class RemoteTabBridge {
     private func clearCaptureCadence(for key: UUID) {
         settleTasks.removeValue(forKey: key)?.cancel()
         lastCaptureAt[key] = nil
-        lastCaptureWasMotion[key] = nil
+        motionBegan[key] = nil
+        lastCaptureWasCoarse[key] = nil
     }
 
     private func unfollowAll() {
@@ -414,7 +416,9 @@ final class RemoteTabBridge {
 
         let now = ContinuousClock.now
         let isMotion = lastCaptureAt[tab.key].map { now - $0 < Self.motionWindow } ?? false
-        let quality = isMotion ? Self.motionJPEGQuality : Self.jpegQuality
+        motionBegan[tab.key] = isMotion ? motionBegan[tab.key] ?? now : nil
+        let isCoarse = motionBegan[tab.key].map { now - $0 >= Self.coarseAfter } ?? false
+        let quality = isCoarse ? Self.motionJPEGQuality : Self.jpegQuality
 
         #if canImport(IOSurface) && canImport(CoreImage) && canImport(ImageIO)
         if frameGuard.pageEnabled, hasEligibleSurface(for: tab) {
@@ -479,11 +483,11 @@ final class RemoteTabBridge {
                         return .failure(RemoteError(.unavailable, "The page moved"))
                     }
                 }
-                recordCapture(for: tab, taskID: taskID, isMotion: isMotion)
+                recordCapture(for: tab, taskID: taskID, isCoarse: isCoarse)
                 return .success(RemoteTabFrame(image: encoded.data, mediaType: "image/jpeg",
                                                width: encoded.width, height: encoded.height,
                                                viewportWidth: candidate.viewportWidth, viewportHeight: candidate.viewportHeight,
-                                               isCoarse: isMotion))
+                                               isCoarse: isCoarse))
             }
         }
         #endif
@@ -550,9 +554,9 @@ final class RemoteTabBridge {
             for file in navigatedFiles {
                 if let refusal = await outsideFiles(file, taskID: taskID, in: tab) { return .failure(refusal) }
             }
-            recordCapture(for: tab, taskID: taskID, isMotion: isMotion)
+            recordCapture(for: tab, taskID: taskID, isCoarse: isCoarse)
             return .success(RemoteTabFrame(image: data, mediaType: "image/jpeg", width: imageSize.width, height: imageSize.height,
-                                           viewportWidth: width, viewportHeight: height, isCoarse: isMotion))
+                                           viewportWidth: width, viewportHeight: height, isCoarse: isCoarse))
         } catch {
             return .failure(RemoteError(.unavailable, error.localizedDescription))
         }
@@ -624,17 +628,17 @@ final class RemoteTabBridge {
     }
     #endif
 
-    private func recordCapture(for tab: BrowserTab, taskID: String, isMotion: Bool) {
+    private func recordCapture(for tab: BrowserTab, taskID: String, isCoarse: Bool) {
         let key = tab.key
         lastCaptureAt[key] = .now
-        lastCaptureWasMotion[key] = isMotion
+        lastCaptureWasCoarse[key] = isCoarse
         settleTasks.removeValue(forKey: key)?.cancel()
-        guard isMotion, let session = UUID(uuidString: taskID) else { return }
+        guard isCoarse, let session = UUID(uuidString: taskID) else { return }
         settleTasks[key] = Task { @MainActor [weak self] in
             try? await Task.sleep(for: Self.settleDelay)
-            guard !Task.isCancelled, let self, self.lastCaptureWasMotion[key] == true,
+            guard !Task.isCancelled, let self, self.lastCaptureWasCoarse[key] == true,
                   self.followed[session]?.watched[key] != nil else { return }
-            self.lastCaptureWasMotion[key] = false
+            self.lastCaptureWasCoarse[key] = false
             self.settleTasks[key] = nil
             self.paintTold.insert(key)
             self.changeHandler?(.tabPainted(taskID: taskID, tabID: key.uuidString))
@@ -691,6 +695,7 @@ final class RemoteTabBridge {
     static let jpegQuality: Int64 = 72
     static let motionJPEGQuality: Int64 = 48
     static let motionWindow: Duration = .milliseconds(180)
+    static var coarseAfter: Duration = .seconds(2)
     static let settleDelay: Duration = .milliseconds(180)
 
     nonisolated static func jpegSize(_ data: Data) -> (width: Int, height: Int)? {
