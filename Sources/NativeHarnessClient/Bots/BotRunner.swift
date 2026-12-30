@@ -64,6 +64,11 @@ protocol BotRunner: AnyObject, Sendable {
     func send(_ text: String, in session: BotRunnerSession) async -> BotTurnResult
     func stop(_ session: BotRunnerSession) async
     func pendingEvents(in session: BotRunnerSession) async -> [BotRunnerEvent]
+    func instructionFiles(in session: BotRunnerSession) async -> [String]?
+}
+
+extension BotRunner {
+    func instructionFiles(in session: BotRunnerSession) async -> [String]? { nil }
 }
 
 enum BotAgentNote: String, Equatable, Sendable {

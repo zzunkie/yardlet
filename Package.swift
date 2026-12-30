@@ -44,7 +44,7 @@ let simulatorHost = true
 let simulatorHost = false
 #endif
 let macOSLayers = ["Views", "Browser", "Development", "Platform/macOS", "NativeHarnessClientApp.swift"]
-let appOnlyResources = ["Resources/Mermaid"]
+let appOnlyResources = ["Resources/Mermaid", "Creatures"]
 let windowsLayers = ["WinUI", "Platform/Windows", "Resources/Fonts"]
 let linuxLayers = ["Platform/Linux"]
 let terminalLayers = ["Platform/Terminal"]
@@ -104,7 +104,8 @@ let appTarget: Target = windowsApp
         ],
         exclude: macOSLayers + linuxLayers + posixLayers + portableFilesWindowsReplaces,
         resources: [
-            .process("Resources")
+            .process("Resources"),
+            .copy("Creatures")
         ],
         swiftSettings: [
             .unsafeFlags(["-static"], .when(platforms: [.windows]))
@@ -164,7 +165,8 @@ let appTarget: Target = windowsApp
         ],
         exclude: otherPlatformLayers + windowsLayers + linuxLayers,
         resources: [
-            .process("Resources")
+            .process("Resources"),
+            .copy("Creatures")
         ],
         linkerSettings: [
             .unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"],

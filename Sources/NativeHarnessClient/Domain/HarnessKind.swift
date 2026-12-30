@@ -72,6 +72,7 @@ struct HarnessDescriptor: Identifiable, Codable, Hashable, Sendable {
     let role: HarnessRole
     let vendor: String
     let bot: HarnessBotCapabilities
+    let globalInstructions: HarnessGlobalInstructions?
 
     var isPrimaryCodingHarness: Bool { role == .coding }
 
@@ -89,7 +90,8 @@ struct HarnessDescriptor: Identifiable, Codable, Hashable, Sendable {
         isLegacy: Bool = false,
         role: HarnessRole = .coding,
         vendor: String,
-        bot: HarnessBotCapabilities = .none
+        bot: HarnessBotCapabilities = .none,
+        globalInstructions: HarnessGlobalInstructions? = nil
     ) {
         self.id = id
         self.displayName = displayName
@@ -105,6 +107,7 @@ struct HarnessDescriptor: Identifiable, Codable, Hashable, Sendable {
         self.role = role
         self.vendor = vendor
         self.bot = bot
+        self.globalInstructions = globalInstructions
     }
 }
 
@@ -122,7 +125,8 @@ enum HarnessCatalog {
             websiteURL: URL(string: "https://openai.com/codex/")!,
             vendor: "openai",
             bot: HarnessBotCapabilities(separateInstructions: true, detectsCompaction: true, turnsOffMemoryPerSession: true,
-                                        turnsOffConnectors: true, blocksShellAndWebExfiltration: true)
+                                        turnsOffConnectors: true, blocksShellAndWebExfiltration: true, drawsImages: true),
+            globalInstructions: HarnessGlobalInstructions(configFolder: ".codex", files: ["AGENTS.override.md", "AGENTS.md"])
         ),
         HarnessDescriptor(
             id: .claudeCode,
@@ -137,7 +141,8 @@ enum HarnessCatalog {
             vendor: "anthropic",
             bot: HarnessBotCapabilities(separateInstructions: true, detectsCompaction: true, turnsOffMemoryPerSession: true,
                                         turnsOffConnectors: true, blocksShellAndWebExfiltration: true,
-                                        runsWithoutTools: true)
+                                        runsWithoutTools: true),
+            globalInstructions: HarnessGlobalInstructions(configFolder: ".claude", files: ["CLAUDE.md"])
         ),
         HarnessDescriptor(
             id: .museCode,
@@ -191,7 +196,8 @@ enum HarnessCatalog {
             websiteURL: URL(string: "https://antigravity.google/docs/cli/getting-started")!,
             vendor: "google",
             bot: HarnessBotCapabilities(separateInstructions: true, detectsCompaction: true, turnsOffMemoryPerSession: false,
-                                        turnsOffConnectors: false, blocksShellAndWebExfiltration: false)
+                                        turnsOffConnectors: false, blocksShellAndWebExfiltration: false, drawsImages: true),
+            globalInstructions: HarnessGlobalInstructions(configFolder: ".gemini", files: ["GEMINI.md"])
         ),
         HarnessDescriptor(
             id: .kimiCode,

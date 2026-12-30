@@ -235,6 +235,8 @@ if [[ -d "$RESOURCE_BUNDLE" ]]; then
     done
     /usr/bin/ditto "$RESOURCE_BUNDLE/public_suffix_list.dat" "$RESOURCES_DIR/public_suffix_list.dat"
     /usr/bin/ditto "$RESOURCE_BUNDLE/mermaid.min.js" "$RESOURCES_DIR/mermaid.min.js"
+    rm -rf "$RESOURCES_DIR/Creatures"
+    /usr/bin/ditto "$RESOURCE_BUNDLE/Creatures" "$RESOURCES_DIR/Creatures"
     rm -rf "$RESOURCES_DIR/HarnessLogos"
     logo_assets=("$PROJECT_ROOT/Sources/NativeHarnessClient/Resources/HarnessLogos"/*.png(N))
     if (( ${#logo_assets} > 0 )); then

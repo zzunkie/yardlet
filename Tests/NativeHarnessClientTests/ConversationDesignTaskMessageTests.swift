@@ -39,7 +39,14 @@ final class ConversationDesignTaskMessageTests: XCTestCase {
         XCTAssertNil(peer.openableTaskID)
         XCTAssertEqual(sender(receiverID).relation, .itself)
         XCTAssertNil(sender(receiverID).openableTaskID)
-        XCTAssertEqual(sender(peerID, isBot: true).face, .bot(id: peerID.uuidString))
+        XCTAssertEqual(sender(peerID, isBot: true).face, .bot(id: peerID.uuidString, look: nil))
+        let look = BotFaceSource.creature(BotCreatureLook(style: .print, creature: .frog, tint: .sea))
+        let lookup = TaskMessageSenderLookup(receiver: { .init() }, peer: { _ in nil },
+                                             isBot: { [peerID] in $0 == peerID.uuidString }, botLook: { _ in look })
+        let message = TaskMessage(senderID: peerID.uuidString, senderName: "Day", body: "Hi")
+        XCTAssertEqual(lookup.sender(of: message, canOpen: false).face, .bot(id: peerID.uuidString, look: look))
+        let task = TaskMessage(senderID: receiverID.uuidString, senderName: "Task", body: "Hi")
+        XCTAssertEqual(lookup.sender(of: task, canOpen: false).face, .task, "A task is never drawn as a bot")
 
         let gone = TaskMessageSender.resolve(TaskMessage(senderID: peerID.uuidString, senderName: " ", body: "Hi"),
                                              receiver: .init(), peer: nil, canOpen: false)
