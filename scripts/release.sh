@@ -182,6 +182,9 @@ cat <<EOF
 
 Ready, not published. To publish $version, in this order (the appcasts point at the release):
   gh release create v$version "${images[arm64]}" "${images[x86_64]}" --repo $repository --title "Yardlet $version" --draft --target $commit
+  gh release upload v$version <the Linux host's files> <the Windows app's files> --repo $repository
+    (README.md sends people to both on this release; docs/PLATFORM_PORTABILITY.md, "Installing and updating the
+    Windows app", says how the Windows files are packed from this commit)
   gh workflow run release-check.yml --repo $repository -f release=v$version
     (macOS 15 and 26 open the draft's images and start the app and its browser host; publish only when it passes)
   gh release edit v$version --repo $repository --draft=false
