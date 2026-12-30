@@ -164,7 +164,7 @@ enum RemoteTurnProjection {
 
     private static func images(_ item: RemoteItem) -> [TranscriptImageAttachment] {
         let previews = (item.images ?? []).compactMap { image in
-            URL(string: "data:\(image.type);base64,\(image.data.base64EncodedString())")
+            RemotePictureLinks.shared.link(to: image.data, type: image.type)
                 .map { TranscriptImageAttachment(url: $0, name: image.name) }
         }
         let missing = max(0, (item.imageCount ?? 0) - previews.count)
