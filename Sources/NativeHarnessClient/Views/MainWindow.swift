@@ -745,7 +745,7 @@ struct MainWindow: View {
                     titleBar(for: item)
                     RemoteInlineNewTask(model: host, directory: directory, hosts: remoteInline,
                                         onStarted: { show(.remoteTask($0)) },
-                                        manageAccounts: { presentRemoteSettings(hostID) })
+                                        manageAccounts: { presentRemoteSettings(hostID) }, onOpenEvent: showEvent)
                         .id(hostID)
                 }
                 .environment(\.newTaskHostPicker, newTaskHostPicker)
@@ -2260,8 +2260,10 @@ struct MainWindow: View {
                         onShowSchedules: showSchedules,
                         section: sidebarSection,
                         isHomeSelected: sidebarSection == .tasks && model.splits.selection == .home,
-                        homeCount: NewDesign.isOn
-                            ? model.newTaskHomeActivity().desk { model.pullRequests.pullRequest(for: $0) }.waiting.count : 0,
+                        homeCount: NewDesign.isOn ? DeskProjection.waitingCount(
+                            sessions: model.sidebarSessions, details: model.taskAttentionDetails,
+                            shellBusy: model.shellBusySessionIDs, archivedParents: model.store.archivedParentTaskIDs,
+                            pullRequest: { model.pullRequests.pullRequest(for: $0) }) : 0,
                         onSelectSection: sidebarPlaceSection,
                         onActivate: activateRow,
                         onNewTaskInProject: { workspaceURL in

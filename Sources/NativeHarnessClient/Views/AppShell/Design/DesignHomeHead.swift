@@ -3,6 +3,10 @@ import SwiftUI
 @MainActor @Observable
 final class HomeTitleState {
     var compactDate: Date?
+
+    func dayTurned(to now: Date) {
+        if compactDate != nil { compactDate = now }
+    }
 }
 
 extension EnvironmentValues {
@@ -20,7 +24,8 @@ struct DesignHomeDate: View {
         Text(attributed)
             .font(.system(size: size * interfaceScale, weight: weight))
             .lineLimit(1)
-            .fixedSize()
+            .minimumScaleFactor(0.75)
+            .fixedSize(horizontal: false, vertical: true)
             .accessibilityLabel(HomeDay.spoken(date, locale: locale))
     }
 

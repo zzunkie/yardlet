@@ -41,6 +41,7 @@ struct DesignHome<Bottom: View, Extra: View>: View {
         }
         .onChange(of: desk.listed, initial: true) { _, listed in places = Desk.places(places, listing: listed) }
         .onChange(of: quiet) { _, quiet in if quiet { title(nil) } }
+        .onChange(of: HomeDay.start(of: now)) { if !quiet { homeTitle?.dayTurned(to: now) } }
         .task(id: pullRequestTargets) { pullRequests?.showHome(pullRequestTargets, screen: screenID) }
         .task(id: HomeDay.start(of: now)) {
             let wait = HomeDay.nextMidnight(after: Date()).timeIntervalSinceNow
@@ -110,7 +111,9 @@ struct DesignHome<Bottom: View, Extra: View>: View {
                     .foregroundStyle(ParityTheme.text)
                     .multilineTextAlignment(.center)
                     .accessibilityAddTraits(.isHeader)
-                VStack(spacing: 10) { bottom() }.zIndex(1)
+                VStack(spacing: 10) { bottom() }
+                    .environment(\.composerOpensDown, true)
+                    .zIndex(1)
                 if !desk.families.isEmpty {
                     keyboardZones(desk, news: []) { running(desk) }
                         .frame(maxWidth: showsRunning ? .infinity : nil)

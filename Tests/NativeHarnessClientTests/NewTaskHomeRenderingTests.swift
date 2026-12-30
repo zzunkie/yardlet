@@ -643,6 +643,20 @@ final class NewTaskHomeRenderingTests: XCTestCase {
         XCTAssertFalse(shows(quiet, L10n.string("Needs your attention (home)")))
     }
 
+    func testAnApprovalCardKeepsItsButtonsBesideALongCommand() {
+        let session = task("Fix the slow sign-in", minutesAgo: 1, status: .waitingForApproval, in: repository)
+        let item = DeskWaitingItem(session: session, kind: .request(.awaitingApproval))
+        func height(_ command: String, width: CGFloat) -> CGFloat {
+            let request = NewTaskHomeRequestLine(text: command, kind: .command, reason: "Wants to run the related tests")
+            let card = DesignHomeCard(item: item, request: request, detail: item.detail(asking: request, answerLine: { _ in nil }),
+                                      approves: true, onAnswer: {}, onOpen: {})
+            return NSHostingView(rootView: card.frame(width: width)).fittingSize.height
+        }
+        let long = "swift test --build-system native --filter NewTaskHomeRenderingTests/testTheDeskShowsWhatWaits"
+        XCTAssertEqual(height(long, width: 704), height("swift test", width: 704), "One row at the home's width")
+        XCTAssertGreaterThan(height(long, width: 360), height(long, width: 704), "The buttons drop below only when narrow")
+    }
+
     private func deskCalendar() throws -> (center: CalendarCenter, service: FakeCalendarService) {
         let w = Self.words
         let day = DeskProjection.today(of: Calendar.current.date(from: DateComponents(year: 2026, month: 11, day: 9, hour: 15, minute: 25))!)

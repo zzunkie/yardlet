@@ -23,16 +23,9 @@ struct DesignHomeCard: View, @MainActor Equatable {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: ParityRadius.surface, style: .continuous)
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 14) {
-                words
-                Spacer(minLength: ParitySpace.s8)
-                actions
-            }
-            VStack(alignment: .leading, spacing: ParitySpace.s12) {
-                words
-                HStack { Spacer(minLength: 0); actions }
-            }
+        DesignHomeCardLayout(minimumWords: 220 * interfaceScale) {
+            words
+            actions
         }
         .padding(.leading, ParitySpace.s16)
         .padding(.trailing, 14)
@@ -91,8 +84,11 @@ struct DesignHomeCard: View, @MainActor Equatable {
                 Button(L10n.string("Allow once")) { onApprove(true) }
                     .designButton(.primary)
             }
-        } else {
+        } else if case .request = item.kind {
             Button(L10n.string("Answer (home)"), action: onAnswer)
+                .designButton(.secondary)
+        } else {
+            Button(L10n.string("Open"), action: onOpen)
                 .designButton(.secondary)
         }
     }
@@ -113,5 +109,48 @@ struct DesignHomeCard: View, @MainActor Equatable {
         if let detail, !detail.isCommand { return detail.text }
         if let reason = request?.reason { return reason }
         return item.label(asking: request)
+    }
+}
+
+struct DesignHomeCardLayout: Layout {
+    var spacing: CGFloat = 14
+    var rowSpacing: CGFloat = ParitySpace.s12
+    var minimumWords: CGFloat = 220
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard subviews.count == 2 else { return .zero }
+        let actions = subviews[1].sizeThatFits(.unspecified)
+        guard let width = proposal.width else {
+            let words = subviews[0].sizeThatFits(.unspecified)
+            return CGSize(width: words.width + spacing + actions.width, height: max(words.height, actions.height))
+        }
+        if fitsInRow(width, actions: actions) {
+            let words = subviews[0].sizeThatFits(ProposedViewSize(width: width - actions.width - spacing, height: nil))
+            return CGSize(width: width, height: max(words.height, actions.height))
+        }
+        let words = subviews[0].sizeThatFits(ProposedViewSize(width: width, height: nil))
+        return CGSize(width: width, height: words.height + rowSpacing + actions.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 2 else { return }
+        let actions = subviews[1].sizeThatFits(.unspecified)
+        if fitsInRow(bounds.width, actions: actions) {
+            let width = bounds.width - actions.width - spacing
+            let words = subviews[0].sizeThatFits(ProposedViewSize(width: width, height: nil))
+            subviews[0].place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading,
+                              proposal: ProposedViewSize(width: width, height: words.height))
+            subviews[1].place(at: CGPoint(x: bounds.maxX, y: bounds.midY), anchor: .trailing, proposal: ProposedViewSize(actions))
+        } else {
+            let words = subviews[0].sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+            subviews[0].place(at: bounds.origin, anchor: .topLeading,
+                              proposal: ProposedViewSize(width: bounds.width, height: words.height))
+            subviews[1].place(at: CGPoint(x: bounds.maxX, y: bounds.maxY), anchor: .bottomTrailing,
+                              proposal: ProposedViewSize(actions))
+        }
+    }
+
+    private func fitsInRow(_ width: CGFloat, actions: CGSize) -> Bool {
+        width - actions.width - spacing >= minimumWords
     }
 }

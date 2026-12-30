@@ -42,6 +42,15 @@ final class HomeDayTests: XCTestCase {
         XCTAssertFalse(HomeDay.showsCompactDate(scrolledBy: 200, dateBottom: 0), "Not before the date is laid out")
     }
 
+    @MainActor func testTheTitleBarsDateFollowsTheDayOnlyWhileItShows() {
+        let state = HomeTitleState()
+        state.dayTurned(to: date(31, 0))
+        XCTAssertNil(state.compactDate)
+        state.compactDate = date(30, 23, 59)
+        state.dayTurned(to: date(31, 0))
+        XCTAssertEqual(state.compactDate, date(31, 0))
+    }
+
     func testTheNextEventIsTheFirstOneStillAheadToday() {
         let key = CalendarKey(accountID: UUID(), calendarID: "work")
         func event(_ title: String, _ start: Date, hours: Double = 1, allDay: Bool = false) -> CalendarEvent {

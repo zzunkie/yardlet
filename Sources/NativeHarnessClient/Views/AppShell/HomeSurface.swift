@@ -703,6 +703,7 @@ private struct NewTaskComposer: View {
     var isPromptFocused: FocusState<Bool>.Binding
     let onTab: () -> Bool
     var showsDestination = false
+    @Environment(\.composerOpensDown) private var composerOpensDown
     @State private var commands: [ProviderComposerCommand] = []
     @State private var commandSearch = ""
     @State private var commandError: String?
@@ -1121,7 +1122,8 @@ private struct NewTaskComposer: View {
             .accessibilityLabel(L10n.string("Add files and more"))
             .help(L10n.string("Add files and more · Type @ to mention a file"))
             .disabled(draft.isCreating)
-            .popover(isPresented: Binding(get: { addMenuPage != nil }, set: { if !$0 { addMenuPage = nil } })) {
+            .popover(isPresented: Binding(get: { addMenuPage != nil }, set: { if !$0 { addMenuPage = nil } }),
+                     arrowEdge: composerOpensDown ? .bottom : nil) {
                 switch addMenuPage {
                 case .commands?:
                     commandsPage
