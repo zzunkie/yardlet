@@ -2896,12 +2896,16 @@ public actor RemoteServer {
         let changed = new.tasks.filter { oldTasks[$0.id] != $0 }
         let removed = old.tasks.map(\.id).filter { !newIDs.contains($0) }
         let projectsChanged = old.projects != new.projects
+        let newTask = new.newTask == old.newTask ? nil : new.newTask
+        let followUp = new.followUp == old.followUp ? nil : new.followUp
         var tasksEvent: RemoteEvent?
-        if !changed.isEmpty || !removed.isEmpty || projectsChanged {
+        if !changed.isEmpty || !removed.isEmpty || projectsChanged || newTask != nil || followUp != nil {
             var event = RemoteEvent(.tasksChanged)
             event.tasks = changed
             event.removedTaskIds = removed
             if projectsChanged { event.projects = new.projects }
+            event.newTask = newTask
+            event.followUp = followUp
             tasksEvent = event
         }
         let projectNames = Dictionary(new.projects.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })

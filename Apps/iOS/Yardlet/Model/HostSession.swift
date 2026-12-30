@@ -202,6 +202,8 @@ final class HostSession: Identifiable {
         switch event.event {
         case .tasksChanged:
             if let projects = event.projects { self.projects = projects }
+            if let offered = event.newTask { newTask = offered }
+            if let mode = event.followUp { followUp = mode }
             applyTasks(changed: event.tasks ?? [], removed: event.removedTaskIds ?? [])
         case .conversation:
             guard let taskID = event.taskId, let conversation = conversations[taskID] else { return }

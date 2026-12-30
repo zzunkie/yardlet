@@ -2673,6 +2673,8 @@ public struct RemoteEvent: Codable, Equatable, Sendable {
     public var tasks: [RemoteTask]?
     public var removedTaskIds: [String]?
     public var projects: [RemoteProject]?
+    public var newTask: RemoteNewTask?
+    public var followUp: RemoteFollowUpMode?
 
     public var taskId: String?
     public var title: String?

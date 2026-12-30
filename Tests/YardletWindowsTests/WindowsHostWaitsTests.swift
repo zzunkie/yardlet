@@ -299,6 +299,42 @@ final class WindowsHostWaitsTests: XCTestCase {
         XCTAssertNotEqual(form.optionsKey, before, "the choices were refused while it still looked for its agents")
     }
 
+    func testANewTaskAndAWayOfWaitingMessagesThatAreToldLaterAreTaken() async throws {
+        let host = Host(), model = host.model
+        model.newTaskWaits = []
+        try await settle { host.snapshots.count == 1 }
+        var first = RemoteResponse(re: host.snapshots[0])
+        first.followUp = .steer
+        model.handle(.response(first))
+        let form = RemoteNewTaskForm(model: model, draft: TaskComposerDraft())
+        let before = form.optionsKey
+        var changed = RemoteEvent(.tasksChanged)
+        changed.newTask = RemoteNewTask(harness: "codex", harnessName: "Codex")
+        changed.followUp = .queue
+        model.handle(.event(changed))
+        XCTAssertEqual(model.newTask?.harness, "codex")
+        XCTAssertEqual(model.followUp, .queue)
+        XCTAssertNotEqual(form.optionsKey, before)
+        model.handle(.event(RemoteEvent(.tasksChanged)))
+        XCTAssertEqual(model.newTask?.harness, "codex")
+        XCTAssertEqual(model.followUp, .queue)
+    }
+
+    func testAChangedWayOfWaitingMessagesMakesTheHostTellItsDevices() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "yardlet-follow-up-\(UUID())")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let defaults = try XCTUnwrap(WindowsPreferences.open(in: folder, movingFrom: UserDefaults(suiteName: "empty-\(UUID())")!))
+        let watched = RemoteSnapshotPreferences(defaults: defaults)
+        var changes = 0
+        watched.onChange = { changes += 1 }
+        defaults.set("else", forKey: "YardletOther")
+        defaults.set(FollowUpMode.queue.rawValue, forKey: FollowUpMode.preferenceKey)
+        try await settle { changes == 1 }
+        defaults.set(FollowUpMode.steer.rawValue, forKey: FollowUpMode.preferenceKey)
+        try await settle { changes == 2 }
+    }
+
     func testRefusedQuestionsDoNotTakeTheNewTaskAway() async throws {
         let host = Host(), model = host.model
         model.newTaskWaits = [.milliseconds(20)]

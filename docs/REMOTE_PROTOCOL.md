@@ -365,6 +365,7 @@ seconds, leaving room for what the person sends.
 
 - `tasks`: the tasks that are new or changed, whole. `removedTaskIds`: tasks no longer listed
   (archived, deleted). `projects`: present only when the project list changed, then the whole list.
+- `newTask` and `followUp` (§15.1): present only when they changed. A `newTask` that went is not told.
 - Sent at most about twice a second. The first change after a pause goes out after a tenth of a second, with what
   else changed in it; what changes in the 0.4 seconds after an event waits for their end and goes together.
 
@@ -1120,8 +1121,8 @@ relay: a Mac names its relay itself, and no other relay can push to the app.
   and `pendingKind` (`approval`, `question`, `planReview`, `form`, `browserHandoff`, §15.18),
   so a list says what waits without opening the task. The `attention` event of a waiting task (§5.2), and so its
   push (§16), carries the same `pendingKind`.
-- `newTask` comes only with `snapshot`; a phone about to start a task asks for a `snapshot` again when it
-  needs the Mac's current choice.
+- `newTask` comes with `snapshot`, and with `tasksChanged` when it changed (older versions: only with `snapshot`, so a
+  phone about to start a task asks for one again when it needs the Mac's current choice).
 - An app that has just opened may answer `snapshot` before it has found its harnesses, so without `newTask`. A client
   asks for a `snapshot` again after 3, 10 and 30 s until one brings `newTask`. A desktop client takes only that field
   from it, and keeps an earlier `newTask` until the last of them has none.

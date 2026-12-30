@@ -52,6 +52,23 @@ final class WindowsHostLighterTests: XCTestCase {
         XCTAssertEqual(second.tasks?.map(\.title), ["Three"])
     }
 
+    func testTheNewTaskAndTheWayOfWaitingMessagesAreToldWhenTheyChange() {
+        var old = RemoteSnapshot(projects: [], tasks: [])
+        old.followUp = .steer
+        XCTAssertNil(RemoteServer.taskChanges(from: old, to: old).tasks)
+        var new = old
+        new.newTask = RemoteNewTask(harness: "codex", harnessName: "Codex")
+        XCTAssertEqual(RemoteServer.taskChanges(from: old, to: new).tasks?.newTask?.harness, "codex")
+        XCTAssertNil(RemoteServer.taskChanges(from: old, to: new).tasks?.followUp)
+        XCTAssertNil(RemoteServer.taskChanges(from: new, to: old).tasks, "one that went is not told")
+        var other = new
+        other.followUp = .queue
+        let told = RemoteServer.taskChanges(from: new, to: other).tasks
+        XCTAssertEqual(told?.followUp, .queue)
+        XCTAssertNil(told?.newTask)
+        XCTAssertNil(told?.projects)
+    }
+
     func testAMarkIsTheSameOnEveryComputerAndDiffersWithAnyField() throws {
         var item = RemoteItem(id: "i:1", turnId: "t1", kind: .assistant)
         item.text = "\"ä/ß\"\n🙂"

@@ -2,7 +2,18 @@ import Foundation
 
 @MainActor
 final class RemoteSnapshotPreferences {
-    private(set) var antigravitySteers: Bool
+    private struct Values: Equatable {
+        var antigravitySteers: Bool
+        var followUp: FollowUpMode
+
+        init(_ defaults: UserDefaults) {
+            antigravitySteers = AntigravityLiveSteer.isEnabled(in: defaults)
+            followUp = FollowUpMode.current(in: defaults)
+        }
+    }
+
+    private var values: Values
+    var antigravitySteers: Bool { values.antigravitySteers }
     var onChange: (() -> Void)?
     nonisolated(unsafe) private let observers: [NSObjectProtocol]
     private var refresh: Task<Void, Never>?
@@ -19,11 +30,10 @@ final class RemoteSnapshotPreferences {
                 signal.yield(())
             }
         ]
-        antigravitySteers = AntigravityLiveSteer.isEnabled(in: defaults)
+        values = Values(defaults)
         refresh = Task.detached(priority: .utility) { [weak self] in
             for await _ in changes {
-                let latest = AntigravityLiveSteer.isEnabled(in: watched)
-                await self?.update(latest)
+                await self?.update(Values(watched))
             }
         }
     }
@@ -33,9 +43,9 @@ final class RemoteSnapshotPreferences {
         for observer in observers { NotificationCenter.default.removeObserver(observer) }
     }
 
-    private func update(_ latest: Bool) {
-        guard antigravitySteers != latest else { return }
-        antigravitySteers = latest
+    private func update(_ latest: Values) {
+        guard values != latest else { return }
+        values = latest
         onChange?()
     }
 }
