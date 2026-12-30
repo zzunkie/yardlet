@@ -364,6 +364,7 @@ extension AppModel: ScheduleToolHandling {
         switch reason {
         case .previousRunActive: "the task its previous run started is still working or waiting on the person"
         case .targetBusy: "the task it continues is working, waiting on the person, or being edited"
+        case .offline: "the computer could not reach the agent's service over the network"
         }
     }
 

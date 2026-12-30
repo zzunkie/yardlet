@@ -2808,6 +2808,7 @@
 "Cut off: Yardlet closed while it was starting" = "Cut off: Yardlet closed while it was starting";
 "Skipped: the previous run is still going" = "Skipped: the previous run is still going";
 "Skipped: the task was busy" = "Skipped: the task was busy";
+"Not started: no internet connection" = "Not started: no internet connection";
 "On schedule" = "On schedule";
 "Missed, ran late" = "Missed, ran late";
 "Started by an event" = "Started by an event";
@@ -4425,6 +4426,7 @@
 "Not signed in" = "Not signed in";
 "This Yardlet server doesn't offer sign-in." = "This Yardlet server doesn't offer sign-in.";
 "Not signed in. Sign in, then send your message again." = "Not signed in. Sign in, then send your message again.";
+"%@ could not check its sign-in because the computer is not connected to the internet. Send your message again once it is." = "%@ could not check its sign-in because the computer is not connected to the internet. Send your message again once it is.";
 "Claude Code needs a one-time sign-in here. The Claude app keeps its own sign-in." = "Claude Code needs a one-time sign-in here. The Claude app keeps its own sign-in.";
 "Your shell sets CLAUDE_CONFIG_DIR, so Claude Code in Terminal uses another folder. Add that folder in Accounts, or sign in here." = "Your shell sets CLAUDE_CONFIG_DIR, so Claude Code in Terminal uses another folder. Add that folder in Accounts, or sign in here.";
 "Claude Code in Terminal signs in with %@ from your shell setup, which apps don't get. Sign in here once to use it in Yardlet." = "Claude Code in Terminal signs in with %@ from your shell setup, which apps don't get. Sign in here once to use it in Yardlet.";

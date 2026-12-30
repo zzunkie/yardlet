@@ -284,7 +284,10 @@ Five helpers in the app bundle do work outside the main process:
 - Scheduled tasks run only while Yardlet is open. A run missed while it was closed runs once when it
   opens again, within 7 days. A run that continues a busy task waits for it to become available:
   a one-time run for up to 24 hours after its scheduled time, a repeating run until its next run is
-  due or 24 hours pass, whichever comes first. Manual runs skip busy tasks.
+  due or 24 hours pass, whichever comes first. Manual runs skip busy tasks. After the computer wakes, a
+  due run waits 15 seconds of awake time and until the agent's website resolves. A new task whose agent
+  could not reach its service before the first message does not count toward the three failures that
+  turn a schedule off: its run tries again once the network is back, up to three times.
 - The built-in browser cannot use passkeys saved in iCloud Keychain
   ([docs/BROWSER_HOST.md](docs/BROWSER_HOST.md)).
 - Personal agents have limits of their own ([docs/PERSONAL_AGENTS.md](docs/PERSONAL_AGENTS.md)).

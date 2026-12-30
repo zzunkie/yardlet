@@ -168,6 +168,7 @@ struct ScheduledTaskRun: Codable, Equatable, Identifiable, Sendable {
     enum SkipReason: String, Codable, Sendable {
         case previousRunActive
         case targetBusy
+        case offline
     }
 
     enum Ending: String, Codable, Sendable {

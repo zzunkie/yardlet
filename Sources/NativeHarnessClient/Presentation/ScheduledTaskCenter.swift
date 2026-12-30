@@ -4,6 +4,7 @@ import Observation
 enum ScheduleStartResult: Equatable, Sendable {
     case started(taskID: UUID, account: AccountAssignment? = nil)
     case failed(String, taskID: UUID? = nil)
+    case offline(String, taskID: UUID? = nil)
     case cancelled
 }
 
@@ -41,6 +42,7 @@ final class ScheduledTaskCenter {
     @ObservationIgnored var browserProfiles: BrowserTaskProfiles?
     @ObservationIgnored var checkInterval: Duration = .seconds(60)
     @ObservationIgnored var settlingAfterWake: Duration = .seconds(15)
+    @ObservationIgnored var timeAsleep: () -> Duration = SleepClock.timeAsleep
 
     @ObservationIgnored private let repository: any ScheduledTaskRepository
     private struct RunningTurn {
@@ -58,7 +60,8 @@ final class ScheduledTaskCenter {
     @ObservationIgnored private var isUnread = false
     @ObservationIgnored private var isAsleep = false
     @ObservationIgnored private var looksAgain = false
-    @ObservationIgnored private var settlesUntil: ContinuousClock.Instant?
+    @ObservationIgnored private var settlesUntil: SuspendingClock.Instant?
+    @ObservationIgnored private var asleepAtLastLook: Duration?
 
     init(repository: any ScheduledTaskRepository = InMemoryScheduledTaskRepository()) {
         self.repository = repository
@@ -260,7 +263,7 @@ final class ScheduledTaskCenter {
         let calendar = calendar()
         lastCheck = now
         looksAgain = false
-        if isAsleep { computerWoke() }
+        if isAsleep || hasSlept() { computerWoke() }
         for id in schedules.map(\.id) {
             guard !Task.isCancelled else { return }
             guard !startingIDs.contains(id), let schedule = schedule(id: id) else { continue }
@@ -296,7 +299,9 @@ final class ScheduledTaskCenter {
     private func runWhenReachable(_ due: ScheduledTask, calendar: Calendar) async {
         var asked = due
         while true {
-            let reason = settlingLeft == nil ? await waitReason?(asked) : .network
+            var reason = settlingLeft == nil ? await waitReason?(asked) : .network
+            if isAsleep || hasSlept() { computerWoke() }
+            if settlingLeft != nil { reason = .network }
             guard !Task.isCancelled, let current = schedule(id: asked.id) else { return }
             guard case let .run(slot, trigger) = ScheduleRunPolicy.decide(current, now: now(), calendar: calendar) else {
                 return setWait(nil, for: asked.id)
@@ -319,7 +324,14 @@ final class ScheduledTaskCenter {
     }
 
     private var settlingLeft: Duration? {
-        settlesUntil.map { ContinuousClock.now.duration(to: $0) }.flatMap { $0 > .zero ? $0 : nil }
+        settlesUntil.map { SuspendingClock.now.duration(to: $0) }.flatMap { $0 > .zero ? $0 : nil }
+    }
+
+    private func hasSlept() -> Bool {
+        let asleep = timeAsleep()
+        defer { asleepAtLastLook = asleep }
+        guard let before = asleepAtLastLook else { return false }
+        return asleep - before > SleepClock.noticedSleep
     }
 
     func computerSleeps() {
@@ -328,7 +340,8 @@ final class ScheduledTaskCenter {
 
     func computerWoke() {
         isAsleep = false
-        settlesUntil = .now + settlingAfterWake
+        asleepAtLastLook = timeAsleep()
+        settlesUntil = SuspendingClock.now + settlingAfterWake
         for schedule in schedules { setWait(nil, for: schedule.id) }
         sleeper?.cancel()
     }
@@ -378,6 +391,13 @@ final class ScheduledTaskCenter {
         case let .failed(message, taskID):
             record(ScheduledTaskRun(slot: slot, at: at, trigger: trigger, outcome: .failed, failure: message,
                                     taskID: taskID), for: schedule.id)
+            return false
+        case let .offline(message, taskID):
+            guard let current = self.schedule(id: schedule.id) else { return false }
+            replace(ScheduleRunPolicy.holdOffline(
+                ScheduledTaskRun(slot: slot, at: at, trigger: trigger, outcome: .skipped, skipReason: .offline,
+                                 failure: message, taskID: taskID),
+                in: current, claimedOver: schedule.state.lastSlot, now: now()))
             return false
         case .cancelled:
             guard !Task.isCancelled, let current = self.schedule(id: schedule.id), current.updatedAt == schedule.updatedAt,
