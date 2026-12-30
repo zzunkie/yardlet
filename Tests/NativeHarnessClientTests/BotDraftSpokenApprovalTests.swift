@@ -151,7 +151,7 @@ final class BotDraftSpokenApprovalTests: XCTestCase {
                                workingFolder: folder, target: BotTarget(harnessID: "agent"), now: { [clock] in clock.now },
                                turns: turns)
         let otherGate = BotDraftGate(botID: "other", store: store, sender: sender, turns: turns, files: files,
-                                     now: { [clock] in clock.now })
+                                     now: { [clock] in clock.now }, channelAllowed: { _ in true })
         await other.attach(otherGate)
         otherRunner.duringTurn = { [otherGate] text in
             if text.contains("Pass this on") { _ = try? await otherGate.propose(BotDraftGateTests.mail) }
@@ -249,7 +249,7 @@ final class BotDraftSpokenApprovalTests: XCTestCase {
                                  turns: turns)
         let gate = BotDraftGate(botID: "bot", store: store, sender: sender, turns: turns, files: files,
                                 now: { [clock] in clock.now }, sleep: { [clock] in clock.advance($0) },
-                                notify: { [notices] in notices.add($0) })
+                                channelAllowed: { _ in true }, notify: { [notices] in notices.add($0) })
         await runtime.attach(gate)
         return (store, runtime, runner, gate)
     }

@@ -170,6 +170,7 @@ extension AgentToolBroker {
     }
 
     func allowsAgentDownload(from address: String?, fileName: String, sessionID: UUID) async -> Bool {
+        if botSessions[sessionID] != nil { return false }
         guard let approvals, let policy = approvals.agentToolPolicy(callerID: sessionID), policy.asksPerson else {
             return true
         }

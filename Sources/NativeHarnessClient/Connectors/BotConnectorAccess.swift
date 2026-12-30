@@ -29,16 +29,61 @@ extension ConnectorCenter {
     }
 
     func botDraftAccounts(for context: ConnectorToolContext, kind: BotAccessKind) -> [String] {
-        guard let bot = context.scope?.bot else { return [] }
+        botDraftRecords(for: context, kind: kind).map { $0.account ?? $0.name }
+    }
+
+    func botMailChannel(for context: ConnectorToolContext, account: String) -> BotMailChannel? {
+        guard let record = botDraftRecord(for: context, kind: .mail, account: account),
+              let address = record.account else { return nil }
+        switch record.localService {
+        case .gmail?:
+            let mail = MailAccount(id: record.credentialID, address: address, provider: .gmail)
+            let api = GmailAPI(base: environment.google.gmailAPI, session: accountSession(for: record))
+            return BotMailChannel(accountID: mail.id, transport: GmailMailTransport(api: api, account: mail))
+        case .outlookMail?:
+            let mail = MailAccount(id: record.credentialID, address: address, provider: .outlook)
+            let api = GraphAPI(base: environment.microsoft.graph, session: accountSession(for: record))
+            return BotMailChannel(accountID: mail.id, transport: OutlookMailTransport(api: api, account: mail))
+        case .imapMail?:
+            guard let session = imapSession(record) else { return nil }
+            let mail = MailAccount(id: record.id, address: address, provider: .imap, service: record.name)
+            return BotMailChannel(accountID: mail.id, transport: IMAPMailTransport(session: session, account: mail))
+        default:
+            return nil
+        }
+    }
+
+    func botInviter(for context: ConnectorToolContext, account: String) -> (any BotInviteSending)? {
+        guard let record = botDraftRecord(for: context, kind: .calendar, account: account) else { return nil }
+        switch record.localService {
+        case .googleCalendar?:
+            let rest = GoogleREST(base: environment.google.calendarAPI, session: accountSession(for: record))
+            return GoogleCalendarInviter(api: GoogleCalendarAPI(rest: rest), zone: environment.timeZone())
+        case .outlookCalendar?:
+            let graph = GraphAPI(base: environment.microsoft.graph, session: accountSession(for: record))
+            return OutlookCalendarInviter(api: OutlookCalendarAPI(graph: graph))
+        default:
+            return nil
+        }
+    }
+
+    private func botDraftRecord(for context: ConnectorToolContext, kind: BotAccessKind,
+                                account: String) -> ConnectorRecord? {
+        botDraftRecords(for: context, kind: kind).first {
+            ($0.account ?? $0.name).caseInsensitiveCompare(account) == .orderedSame
+        }
+    }
+
+    private func botDraftRecords(for context: ConnectorToolContext, kind: BotAccessKind) -> [ConnectorRecord] {
+        guard let bot = context.scope?.bot, bot.access.allows(kind) else { return [] }
         var seen: Set<String> = []
-        return connectors.compactMap { record in
+        return connectors.filter { record in
             let account = record.account ?? record.name
-            guard record.googleAgentDisabled != true, record.status == .connected,
-                  BotConnectorAccess.kind(of: record.localService) == kind, bot.allows(record),
-                  kind != .calendar || record.localService.map(BotConnectorAccess.inviteServices.contains) == true,
-                  state(of: record, inTask: context.taskID, scope: context.scope) == .on,
-                  seen.insert(account.lowercased()).inserted else { return nil }
-            return account
+            return record.googleAgentDisabled != true && record.status == .connected
+                && BotConnectorAccess.kind(of: record.localService) == kind && bot.allows(record)
+                && (kind != .calendar || record.localService.map(BotConnectorAccess.inviteServices.contains) == true)
+                && state(of: record, inTask: context.taskID, scope: context.scope) == .on
+                && seen.insert(account.lowercased()).inserted
         }
     }
 }

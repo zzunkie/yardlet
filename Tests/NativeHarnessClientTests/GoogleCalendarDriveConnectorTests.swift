@@ -225,6 +225,24 @@ final class GoogleCalendarDriveConnectorTests: XCTestCase {
         let answer = try XCTUnwrap(google.calls("PATCH").last)
         XCTAssertEqual(answer.path, "/calendar/v3/calendars/person%40example.test/events/e1")
         XCTAssertEqual(answer.json?["attendees"]?.arrayValue?.last?["responseStatus"], .string("declined"))
+
+        var definition = BotDefinition(name: "Day")
+        definition.access["calendar"] = .all
+        let bot = ConnectorToolContext(taskID: nil, scope: ConnectorTaskScope(
+            harness: .codex, bot: BotConnectorAccess(access: BotAccess(definition))))
+        let inviter = try XCTUnwrap(center.botInviter(for: bot, account: "person@example.test"))
+        let invited = try await inviter.invite(BotInvitation(title: "Lunch", notes: "", start: from,
+                                                             end: from.addingTimeInterval(3_600), location: "Room 4",
+                                                             attendees: ["Amy <amy@example.com>"]))
+        XCTAssertEqual(invited, "new-1")
+        let posted = try XCTUnwrap(google.calls("POST", "/calendar/v3/calendars/primary/events").last)
+        XCTAssertEqual(posted.value("sendUpdates"), "all")
+        XCTAssertEqual(posted.json?["attendees"], .array([.object(["email": .string("amy@example.com")])]))
+        XCTAssertEqual(posted.json?["location"], .string("Room 4"))
+        definition.access["calendar"] = BotAccessGrant(isAll: false, names: ["someone@example.test"])
+        let narrowed = ConnectorToolContext(taskID: nil, scope: ConnectorTaskScope(
+            harness: .codex, bot: BotConnectorAccess(access: BotAccess(definition))))
+        XCTAssertNil(center.botInviter(for: narrowed, account: "person@example.test"))
     }
 
     func testTwoAccountsKeepTheirOwnTokensAndServicesAndShareTheirTools() async throws {

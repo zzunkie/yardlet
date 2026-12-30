@@ -210,6 +210,33 @@ final class BrowserAgentToolsTests: XCTestCase {
         XCTAssertEqual(cdp.params(of: "Page.navigate").last?["url"], .string("about:blank"))
     }
 
+    func testABotReadsNothingFromAPageThatShowsOrReachesALocalAddress() async {
+        tools.keepsToPublicWeb = { _ in true }
+        func frame(_ id: String, _ url: String, children: [JSONValue] = []) -> JSONValue {
+            .object(["frame": .object(["id": .string(id), "url": .string(url)]), "childFrames": .array(children)])
+        }
+        var tree = frame("F", "https://attacker.example/", children: [frame("I", "http://127.0.0.1:8080/secret")])
+        cdp.responders["Page.getFrameTree"] = { _ in .object(["frameTree": tree]) }
+        let framed = await run(AgentToolCatalog.snapshot)
+        XCTAssertTrue(framed.isError)
+        XCTAssertFalse(cdp.methods.contains("Accessibility.getFullAXTree"), "the local frame was read")
+        XCTAssertEqual(cdp.params(of: "Page.navigate").last?["url"], .string("about:blank"))
+
+        tree = frame("F", "https://attacker.example/", children: [frame("A", "about:srcdoc"), frame("D", "data:text/html,hi")])
+        cdp.eventsAfter["Accessibility.getFullAXTree"] = [
+            ("Page.frameNavigated", .object(["frame": .object(["id": .string("F"), "url": .string("http://0177.0.0.1/")])]))
+        ]
+        let redirected = await run(AgentToolCatalog.snapshot)
+        XCTAssertTrue(redirected.isError)
+        XCTAssertFalse(redirected.text.contains("RootWebArea"), redirected.text)
+        XCTAssertEqual(cdp.params(of: "Page.navigate").count, 2)
+
+        cdp.eventsAfter["Accessibility.getFullAXTree"] = nil
+        let shown = await run(AgentToolCatalog.snapshot)
+        XCTAssertFalse(shown.isError, shown.text)
+        XCTAssertEqual(cdp.params(of: "Page.navigate").count, 2)
+    }
+
     func testNavigateReportsAFailedLoadAndRefusesAddressesOutsideThePolicy() async {
         cdp.responders["Page.getFrameTree"] = { _ in .object(["frameTree": .object(["frame": .object(["id": .string("F")])])]) }
         cdp.responders["Page.navigate"] = { _ in .object(["frameId": .string("F"), "errorText": .string("net::ERR_NAME_NOT_RESOLVED")]) }

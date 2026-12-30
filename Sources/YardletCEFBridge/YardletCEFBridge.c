@@ -1,5 +1,6 @@
 #define __STDC_WANT_LIB_EXT1__ 1
 #include "YardletCEFBridge.h"
+#include "YardletPublicWeb.h"
 
 #include <dlfcn.h>
 #include <stddef.h>
@@ -42,6 +43,7 @@
 #include "include/capi/cef_request_capi.h"
 #include "include/capi/cef_request_context_capi.h"
 #include "include/capi/cef_request_handler_capi.h"
+#include "include/capi/cef_resource_request_handler_capi.h"
 #include "include/capi/cef_task_manager_capi.h"
 #include "include/capi/cef_values_capi.h"
 
@@ -236,9 +238,11 @@ typedef struct {
     int users;
     int ready;
     int ephemeral;
+    int publicWeb;
 } ContextSlot;
 
 static const char kEphemeralProfilePrefix[] = "ephemeral:";
+static const char kPublicWebProfilePrefix[] = "ephemeral:public-web/";
 
 enum { kMaximumContexts = kMaximumBrowsers + 32 };
 static ContextSlot g_contexts[kMaximumContexts];
@@ -263,6 +267,57 @@ static void CEF_CALLBACK context_initialized(cef_request_context_handler_t *self
     make_waiting_browsers(index + 1);
 }
 
+static int string_is_public_web(const cef_string_t *url) {
+    char *text = url ? copy_string(url) : NULL;
+    int allowed = text != NULL && address_is_public_web(text);
+    free(text);
+    return allowed;
+}
+
+static int context_keeps_to_public_web(int handle) {
+    return handle > 0 && handle <= kMaximumContexts && g_contexts[handle - 1].inUse && g_contexts[handle - 1].publicWeb;
+}
+
+static cef_return_value_t CEF_CALLBACK public_web_before_resource_load(cef_resource_request_handler_t *self,
+                                                                        cef_browser_t *browser, cef_frame_t *frame,
+                                                                        cef_request_t *request, cef_callback_t *callback) {
+    (void)self;
+    cef_string_userfree_t url = request ? request->get_url(request) : NULL;
+    int allowed = url != NULL && string_is_public_web(url);
+    if (url) p_cef_string_userfree_utf16_free(url);
+    YARDLET_RELEASE(callback);
+    YARDLET_RELEASE(request);
+    YARDLET_RELEASE(frame);
+    YARDLET_RELEASE(browser);
+    return allowed ? RV_CONTINUE : RV_CANCEL;
+}
+
+static void CEF_CALLBACK public_web_resource_redirect(cef_resource_request_handler_t *self, cef_browser_t *browser,
+                                                      cef_frame_t *frame, cef_request_t *request,
+                                                      cef_response_t *response, cef_string_t *new_url) {
+    (void)self;
+    if (new_url && !string_is_public_web(new_url)) {
+        p_cef_string_utf16_clear(new_url);
+        set_string(new_url, "about:blank");
+    }
+    YARDLET_RELEASE(response);
+    YARDLET_RELEASE(request);
+    YARDLET_RELEASE(frame);
+    YARDLET_RELEASE(browser);
+}
+
+static cef_resource_request_handler_t g_public_web_resources;
+
+static cef_resource_request_handler_t *CEF_CALLBACK public_web_resource_handler(
+    cef_request_context_handler_t *self, cef_browser_t *browser, cef_frame_t *frame, cef_request_t *request,
+    int is_navigation, int is_download, const cef_string_t *request_initiator, int *disable_default_handling) {
+    (void)self; (void)is_navigation; (void)is_download; (void)request_initiator; (void)disable_default_handling;
+    YARDLET_RELEASE(request);
+    YARDLET_RELEASE(frame);
+    YARDLET_RELEASE(browser);
+    return &g_public_web_resources;
+}
+
 static int acquire_context(const char *path) {
     if (path == NULL || path[0] == '\0') return 0;
     for (int index = 0; index < kMaximumContexts; index++) {
@@ -280,10 +335,13 @@ static int acquire_context(const char *path) {
         settings.persist_session_cookies = ephemeral ? 0 : 1;
         if (!ephemeral) set_string(&settings.cache_path, path);
         set_string(&settings.accept_language_list, g_accept_languages);
-        g_contexts[index] = (ContextSlot){1, strdup(path), NULL, 1, 0, ephemeral};
+        int publicWeb = strncmp(path, kPublicWebProfilePrefix, sizeof(kPublicWebProfilePrefix) - 1) == 0;
+        g_contexts[index] = (ContextSlot){1, strdup(path), NULL, 1, 0, ephemeral, publicWeb};
         cef_request_context_handler_t *handler = &g_context_handlers[index];
+        memset(handler, 0, sizeof(*handler));
         init_base(&handler->base, sizeof(*handler));
         handler->on_request_context_initialized = context_initialized;
+        handler->get_resource_request_handler = publicWeb ? public_web_resource_handler : NULL;
         cef_request_context_t *context = p_cef_request_context_create_context(&settings, handler);
         p_cef_string_utf16_clear(&settings.cache_path);
         p_cef_string_utf16_clear(&settings.accept_language_list);
@@ -1502,6 +1560,9 @@ static int CEF_CALLBACK request_on_before_browse(cef_request_handler_t *self, ce
         if (is_external_scheme(url)) emit_external_protocol(tab_of(browser), frame, url, user_gesture);
         else emit(tab_of(browser), YardletCEFEventNavigationBlocked, url, NULL, 0);
         cancel = 1;
+    } else if (slot && context_keeps_to_public_web(slot->contextHandle) && !string_is_public_web(url)) {
+        if (url) emit(tab_of(browser), YardletCEFEventNavigationBlocked, url, NULL, 0);
+        cancel = 1;
     }
     if (!cancel && inMainFrame) emit(tab_of(browser), YardletCEFEventNavigationRequest, NULL, NULL, 0);
     if (url) p_cef_string_userfree_utf16_free(url);
@@ -2453,6 +2514,10 @@ static void prepare_handlers(void) {
     g_popup_frame_handler.on_frame_detached = popup_frame_detached;
     g_popup_frame_handler.on_frame_destroyed = popup_frame_detached;
 
+    memset(&g_public_web_resources, 0, sizeof(g_public_web_resources));
+    init_base(&g_public_web_resources.base, sizeof(g_public_web_resources));
+    g_public_web_resources.on_before_resource_load = public_web_before_resource_load;
+    g_public_web_resources.on_resource_redirect = public_web_resource_redirect;
     memset(&g_request_handler, 0, sizeof(g_request_handler));
     init_base(&g_request_handler.base, sizeof(g_request_handler));
     g_request_handler.on_before_browse = request_on_before_browse;

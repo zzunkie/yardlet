@@ -429,7 +429,7 @@ final class ConnectorCenter: ConnectorToolProviding {
 
     let registry: MCPRegistryDirectory
 
-    @ObservationIgnored private var environment: Environment
+    @ObservationIgnored private(set) var environment: Environment
     @ObservationIgnored private var sessions: [UUID: ConnectorSession] = [:]
     @ObservationIgnored private var unreadCredentials: [UUID: String] = [:]
     @ObservationIgnored private var calendarUISessions: [UUID: OAuthAPISession] = [:]
@@ -1481,7 +1481,7 @@ final class ConnectorCenter: ConnectorToolProviding {
         return credential
     }
 
-    private func accountSession(for record: ConnectorRecord) -> OAuthAPISession {
+    func accountSession(for record: ConnectorRecord) -> OAuthAPISession {
         let accountID = record.credentialID
         if let session = accountSessions[accountID] { return session }
         let store: any ConnectorCredentialStoring = record.isGoogle ? googleCredentials.sessionStore(.agent)
@@ -1652,7 +1652,7 @@ final class ConnectorCenter: ConnectorToolProviding {
         return record
     }
 
-    private func imapSession(_ record: ConnectorRecord) -> IMAPMailSession? {
+    func imapSession(_ record: ConnectorRecord) -> IMAPMailSession? {
         if let session = imapSessions[record.id] { return session }
         guard let settings = record.mailServer, let address = record.account else { return nil }
         let id = record.id

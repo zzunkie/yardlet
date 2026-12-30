@@ -133,7 +133,8 @@ extension BotRuntime {
                                   lastDeliveredDefinitionRevision: payload.marks.definitionRevision,
                                   lastDeliveredMemoryRevision: payload.marks.memoryRevision,
                                   lastDeliveredPromiseRevision: payload.marks.promiseRevision,
-                                  needsFullDelivery: result.events.contains(.compacted), updatedAt: now())
+                                  needsFullDelivery: result.events.contains(.compacted), updatedAt: now(),
+                                  readPrivate: BotAccess(role.definition).readsMailOrCalendar)
         do {
             try store.linkSession(link)
             try store.confirmVendor(profile.vendor, botID: botID)
@@ -154,6 +155,7 @@ extension BotRuntime {
         }
         active = candidate
         activePolicy = opening.policy
+        activeAccess = BotAccess(role.definition)
         return report
     }
 
@@ -190,12 +192,19 @@ extension BotRuntime {
     }
 
     private func handoffText(_ role: BotRole, history: [ConversationArchiveItem]) -> String {
+        let window = now().addingTimeInterval(-BotSessionHandoff.activityWindow)
+        let cut = BotAccess(role.definition).opensWebTools ? privateCut() : nil
         let input = BotSessionHandoff.Input(role: role,
                                             memories: (try? store.memories(forBot: botID)) ?? [],
                                             promises: (try? store.promises(botID: botID, statuses: [.open])) ?? [],
-                                            activity: (try? store.activity(botID: botID,
-                                                                           since: now().addingTimeInterval(-BotSessionHandoff.activityWindow))) ?? [],
-                                            conversation: history, now: now())
+                                            activity: (try? store.activity(botID: botID, since: max(window, cut ?? window))) ?? [],
+                                            conversation: history.filter { item in cut.map { item.timestamp > $0 } ?? true },
+                                            now: now())
         return BotSessionHandoff.bundle(input).renderedText
+    }
+
+    private func privateCut() -> Date? {
+        guard let links = try? store.sessionLinks(botID: botID) else { return now() }
+        return links.filter(\.readPrivate).map { $0.retiredAt ?? now() }.max()
     }
 }

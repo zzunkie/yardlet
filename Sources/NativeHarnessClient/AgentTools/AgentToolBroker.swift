@@ -13,6 +13,8 @@ protocol ConnectorToolProviding: AnyObject {
     func connectorTools(for context: ConnectorToolContext) async -> [ToolJSON]
     func botDraftAccounts(for context: ConnectorToolContext, kind: BotAccessKind) -> [String]
     func waitForBotTools(for context: ConnectorToolContext) async
+    func botMailChannel(for context: ConnectorToolContext, account: String) -> BotMailChannel?
+    func botInviter(for context: ConnectorToolContext, account: String) -> (any BotInviteSending)?
     func callConnectorTool(named name: String, arguments: ToolJSON, for context: ConnectorToolContext) async -> AgentToolResult?
     func googleWorkspaceToolNames(for context: ConnectorToolContext) -> [String]
     func readOnlyToolNames(for context: ConnectorToolContext) -> [String]
@@ -31,6 +33,8 @@ struct ConnectorToolFacts: Equatable, Sendable {
 extension ConnectorToolProviding {
     func botDraftAccounts(for context: ConnectorToolContext, kind: BotAccessKind) -> [String] { [] }
     func waitForBotTools(for context: ConnectorToolContext) async {}
+    func botMailChannel(for context: ConnectorToolContext, account: String) -> BotMailChannel? { nil }
+    func botInviter(for context: ConnectorToolContext, account: String) -> (any BotInviteSending)? { nil }
     func googleWorkspaceToolNames(for context: ConnectorToolContext) -> [String] { [] }
     func readOnlyToolNames(for context: ConnectorToolContext) -> [String] { [] }
     func serviceNames(for context: ConnectorToolContext) -> [String] { [] }
@@ -179,6 +183,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
         tools.allowsNavigation = { [weak self] session, address, redirectedFrom in
             await self?.allowsNavigation(to: address, redirectedFrom: redirectedFrom, sessionID: session) ?? false
         }
+        tools.keepsToPublicWeb = { [weak self] session in self?.botSessions[session] != nil }
     }
 
     func agentToolServer(for localSessionID: UUID, workspaceRoots roots: [URL],

@@ -224,7 +224,8 @@ final class BotOutsideContentTests: XCTestCase {
 
     private func makeGate(_ store: BotStateStore, sender: any BotDraftSending) -> BotDraftGate {
         BotDraftGate(botID: "bot", store: store, sender: sender, turns: turns, files: FakeDraftFiles(),
-                     now: { [clock] in clock.now }, sleep: { _ in }, notify: { [notices] in notices.add($0) })
+                     now: { [clock] in clock.now }, sleep: { _ in }, channelAllowed: { _ in true },
+                     notify: { [notices] in notices.add($0) })
     }
 
     private func sender(_ transport: FakeMailTransport) -> BotDraftSender {

@@ -37,7 +37,6 @@ struct BotDraftSender: BotDraftSending {
     }
 
     private func sendMail(_ content: BotDraftContent, sendID: String) async -> BotDraftSendResult {
-        guard let channel = await mail(content.channel) else { return .notSent("That account is no longer connected") }
         let folder = staging.appending(path: Self.folderName(sendID), directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: folder) }
         let files: [URL]
@@ -45,6 +44,9 @@ struct BotDraftSender: BotDraftSending {
             return .notSent(changed.reason)
         } catch {
             return .notSent("An attachment could not be read again: \(error.localizedDescription)")
+        }
+        guard let channel = await mail(content.channel) else {
+            return .notSent("That account is no longer available to this bot")
         }
         let composition = MailComposition(accountID: channel.accountID, to: content.recipients.joined(separator: ", "),
                                           cc: content.cc.joined(separator: ", "), bcc: content.bcc.joined(separator: ", "),

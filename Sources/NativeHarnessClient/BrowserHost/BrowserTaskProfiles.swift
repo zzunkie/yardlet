@@ -114,7 +114,8 @@ final class BrowserTaskProfiles {
         case .shared:
             return nil
         case .temporary:
-            return BrowserTabProfile(key: session.uuidString, kind: .ephemeral)
+            return BrowserTabProfile(key: session.uuidString, kind: .ephemeral,
+                                     publicWebOnly: Self.alwaysTemporary.contains(session) ? true : nil)
         case .named(let id):
             return BrowserTabProfile(key: id.uuidString, kind: .named, passkeys: namedProfile(id)?.passkeys == false ? false : nil)
         }

@@ -31,7 +31,7 @@ actor BotDraftGate {
     init(botID: String, store: BotStateStore, sender: (any BotDraftSending)?, turns: BotTurnContexts = .shared,
          files: any BotDraftFileReading = BotDraftLocalFiles(), now: @escaping @Sendable () -> Date = Date.init,
          sleep: @escaping Sleep = { try? await Task.sleep(for: .seconds($0)) },
-         channelAllowed: @escaping @Sendable (BotDraftContent) async -> Bool = { _ in true },
+         channelAllowed: @escaping @Sendable (BotDraftContent) async -> Bool,
          notify: @escaping @Sendable (BotDraftNotice) -> Void = { _ in }) {
         self.botID = botID
         self.store = store
@@ -134,6 +134,9 @@ actor BotDraftGate {
             }
             guard current.content.fingerprint == shownFingerprint else {
                 return try await approve(draftID, shownFingerprint: shownFingerprint, by: .button)
+            }
+            guard await channelAllowed(current.content), try owned(draftID).content == current.content else {
+                throw BotDraftRefusal.channelUnavailable
             }
             try definitions.turnOnSendByWord(botID: botID)
             return try await approve(draftID, shownFingerprint: shownFingerprint, by: .button)

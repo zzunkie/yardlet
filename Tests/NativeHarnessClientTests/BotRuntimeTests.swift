@@ -318,20 +318,46 @@ final class BotRuntimeTests: XCTestCase {
         XCTAssertEqual(runner.sent.last.map { YardletContextEnvelope.personText($0.text) }, "in flight")
     }
 
-    func testEveryBotIsFencedFromItsFirstTurnSoGainingMailNeedsNoNewPolicy() async throws {
+    func testGainingMailReopensTheSameSessionAndLeavingItForTheWebStartsOneWithoutTheMail() async throws {
         let store = try makeStore()
         let runner = FakeBotRunner(["agent": FakeBotRunner.profile()])
-        let runtime = makeRuntime(store, runner)
+        let archive = SQLiteConversationArchiveStore(inMemory: true)
+        let conversation = UUID()
+        let runtime = makeRuntime(store, runner, archive: archive, conversation: conversation)
         await say("hello", to: runtime)
         let original = try XCTUnwrap(runner.sent.last?.session)
         XCTAssertEqual(runner.launches.last?.policy,
                        HarnessBotSessionPolicy(turnsOffMemory: true, turnsOffConnectors: true, blocksShellAndWeb: true))
         try store.applyRevision(BotDefinitionSnapshot(definitionText: Self.mailDefinition, instructions: "Read my mail."),
                                 botID: "bot", summary: "mail")
-        await say("check my inbox", to: runtime)
+        await say("check my inbox for the secret plan", to: runtime)
         XCTAssertEqual(runner.sent.last?.session, original)
-        XCTAssertTrue(runner.stopped.isEmpty)
-        XCTAssertEqual(runner.launches.count, 1)
+        XCTAssertEqual(runner.stopped, [original], "a running agent keeps the tools it was launched with")
+        XCTAssertEqual(runner.launches.count, 2)
+        XCTAssertEqual(try store.currentSession(botID: "bot")?.readPrivate, true)
+        await runtime.stop()
+
+        try store.applyRevision(BotDefinitionSnapshot(definitionText: "version: 1\nname: Day\naccess:\n  web: true\n",
+                                                      instructions: "Browse for me."), botID: "bot", summary: "web")
+        let relaunched = makeRuntime(store, runner, archive: archive, conversation: conversation)
+        await say("look up the weather", to: relaunched)
+        let fresh = try XCTUnwrap(runner.sent.last)
+        XCTAssertNotEqual(fresh.session.sessionID, original.sessionID)
+        XCTAssertFalse(fresh.text.contains("secret plan"), fresh.text)
+        XCTAssertEqual(try store.currentSession(botID: "bot")?.readPrivate, false)
+        await say("and tomorrow?", to: relaunched)
+        XCTAssertEqual(runner.sent.last?.session, fresh.session)
+
+        try store.applyRevision(BotDefinitionSnapshot(definitionText: Self.mailDefinition, instructions: "Read my mail."),
+                                botID: "bot", summary: "mail again")
+        await say("any news?", to: relaunched)
+        XCTAssertEqual(runner.sent.last?.session, fresh.session)
+        try store.applyRevision(BotDefinitionSnapshot(definitionText: "version: 1\nname: Day\naccess:\n  web: true\n",
+                                                      instructions: "Browse for me."), botID: "bot", summary: "web again")
+        await say("one more search", to: relaunched)
+        let third = try XCTUnwrap(runner.sent.last)
+        XCTAssertNotEqual(third.session, fresh.session, "the same session read mail, so it never gets the web")
+        XCTAssertFalse(third.text.contains("secret plan") || third.text.contains("any news"), third.text)
     }
 
     func testDroppingMailFromAWebBotWaitsForApprovalBecauseItOpensTheWebTools() throws {

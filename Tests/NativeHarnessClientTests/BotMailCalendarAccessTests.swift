@@ -99,16 +99,23 @@ final class BotMailCalendarAccessTests: XCTestCase {
         XCTAssertNotNil(broker.agentToolServer(for: taskID, workspaceRoots: []))
         XCTAssertEqual(profiles.choice(for: id), .temporary)
         XCTAssertEqual(profiles.opening(for: id)?.kind, .ephemeral)
+        XCTAssertEqual(profiles.opening(for: id)?.publicWebOnly, true)
         XCTAssertFalse(profiles.choose(.shared, for: id))
         XCTAssertEqual(profiles.choice(for: taskID), .shared)
         for address in ["http://127.0.0.1:8080/", "http://localhost:3000", "http://[::1]/", "http://192.168.0.1/",
                         "http://10.1.2.3/", "http://169.254.169.254/latest", "http://printer/", "http://nas.local/",
                         "https://wiki.internal/", "http://[fd00::1]/", "file:///etc/hosts", "chrome://settings",
-                        "javascript:alert(1)"] {
+                        "javascript:alert(1)", "http://0177.0.0.1:8080/", "http://127.1:8080/", "http://127.0.1/",
+                        "http://192.168.1/", "http://169.254.43518/", "http://0x7f.0.0.1/", "http://2130706433/",
+                        "http://[::127.0.0.1]/", "http://[64:ff9b::127.0.0.1]/", "http://[ff02::1]/",
+                        "http://224.0.0.251/", "http://255.255.255.255/", "http://box.tail1234.ts.net/",
+                        "http://localhost./", "http://192.0.2.1/", "http://[2001:db8::1]/", "http://[2002:7f00:1::]/",
+                        "http://[fec0::1]/"] {
             let allowed = await broker.allowsNavigation(to: address, redirectedFrom: nil, sessionID: id)
             XCTAssertFalse(allowed, address)
         }
-        for address in ["https://example.com/news", "http://example.org", "about:blank"] {
+        for address in ["https://example.com/news", "http://example.org", "about:blank", "http://8.8.8.8/",
+                        "https://[2606:4700::1111]/", "https://news.ycombinator.com./"] {
             let allowed = await broker.allowsNavigation(to: address, redirectedFrom: nil, sessionID: id)
             XCTAssertTrue(allowed, address)
         }
@@ -117,6 +124,8 @@ final class BotMailCalendarAccessTests: XCTestCase {
         XCTAssertFalse(redirected)
         let task = await broker.allowsNavigation(to: "http://localhost:3000", redirectedFrom: nil, sessionID: taskID)
         XCTAssertTrue(task)
+        let download = await broker.allowsAgentDownload(from: "https://example.com/a.zip", fileName: "a.zip", sessionID: id)
+        XCTAssertFalse(download)
         broker.releaseAgentTools(for: id)
         XCTAssertEqual(profiles.choice(for: id), .shared)
     }

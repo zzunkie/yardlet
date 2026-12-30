@@ -35,6 +35,20 @@ extension AgentToolBroker {
         }
     }
 
+    func botDraftSender(botID: String, staging: URL) -> BotDraftSender {
+        BotDraftSender(mail: { [weak self] account in await self?.botMailChannel(botID: botID, account: account) },
+                       calendar: { [weak self] account in await self?.botInviter(botID: botID, account: account) },
+                       staging: staging)
+    }
+
+    func botMailChannel(botID: String, account: String) -> BotMailChannel? {
+        connectors?.botMailChannel(for: botConnectorContext(nil, access: botAccess(botID)), account: account)
+    }
+
+    func botInviter(botID: String, account: String) -> (any BotInviteSending)? {
+        connectors?.botInviter(for: botConnectorContext(nil, access: botAccess(botID)), account: account)
+    }
+
     func botTools(for sessionID: UUID, botID: String) async -> [ToolJSON] {
         let access = botAccess(botID)
         let context = botConnectorContext(sessionID, access: access)
