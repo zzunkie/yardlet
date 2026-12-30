@@ -66,7 +66,7 @@ final class PagedChoices {
     private func row(_ choice: PanelPicker.Choice) -> Button {
         let line = Grid()
         line.columnSpacing = 8
-        SidebarStyle.columns(line, [SidebarStyle.star, SidebarStyle.pixels(12)])
+        SidebarStyle.columns(line, [SidebarStyle.star, SidebarStyle.sign(12, size: 11)])
         let words = ComposerParts.label(DiffFileList.shortened(choice.title, to: 54), size: 13, color: WindowsTheme.text, weight: 400)
         words.verticalAlignment = .center
         line.children.append(words)

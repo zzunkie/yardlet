@@ -18,7 +18,7 @@ final class BrowserAgentHold {
     private let raised = Grid()
     private let shadow = CardShadow(cornerRadius: BrowserAgentHold.pillHeight / 2, fill: WindowsTheme.elevated, look: .pill)
     private let words = ComposerParts.label(L10n.string("The agent is using this tab"), color: WindowsTheme.text)
-    private static let pillHeight: Double = 34
+    private static var pillHeight: Double { TextScale.shared.value.height(34, holding: 12, around: 10) }
     private static let breath: Int64 = 44_000_000
     private var answering: Task<Void, Never>?
     private var take: Button?
@@ -31,9 +31,10 @@ final class BrowserAgentHold {
         for part in [aura, frame] as [FrameworkElement] { edge.children.append(part) }
         view.children.append(edge)
         let mark = Border()
-        mark.width = 24
-        mark.height = 24
-        mark.cornerRadius = CornerRadius(topLeft: 12, topRight: 12, bottomRight: 12, bottomLeft: 12)
+        let side = TextScale.shared.value.room(24, holding: 12)
+        mark.width = side
+        mark.height = side
+        mark.cornerRadius = ComposerParts.corners(side / 2)
         mark.background = WindowsTheme.selectedFill.brush
         mark.child = ComposerParts.glyph("\u{E945}", size: 12, color: WindowsTheme.accent)
         let take = ConversationStyle.prominentButton(L10n.string("Take control")) { [weak self] in self?.takeControl() }

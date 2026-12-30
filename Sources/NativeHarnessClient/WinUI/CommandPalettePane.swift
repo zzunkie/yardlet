@@ -208,7 +208,7 @@ final class CommandPalettePane {
         let row = Grid()
         SidebarStyle.least(rowHeight, of: row)
         row.columnSpacing = 10
-        SidebarStyle.columns(row, [SidebarStyle.pixels(22), SidebarStyle.star, SidebarStyle.auto])
+        SidebarStyle.columns(row, [SidebarStyle.sign(22, size: 13), SidebarStyle.star, SidebarStyle.auto])
         let icon = ConversationStyle.icon(CommandPaletteGlyphs.glyph(item.systemName), size: 13)
         icon.horizontalAlignment = .center
         icon.verticalAlignment = .center

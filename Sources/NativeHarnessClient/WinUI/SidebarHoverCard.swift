@@ -19,7 +19,7 @@ final class SidebarHoverCard {
     private static let radius: Double = 10
     private nonisolated static let standardWidth = Double(SidebarHoverCardMetrics.width) + 20
     private nonisolated static let minimumWidth: Double = 220
-    private static let besideWords: Double = 44
+    private static var besideWords: Double { 28 + TextScale.shared.value.room(16, holding: 11) }
 
     nonisolated static func place(besideRowEndingAt rowEnd: Double, windowWidth: Double) -> (left: Double, width: Double) {
         let left = rowEnd + Double(SidebarHoverCardMetrics.gap), margin = Double(SidebarHoverCardMetrics.margin)
@@ -221,9 +221,9 @@ final class SidebarHoverCard {
     private func line(_ mark: FrameworkElement, _ content: FrameworkElement) -> Grid {
         let row = Grid()
         row.columnSpacing = 6
-        SidebarStyle.columns(row, [SidebarStyle.pixels(16), SidebarStyle.star])
+        SidebarStyle.columns(row, [SidebarStyle.sign(16, size: 11), SidebarStyle.star])
         let cell = Border()
-        cell.height = 20
+        cell.height = TextScale.shared.value.height(20, holding: 13, around: 0)
         cell.verticalAlignment = .top
         mark.horizontalAlignment = .center
         mark.verticalAlignment = .center

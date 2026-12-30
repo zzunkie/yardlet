@@ -117,7 +117,7 @@ final class HomeUsageBand {
         view.margin = Thickness(left: 0, top: 0, right: 0, bottom: 22)
         let row = Grid()
         row.columnSpacing = 8
-        SidebarStyle.columns(row, [SidebarStyle.pixels(16), SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
+        SidebarStyle.columns(row, [SidebarStyle.sign(16, size: 10.5), SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
         let title = ComposerParts.label(L10n.string("Usage"), size: 14, color: WindowsTheme.text, weight: 600)
         let chevron = ComposerParts.glyph(HomeRows.Glyph.chevron, size: 10, color: WindowsTheme.tertiaryText)
         for (index, element) in [HomeRows.smallGlyph("\u{E9D9}"), title, summary, chevron].enumerated() {

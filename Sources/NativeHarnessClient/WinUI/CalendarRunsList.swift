@@ -98,7 +98,7 @@ final class CalendarRunsList {
         let row = Grid()
         SidebarStyle.least(28, of: row)
         row.columnSpacing = 6
-        SidebarStyle.columns(row, [SidebarStyle.words(62, size: 11.5), SidebarStyle.pixels(15), SidebarStyle.star])
+        SidebarStyle.columns(row, [SidebarStyle.words(62, size: 11.5), SidebarStyle.sign(15, size: 11), SidebarStyle.star])
         let parts: [FrameworkElement] = [
             ConversationStyle.steady(SidebarStyle.label(
                 time, size: 11.5, color: isPast ? WindowsTheme.tertiaryText : WindowsTheme.secondaryText)),

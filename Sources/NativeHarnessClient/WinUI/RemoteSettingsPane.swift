@@ -408,7 +408,7 @@ final class RemoteSettingsPane {
         words.spacing = 2
         words.children.append(name)
         words.children.append(SettingsGroup.text(L10n.string("Paired. Choose what this device can do.")))
-        let symbolWidth: Double = 28
+        let symbolWidth = TextScale.shared.value.room(28, holding: 22)
         pairingPanel.children.append(RemoteDeviceMark.beside(words, RemoteDeviceMark.glyph(for: device.platform), size: 22,
                                                              width: symbolWidth))
         let detail = SettingsGroup.text(Self.accessDetail(pairedChoiceIsFull ? .full : .basic))

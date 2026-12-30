@@ -5,7 +5,7 @@ import YardletRemote
 
 @MainActor
 enum RemoteDeviceMark {
-    static let width: Double = 20
+    static var width: Double { TextScale.shared.value.room(20, holding: 15) }
     static let spacing: Double = 12
     nonisolated static let computer = "\u{E977}"
     nonisolated static let phone = "\u{E8EA}"
@@ -26,7 +26,7 @@ enum RemoteDeviceMark {
         try? AutomationProperties.setAccessibilityView(mark, .raw)
         let row = Grid()
         row.columnSpacing = spacing
-        SidebarStyle.columns(row, [SidebarStyle.pixels(width), SidebarStyle.star])
+        SidebarStyle.columns(row, [SidebarStyle.sign(width, size: size), SidebarStyle.star])
         row.children.append(mark)
         words.verticalAlignment = .center
         try? Grid.setColumn(words, 1)

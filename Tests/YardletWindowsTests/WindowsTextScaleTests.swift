@@ -41,7 +41,8 @@ final class WindowsTextScaleTests: XCTestCase {
     }
 
     func testASignsCellGrowsOnlyWhenTheSignNeedsTheRoom() {
-        for (side, points) in [(14.0, 10.0), (14, 11), (16, 12), (18, 13), (18, 9), (20, 11), (9, 8)] {
+        for (side, points) in [(14.0, 10.0), (14, 11), (16, 12), (18, 13), (18, 9), (20, 11), (9, 8),
+                               (12, 11), (13, 11), (15, 11), (16, 11), (18, 12), (20, 14), (20, 15), (22, 13)] {
             XCTAssertEqual(WindowsTextScale().room(side, holding: points), side)
             let scale = WindowsTextScale(factor: 2.25)
             XCTAssertEqual(scale.room(side, holding: points), scale.size(points))
@@ -98,5 +99,15 @@ final class WindowsTextScaleTests: XCTestCase {
     func testAPickerInSettingsIsAsHighAsTheSegments() {
         XCTAssertEqual(ChoiceSegments.height, 26)
         XCTAssertGreaterThan(ChoiceSegments.height, ComposerParts.controlHeight)
+    }
+
+    func testTheAgentsPillAndAHoverCardsLineHoldTheirWords() {
+        XCTAssertEqual(WindowsTextScale().height(34, holding: 12, around: 10), 34)
+        XCTAssertEqual(WindowsTextScale().height(20, holding: 13, around: 0), 20)
+        for factor in [1.5, 2, 2.25] {
+            let scale = WindowsTextScale(factor: factor)
+            XCTAssertGreaterThanOrEqual(scale.height(34, holding: 12, around: 10), scale.size(12) * 4 / 3 + 10)
+            XCTAssertGreaterThanOrEqual(scale.height(20, holding: 13, around: 0), scale.size(13) * 4 / 3)
+        }
     }
 }

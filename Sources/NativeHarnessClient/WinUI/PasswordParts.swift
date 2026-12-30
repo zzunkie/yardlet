@@ -69,9 +69,10 @@ enum PasswordParts {
     static func line(_ sign: String, _ words: FrameworkElement, _ controls: [FrameworkElement], isSmall: Bool = false) -> Grid {
         let line = Grid()
         line.columnSpacing = isSmall ? 10 : sideBySide
-        SidebarStyle.columns(line, [SidebarStyle.pixels(isSmall ? 18 : 20), SidebarStyle.star]
+        let sign = mark(sign, size: isSmall ? 12 : 14)
+        SidebarStyle.columns(line, [SidebarStyle.sign(isSmall ? 18 : 20, size: sign.fontSize), SidebarStyle.star]
             + Array(repeating: SidebarStyle.auto, count: controls.count))
-        for (column, element) in ([mark(sign, size: isSmall ? 12 : 14), words] + controls).enumerated() {
+        for (column, element) in ([sign, words] + controls).enumerated() {
             element.verticalAlignment = .center
             try? Grid.setColumn(element, Int32(column))
             line.children.append(element)

@@ -113,7 +113,7 @@ final class ConversationPlanDock {
         try? AutomationProperties.setItemStatus(words, state)
         let row = Grid()
         row.columnSpacing = 8
-        SidebarStyle.columns(row, [SidebarStyle.pixels(13), SidebarStyle.star])
+        SidebarStyle.columns(row, [SidebarStyle.sign(13, size: 11), SidebarStyle.star])
         row.children.append(icon)
         try? Grid.setColumn(words, 1)
         row.children.append(words)

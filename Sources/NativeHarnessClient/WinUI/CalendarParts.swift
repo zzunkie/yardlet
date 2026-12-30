@@ -95,7 +95,7 @@ enum CalendarParts {
     static func line(_ glyph: String, _ words: String, limit: Int32 = 0, selectable: Bool = true) -> Grid {
         let row = Grid()
         row.columnSpacing = 8
-        SidebarStyle.columns(row, [SidebarStyle.pixels(16), SidebarStyle.star])
+        SidebarStyle.columns(row, [SidebarStyle.sign(16, size: 12), SidebarStyle.star])
         let mark = ComposerParts.glyph(glyph, size: 12)
         mark.verticalAlignment = .top
         mark.margin = Thickness(left: 0, top: 3, right: 0, bottom: 0)

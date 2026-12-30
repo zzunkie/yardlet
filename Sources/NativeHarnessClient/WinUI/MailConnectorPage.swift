@@ -178,7 +178,7 @@ private final class MailServerEntry {
 
     init(name: String, port: String, host: String) {
         hostField = ConnectorField(name, placeholder: host, label: .beside(MailConnectorPage.labelWidth))
-        portField.width = 70
+        portField.width = TextScale.shared.value.width(70, holding: 13, atMost: 100)
         portField.maxLength = 5
         securityField.items.append("TLS")
         securityField.items.append("STARTTLS")

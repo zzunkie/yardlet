@@ -135,7 +135,7 @@ final class ScheduleTaskPicker {
     private func row(_ item: Item) -> Button {
         let line = Grid()
         line.columnSpacing = 8
-        SidebarStyle.columns(line, [SidebarStyle.pixels(16), SidebarStyle.star, SidebarStyle.auto, SidebarStyle.pixels(12)])
+        SidebarStyle.columns(line, [SidebarStyle.pixels(16), SidebarStyle.star, SidebarStyle.auto, SidebarStyle.sign(12, size: 11)])
         func place(_ element: FrameworkElement, _ column: Int32) {
             element.verticalAlignment = .center
             try? Grid.setColumn(element, column)

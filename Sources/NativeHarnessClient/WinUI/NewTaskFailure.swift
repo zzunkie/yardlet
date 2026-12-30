@@ -10,7 +10,7 @@ final class NewTaskFailure {
     private var report: PrivateFeedbackContext?
     private var reportPublicly: @MainActor () -> Void = {}
     private var widths = (words: 0.0, links: 0.0)
-    private static let mark: Double = 14
+    private static var mark: Double { TextScale.shared.value.room(14, holding: 12) }
 
     init() {
         let report = Self.link("Send problem report"), publicReport = Self.link("Report a Problem…")

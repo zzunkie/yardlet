@@ -131,7 +131,7 @@ final class SidePanelLauncherPane {
     static func row(_ tab: WorkSurfaceTab, help: String? = nil, action: @escaping @MainActor () -> Void) -> Button {
         let line = Grid()
         line.columnSpacing = 10
-        SidebarStyle.columns(line, [SidebarStyle.pixels(18), SidebarStyle.star, SidebarStyle.auto])
+        SidebarStyle.columns(line, [SidebarStyle.sign(18, size: 12), SidebarStyle.star, SidebarStyle.auto])
         let icon = SidePanelTabGlyphs.element(for: tab)
         icon.horizontalAlignment = .center
         icon.verticalAlignment = .center
