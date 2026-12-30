@@ -22,6 +22,18 @@ final class WindowsMissingGitTests: XCTestCase {
         XCTAssertEqual(GitExecutableLocator.current(installed, preferred: { self.missing }), installed)
     }
 
+    func testVisualStudiosGitIsTheLastChoice() {
+        let environment = ["Path": "C:\\tools", "ProgramFiles": "C:\\Program Files"]
+        let candidates = GitExecutableLocator.windowsCandidates(environment: environment)
+        XCTAssertEqual(Array(candidates.prefix(2)), ["C:\\tools\\git.exe", "C:\\Program Files\\Git\\cmd\\git.exe"])
+        let inside = "\\Common7\\IDE\\CommonExtensions\\Microsoft\\TeamFoundation\\Team Explorer\\Git\\cmd\\git.exe"
+        XCTAssertEqual(Array(candidates.suffix(3)), ["Community", "Professional", "Enterprise"].map {
+            "C:\\Program Files\\Microsoft Visual Studio\\2022\\" + $0 + inside
+        })
+        XCTAssertEqual(GitExecutableLocator.preferredURL(candidates: candidates) { $0.contains("Visual Studio\\2022") }.nativePath,
+                       candidates[5])
+    }
+
     func testMissingGitIsNamedOnlyForARepository() throws {
         XCTAssertEqual(GitDiffService.withoutGit(in: root), .notARepository)
         try FileManager.default.createDirectory(at: root.appending(path: ".git"), withIntermediateDirectories: true)

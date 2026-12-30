@@ -53,7 +53,9 @@ struct GitExecutableLocatorTests {
             "LocalAppData": "C:\\Users\\me\\AppData\\Local", "USERPROFILE": "C:\\Users\\me"
         ]
         let candidates = GitExecutableLocator.windowsCandidates(environment: environment)
-        #expect(candidates == [
+        #expect(candidates.count == 11)
+        #expect(candidates.suffix(6).allSatisfy { $0.hasPrefix("C:\\Program Files\\Microsoft Visual Studio\\") })
+        #expect(candidates.prefix(5) == [
             "C:\\Windows\\system32\\git.exe", "C:\\Program Files\\Git\\cmd\\git.exe",
             "C:\\Program Files (x86)\\Git\\cmd\\git.exe", "C:\\Users\\me\\AppData\\Local\\Programs\\Git\\cmd\\git.exe",
             "C:\\Users\\me\\scoop\\apps\\git\\current\\cmd\\git.exe"

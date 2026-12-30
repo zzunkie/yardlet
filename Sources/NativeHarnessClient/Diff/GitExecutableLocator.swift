@@ -12,7 +12,12 @@ enum GitExecutableLocator {
         ("ProgramFiles(x86)", "Git\\cmd\\git.exe"),
         ("LOCALAPPDATA", "Programs\\Git\\cmd\\git.exe"),
         ("USERPROFILE", "scoop\\apps\\git\\current\\cmd\\git.exe")
-    ]
+    ] + ["18", "2022"].flatMap { release in
+        ["Community", "Professional", "Enterprise"].map { edition in
+            ("ProgramFiles", "Microsoft Visual Studio\\\(release)\\\(edition)\\Common7\\IDE\\CommonExtensions\\Microsoft\\TeamFoundation\\"
+                + "Team Explorer\\Git\\cmd\\git.exe")
+        }
+    }
 
     static func preferredURL(
         candidates: [String] = defaultCandidates(),
