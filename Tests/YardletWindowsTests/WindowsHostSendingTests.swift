@@ -11,7 +11,7 @@ final class WindowsHostSendingTests: XCTestCase {
                                     clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)
         var asked: [(id: String, request: RemoteRequest)] = []
 
-        init(knowsIDs: Bool = true) {
+        init(knowsIDs: Bool = true, knowsStarts: Bool = true) {
             model.deliver = { [weak self] id, request in
                 await MainActor.run {
                     guard let self else { return false }
@@ -19,6 +19,7 @@ final class WindowsHostSendingTests: XCTestCase {
                     if case .snapshot = request {
                         var list = RemoteResponse(re: id)
                         list.clientMessageIds = knowsIDs ? true : nil
+                        list.clientTaskIds = knowsStarts ? true : nil
                         list.projects = ["A", "B"].map {
                             RemoteProject(id: $0, name: $0, kind: .project, canCreateTask: true)
                         }
@@ -463,7 +464,7 @@ final class WindowsHostSendingTests: XCTestCase {
 
     func testAStartIsNotRepeatedOnAnOlderHostNorAfterAChangeNorOnceThePageIsLeft() async throws {
         for step in 0..<3 {
-            let host = Host(knowsIDs: step != 0), draft = TaskComposerDraft()
+            let host = Host(knowsStarts: step != 0), draft = TaskComposerDraft()
             try await settle { host.model.isListCurrent }
             draft.text = "Run the tests"
             let form = RemoteNewTaskForm(model: host.model, draft: draft)

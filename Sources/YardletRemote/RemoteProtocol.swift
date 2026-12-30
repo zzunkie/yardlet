@@ -2315,6 +2315,7 @@ public struct RemoteResponse: Codable, Equatable, Sendable {
     public var scheduledTasks: Bool?
     public var presence: Bool?
     public var clientMessageIds: Bool?
+    public var clientTaskIds: Bool?
     public var quickReadMarks: Bool?
     public var schedules: [RemoteSchedule]?
     public var reviewReading: Bool?

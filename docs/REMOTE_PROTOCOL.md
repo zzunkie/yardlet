@@ -1193,8 +1193,10 @@ characters). Errors as §15.3.
   start is sent again because its answer was lost, and another once the words, attachments, project or a choice change.
   The same ID from the same device, while the first start is still under way or within 24 hours after it, is answered
   with the `taskId` the first one made, as long as the Mac still lists that task; no second task is made. The Mac keeps
-  it as `sendMessage`'s (§4.4), with the task it made. A start the Mac refused is not remembered. An older Mac ignores
-  the field and makes a task each time; the snapshot's `clientMessageIds` speaks for `sendMessage` only.
+  it as `sendMessage`'s (§4.4), with the task it made. A start the Mac refused is not remembered. The
+  snapshot's `clientTaskIds: true` says that the Mac does so; a client sends a start again by itself only then. An
+  older Mac ignores the field and makes a task each time, also one whose snapshot carries `clientMessageIds`, which
+  speaks for `sendMessage` only.
 - A command (§7). Errors: `notFound` (no such project, or it cannot take tasks; with reason `upload` a file of the
   message, §15.20), `emptyMessage`,
   `tooLarge`, `unsupportedCommand`, `unavailable` (no harness, reason `harness`, or the project's folder is gone,

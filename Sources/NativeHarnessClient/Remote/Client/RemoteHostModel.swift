@@ -60,6 +60,7 @@ final class RemoteHostModel: Identifiable {
     private(set) var offersReviewChanges = false
     private(set) var offersTaskRail = false
     @ObservationIgnored private(set) var offersMessageIDs = false
+    @ObservationIgnored private(set) var offersTaskIDs = false
     var taskRailFacts: [String: RemoteRailFacts] = [:]
     var runningRailActions: Set<String> = []
     @ObservationIgnored var askedMergeHeads: [String: String] = [:]
@@ -583,6 +584,7 @@ final class RemoteHostModel: Identifiable {
             offersReviewChanges = response.reviewWriting == true
             offersTaskRail = response.taskRail == true
             offersMessageIDs = response.clientMessageIds == true
+            offersTaskIDs = response.clientTaskIds == true
             if !offersTaskRail { taskRailFacts.removeAll() }
             let listed = Set(tasks.map(\.id))
             viewers = viewers.filter { listed.contains($0.value) }

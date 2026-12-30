@@ -469,7 +469,7 @@ final class WindowsHostWaitsTests: XCTestCase {
         let host = Host(), model = host.model
         try await settle { host.snapshots.count == 1 }
         var list = RemoteResponse(re: host.snapshots[0])
-        list.clientMessageIds = true
+        list.clientTaskIds = true
         model.handle(.response(list))
         let draft = TaskComposerDraft()
         draft.text = "Run the tests"

@@ -393,11 +393,13 @@ final class RemoteNewTaskForm {
                 projectID: projectID, text: text, harness: selectedHarness, settings: settings, worktree: selectedWorktree,
                 images: parts.images, files: parts.files, accountID: selectedAccount, confirmed: confirmed,
                 clientMessageID: messageID))
-            let response = await model.answer(to: request, press: sending.press) { sending.goesOnAfterLoss }
+            let response = await model.answer(to: request, press: sending.press, isRepeatSafe: model.offersTaskIDs) {
+                sending.goesOnAfterLoss
+            }
             guard draft.isLatestStart(number) else { return }
             if model.commandError == words { model.commandError = nil }
             guard response.ok, let taskID = response.taskId else {
-                let mayBeRepeated = response.error == RemoteHostModel.notConnected && model.offersMessageIDs
+                let mayBeRepeated = response.error == RemoteHostModel.notConnected && model.offersTaskIDs
                     && draft.awaitsAnswer(to: messageID) && self.chosen == chosen
                 model.commandError = mayBeRepeated ? words : RemoteHostModel.message(for: response.error, host: model.name)
                 if let error = response.error, error.code == .notAllowed, error.reason != .terminal {
@@ -420,7 +422,7 @@ extension RemoteNewTaskForm {
     private func limitStart(_ number: Int, saying words: String) -> Task<Void, Never> {
         Task { [model, draft, startLimit] in
             try? await Task.sleep(for: startLimit)
-            guard !Task.isCancelled, model.offersMessageIDs, draft.isLatestStart(number) else { return }
+            guard !Task.isCancelled, model.offersTaskIDs, draft.isLatestStart(number) else { return }
             draft.endStart(number)
             model.commandError = words
         }

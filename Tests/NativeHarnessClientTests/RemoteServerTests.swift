@@ -2659,6 +2659,7 @@ extension RemoteServerTests {
         await first.server.receive(RemoteRequestEnvelope(id: "snap", request: .snapshot).encoded(), on: try XCTUnwrap(phone.id))
         let advertised = try await phone.response("snap")
         XCTAssertEqual(advertised.clientMessageIds, true)
+        XCTAssertEqual(advertised.clientTaskIds, true)
         XCTAssertEqual(advertised.quickReadMarks, true)
         let answer1 = try await send("1", message: "m1", on: first, phone: phone)
         XCTAssertTrue(answer1.ok)

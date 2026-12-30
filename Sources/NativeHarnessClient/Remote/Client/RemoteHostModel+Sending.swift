@@ -33,7 +33,7 @@ extension RemoteHostModel {
         return answer
     }
 
-    func answer(to request: RemoteRequest, press: RemoteMessagePress, isRepeatSafe: Bool = false,
+    func answer(to request: RemoteRequest, press: RemoteMessagePress, isRepeatSafe: Bool? = nil,
                 isUnchanged: @MainActor () -> Bool) async -> RemoteResponse {
         while true {
             let quiet = askingLineWhenQuiet()
@@ -51,10 +51,10 @@ extension RemoteHostModel {
         }
     }
 
-    private func isBack(for press: RemoteMessagePress, isRepeatSafe: Bool, isUnchanged: @MainActor () -> Bool) async -> Bool {
+    private func isBack(for press: RemoteMessagePress, isRepeatSafe: Bool?, isUnchanged: @MainActor () -> Bool) async -> Bool {
         while true {
             let comesBack = connection != .removed && connection != .stopped && (isConnected || host.connectsAutomatically)
-            switch press.next(at: .now, hostKnowsIDs: isRepeatSafe || offersMessageIDs, isUnchanged: isUnchanged(),
+            switch press.next(at: .now, hostKnowsIDs: isRepeatSafe ?? offersMessageIDs, isUnchanged: isUnchanged(),
                               isBack: isConnected && isListCurrent, comesBack: comesBack) {
             case .sendAgain: return true
             case .giveUp: return false
