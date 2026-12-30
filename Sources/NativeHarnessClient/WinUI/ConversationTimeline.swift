@@ -414,6 +414,7 @@ final class ConversationTimeline {
         if conversationID != self.conversationID {
             rememberPlace()
             clearRows()
+            webImages = TranscriptWebImages()
             self.conversationID = conversationID
             EmbeddedPages.shared.parkForgotten()
             news = ConversationNews()
@@ -543,7 +544,6 @@ final class ConversationTimeline {
         rowCache.splitsFolded = { [weak self] in self?.memories[$0.id]?.showsWork != true }
         rowCache.splitsOpened = { [weak self] in self?.memories[$0.id]?.showsWork == true }
         topLoading = TranscriptTopLoading()
-        webImages = TranscriptWebImages()
         hold.begin()
     }
 
