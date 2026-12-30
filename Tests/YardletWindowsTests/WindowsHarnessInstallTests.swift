@@ -38,6 +38,14 @@ final class WindowsHarnessInstallTests: XCTestCase {
         }
     }
 
+    func testAnInstallThatLeavesNothingSaysSo() throws {
+        let words = try XCTUnwrap(WindowsInstallConsole.failure(of: .pi, exitCode: 0, isFound: false))
+        XCTAssertTrue(words.contains(HarnessKind.pi.displayName), words)
+        XCTAssertNil(WindowsInstallConsole.failure(of: .pi, exitCode: 0, isFound: true))
+        XCTAssertNil(WindowsInstallConsole.failure(of: .pi, exitCode: 3, isFound: false))
+        XCTAssertNil(WindowsInstallConsole.failure(of: .pi, exitCode: nil, isFound: false))
+    }
+
     func testEachWayToInstallAHarnessIsFoundOnThisPC() {
         for descriptor in HarnessCatalog.builtIns {
             let options = CLIInstallCatalog.options(for: descriptor.id)

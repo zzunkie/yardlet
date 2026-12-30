@@ -70,7 +70,9 @@ final class HarnessInstaller {
         let runtimes = model.runtimeSelections
         if runtimes.selectedURL(for: option.harness) == nil { runtimes.selectAutomatic(for: option.harness) }
         await runtimes.findNewest()
-        return runtimes.selectedURL(for: option.harness) != nil
+        let isFound = runtimes.selectedURL(for: option.harness) != nil
+        failures[option.harness] = WindowsInstallConsole.failure(of: option.harness, exitCode: console.exitCode, isFound: isFound)
+        return isFound
     }
 }
 

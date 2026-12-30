@@ -10,6 +10,12 @@ enum WindowsInstallConsole {
             operation: .install, interaction: .terminalRequired))
     }
 
+    static func failure(of harness: HarnessKind, exitCode: UInt32?, isFound: Bool) -> String? {
+        guard exitCode == 0, !isFound else { return nil }
+        return L10n.format("The installer ended without an error, but %@ wasn't found. It may need another program first; see the guide.",
+                           harness.displayName)
+    }
+
     static func script(for option: CLIInstallOption, lookup: ExecutableLookup = .current) -> String {
         let command = ([lookup.nativePath(option.executableURL)] + option.arguments).map(quoted).joined(separator: " ")
         return [

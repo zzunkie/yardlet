@@ -4895,6 +4895,7 @@
 "Official installer" = "官方安装程序";
 "Installing…" = "正在安装…";
 "Installation could not be completed" = "无法完成安装";
+"The installer ended without an error, but %@ wasn't found. It may need another program first; see the guide." = "安装程序已结束且未报错，但找不到 %@。可能需要先安装其他程序，请查看安装指南。";
 "Installation cancelled" = "已取消安装";
 "Check the terminal output, or follow the official installation guide." = "请查看终端输出，或按照官方安装指南操作。";
 "The installer was stopped." = "安装程序已停止。";

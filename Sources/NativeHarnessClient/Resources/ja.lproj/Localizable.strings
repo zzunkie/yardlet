@@ -4895,6 +4895,7 @@
 "Official installer" = "公式インストーラー";
 "Installing…" = "インストール中…";
 "Installation could not be completed" = "インストールを完了できませんでした";
+"The installer ended without an error, but %@ wasn't found. It may need another program first; see the guide." = "インストーラーはエラーなしで終了しましたが、%@ が見つかりませんでした。先に別のプログラムが必要な場合があります。インストールガイドを確認してください。";
 "Installation cancelled" = "インストールがキャンセルされました";
 "Check the terminal output, or follow the official installation guide." = "ターミナルの出力を確認するか、公式インストールガイドに従ってください。";
 "The installer was stopped." = "インストーラーを停止しました。";

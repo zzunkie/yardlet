@@ -5100,6 +5100,7 @@
 "Official installer" = "Official installer";
 "Installing…" = "Installing…";
 "Installation could not be completed" = "Installation could not be completed";
+"The installer ended without an error, but %@ wasn't found. It may need another program first; see the guide." = "The installer ended without an error, but %@ wasn't found. It may need another program first; see the guide.";
 "Installation cancelled" = "Installation cancelled";
 "Check the terminal output, or follow the official installation guide." = "Check the terminal output, or follow the official installation guide.";
 "The installer was stopped." = "The installer was stopped.";
