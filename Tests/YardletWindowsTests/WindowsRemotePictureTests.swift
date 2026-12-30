@@ -56,4 +56,46 @@ final class WindowsRemotePictureTests: XCTestCase {
         XCTAssertEqual(previews[first], 1)
         XCTAssertEqual(previews[second], 2)
     }
+
+    private func message(_ pictures: [String]?, count: Int?, turn: String = "t1") -> RemoteItem {
+        var item = RemoteItem(id: "message", turnId: turn, kind: .user)
+        item.text = "Look at these"
+        item.imageCount = count
+        item.images = pictures?.map { RemoteImagePreview(data: Data($0.utf8), name: $0) }
+        return item
+    }
+
+    private func names(_ conversation: RemoteConversationModel) -> [String?] {
+        conversation.presentation.turns.flatMap(\.prompt).flatMap { item -> [String?] in
+            guard case let .userMessage(_, images) = item.kind else { return [] }
+            return images.map { $0.url == nil ? nil : $0.name }
+        }
+    }
+
+    func testPicturesStayWhenTheHostSendsTheMessageAgainWithoutItsPreviews() {
+        let conversation = RemoteConversationModel(taskID: "A", harness: .codex, hostName: "Host")
+        conversation.load([message(["a", "b"], count: 2)], cursor: nil, hasOlder: false)
+        conversation.load([message(nil, count: 2)], cursor: nil, hasOlder: false)
+        XCTAssertEqual(names(conversation), ["a", "b"])
+        XCTAssertTrue(conversation.apply([.upsert(message(["b"], count: 2), after: nil)]))
+        XCTAssertEqual(names(conversation), ["a", "b"], "one preview is made before the other")
+        XCTAssertEqual(conversation.newestItems, [message(["a", "b"], count: 2)], "nothing more is held than before")
+
+        conversation.load([RemoteItem(id: "later", turnId: "t2", kind: .assistant)], cursor: "t:t2", hasOlder: true)
+        conversation.prepend([message(nil, count: 2)], cursor: nil, hasOlder: false)
+        XCTAssertEqual(names(conversation), ["a", "b"])
+    }
+
+    func testPicturesThatChangedOrWentAreNotKept() {
+        let conversation = RemoteConversationModel(taskID: "A", harness: .codex, hostName: "Host")
+        conversation.load([message(["a", "b"], count: 2)], cursor: nil, hasOlder: false)
+        conversation.load([message(["c"], count: 2)], cursor: nil, hasOlder: false)
+        XCTAssertEqual(names(conversation), ["c", nil])
+        conversation.load([message(["a", "b"], count: 2)], cursor: nil, hasOlder: false)
+        XCTAssertTrue(conversation.apply([.upsert(message(nil, count: 1), after: nil)]))
+        XCTAssertEqual(names(conversation), [nil])
+        conversation.load([message(["a"], count: 1)], cursor: nil, hasOlder: false)
+        conversation.load([message(nil, count: nil)], cursor: nil, hasOlder: false)
+        XCTAssertEqual(names(conversation), [])
+    }
 }

@@ -38,6 +38,7 @@ final class RemoteConversationModel {
     }
 
     func load(_ page: [RemoteItem], cursor: String?, hasOlder: Bool) {
+        let page = page.map(keepingPictures)
         kept.resume(items.runs, before: page, hasOlder: hasOlder)
         let keptKeys = Set(kept.runs.map(ObjectIdentifier.init))
         projected = projected.filter { keptKeys.contains($0.key) }
@@ -60,6 +61,7 @@ final class RemoteConversationModel {
 
     @discardableResult
     func prepend(_ page: [RemoteItem], cursor: String?, hasOlder: Bool) -> Bool {
+        let page = page.map(keepingPictures)
         items.prepend(page)
         let wasHeld = kept.giveWay(to: page, hasOlder: hasOlder)
         dropEarlyDetails()
@@ -71,10 +73,20 @@ final class RemoteConversationModel {
     }
 
     func apply(_ changes: [RemoteChange]) -> Bool {
+        let changes = changes.map { change in
+            var change = change
+            change.item = change.item.map(keepingPictures)
+            return change
+        }
         guard items.apply(changes) else { return false }
         dropEarlyDetails()
         publish()
         return true
+    }
+
+    private func keepingPictures(_ item: RemoteItem) -> RemoteItem {
+        guard item.missesPictures, let held = run(containing: item.id)?.items.first(where: { $0.id == item.id }) else { return item }
+        return item.keepingPictures(of: held)
     }
 
     func setLoadingOlder(_ loading: Bool) {
