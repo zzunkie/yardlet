@@ -34,7 +34,7 @@ extension AppModel {
                 + "\(ShellLaunchEnvironment.directoryPath(tab.workspaceURL)): \(Self.terminalState(of: tab))"
         }
         let tab = tabs[index]
-        var lines = tab.bufferText.components(separatedBy: "\n")
+        var lines = tab.bufferText.replacingOccurrences(of: "\0", with: " ").components(separatedBy: "\n")
         while lines.last?.trimmingCharacters(in: .whitespaces).isEmpty == true { lines.removeLast() }
         let title = titles[ObjectIdentifier(tab)] ?? TerminalTabTitle.defaultTitle(of: tab)
         let heading = lines.isEmpty
