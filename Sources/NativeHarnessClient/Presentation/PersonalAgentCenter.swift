@@ -606,7 +606,9 @@ final class PersonalAgentCenter {
             outputs.noteConversation(before: state.before, loaded: true)
         }
         details.outputs = outputs
-        details.threads = PersonalAgentThreadList()
+        let threads = PersonalAgentThreadList()
+        if let known = details.threads?.state.value { threads.state = .loaded(known) }
+        details.threads = threads
         let epoch = details.refreshEpoch
         details.activityCursor = nil
         Task {
