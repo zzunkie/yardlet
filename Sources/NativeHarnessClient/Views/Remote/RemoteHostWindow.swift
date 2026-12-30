@@ -505,8 +505,7 @@ struct RemoteHostView: View {
                     Image(systemName: "desktopcomputer")
                         .font(.system(size: 22, weight: .regular))
                         .foregroundStyle(.tertiaryText)
-                    Text(model.hasSnapshot ? L10n.format("Choose a task on %@, or start a new one.", model.name)
-                                           : L10n.format("Connecting to %@…", model.name))
+                    Text(model.nothingChosenLine)
                         .font(.callout)
                         .foregroundStyle(.secondaryText)
                     if model.hasSnapshot, model.newTask != nil {

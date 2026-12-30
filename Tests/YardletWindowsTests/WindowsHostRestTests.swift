@@ -167,6 +167,35 @@ final class WindowsHostRestTests: XCTestCase {
         XCTAssertEqual(model.shownConnection, .removed)
     }
 
+    func testTheOwnWindowSaysThatItsTaskHasGoneUnlessItWasPutAwayHere() async throws {
+        let host = Host(), model = host.model
+        let gone = L10n.format("This task is no longer on %@.", model.name)
+        let none = L10n.format("Choose a task on %@, or start a new one.", model.name)
+        XCTAssertEqual(model.nothingChosenLine, model.behindLine)
+        host.connect()
+        try await settle { model.isListCurrent }
+        XCTAssertEqual(model.nothingChosenLine, none)
+        func remove(_ taskID: String) {
+            var event = RemoteEvent(.tasksChanged)
+            event.removedTaskIds = [taskID]
+            model.handle(.event(event))
+        }
+        model.select(.task("a"))
+        remove("a")
+        XCTAssertEqual(model.selection, .none)
+        XCTAssertEqual(model.nothingChosenLine, gone)
+        model.select(.task("b"))
+        model.request(.archiveTask(taskID: "b"))
+        remove("b")
+        XCTAssertEqual(model.nothingChosenLine, none)
+        host.listed = ["d"]
+        model.select(.task("c"))
+        model.handle(.state(.waiting(retryAt: Date(), reason: "Closed")))
+        host.connect()
+        try await settle { model.selection == .none }
+        XCTAssertEqual(model.nothingChosenLine, gone)
+    }
+
     func testAWaitThatBeganWhileTheLineWasDownIsAnnouncedOnce() async throws {
         let host = Host(), model = host.model
         var told: [String] = []

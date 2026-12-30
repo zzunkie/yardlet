@@ -73,6 +73,8 @@ final class RemoteHostModel: Identifiable {
     let files: RemoteHostFiles
     @ObservationIgnored private(set) var sendsFullConversation = false
     private(set) var selection: Selection = .none
+    private(set) var hasLostTask = false
+    @ObservationIgnored private var putAwayHere: Set<String> = []
     private(set) var conversations: [String: RemoteConversationModel] = [:]
     var commandError: String? {
         didSet { refusedPress = nil }
@@ -599,7 +601,7 @@ final class RemoteHostModel: Identifiable {
             toldPresence = nil
             tellPresence()
             if offersBrowser { browser.rewatch() } else { browser.hide() }
-            if case let .task(id) = selection, !tasks.contains(where: { $0.id == id }) { selection = .none }
+            if case let .task(id) = selection, !tasks.contains(where: { $0.id == id }) { loseTask(id) }
             if offersSchedules, schedules.isFollowing { schedules.load() }
             if offersHostAccounts, watchingHostAccountsCount > 0 { Task { await loadHostAccounts() } }
             readShown()
@@ -748,7 +750,7 @@ final class RemoteHostModel: Identifiable {
         tasks = next
         let count = isConnected ? attentionTaskIDs.count : 0
         if attentionBadgeCount != count { attentionBadgeCount = count }
-        if case let .task(id) = selection, gone.contains(id) { selection = .none }
+        if case let .task(id) = selection, gone.contains(id) { loseTask(id) }
         readShown()
     }
 
@@ -817,6 +819,7 @@ final class RemoteHostModel: Identifiable {
         guard selection != self.selection else { return }
         let previous = self.selection
         self.selection = selection
+        if hasLostTask { hasLostTask = false }
         defer { reviewConversations() }
         if case let .task(previous) = previous { stopWatchingRail(previous) }
         commandError = nil
@@ -830,6 +833,17 @@ final class RemoteHostModel: Identifiable {
         showsSchedules = false
         showsArchive = false
         openConversation(taskID)
+    }
+
+    private func loseTask(_ taskID: String) {
+        selection = .none
+        hasLostTask = putAwayHere.remove(taskID) == nil
+    }
+
+    var nothingChosenLine: String {
+        guard hasSnapshot else { return behindLine }
+        return hasLostTask ? L10n.format("This task is no longer on %@.", name)
+            : L10n.format("Choose a task on %@, or start a new one.", name)
     }
 
     func openConversation(_ taskID: String) {
@@ -953,6 +967,11 @@ final class RemoteHostModel: Identifiable {
     }
 
     func request(_ request: RemoteRequest, onResponse: ((RemoteResponse) -> Void)? = nil) {
+        switch request {
+        case let .archiveTask(taskID): putAwayHere.insert(taskID)
+        case let .taskAction(taskID, action) where action.kind == .delete: putAwayHere.insert(taskID)
+        default: break
+        }
         nextRequest += 1
         let id = "c\(nextRequest)"
         pending[id] = { onResponse?($0) }
