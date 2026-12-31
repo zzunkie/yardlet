@@ -43,6 +43,91 @@ final class WindowsAgentMemoryTests: XCTestCase {
         XCTAssertEqual(try files.read(.soul, profile: "alpha"), saved)
     }
 
+    private actor MemoryAgent: PersonalAgentClient {
+        static let agent = PersonalAgent(id: PersonalAgentIdentity(accountID: "a", userID: "local", agentID: "alpha",
+                                                                   roomID: "alpha", provider: .hermes),
+                                         name: "Alpha", rootThreadID: nil, isPaused: false, isPrimary: true)
+        private(set) var file = PersonalAgentMemoryFile(kind: .soul, text: "One", revision: "r1")
+        private var isAway = false
+
+        func leave(_ isAway: Bool) { self.isAway = isAway }
+
+        func agents() async throws -> [PersonalAgent] { [Self.agent] }
+        func memoryFiles(for agent: PersonalAgent) async throws -> [PersonalAgentMemoryFile] {
+            guard !isAway else { throw PersonalAgentFailure.unavailable }
+            return [file]
+        }
+        func saveMemoryFile(_ kind: PersonalAgentMemoryFile.Kind, text: String, replacing revision: String,
+                            for agent: PersonalAgent) async throws -> PersonalAgentMemoryFile {
+            guard revision == file.revision else { throw PersonalAgentFailure.memoryChanged }
+            file = PersonalAgentMemoryFile(kind: kind, text: text, revision: revision + "+")
+            return file
+        }
+
+        func messages(for agent: PersonalAgent, before: String?) async throws -> PersonalAgentPage {
+            throw PersonalAgentFailure.unavailable
+        }
+        func updates(for agent: PersonalAgent) async -> AsyncStream<PersonalAgentUpdate> { AsyncStream { $0.finish() } }
+        func send(_ submission: PersonalAgentSubmission, to agent: PersonalAgent) async throws -> PersonalAgentMessage {
+            throw PersonalAgentFailure.unavailable
+        }
+        func upload(_ file: PersonalAgentPreparedFile, to agent: PersonalAgent) async throws -> PersonalAgentUploadedFile {
+            throw PersonalAgentFailure.unavailable
+        }
+        func download(_ attachment: PersonalAgentAttachment, for agent: PersonalAgent) async throws -> PersonalAgentDownload {
+            throw PersonalAgentFailure.unavailable
+        }
+        func avatar(for agent: PersonalAgent) async throws -> Data { throw PersonalAgentFailure.unavailable }
+        func pet(_ id: String, for agent: PersonalAgent) async throws -> PersonalAgentPet? { nil }
+        func spriteSheet(_ pet: PersonalAgentPet, for agent: PersonalAgent) async throws -> Data {
+            throw PersonalAgentFailure.unavailable
+        }
+        func activity(for agent: PersonalAgent, cursor: String?) async throws -> PersonalAgentActivityPage {
+            throw PersonalAgentFailure.unavailable
+        }
+        func schedules(for agent: PersonalAgent) async throws -> [PersonalAgentSchedule] { [] }
+        func computers(for agent: PersonalAgent) async throws -> [PersonalAgentComputer] { [] }
+        func activityThread(_ threadID: String, for agent: PersonalAgent) async throws -> CodexThreadState {
+            throw PersonalAgentFailure.unavailable
+        }
+        func activityTurns(_ threadID: String, cursor: String?, for agent: PersonalAgent) async throws -> CodexTurnPage {
+            throw PersonalAgentFailure.unavailable
+        }
+        func activityItems(_ threadID: String, turnID: String, cursor: String?,
+                           for agent: PersonalAgent) async throws -> CodexItemPage { throw PersonalAgentFailure.unavailable }
+        func stop() async {}
+    }
+
+    @MainActor
+    func testAFileSavedWhileTheMemoryCouldNotBeReadIsShownAsSaved() async throws {
+        let agents = MemoryAgent(), center = PersonalAgentCenter()
+        func waits(_ isThere: @MainActor () -> Bool) async throws {
+            for _ in 0..<3_000 where !isThere() { try await Task.sleep(for: .milliseconds(10)) }
+            XCTAssertTrue(isThere())
+        }
+        await center.connect(sourceKey: "pc", providers: [.hermes { agents }])
+        await center.select(MemoryAgent.agent.id)
+        try await waits { center.details?.memory.value != nil }
+        let base = try XCTUnwrap(center.details?.memory.value?.first)
+        await agents.leave(true)
+        center.refreshDetails()
+        try await waits { if case .failed? = center.details?.memory { true } else { false } }
+        await agents.leave(false)
+        let isSaved = await center.saveMemoryFile(base, text: "Two")
+        XCTAssertTrue(isSaved)
+        XCTAssertEqual(center.details?.memory.value?.map(\.text), ["Two"])
+        XCTAssertEqual(center.details?.memoryFailures, [:])
+
+        await agents.leave(true)
+        center.refreshDetails()
+        try await waits { if case .failed? = center.details?.memory { true } else { false } }
+        let next = await agents.file
+        let isSavedAgain = await center.saveMemoryFile(next, text: "Three")
+        XCTAssertTrue(isSavedAgain, "the words are with the agent, though they can't be shown")
+        let kept = await agents.file.text
+        XCTAssertEqual(kept, "Three")
+    }
+
     @MainActor
     func testEachWindowKeepsItsOwnDraftAndAClosedOneLeavesItsDraftBehind() {
         final class Window {}

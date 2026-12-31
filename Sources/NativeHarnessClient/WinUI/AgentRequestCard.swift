@@ -40,6 +40,7 @@ final class AgentRequestCard {
     private var ticking: Task<Void, Never>?
     private var showsParameters = false
     private var answered: String?
+    private var typing: HeldFocus?
     private var isClosed = false
     var isPaused = false {
         didSet {
@@ -112,10 +113,14 @@ final class AgentRequestCard {
     private func draw(_ next: Reading) {
         let hadKeyboard = place.hasKeyboard || HeldFocus(controls) != nil
         let wanted = buttons.first { $0.button.focusState != .unfocused }?.id ?? answered
+        typing = HeldFocus(form?.controls ?? []) { [weak self] in self?.form?.controls ?? [] } ?? (hadKeyboard ? typing : nil)
         if hadKeyboard { place.hold() }
         fill(next)
-        guard hadKeyboard, next.phase == .answerable, let again = buttons.first(where: { $0.id == wanted }) else { return }
+        guard hadKeyboard, next.phase == .answerable else { return }
         try? view.updateLayout()
+        let field = typing
+        typing = nil
+        guard field?.restore() != true, let again = buttons.first(where: { $0.id == wanted }) else { return }
         WindowKeyboard.give(to: again.button)
     }
 

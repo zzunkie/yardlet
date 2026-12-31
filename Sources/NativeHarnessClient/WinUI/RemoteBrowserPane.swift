@@ -171,6 +171,10 @@ final class RemoteBrowserPane {
         if shown.cover == .none { page.focus() } else { focusAddress() }
     }
 
+    private func leaveControl() {
+        if !WindowKeyboard.waits(for: view, { [weak self] in self?.leaveControl() }) { focusShown() }
+    }
+
     private var isCovered: Bool { shown.map { !$0.isHere || $0.cover != .none } ?? true }
 
     private func enterPage() {
@@ -210,9 +214,9 @@ final class RemoteBrowserPane {
 
     private func draw(_ next: Shown, before: Shown?) {
         if before?.host != next.host { page.describe(L10n.format("Browser page on %@", next.host)) }
-        BrowserPanelParts.enable(back, next.tab?.canGoBack == true)
-        BrowserPanelParts.enable(forward, next.tab?.canGoForward == true)
-        BrowserPanelParts.enable(reload, next.tab != nil)
+        BrowserPanelParts.enable(back, next.tab?.canGoBack == true) { [weak self] in self?.leaveControl() }
+        BrowserPanelParts.enable(forward, next.tab?.canGoForward == true) { [weak self] in self?.leaveControl() }
+        BrowserPanelParts.enable(reload, next.tab != nil) { [weak self] in self?.leaveControl() }
         address.isEnabled = next.canControl
         if before?.tab?.url != next.tab?.url, !isAddressFocused { showAddress() }
         if before?.mode != next.mode { drawMode(next.mode) }
@@ -265,9 +269,7 @@ final class RemoteBrowserPane {
         cover.visibility = cover.child == nil ? .collapsed : .visible
         cover.background = wanted == .page(.loading, away: nil) ? nil : WindowsTheme.canvas.brush
         log.write("host page cover: \(next.isHere ? "\(next.cover)" : "elsewhere")")
-        if let held, !held.returns(to: cover), !WindowKeyboard.waits(for: view, { [weak self] in self?.focusShown() }) {
-            focusShown()
-        }
+        if let held, !held.returns(to: cover) { leaveControl() }
     }
 
     private func element(for cover: Cover, host: String) -> UIElement? {

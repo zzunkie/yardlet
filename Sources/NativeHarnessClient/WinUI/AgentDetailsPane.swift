@@ -278,11 +278,14 @@ final class AgentDetailsPane {
             let ring = ConversationStyle.spinner(size: 14)
             ring.horizontalAlignment = .left
             return ring
-        case let .failed(failure):
-            return Self.problem(L10n.string("Could not load this."), failure.message) { [center] in center.refreshDetails() }
+        case let .failed(failure): return problem(failure)
         case let .loaded(value):
             return rows(value) ?? empty.map { RailCards.words($0, color: WindowsTheme.secondaryText) }
         }
+    }
+
+    private func problem(_ failure: PersonalAgentFailure) -> UIElement {
+        Self.problem(L10n.string("Could not load this."), failure.message) { [center] in center.refreshDetails() }
     }
 
     private static func problem(_ words: String, _ detail: String?, isStacked: Bool = false, key: String? = nil,
@@ -475,6 +478,11 @@ final class AgentDetailsPane {
 
     private func rows(of reading: Memory) -> UIElement? {
         guard let showing else { return nil }
+        if let editor, editor.isEdited, reading.files.value == nil {
+            editor.keep(saving: reading.saving, failures: reading.failures)
+            if case let .failed(failure) = reading.files { editor.show(problem: problem(failure)) }
+            return editor.view
+        }
         return part(reading.files) { files in
             let editor = editor ?? AgentMemoryEditor(center: center, agent: showing)
             self.editor = editor

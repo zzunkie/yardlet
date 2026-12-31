@@ -15,6 +15,7 @@ final class AgentMemoryEditor {
     private var rows: [PersonalAgentMemoryFile.Kind: AgentMemoryRow] = [:]
     private var order: [PersonalAgentMemoryFile.Kind] = []
     private var opened: PersonalAgentMemoryFile.Kind?
+    private var problem: UIElement?
 
     private let agent: PersonalAgentIdentity
 
@@ -23,7 +24,23 @@ final class AgentMemoryEditor {
         self.agent = agent
     }
 
+    var isEdited: Bool { rows.values.contains(where: \.isEdited) }
+
+    func show(problem next: UIElement?) {
+        let held = KeptKeyboard(in: problem)
+        if problem != nil { view.children.removeAt(0) }
+        problem = next
+        if let next { view.children.insertAt(0, next) }
+        guard let held, !held.returns(to: next), let first = KeptKeyboard.controls(in: view).first else { return }
+        WindowKeyboard.give(to: first)
+    }
+
+    func keep(saving: Set<PersonalAgentMemoryFile.Kind>, failures: [PersonalAgentMemoryFile.Kind: PersonalAgentFailure]) {
+        for (kind, row) in rows { row.show(isSaving: saving.contains(kind), failure: failures[kind]) }
+    }
+
     func show(_ reading: Reading) {
+        show(problem: nil)
         for file in reading.files {
             let row = rows[file.kind] ?? make(file)
             row.show(file, isSaving: reading.saving.contains(file.kind), failure: reading.failures[file.kind])
@@ -141,6 +158,10 @@ private final class AgentMemoryRow {
     func show(_ next: PersonalAgentMemoryFile, isSaving: Bool, failure: PersonalAgentFailure?) {
         if draft?.text == Self.plain(next.text) { draft = nil }
         file = next
+        show(isSaving: isSaving, failure: failure)
+    }
+
+    func show(isSaving: Bool, failure: PersonalAgentFailure?) {
         self.isSaving = isSaving
         self.failure = failure
         draw()
@@ -178,7 +199,7 @@ private final class AgentMemoryRow {
     }
 
     private var text: String { draft?.text ?? Self.plain(file.text) }
-    private var isEdited: Bool { draft.map { $0.text != Self.plain(file.text) } ?? false }
+    var isEdited: Bool { draft.map { $0.text != Self.plain(file.text) } ?? false }
 
     private func typed() {
         let typed = Self.plain(field.text)

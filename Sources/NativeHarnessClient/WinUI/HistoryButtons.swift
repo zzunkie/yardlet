@@ -15,6 +15,7 @@ final class HistoryButtons {
     var goBack: @MainActor () -> Void = {}
     var goForward: @MainActor () -> Void = {}
     var isCovered: @MainActor () -> Bool = { false }
+    var onLeave: @MainActor () -> Void = {}
     private let back = HistoryButtons.button("\u{E72B}", L10n.string("Back"))
     private let forward = HistoryButtons.button("\u{E72A}", L10n.string("Forward"))
     private var state: State?
@@ -52,11 +53,12 @@ final class HistoryButtons {
     func show(_ next: State) {
         guard next != state else { return }
         state = next
-        Self.enable(back, next.canGoBack)
-        Self.enable(forward, next.canGoForward)
+        enable(back, next.canGoBack)
+        enable(forward, next.canGoForward)
     }
 
-    private static func enable(_ button: Button, _ enabled: Bool) {
+    private func enable(_ button: Button, _ enabled: Bool) {
+        if !enabled, button.focusState != .unfocused { onLeave() }
         button.isEnabled = enabled
         (button.content as? FontIcon)?.foreground = (enabled ? WindowsTheme.secondaryText : WindowsTheme.tertiaryText).brush
     }

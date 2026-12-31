@@ -70,7 +70,9 @@ final class AgentActivityPane {
         try? Grid.setRow(slot, 1)
         view.children.append(slot)
         back.click.addHandler { [weak self] _, _ in self?.doors.close() }
-        refresh.click.addHandler { [weak self] _, _ in self?.center.reloadActivity() }
+        refresh.click.addHandler { [weak self] _, _ in
+            if let self, !PressUnderWay.isUnderWay(self.refresh) { self.center.reloadActivity() }
+        }
         details.click.addHandler { [weak self] _, _ in self?.doors.toggleDetails() }
         timeline.links.opensOnlyPages = true
         timeline.loadMoreItems = { [center] in center.loadActivityItems(of: $0) }
@@ -136,7 +138,8 @@ final class AgentActivityPane {
     private func draw(_ next: PersonalAgentActivityHistory) {
         guard next != shown else { return }
         shown = next
-        ConnectorSetupParts.enable(refresh, next.phase != .loading)
+        let held = KeptKeyboard(in: slot.child as? StackPanel)
+        PressUnderWay.show(next.phase == .loading, on: refresh)
         drawNotices(next)
         switch next.phase {
         case .loading:
@@ -150,6 +153,7 @@ final class AgentActivityPane {
             timeline.show(cache.codex(next.state, workspaceURL: URL(filePath: "/"), historySelection: nil),
                           conversationID: "dot:" + next.threadID)
         }
+        if let held, !held.returns(to: slot.child as? StackPanel) { WindowKeyboard.give(to: refresh) }
     }
 
     private func drawNotices(_ next: PersonalAgentActivityHistory) {

@@ -64,9 +64,9 @@ final class WindowsBrowserDownloadTests: XCTestCase {
     }
 
     func testAnAttachmentTakenOffHandsTheKeyboardToTheNextOne() {
-        XCTAssertEqual(ComposerAttachments.heir(of: 0, among: 2), 0)
-        XCTAssertEqual(ComposerAttachments.heir(of: 2, among: 2), 1)
-        XCTAssertNil(ComposerAttachments.heir(of: 0, among: 0))
+        XCTAssertEqual(HeldChip.heir(of: 0, among: 2), 0)
+        XCTAssertEqual(HeldChip.heir(of: 2, among: 2), 1)
+        XCTAssertNil(HeldChip.heir(of: 0, among: 0))
     }
 
     func testADownloadInANewTabIsToldBeforeTheTabCloses() throws {

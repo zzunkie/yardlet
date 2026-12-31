@@ -36,6 +36,8 @@ final class AgentScreen {
     private var isHidden = false { didSet { activity?.isPaused = isUnseen } }
     private var isUnseen: Bool { isHidden || !isShown }
     private var hasAgent = false
+    private var hasKeyboard = false
+    private var keyboardMoves = 0
     private var raises = false
     private var place = Place.hidden
     private var reads = 0
@@ -68,6 +70,13 @@ final class AgentScreen {
         heading.padding = Thickness(left: 12, top: 0, right: 0, bottom: 0)
         heading.child = pane.toolbar
         view.sizeChanged.addHandler { [weak self] _, _ in self?.fit() }
+        for part in [front, heading] as [UIElement] {
+            part.gotFocus.addHandler { [weak self] _, _ in
+                self?.keyboardMoves += 1
+                self?.hasKeyboard = true
+            }
+            part.lostFocus.addHandler { [weak self] _, _ in self?.keyboardLeft() }
+        }
         for part in [view, heading] as [UIElement] {
             part.previewKeyDown.addHandler { [weak self] _, args in
                 guard let self, let args, args.key == .escape, self.place == .raised else { return }
@@ -106,6 +115,15 @@ final class AgentScreen {
 
     func emphasize(_ emphasis: ComposerCard.Emphasis) { pane.emphasize(emphasis) }
 
+    private func keyboardLeft() {
+        keyboardMoves += 1
+        let move = keyboardMoves
+        Task { @MainActor [weak self] in
+            guard let self, self.keyboardMoves == move, !WindowKeyboard.isInAnotherWindow(than: self.view) else { return }
+            self.hasKeyboard = false
+        }
+    }
+
     private func follow() {
         reads += 1
         let current = reads
@@ -125,7 +143,7 @@ final class AgentScreen {
 
     private func showActivity(_ reading: PersonalAgentActivityReading?, of agent: PersonalAgent?) {
         guard reading !== activity?.reading else { return }
-        let hadActivity = activity != nil
+        let hadActivity = activity != nil, hadKeyboard = hasKeyboard
         activity?.stop()
         activity = nil
         if hadActivity { front.children.removeAtEnd() }
@@ -143,9 +161,8 @@ final class AgentScreen {
         heading.child = activity?.toolbar ?? pane.toolbar
         pane.isCovered = activity != nil
         ConnectorSetupParts.show(pane.view, when: activity == nil)
-        if hadActivity, activity == nil, isShown, !WindowKeyboard.waits(for: view, { [weak self] in self?.focus() }) {
-            pane.focus()
-        }
+        guard hadActivity, activity == nil, isShown, hadKeyboard else { return }
+        if !WindowKeyboard.waits(for: view, { [weak self] in self?.focus() }) { pane.focus() }
     }
 
     private func toggleDetails() {

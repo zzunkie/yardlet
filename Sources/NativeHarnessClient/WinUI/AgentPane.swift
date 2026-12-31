@@ -243,6 +243,7 @@ final class AgentPane {
         ])
         view.children.append(content)
         placeholder.verticalAlignment = .stretch
+        KeyboardRest.prepare(placeholder)
         view.children.append(placeholder)
 
         WindowsTheme.conversationColumn(failure, top: 8, bottom: 8)
@@ -363,12 +364,14 @@ final class AgentPane {
     }
 
     private func drawAnswer(_ next: Messages.Answer?) {
+        let held = KeptKeyboard(in: answer)
         answer.child = next == nil ? nil : center.conversation.map { conversation in
             AgentOptionStatus.view(conversation.optionReply, showsQuestion: conversation.showsWaitingQuestion) { [weak self] in
                 self?.ask($0, then: $1)
             }
         }
         ConnectorSetupParts.show(answer, when: answer.child != nil)
+        if let held, !held.returns(to: answer) { giveKeyboard(to: nil) }
     }
 
     private func openAtEnd() {
@@ -431,18 +434,28 @@ final class AgentPane {
         ConnectorSetupParts.show(content, when: next.agent != nil)
         ConnectorSetupParts.show(placeholder, when: next.agent == nil)
         if old?.failure != next.failure {
+            let held = KeptKeyboard(in: failure)
             failure.child = next.failure.map { failure in
                 AgentParts.notice(failure.message, buttons: [
                     ConversationStyle.grayButton(L10n.string("Try again")) { [weak self] in self?.reload() }
                 ])
             }
             ConnectorSetupParts.show(failure, when: next.failure != nil)
+            if let held, !held.returns(to: failure) { giveKeyboard(to: nil) }
         }
+        let held = KeptKeyboard(in: placeholder), wasInPlaceholder = held != nil || KeyboardRest.has(placeholder)
         if next.agent == nil { drawPlaceholder(title, next.empty ?? .waiting) } else { placeholder.child = nil }
         goBackToPlace()
         if old?.agent != next.agent || old?.conversation != next.conversation {
             composer.show(next.agent, next.agent == nil ? nil : center.conversation)
             if let agent = next.agent, old?.agent?.id != agent.id { log.write("agent: \(QAEventLog.masked(agent.name))") }
+        }
+        if wasInPlaceholder {
+            if next.agent != nil {
+                giveKeyboard(to: nil)
+            } else if held?.returns(to: placeholder) != true {
+                KeyboardRest.take(in: placeholder)
+            }
         }
         if old?.look != next.look, old != nil { followMessages() }
     }

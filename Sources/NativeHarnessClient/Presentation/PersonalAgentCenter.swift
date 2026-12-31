@@ -675,9 +675,13 @@ final class PersonalAgentCenter {
         defer { details.savingMemory.remove(file.kind) }
         do {
             let saved = try await reader.saveMemoryFile(file.kind, text: text, replacing: file.revision, for: agent)
-            guard current == generation, let files = details.memory.value else { return false }
-            details.memory = .loaded(files.map { $0.kind == saved.kind ? saved : $0 })
+            guard current == generation else { return false }
             details.memoryFailures[file.kind] = nil
+            if let files = details.memory.value {
+                details.memory = .loaded(files.map { $0.kind == saved.kind ? saved : $0 })
+            } else {
+                await loadMemory(agent, from: reader, into: details, generation: current, epoch: details.refreshEpoch)
+            }
             return true
         } catch {
             if current == generation { details.memoryFailures[file.kind] = detailFailure(error, provider: agent.provider) }

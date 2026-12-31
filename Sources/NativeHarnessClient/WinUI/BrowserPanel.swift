@@ -775,6 +775,11 @@ extension BrowserPanel {
         }
     }
 
+    private func leaveControl() {
+        guard !WindowKeyboard.waits(for: view, { [weak self] in self?.leaveControl() }) else { return }
+        if isPageElsewhere { address.focus() } else { focusShown() }
+    }
+
     private func returnToPage() {
         guard !isKeyboardElsewhere, !WindowKeyboard.waits(for: view, { [weak self] in self?.returnToPage() }) else { return }
         focusShown()
@@ -1153,9 +1158,9 @@ extension BrowserPanel {
     private func draw() {
         guard !isStopped, !isResting else { return }
         let isLoading = pageHere?.isLoading ?? false
-        BrowserPanelParts.enable(back, tab?.canGoBack ?? false)
-        BrowserPanelParts.enable(forward, tab?.canGoForward ?? false)
-        BrowserPanelParts.enable(reload, tab != nil)
+        BrowserPanelParts.enable(back, tab?.canGoBack ?? false) { [weak self] in self?.leaveControl() }
+        BrowserPanelParts.enable(forward, tab?.canGoForward ?? false) { [weak self] in self?.leaveControl() }
+        BrowserPanelParts.enable(reload, tab != nil) { [weak self] in self?.leaveControl() }
         drawSubmit()
         drawPick()
         let word = L10n.string(isLoading ? "Stop" : "Reload")
@@ -1299,6 +1304,7 @@ extension BrowserPanel {
 
     private func drawZoom() {
         let percent = tab?.zoomPercent ?? 100, isShown = percent != 100 && !isBlankPage
+        if !isShown, zoom.focusState != .unfocused { leaveControl() }
         zoom.visibility = isShown ? .visible : .collapsed
         address.leaveRoom(isShown ? 56 : 10)
         zoomText.text = "\(percent)%"
@@ -1458,6 +1464,7 @@ extension BrowserPanel {
         let next = nextCover()
         guard next != drawnCover else { return }
         drawnCover = next
+        let held = KeptKeyboard(in: cover)
         switch next {
         case .elsewhere?:
             cover.child = BrowserPanelParts.elsewhere { [weak self] in self?.takePage() }
@@ -1491,6 +1498,7 @@ extension BrowserPanel {
         cover.visibility = next == nil ? .collapsed : .visible
         stage.opacity = next == nil ? 1 : 0
         stage.isHitTestVisible = next == nil
+        if let held, !held.restore(in: cover) { leaveControl() }
     }
 
     private func drawSignIn() {

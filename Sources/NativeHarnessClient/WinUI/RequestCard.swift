@@ -50,6 +50,7 @@ final class RequestCard {
         if request.state == .pending, let form = request.form { input.preselect(form.questionSteps) }
         untouched = input
         view.child = content
+        KeyboardRest.prepare(view)
         draw()
     }
 
@@ -59,12 +60,19 @@ final class RequestCard {
         self.respond = respond
         guard request != self.request || note != self.note || canRespondChanged
                 || composerKeys != self.composerKeys else { return }
-        let held = request.id == self.request.id ? heldFocus : nil
+        let isSame = request.id == self.request.id, typed = isSame ? heldFocus : nil
+        let held = isSame && typed == nil ? KeptKeyboard(in: content) : nil
         self.composerKeys = composerKeys
         self.request = request
         self.note = note
         draw()
-        giveBack(held)
+        giveBack(typed)
+        guard let held else { return }
+        if held.returns(to: content) {
+            view.leaveOutQuickPress()
+        } else if request.state == .pending {
+            KeyboardRest.take(in: view)
+        }
     }
 
     private func giveBack(_ held: HeldFocus?) {
@@ -948,6 +956,7 @@ final class CodexQuestionCard {
         if answers == nil { input = questions.startingInput }
         untouched = input
         view.child = content
+        KeyboardRest.prepare(view)
         draw()
     }
 
@@ -956,7 +965,8 @@ final class CodexQuestionCard {
         let canAnswerChanged = (self.onAnswer == nil) != (onAnswer == nil)
         self.onAnswer = onAnswer
         guard questions != self.questions || answers != self.answers || canAnswerChanged else { return }
-        let held = heldFocus, shown = shownQuestion, isNew = questions != self.questions
+        let typed = heldFocus, shown = shownQuestion, isNew = questions != self.questions
+        let held = typed == nil ? KeptKeyboard(in: content) : nil
         if isNew {
             let start = answers == nil ? questions.startingInput : ConversationRequestFormInput()
             let draft = answers == nil && !asked.isEmpty ? openAnswer?.carried(to: questions.askedIDs, from: start) : nil
@@ -969,7 +979,10 @@ final class CodexQuestionCard {
         }
         self.answers = answers
         draw()
-        giveBack(!isNew || (shown != nil && shown == shownQuestion) ? held : nil)
+        let isSame = !isNew || (shown != nil && shown == shownQuestion)
+        giveBack(isSame ? typed : nil)
+        guard let held, answers == nil else { return }
+        if isSame, held.returns(to: content) { view.leaveOutQuickPress() } else { KeyboardRest.take(in: view) }
     }
 
     var asked: [String] { questions.askedIDs }

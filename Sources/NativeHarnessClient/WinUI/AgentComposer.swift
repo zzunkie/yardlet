@@ -107,6 +107,10 @@ final class AgentComposer {
         _ = try? card.field.focus(.programmatic)
     }
 
+    private func takeKeyboard() {
+        if !WindowKeyboard.waits(for: view, { [weak self] in self?.takeKeyboard() }) { focus() }
+    }
+
     func emphasize(_ emphasis: ComposerCard.Emphasis) { card.emphasis = emphasis }
 
     func stop() { follows += 1 }
@@ -147,7 +151,7 @@ final class AgentComposer {
         card.field.isReadOnly = next.isLocked
         ConnectorSetupParts.enable(plus, !next.isLocked && next.allowsFiles
             && next.files.count < PersonalAgentFileRules.maximumCount)
-        if !next.isWorking, stopButton.focusState != .unfocused { focus() }
+        if !next.isWorking, stopButton.focusState != .unfocused { takeKeyboard() }
         ConnectorSetupParts.show(stopButton, when: next.isWorking)
         ConnectorSetupParts.show(ring, when: next.isSending)
         sendButton.opacity = next.isPending ? 0 : 1
@@ -159,9 +163,11 @@ final class AgentComposer {
     }
 
     private func drawChips(_ next: Reading) {
+        let held = HeldChip(in: chips)
         chips.children.clear()
         for file in next.files { chips.children.append(chip(file, isLocked: next.isLocked)) }
         ConnectorSetupParts.show(chipRow, when: !next.files.isEmpty)
+        if let held, !held.returns(to: chips) { takeKeyboard() }
     }
 
     private func chip(_ file: PersonalAgentDraftFile, isLocked: Bool) -> FrameworkElement {
@@ -203,9 +209,10 @@ final class AgentComposer {
     }
 
     private func drawNotice(_ next: Reading) {
-        let made = makeNotice(next)
+        let made = makeNotice(next), held = KeptKeyboard(in: notice)
         notice.child = made
         ConnectorSetupParts.show(notice, when: made != nil)
+        if let held, !held.returns(to: notice) { takeKeyboard() }
     }
 
     private func makeNotice(_ next: Reading) -> Border? {

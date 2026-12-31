@@ -20,16 +20,16 @@ struct KeptKeyboard {
         wasInSight = Self.isInSight(controls[index])
     }
 
-    func restore(in part: UIElement?, or fallback: WinUI.Control? = nil) {
-        guard !returns(to: part) else { return }
+    @discardableResult
+    func restore(in part: UIElement?, or fallback: WinUI.Control? = nil) -> Bool {
+        guard !returns(to: part) else { return true }
         let next = fallback ?? earlier.lazy.compactMap(Self.enabled(in: part)).first
-        guard let next else { return }
+        guard let next else { return false }
         try? next.updateLayout()
-        if wasInSight {
-            WindowKeyboard.give(state, to: next)
-        } else {
-            next.holdStill { WindowKeyboard.give(state, to: next) }
-        }
+        guard !wasInSight else { return WindowKeyboard.give(state, to: next) }
+        var isGiven = false
+        next.holdStill { isGiven = WindowKeyboard.give(state, to: next) }
+        return isGiven
     }
 
     func returns(to part: UIElement?) -> Bool {

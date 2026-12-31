@@ -18,8 +18,9 @@ enum BrowserPanelParts {
         field.fontSize = ConversationStyle.smallCodeSize
     }
 
-    static func enable(_ button: Button, _ isEnabled: Bool) {
+    static func enable(_ button: Button, _ isEnabled: Bool, or leave: (@MainActor () -> Void)? = nil) {
         guard button.isEnabled != isEnabled else { return }
+        if !isEnabled, button.focusState != .unfocused { leave?() }
         button.isEnabled = isEnabled
         (button.content as? FontIcon)?.foreground = (isEnabled ? WindowsTheme.text : WindowsTheme.tertiaryText).brush
     }
