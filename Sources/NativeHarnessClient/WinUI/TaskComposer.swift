@@ -11,6 +11,8 @@ final class TaskComposer {
     private let accountMove = AccountMoveLine()
     var statusView: Border { status.view }
     private let status: CodexStatusTray
+    var sandboxView: Border { sandbox.view }
+    private let sandbox: CodexSandboxTray
     var editBanner: Grid { edit.view }
     private lazy var edit = ComposerEditBanner { [weak self] in self?.cancelEdit() }
     let view: FrameworkElement
@@ -103,11 +105,13 @@ final class TaskComposer {
         self.card = card
         attachments = ComposerAttachments(log: log)
         status = CodexStatusTray(model: model, log: log)
+        sandbox = CodexSandboxTray(model: model, log: log)
         view = card.placed()
         make()
     }
 
     private func make() {
+        sandbox.onLoseKeyboard = { [weak self] in self?.focus() }
         WindowsTheme.conversationColumn(noticeView, top: 8)
         WindowsTheme.conversationColumn(accountMove.view, top: 8)
         accountMove.giveKeyboard = { [weak self] in self?.focus() }
@@ -266,6 +270,7 @@ final class TaskComposer {
         attachments.leaveCommands()
         chips.leaveTask()
         status.show(place == .home ? nil : id)
+        sandbox.show(place == .home ? nil : id)
         card.showNotice(nil)
         textInDraft = nil
         follow()
@@ -274,6 +279,7 @@ final class TaskComposer {
 
     func leaveTask() {
         attachments.leaveCommands()
+        sandbox.leaveTask()
         if chips.leaveTask() { redrawControls() }
     }
 
@@ -288,6 +294,7 @@ final class TaskComposer {
 
     func refreshFolder() {
         guard let sessionID else { return }
+        sandbox.lookAgain()
         Task { await model.refreshTaskFolder(sessionID) }
     }
 

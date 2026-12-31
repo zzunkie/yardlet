@@ -23,6 +23,16 @@ enum CodexProtocol {
         CodexRPCRequest(id: id, method: "account/rateLimits/read", params: .null)
     }
 
+    static func windowsSandboxReadiness(id: Int64) -> CodexRPCRequest {
+        CodexRPCRequest(id: id, method: "windowsSandbox/readiness", params: .null)
+    }
+
+    static func windowsSandboxSetup(id: Int64, mode: CodexSandboxMode, folder: URL?) -> CodexRPCRequest {
+        var params: [String: JSONValue] = ["mode": .string(mode.rawValue)]
+        if let path = folder?.nativePath, path.dropFirst().first == ":" { params["cwd"] = .string(path) }
+        return CodexRPCRequest(id: id, method: "windowsSandbox/setupStart", params: .object(params))
+    }
+
     static func consumeRateLimitResetCredit(id: Int64, idempotencyKey: String, creditID: String?) -> CodexRPCRequest {
         var params: [String: JSONValue] = ["idempotencyKey": .string(idempotencyKey)]
         if let creditID { params["creditId"] = .string(creditID) }

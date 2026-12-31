@@ -600,6 +600,21 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   (`WinUI/WrittenQuestions.swift`, the card of `WinUI/RequestCard.swift`). The recommended or only option starts chosen,
   and all answers go as one message. An answer begun there waits while the person looks at another task, and stays to be
   read while another turn runs. Anywhere else, and in a paired computer's task, the questions are text.
+- **Codex's sandbox.** Codex holds commands back on macOS with what the system has; on Windows it needs a sandbox that is
+  set up once for each Codex home. Its own terminal asks for that at its first start, an App Server client has to. Without
+  it Codex asks before every command it doesn't know to be harmless and before every edit, whatever the permission says,
+  and a command that is allowed runs without limits. A Codex task whose permission counts on the sandbox (Ask for
+  approval, Approve for me, Read only) asks that home's Codex once with `windowsSandbox/readiness`, over an App Server of
+  its own that ends with the answer (`Adapters/Codex/CodexSandboxClient.swift`), unless the home's `config.toml` has
+  `sandbox = "unelevated"` under `[windows]`, which needs nothing more. A Codex that doesn't know the method, or says it is
+  ready (also with a sandbox of another kind), gets no notice. Otherwise a
+  notice stands above the message box (`WinUI/CodexSandboxTray.swift`) and in Settings › Harnesses › Codex, with the
+  two ways Codex has: **Set Up** (`elevated`: Windows asks for an administrator's permission once, and commands run as
+  users Codex makes) and **Set Up Without Administrator** (`unelevated`). `windowsSandbox/setupStart` starts it,
+  and `windowsSandbox/setupCompleted` on the same connection ends it, for which ten minutes are left. Codex tells nothing
+  of it to threads that are loaded, so its running programs start anew: idle ones at once, others two seconds after their
+  turn, as after an update of a CLI (`AppModel.endReplacedRuntimeSoon`). **Not Now** puts the notice away in the tasks of
+  that account; Settings keeps it for the default one. Yardlet writes nothing into `config.toml` itself.
 - **Waiting agents.** An agent or a subtask that waits for approval or asks a question has its request card under its row
   in the rail (`WinUI/RailRequestCards.swift`), the same card as in a conversation. A card is kept while its request
   waits, so an answer being typed stays when the rail redraws.

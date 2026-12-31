@@ -9,6 +9,7 @@ enum HarnessMemorySaver {
         var criticalIdleGuard: TimeInterval = 10
         var checkInterval: TimeInterval = 60
         var acpRecycleIdleGuard: TimeInterval = 120
+        var replacedRest: TimeInterval = 2
         var acpRecycleMemoryThreshold: UInt64 = 3 << 29
     }
 

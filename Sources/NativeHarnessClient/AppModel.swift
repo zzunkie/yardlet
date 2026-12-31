@@ -3960,6 +3960,14 @@ final class AppModel {
         await endRuntimeToSaveMemory(id, evenOnScreen: true, reason: .cliChanged)
     }
 
+    private func endReplacedRuntimeSoon(_ id: UUID, of replaced: ObjectIdentifier) {
+        let rest = harnessMemorySaverTiming.replacedRest
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(rest))
+            await self?.endReplacedRuntime(id, of: replaced)
+        }
+    }
+
     func followRuntimeChoices() {
         runtimeSelections.runtimeChosen = { [weak self] harness in
             Task { await self?.harnessRuntimeChanged(harness) }
@@ -6634,6 +6642,7 @@ final class AppModel {
     func taskMayHaveSettled(_ id: UUID, urgent: Bool = true) {
         taskWaits.wake(id, urgent: urgent)
         scheduledTasks.taskMayBeFree(id)
+        if let replaced = memorySaverState.runtimesOfReplacedCLIs[id] { endReplacedRuntimeSoon(id, of: replaced) }
     }
 
     private func watchSessionTools() {

@@ -11,7 +11,8 @@ What each feature does is in the document [FEATURES](FEATURES.md) names for it. 
 
 - **Agents** are found in `Path` and where their Windows installers and npm put them; one installed only inside WSL is
   not. Settings › Harnesses installs a missing one, or opens the guide for OpenCode and Cursor Agent
-  ([PROVIDER_CONNECTIONS](PROVIDER_CONNECTIONS.md#installing-on-windows)). They run as you.
+  ([PROVIDER_CONNECTIONS](PROVIDER_CONNECTIONS.md#installing-on-windows)). They run as you. Codex can hold its commands
+  back in a sandbox once that is set up; a Codex task and Settings › Harnesses › Codex offer it until it is.
 - **Tasks** open in tabs, split panes and more than one window, with the session rail, find, and a side panel of tabs
   for review, files, browser pages, side chat, other tasks and the terminal.
 - **The terminal** runs PowerShell 7, or Windows PowerShell without it. In a task with bash mode, a command typed

@@ -211,6 +211,7 @@ final class HarnessSettings {
         return HarnessPage.State(
             harness: harness, heading: heading(harness, snapshot), isReady: runtimeSelections.knownURL(for: harness) != nil,
             provider: provider(harness, snapshot), runtime: runtime(harness, snapshot),
+            sandbox: sandboxPhase(harness),
             usage: snapshot.flatMap { $0.usage.isEmpty ? nil : usage(harness, $0) },
             thread: LocalSessionUsageProjection.overview(for: harness, session: model?.store.selectedSession) {
                 model?.codexPresentationBySessionID[$0]
@@ -298,8 +299,10 @@ final class HarnessSettings {
         still.appear()
         opened = harness
         detail.close()
+        if case nil = harness { sandbox?.dismiss(connections.codexDefaultHome) }
         log.write("settings harness: \(harness?.rawValue ?? "list")")
         follow()
+        lookAtSandbox()
         scrollToTop()
     }
 
@@ -489,7 +492,27 @@ final class HarnessSettings {
         case .cancelSignIn: computer?.signIn.cancel(defaultLogin(harness))
         case let .signInStep(step): computer?.signIn.perform(step, for: defaultLogin(harness), in: view.xamlRoot)
         case .signOut: confirmSignOut(harness)
+        case let .setUpSandbox(mode): setUpSandbox(mode)
         }
+    }
+
+    private func sandboxPhase(_ harness: HarnessKind) -> CodexSandboxSetup.Phase? {
+        guard case .codex = harness else { return nil }
+        return sandbox?.phase(of: connections.codexDefaultHome)
+    }
+
+    private var sandbox: CodexSandboxSetup? {
+        computer.flatMap { CodexSandboxSetup.shared(model: $0.model, log: log) }
+    }
+
+    private func lookAtSandbox() {
+        guard opened == .codex, let sandbox, let place = computer?.model.codexSandboxPlace() else { return }
+        Task { await sandbox.look(at: place) }
+    }
+
+    private func setUpSandbox(_ mode: CodexSandboxMode) {
+        guard let sandbox, let place = computer?.model.codexSandboxPlace() else { return }
+        Task { await sandbox.setUp(mode, at: place) }
     }
 
     private func defaultLogin(_ harness: HarnessKind) -> AccountChoice {

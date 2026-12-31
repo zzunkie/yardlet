@@ -15,6 +15,7 @@ final class HarnessPage {
         case cancelSignIn
         case signInStep(SignInStep)
         case signOut
+        case setUpSandbox(CodexSandboxMode)
     }
 
     struct State: Equatable {
@@ -23,6 +24,7 @@ final class HarnessPage {
         var isReady: Bool
         var provider: Provider?
         var runtime: Runtime
+        var sandbox: CodexSandboxSetup.Phase?
         var usage: Usage?
         var thread: LocalSessionUsageOverview?
     }
@@ -80,6 +82,7 @@ final class HarnessPage {
     private let readiness = Section()
     private let provider = Section()
     private let runtime = Section()
+    private let sandbox = Section()
     private let usage = Section()
     private let thread = Section()
     private var shown: State?
@@ -94,7 +97,7 @@ final class HarnessPage {
         try? AutomationProperties.setName(back, L10n.string("Back"))
         back.horizontalAlignment = .left
         view.children.append(back)
-        for section in [heading, readiness, provider, runtime, usage, thread] { view.children.append(section.view) }
+        for section in [heading, readiness, provider, runtime, sandbox, usage, thread] { view.children.append(section.view) }
     }
 
     func show(_ state: State) {
@@ -104,6 +107,7 @@ final class HarnessPage {
         if old?.isReady != state.isReady { drawReadiness(state) }
         if old == nil || old?.provider != state.provider { draw(state.provider, of: state.harness) }
         if old?.runtime != state.runtime { draw(state.runtime) }
+        if old == nil || old?.sandbox != state.sandbox { draw(state.sandbox, tells: old != nil) }
         if old == nil || old?.usage != state.usage { draw(state.usage) }
         if old == nil || old?.thread != state.thread { draw(state.thread) }
     }
@@ -272,6 +276,18 @@ final class HarnessPage {
         runtime.show([content] + (state.reading.isEmpty ? [] : [reading]), controls: controls)
     }
 
+    private func draw(_ phase: CodexSandboxSetup.Phase?, tells: Bool) {
+        guard let phase else { return sandbox.show([]) }
+        defer { if tells { ScreenReader.say([phase.title, phase.details].compactMap(\.self).joined(separator: ". "), from: view) } }
+        let buttons = phase.offers.map { mode in
+            let button = button(mode.title(after: phase), .setUpSandbox(mode))
+            HoverHint.show(mode.hint, on: button)
+            return button
+        }
+        sandbox.show([CodexSandboxNotice.content(phase, size: SettingsStyle.detailFontSize, buttons: buttons)], controls: buttons,
+                     instead: back)
+    }
+
     private static func availability(_ row: HarnessSettings.Row) -> StackPanel {
         guard row.phase != .installing else { return HarnessSettings.status(row) }
         let color = row.isInstalled ? SidebarStyle.green : ComposerParts.orange
@@ -358,15 +374,16 @@ final class HarnessPage {
             view.visibility = .collapsed
         }
 
-        func show(_ contents: [UIElement], controls: [WinUI.Control] = []) {
+        func show(_ contents: [UIElement], controls: [WinUI.Control] = [], instead other: WinUI.Control? = nil) {
             let focused = self.controls.firstIndex { $0.focusState != .unfocused }
             self.controls = controls
             view.visibility = contents.isEmpty ? .collapsed : .visible
             let card = SettingsGroup()
             for content in contents { card.append(content, padding: 15) }
             view.child = contents.isEmpty ? nil : card.view
-            guard let focused, !controls.isEmpty else { return }
+            guard let focused else { return }
             try? view.updateLayout()
+            guard !controls.isEmpty else { return other.map { WindowKeyboard.give(to: $0) } ?? () }
             WindowKeyboard.give(to: controls[min(focused, controls.count - 1)])
         }
     }
