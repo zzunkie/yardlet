@@ -27,6 +27,22 @@ final class WindowsHeldTitleBarTests: XCTestCase {
         XCTAssertFalse(held.isHeld)
     }
 
+    func testAWindowBehindADialogOfThisThreadGoesOn() throws {
+        let window = try makeWindow()
+        defer { DestroyWindow(window) }
+        let held = try XCTUnwrap(WindowsHeldTitleBar.follow(UInt64(UInt(bitPattern: window))))
+        EnableWindow(window, true)
+        XCTAssertFalse(held.isHeld)
+        EnableWindow(window, false)
+        XCTAssertTrue(held.isHeld)
+        EnableWindow(window, false)
+        _ = SendMessageW(window, UINT(WM_ENTERSIZEMOVE), 0, 0)
+        EnableWindow(window, true)
+        XCTAssertTrue(held.isHeld)
+        _ = SendMessageW(window, UINT(WM_EXITSIZEMOVE), 0, 0)
+        XCTAssertFalse(held.isHeld)
+    }
+
     func testAWindowIsFollowedOnceAndForgottenWhenItGoes() throws {
         let window = try makeWindow()
         let handle = UInt64(UInt(bitPattern: window))

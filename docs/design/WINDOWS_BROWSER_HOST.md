@@ -173,9 +173,11 @@ Files and words dropped on a page reach it. WinUI's control passes a drag on, bu
 would go on passing it to a page that is gone. So `WebPage` sets it once the page is there and takes it back when the page
 is closed or its browser process ends.
 
-In a tab the person uses, a file chooser is WebView2's own, which is Windows' dialog. So is one an agent opens with
-`showOpenFilePicker`, which DevTools does not hold back in this mode. A frame of another site has a DevTools session of its
-own, and its choosers are held back there.
+In a tab the person uses, a file chooser is WebView2's own, which is Windows' dialog. It runs on the app's own thread; the
+app goes on meanwhile ([PLATFORM_PORTABILITY](../PLATFORM_PORTABILITY.md), "Application and message loop"). In a tab an
+agent drives or another device watches, no such dialog opens: a file field's is told as `fileDialog`, and
+`showOpenFilePicker`, `showSaveFilePicker` and `showDirectoryPicker` end for the page with an `AbortError` at once. A frame
+of another site has a DevTools session of its own, and its choosers are held back there.
 
 ## 4. Profiles and folders
 

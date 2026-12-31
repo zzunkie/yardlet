@@ -14,6 +14,7 @@ final class WindowsHeldTitleBar {
     private let window: HWND
     fileprivate let original: LONG_PTR
     private var loops = 0
+    private var isBehindDialog = false
     private var began: ULONGLONG = 0
     var isHeld: Bool { loops > 0 }
     var onMove: (@MainActor () -> Void)?
@@ -48,6 +49,7 @@ final class WindowsHeldTitleBar {
         case UINT(WM_ENTERSIZEMOVE), UINT(WM_ENTERMENULOOP): begin()
         case UINT(WM_NCLBUTTONDOWN) where Self.buttons.contains(wParam): begin()
         case UINT(WM_EXITSIZEMOVE), UINT(WM_EXITMENULOOP): end()
+        case UINT(WM_ENABLE): follow(isBehindDialog: wParam == 0)
         case UINT(WM_NCDESTROY):
             loops = 0
             KillTimer(window, Self.timer)
@@ -70,6 +72,12 @@ final class WindowsHeldTitleBar {
 
     fileprivate func after(_ message: UINT, _ wParam: WPARAM) {
         if message == UINT(WM_NCLBUTTONDOWN), Self.buttons.contains(wParam) { end() }
+    }
+
+    private func follow(isBehindDialog: Bool) {
+        guard isBehindDialog != self.isBehindDialog else { return }
+        self.isBehindDialog = isBehindDialog
+        if isBehindDialog { begin() } else { end() }
     }
 
     private func begin() {

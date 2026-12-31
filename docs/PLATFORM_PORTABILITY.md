@@ -1326,9 +1326,13 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   main actor runs on the window's thread and an idle window uses no processor time. The wait returns for any message
   left in the queue (`MWMO_INPUTAVAILABLE`): Foundation's main run loop on Windows dispatches one Windows message in
   each pass and leaves the rest marked as seen, and a wait for new messages alone slept through them (seen as a UI
-  Automation request unanswered for a minute). Once the loop ends, the application lets go of its window and updater
-  (`shutDown(exitCode:)`) and `main()` runs the dispatcher queue down, as the Windows App SDK asks of a thread that
-  runs its own loop. XAML lets go of the application only as the process ends and XAML's DLL is unloaded, after the
+  Automation request unanswered for a minute). Windows also runs loops of its own on this thread, in which nothing of
+  ours would go on: while a window is moved or a button of its title bar is held, and while a dialog of this thread is
+  open, as the file chooser of a web page is, which WebView2 shows from here. Each window hears of them
+  (`WM_ENTERSIZEMOVE`, `WM_NCLBUTTONDOWN`, `WM_ENABLE` as the dialog disables it) and runs the main queue by a timer
+  until they end (`Platform/Windows/WindowsHeldTitleBar.swift`). Once the loop ends, the application lets go of its
+  window and updater (`shutDown(exitCode:)`) and `main()` runs the dispatcher queue down, as the Windows App SDK asks of a
+  thread that runs its own loop. XAML lets go of the application only as the process ends and XAML's DLL is unloaded, after the
   windowing layer's, and the window the application still held then ended the process in an abort each time the
   window was closed; the install check fails when the app quits with any exit code but 0.
 - **A page that comes and goes.** XAML raises `Unloaded` some time after an element left the tree. For one that is taken
