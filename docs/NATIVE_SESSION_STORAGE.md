@@ -298,9 +298,10 @@ read nothing in it, whatever mode the files inside have.
   come next, and only when they, that reply and the essential additional sections (priority 100 or higher, such as a
   bot's role) do not fit the budget may the bundle stretch up to twice the budget (32,000 tokens). Changed files,
   other additional sections and earlier agent replies or non-person task reports then fill what is left, newest
-  first, but never past the base budget; when the bundle is over its limit the file list first shrinks to its newest
-  eighth of the budget, so a long list never pushes out the person's words. Oldest follow-up person messages are
-  dropped only when the limit is still exceeded, preserving the initial request. Omissions are recorded both in the
+  first, but never past the base budget: past it, those sections go and the file list keeps only its newest eighth
+  of the budget. If the bundle is still over its limit, the file list shrinks further before any person message
+  goes; only when the person's words alone exceed the doubled budget does that newest eighth stay while the oldest
+  follow-up person messages are dropped, preserving the initial request. Omissions are recorded both in the
   rendered text and in the structured `ContextBundleManifest` (section breakdown, included/omitted counts such as
   `omittedUserMessages`, omission records, and token estimates). Older serialized `ContextBundleManifest` payloads
   without `excludedIntermediateAgentReplyCount` decode with zero for backwards compatibility.

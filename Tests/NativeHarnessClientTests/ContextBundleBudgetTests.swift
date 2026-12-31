@@ -383,4 +383,58 @@ final class ContextBundleBudgetTests: XCTestCase {
         XCTAssertEqual(ContextBundleBuilder.lexicallyNormalizedPath("C:\\work\\.\\sub\\..\\a.py"), "C:\\work\\a.py")
         XCTAssertEqual(ContextBundleBuilder.lexicallyNormalizedPath("/../a.py"), "/a.py")
     }
+
+    private func personHeavyTurns(_ thousands: Int) -> [Turn] {
+        (1...thousands).map { Turn(person: filler("RULE-\($0)", tokens: 1_000), agent: "Noted \($0).") }
+    }
+
+    func testSectionsAndFilesBelowTheEssentialPriorityStayWithinTheBaseBudget() {
+        let files = (1...700).map { String(format: "Sources/Generated/Module%04d/GeneratedFile.swift", $0) }
+        let bundle = ContextBundleBuilder.build(
+            from: items(personHeavyTurns(17)),
+            additionalChangedFiles: files,
+            additionalSections: [.init(id: "low", title: "Low", content: filler("LOW-SECTION", tokens: 6_000), priority: 10)]
+        )
+        XCTAssertEqual(bundle.manifest.omittedUserMessages, 0)
+        XCTAssertEqual(bundle.manifest.omittedAdditionalSectionIDs, ["low"])
+        XCTAssertFalse(bundle.renderedText.contains("LOW-SECTION"))
+        XCTAssertLessThanOrEqual(bundle.sections.first { $0.kind == .changedFiles }?.estimatedTokens ?? .max, 2_100)
+        XCTAssertLessThan(bundle.manifest.estimatedTokens, 20_500)
+        XCTAssertEqual(bundle.changedFiles.last, files.last)
+    }
+
+    func testFilesShrinkBeforeThePersonsWordsAtEitherLimit() {
+        let files = (1...4_000).map { String(format: "Sources/Generated/Module%04d/GeneratedFile.swift", $0) }
+        for (thousands, limit) in [(15, 16_000), (31, 32_000)] {
+            let bundle = ContextBundleBuilder.build(from: items(personHeavyTurns(thousands)), additionalChangedFiles: files)
+            XCTAssertEqual(bundle.manifest.omittedUserMessages, 0, "\(thousands)k")
+            XCTAssertLessThanOrEqual(bundle.manifest.estimatedTokens, limit, "\(thousands)k")
+            XCTAssertGreaterThan(bundle.manifest.omittedChangedFiles, 0, "\(thousands)k")
+        }
+    }
+
+    func testFailedWritesRecordNoPathsAndRecordedPathsAreNotReparsedFromShortenedInput() {
+        let failed = HarnessActivity(id: "f-1", kind: "edit", title: "write_file", input: "Path: /tmp/acp-work/failed.py",
+                                     diff: HarnessActivityDiff(path: "/tmp/acp-work/failed.py", oldText: nil, newText: "x"))
+        for state in [TranscriptActivityState.failed, .stopped] {
+            let record = ConversationArchiveProjection.records(from: [TranscriptEntry(content: .activity(failed, state: state))])
+            XCTAssertNil(record.first?.payload.metadata?[ConversationArchiveProjection.diffPathsKey])
+        }
+
+        let body = "path: /fake/inside-body.conf\n" + String(repeating: "setting = value\n", count: 400)
+        let large = HarnessActivity(id: "w-3", kind: "edit", title: "write_file",
+                                    input: "Content:\n\(body)Overwrite: true\nPath: /tmp/acp-work/real.conf",
+                                    diff: HarnessActivityDiff(path: "/tmp/acp-work/real.conf", oldText: nil, newText: body))
+        let entries: [TranscriptEntry] = [
+            TranscriptEntry(content: .user(text: "Write the config.")),
+            TranscriptEntry(content: .activity(large, state: .completed)),
+            TranscriptEntry(content: .assistant(text: "Wrote it.", isStreaming: false))
+        ]
+        let archived = ConversationArchiveProjection.records(from: entries).enumerated().map { index, record in
+            ConversationArchiveItem(sequence: Int64(index + 1), taskID: taskID, itemKey: record.itemKey, version: 1,
+                                    orderKey: Double(index + 1), position: index, kind: record.kind,
+                                    timestamp: record.timestamp, isFinal: record.isFinal, payload: record.payload)
+        }
+        XCTAssertEqual(ContextBundleBuilder.build(from: archived).changedFiles, ["/tmp/acp-work/real.conf"])
+    }
 }

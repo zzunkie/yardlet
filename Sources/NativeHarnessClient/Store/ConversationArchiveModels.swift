@@ -525,7 +525,9 @@ enum ConversationArchiveProjection {
             let touchedPaths = activity.diffs.map(\.path) + ContextBundleBuilder.changedFilePaths(
                 fromToolInput: rawArgs, toolName: toolName, activityKind: activity.kind
             )
-            if let paths = encodedDiffPaths(touchedPaths) { metadata[diffPathsKey] = paths }
+            if state != .failed, state != .stopped, activity.outcome == nil, let paths = encodedDiffPaths(touchedPaths) {
+                metadata[diffPathsKey] = paths
+            }
             let payload = ConversationArchivePayload(
                 attachments: attachments,
                 toolCall: toolCall,

@@ -440,6 +440,7 @@ enum ContextBundleBuilder {
         var truncateLastAgentReply = false
         var compactRecent = false
         var ceiling: Int
+        var keepsFileReserve = false
     }
 
     private enum AssemblyMode {
@@ -1493,7 +1494,9 @@ enum ContextBundleBuilder {
            failedStatuses.contains(outcome) {
             return []
         }
-        var paths = ConversationArchiveProjection.diffPaths(from: metadata)
+        let recorded = ConversationArchiveProjection.diffPaths(from: metadata)
+        guard recorded.isEmpty else { return recorded }
+        var paths: [String] = []
         let activityKind = metadata?["activityKind"] ?? ""
         let modifying = isFileModifyingTool(toolCall.toolName) || isFileModifyingTool(activityKind)
         guard modifying else { return paths }
@@ -2007,15 +2010,25 @@ enum ContextBundleBuilder {
             var core = plan
             core.keptChangedFileCount = 0
             core.keptAdditionalIndices = essentialAdditional
-            plan.ceiling = estimatePlanTokens(core) > budget ? maxBudget : budget
+            let coreTokens = estimatePlanTokens(core)
+            plan.ceiling = coreTokens > budget ? maxBudget : budget
+            plan.keepsFileReserve = coreTokens > maxBudget
             let ceiling = plan.ceiling
 
-            if estimatePlanTokens(plan) > ceiling {
+            for idx in additionalEvictionOrder where !essentialAdditional.contains(idx) {
+                guard estimatePlanTokens(plan) > budget else { break }
+                plan.keptAdditionalIndices.remove(idx)
+            }
+            if estimatePlanTokens(plan) > budget {
                 plan.keptChangedFileCount = min(plan.keptChangedFileCount, reservedFileCount)
             }
-            for idx in additionalEvictionOrder where !essentialAdditional.contains(idx) {
-                guard estimatePlanTokens(plan) > ceiling else { break }
-                plan.keptAdditionalIndices.remove(idx)
+            if !plan.keepsFileReserve, estimatePlanTokens(plan) > ceiling, plan.keptChangedFileCount > 0 {
+                let base = plan
+                plan.keptChangedFileCount = largestCount(in: 0...plan.keptChangedFileCount, fitting: ceiling) {
+                    var probe = base
+                    probe.keptChangedFileCount = $0
+                    return probe
+                }
             }
             if estimatePlanTokens(plan) > ceiling,
                plan.keepInitialRequest,
@@ -2486,12 +2499,14 @@ enum ContextBundleBuilder {
                 plan.keptAgentReplyCount -= 1
             } else if actual > budget, !plan.truncateLastAgentReply, truncatedLastAgent != nil {
                 plan.truncateLastAgentReply = true
+            } else if actual > budget, let keptNonEssential {
+                plan.keptAdditionalIndices.remove(keptNonEssential)
+            } else if actual > budget, plan.keptChangedFileCount > reservedFileCount {
+                plan.keptChangedFileCount = reservedFileCount
             } else if actual <= plan.ceiling {
                 break
-            } else if plan.keptChangedFileCount > reservedFileCount {
+            } else if !plan.keepsFileReserve, plan.keptChangedFileCount > 0 {
                 plan.keptChangedFileCount -= 1
-            } else if let keptNonEssential {
-                plan.keptAdditionalIndices.remove(keptNonEssential)
             } else if plan.keepInitialRequest, initialRequest?.isDirectPerson == false, !followUpUsers.isEmpty {
                 plan.keepInitialRequest = false
             } else if plan.keptFollowUpUserCount > 0 {
