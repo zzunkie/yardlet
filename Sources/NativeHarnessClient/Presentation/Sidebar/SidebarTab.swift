@@ -27,7 +27,7 @@ enum SidebarTab: String, CaseIterable, Identifiable, Codable, Sendable {
         switch self {
         case .tasks: L10n.string("Tasks")
         case .mail: L10n.string("Mail")
-        case .calendar: L10n.string("Calendar")
+        case .calendar: L10n.string("Calendar (sidebar)")
         case .notes: L10n.string("Notes")
         }
     }

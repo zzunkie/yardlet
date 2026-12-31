@@ -19,7 +19,7 @@ struct ComposerQueueRow: View {
             Image(systemName: fromTask && !failed ? "bubble.left.and.bubble.right" : chip.icon)
                 .frame(width: 14)
             Text(title)
-                .foregroundStyle(failed ? AnyShapeStyle(.red) : AnyShapeStyle(.primary))
+                .foregroundStyle(failed ? AnyShapeStyle(.badTint) : AnyShapeStyle(.primary))
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -111,7 +111,7 @@ struct ComposerQueueRow: View {
             .fixedSize()
         }
         .font(.yardlet(.caption, scale: interfaceScale))
-        .foregroundStyle(failed ? .red : ParityTheme.text2)
+        .foregroundStyle(failed ? .badTint : ParityTheme.text2)
         .padding(.horizontal, 9)
         .frame(maxWidth: .infinity, minHeight: 28)
         .background(ParityTheme.subtleFill, in: RoundedRectangle(cornerRadius: 8))

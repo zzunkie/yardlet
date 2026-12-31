@@ -71,8 +71,8 @@ extension DesktopHostOS {
 extension DesktopHostConnectionState {
     var dotColor: Color {
         switch self {
-        case .connected: .green
-        case .reconnecting: .orange
+        case .connected: .successTint
+        case .reconnecting: .warningTint
         case .offline: ParityTheme.text2.opacity(0.6)
         }
     }
@@ -195,7 +195,7 @@ struct HostSidebarHeader: View {
             if section.attentionCount > 0 {
                 Text("\(section.attentionCount)")
                     .font(.system(size: 11 * interfaceScale, weight: .semibold).monospacedDigit())
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.warningTint)
             } else if section.unreadCount > 0 {
                 Text("\(section.unreadCount)")
                     .font(.system(size: 11 * interfaceScale).monospacedDigit())

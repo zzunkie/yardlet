@@ -33,7 +33,7 @@ struct LimitWindowRow: View {
             .foregroundStyle(ConversationDesign.secondary)
             .lineLimit(1)
             .limitWindowCell(.label, row: row)
-        LimitWindowBar(percent: remainingPercent, fontSize: fontSize, tint: isLow ? .orange : nil)
+        LimitWindowBar(percent: remainingPercent, fontSize: fontSize, tint: isLow ? .warningTint : nil)
             .limitWindowCell(.bar, row: row)
         valueText
             .fixedSize(horizontal: false, vertical: true)
@@ -46,7 +46,7 @@ struct LimitWindowRow: View {
     }
 
     private var valueText: Text {
-        var text = Text(value).foregroundStyle(isLow ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.primary))
+        var text = Text(value).foregroundStyle(isLow ? AnyShapeStyle(Color.warningTint) : AnyShapeStyle(.primary))
         if let reset { text = text + Text(verbatim: " ") + Text(reset).foregroundStyle(ConversationDesign.secondary) }
         return text
     }

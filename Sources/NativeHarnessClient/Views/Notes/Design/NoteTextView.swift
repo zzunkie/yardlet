@@ -109,13 +109,14 @@ final class NoteTextView: NSTextView {
         guard let frame = markerFrame(line) else { return }
         let size = 5 * palette.scale
         palette.text2.setFill()
-        NSBezierPath(ovalIn: NSRect(x: frame.minX + 4 * palette.scale, y: frame.midY - size / 2, width: size, height: size)).fill()
+        NSBezierPath(ovalIn: NSRect(x: frame.minX + (NoteStyler.bulletEnd - 5) * palette.scale, y: frame.midY - size / 2,
+                                    width: size, height: size)).fill()
     }
 
     func boxFrame(_ line: NoteLine) -> NSRect? {
         guard let frame = markerFrame(line) else { return nil }
         let size = 15 * palette.scale
-        return NSRect(x: frame.minX + 1, y: frame.midY - size / 2, width: size, height: size)
+        return NSRect(x: frame.minX + (NoteStyler.boxEnd - 15) * palette.scale, y: frame.midY - size / 2, width: size, height: size)
     }
 
     private func drawBox(_ line: NoteLine, isDone: Bool) {

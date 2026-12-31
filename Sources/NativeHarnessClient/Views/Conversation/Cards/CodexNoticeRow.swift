@@ -49,7 +49,7 @@ struct CodexNoticeRow: View {
     private var tint: Color {
         switch notice.kind {
         case .modelRerouted: ParityTheme.text2
-        case .warning, .configWarning, .deprecationNotice: Color.orange
+        case .warning, .configWarning, .deprecationNotice: Color.warningTint
         }
     }
 }

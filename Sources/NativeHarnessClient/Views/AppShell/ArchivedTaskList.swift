@@ -56,7 +56,7 @@ struct ArchivedTaskList: View {
                     if let errorMessage {
                         Label(errorMessage, systemImage: "exclamationmark.triangle")
                             .font(.yardlet(.caption, scale: interfaceScale))
-                            .foregroundStyle(.red)
+                            .foregroundStyle(.badTint)
                             .fixedSize(horizontal: false, vertical: true)
                             .padding(.horizontal, 13)
                             .padding(.bottom, 8)

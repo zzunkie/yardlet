@@ -266,8 +266,8 @@ struct ComposerContextUsageDetails: View {
     static func tint(_ severity: ComposerContextSummary.Severity) -> Color {
         switch severity {
         case .normal: ParityTheme.text2
-        case .warning: .orange
-        case .critical: .red
+        case .warning: .warningTint
+        case .critical: .badTint
         }
     }
 

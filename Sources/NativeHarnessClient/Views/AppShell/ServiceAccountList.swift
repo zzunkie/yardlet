@@ -17,7 +17,7 @@ struct ServiceAccountList: View {
         VStack(alignment: .leading, spacing: 8) {
             let list = center.accounts(provider)
             if let calendarIssue {
-                Text(calendarIssue).font(.caption).foregroundStyle(.red)
+                Text(calendarIssue).font(.caption).foregroundStyle(.badTint)
             }
             if !list.isEmpty {
                 VStack(spacing: 0) {
@@ -168,7 +168,7 @@ struct ServiceAccountList: View {
             ForEach(row.reasons, id: \.self) { reason in
                 Text(reason)
                     .font(.caption)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(.badTint)
                     .fixedSize(horizontal: false, vertical: true)
             }
             ForEach(row.notes, id: \.self) { note in
@@ -240,7 +240,7 @@ private struct GoogleAccountClientSheet: View {
             Text(account.address ?? L10n.string("Google account")).font(.headline)
             GooglePersonalModeLink()
             GoogleClientFields(client: $client, takesInitialFocus: true)
-            if let issue { Text(issue).font(.caption).foregroundStyle(.red) }
+            if let issue { Text(issue).font(.caption).foregroundStyle(.badTint) }
             HStack {
                 Spacer()
                 Button(L10n.string("Cancel")) { dismiss() }

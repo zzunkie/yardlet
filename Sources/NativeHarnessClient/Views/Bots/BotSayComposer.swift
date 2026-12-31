@@ -32,16 +32,18 @@ struct BotSayComposer: View {
 
     private var choices: ComposerMentionChoices {
         guard let center, let owner, let mention else { return ComposerMentionChoices(parties: [], fileCount: 0) }
+        let all = center.callParties(in: owner)
         let parties = ComposerMentionParties.matching(
-            ComposerMentionParties.available(center.callParties(in: owner), text: text, typing: mention), query: mention.query)
+            ComposerMentionParties.available(all, text: text, typing: mention), query: mention.query)
         let count = parties.count + fileMentions.matches.count
         return ComposerMentionChoices(parties: parties, fileCount: fileMentions.matches.count,
-                                      highlight: min(highlight, max(0, count - 1)))
+                                      highlight: min(highlight, max(0, count - 1)),
+                                      isFull: ComposerMentionParties.isFull(all, text: text, typing: mention))
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            if let mention, !(choices.parties.isEmpty && folders.isEmpty) {
+            if let mention, !(choices.parties.isEmpty && folders.isEmpty && !choices.showsFullNote) {
                 ComposerMentionMenu(choices: choices, search: fileMentions, center: center, showsFiles: !folders.isEmpty,
                                     onParty: { insert($0, replacing: mention) },
                                     onFile: { insert($0, replacing: mention) })
@@ -66,6 +68,7 @@ struct BotSayComposer: View {
                 .textFieldStyle(.plain)
                 .font(.parity(.body, scale: scale))
                 .foregroundStyle(ParityTheme.text)
+                .tint(NewDesign.isOn ? ParityTheme.text : nil)
                 .lineLimit(1...8)
                 .focused($isFocused)
                 .onKeyPress(.upArrow) { move(by: -1) }

@@ -162,4 +162,16 @@ final class NoteEditorTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(view.contentHeight, paragraph.minY - NoteTextView.cardOffset + 400,
                                     "A suggestion at the end is not clipped")
     }
+
+    func testTaskTextStartsAsFarFromItsBoxAsListTextFromItsDot() throws {
+        let text = "Title\n\n- Bullet\n- [ ] Open\n- [x] Done\n"
+        let (_, coordinator, view) = try makeEditor(text)
+        coordinator.restyle(view)
+        let layout = try XCTUnwrap(view.layoutManager)
+        func start(_ word: String) -> CGFloat {
+            layout.location(forGlyphAt: layout.glyphIndexForCharacter(at: (text as NSString).range(of: word).location)).x
+        }
+        XCTAssertEqual(start("Done"), start("Open"), accuracy: 0.5)
+        XCTAssertEqual(start("Open") - NoteStyler.boxEnd, start("Bullet") - NoteStyler.bulletEnd, accuracy: 0.5)
+    }
 }

@@ -47,7 +47,7 @@ struct VaultWalletSection: View {
                     }
                     Spacer(minLength: 8)
                     if let failure {
-                        Text(failure).font(SettingsMetrics.detailFont).foregroundStyle(.red).lineLimit(2)
+                        Text(failure).font(SettingsMetrics.detailFont).foregroundStyle(.badTint).lineLimit(2)
                     }
                     Button(L10n.string("Add Address…")) { editing = .address(nil) }
                     Button(L10n.string("Add Card…")) { editing = .card(nil) }
@@ -143,7 +143,7 @@ private struct VaultWalletSheetFrame<Fields: View>: View {
             HStack(spacing: 8) {
                 if canDelete { Button(L10n.string("Delete"), role: .destructive) { submit(onDelete) } }
                 if let failure {
-                    Text(failure).font(SettingsMetrics.detailFont).foregroundStyle(.red).lineLimit(2)
+                    Text(failure).font(SettingsMetrics.detailFont).foregroundStyle(.badTint).lineLimit(2)
                 }
                 Spacer(minLength: 8)
                 Button(L10n.string("Cancel"), action: onCancel)
@@ -261,7 +261,7 @@ struct VaultCardSheet: View {
                 walletLabel(L10n.string("Card number"))
                 SecureField(L10n.string("Card number"), text: $draft.number,
                             prompt: draft.original.map { _ in Text(L10n.string("Unchanged")) })
-                    .foregroundColor(draft.isNumberWrong ? .red : nil)
+                    .foregroundColor(draft.isNumberWrong ? .badTint : nil)
             }
             GridRow {
                 walletLabel(L10n.string("Expires"))

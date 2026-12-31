@@ -32,7 +32,7 @@ struct ConnectorSettingsView: View {
             if center.cannotReadSavedSettings {
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
                     Image(systemName: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(.warningTint)
                         .accessibilityHidden(true)
                     Text(L10n.format("Yardlet couldn't read %@, so your saved connectors aren't shown. The file is left as it is, and changes made here are lost when Yardlet quits.",
                                      "~/\(YardletProduct.storageDirectoryName)/connectors.json"))
@@ -199,10 +199,10 @@ struct ConnectorSetupTiles: View {
 extension ConnectorSettingsState {
     var color: Color {
         switch self {
-        case .connected: .green
+        case .connected: .successTint
         case .connecting, .waitingForBrowser: ParityTheme.accent
-        case .needsSignIn: .orange
-        case .error: .red
+        case .needsSignIn: .warningTint
+        case .error: .badTint
         case .notConnected: ParityTheme.text2
         }
     }
@@ -261,7 +261,7 @@ private struct ConnectorRow: View {
                 if case let .error(reason) = state {
                     Text(reason)
                         .font(SettingsMetrics.detailFont)
-                        .foregroundStyle(.red)
+                        .foregroundStyle(.badTint)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                 } else if let note = ConnectorSettingsState.note(record, in: center) {
@@ -350,8 +350,8 @@ private struct ConnectorRow: View {
 
     private var stateTextStyle: AnyShapeStyle {
         switch state {
-        case .needsSignIn: AnyShapeStyle(.orange)
-        case .error: AnyShapeStyle(.red)
+        case .needsSignIn: AnyShapeStyle(.warningTint)
+        case .error: AnyShapeStyle(.badTint)
         default: AnyShapeStyle.secondaryText
         }
     }
@@ -522,7 +522,7 @@ struct ConnectorImportList: View {
                 RoundedRectangle(cornerRadius: 10).stroke(ParityTheme.separator)
             }
             if let unreadable {
-                Text(unreadable).font(SettingsMetrics.detailFont).foregroundStyle(.red)
+                Text(unreadable).font(SettingsMetrics.detailFont).foregroundStyle(.badTint)
             }
         }
     }

@@ -27,7 +27,7 @@ struct RemoteTaskAccounts: View {
                     .help(L10n.string("Refresh usage"))
                 Button(L10n.string("Done")) { dismiss() }
             }
-            if let error { Text(error).font(.caption).foregroundStyle(.orange) }
+            if let error { Text(error).font(.caption).foregroundStyle(.warningTint) }
             if let accounts, accounts.allSatisfy({ $0.current == true }) {
                 Text(AccountListProjection.noOtherAccountText(for: session.harness))
                     .font(.callout).foregroundStyle(.secondaryText).fixedSize(horizontal: false, vertical: true)

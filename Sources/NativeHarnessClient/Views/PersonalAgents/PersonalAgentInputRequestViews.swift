@@ -82,7 +82,7 @@ struct PersonalAgentRequestCard: View {
                     .accessibilityLabel(L10n.string("Open in Browser"))
                 if let linkFailed {
                     Text(L10n.format("Could not open %@.", linkFailed.host() ?? linkFailed.absoluteString))
-                        .font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.red)
+                        .font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.badTint)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } else if request.reason == .link, request.link != nil {
@@ -118,7 +118,7 @@ struct PersonalAgentRequestCard: View {
         if approval.presentation.isHighRisk, isWaiting {
             Label(L10n.string("Check the details before allowing this."), systemImage: "exclamationmark.triangle.fill")
                 .font(.yardlet(.caption, scale: interfaceScale))
-                .foregroundStyle(.orange)
+                .foregroundStyle(.warningTint)
         }
         if let limit = words.limit(of: approval) {
             if limit.locksIt { caution(limit.words, systemImage: "lock", color: ParityTheme.text2) } else { note(limit.words) }
@@ -142,7 +142,7 @@ struct PersonalAgentRequestCard: View {
         VStack(alignment: .leading, spacing: 6) {
             Label(L10n.string("Changed since you last allowed this"), systemImage: "exclamationmark.triangle.fill")
                 .font(.yardlet(.caption, scale: interfaceScale).weight(.semibold))
-                .foregroundStyle(.orange)
+                .foregroundStyle(.warningTint)
             ForEach(changes) { change in
                 VStack(alignment: .leading, spacing: 2) {
                     Text(change.name)
@@ -155,7 +155,7 @@ struct PersonalAgentRequestCard: View {
                         Image(systemName: "arrow.right").foregroundStyle(.secondaryText).accessibilityHidden(true)
                         Text(change.after ?? L10n.string("Removed")).fontWeight(.semibold)
                         if let difference = change.difference {
-                            Text(difference).fontWeight(.semibold).foregroundStyle(.orange)
+                            Text(difference).fontWeight(.semibold).foregroundStyle(.warningTint)
                         }
                     }
                     .font(.system(.caption, design: .monospaced)).fontDesign(nil)
@@ -247,7 +247,7 @@ struct PersonalAgentRequestCard: View {
 
     private func attemptNote(_ attempt: PersonalAgentInputRequest.Attempt) -> some View {
         Text(PersonalAgentRequestWords.problem(attempt))
-            .font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+            .font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.badTint).fixedSize(horizontal: false, vertical: true)
     }
 
     private func statusRow(_ text: String) -> some View {

@@ -1120,7 +1120,7 @@ struct SidebarTaskStatusView: View {
         case .failed:
             Image(systemName: "exclamationmark.triangle")
                 .font(.system(size: 10 * interfaceScale, weight: .semibold))
-                .foregroundStyle(.red)
+                .foregroundStyle(.badTint)
         case .usageLimit:
             Image(systemName: "gauge.with.dots.needle.100percent")
                 .font(.system(size: 10 * interfaceScale, weight: .medium))
@@ -1646,7 +1646,7 @@ struct SidebarFamilySummaryLine: View {
                 if counts.failed > 0 {
                     Image(systemName: "exclamationmark.triangle")
                         .font(.system(size: 10 * interfaceScale, weight: .semibold))
-                        .foregroundStyle(.red)
+                        .foregroundStyle(.badTint)
                         .frame(width: 14, height: 14)
                 }
             }

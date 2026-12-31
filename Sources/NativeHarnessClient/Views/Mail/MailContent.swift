@@ -123,7 +123,7 @@ struct MailThreadView: View {
             if let failure {
                 Text(failure)
                     .font(.system(size: 12 * scale))
-                    .foregroundStyle(.red)
+                    .foregroundStyle(.badTint)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 6)
@@ -236,7 +236,7 @@ struct MailThreadView: View {
     private var setAsideNote: some View {
         HStack(spacing: 8) {
             Image(systemName: role == .spam ? "exclamationmark.octagon" : "trash")
-                .foregroundStyle(role == .spam ? Color.red : ParityTheme.text2)
+                .foregroundStyle(role == .spam ? Color.badTint : ParityTheme.text2)
             Text(L10n.string(role == .spam
                              ? "This message is in Spam. Check who sent it before opening its links or files."
                              : "This message is in the Trash."))
@@ -311,7 +311,7 @@ struct MailMessageView: View {
                         if message.isDraft {
                             Text(L10n.string("Draft"))
                                 .font(.system(size: 12 * scale, weight: .semibold))
-                                .foregroundStyle(ThemeContrast.readableTint(.orange,
+                                .foregroundStyle(ThemeContrast.readableTint(.warningTint,
                                     over: ThemeSurface.elevated.resolve(in: environment), in: environment))
                         }
                         Text(MailText.messageTime(message.date))

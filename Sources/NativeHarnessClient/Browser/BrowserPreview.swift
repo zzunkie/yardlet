@@ -259,7 +259,7 @@ struct BrowserPane: View {
                 isLoading: model.isLoading,
                 workspaceURL: workspaceURL,
                 status: statusText,
-                statusTint: model.errorMessage == nil && model.addressError == nil ? ParityTheme.text2 : .red,
+                statusTint: model.errorMessage == nil && model.addressError == nil ? ParityTheme.text2 : .badTint,
                 onClose: onClose
             ) {
                 if model.requestedURL != nil {
@@ -312,7 +312,7 @@ struct BrowserPane: View {
 
             if let addressError = model.addressError {
                 Label(addressError, systemImage: "exclamationmark.circle")
-                    .font(.callout).foregroundStyle(.red)
+                    .font(.callout).foregroundStyle(.badTint)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(10).frame(maxWidth: .infinity, alignment: .leading)
                     .background(ParityTheme.subtleFill)
@@ -361,7 +361,7 @@ struct BrowserPane: View {
         VStack(spacing: 9) {
             Image(systemName: "exclamationmark.triangle")
                 .font(.system(size: 20, weight: .medium))
-                .foregroundStyle(.orange)
+                .foregroundStyle(.warningTint)
             Text(L10n.string("Preview unavailable"))
                 .font(.callout.weight(.semibold))
             Text(message)

@@ -12,7 +12,7 @@ struct ConnectorSetupHeader: View {
             Text(assistant.isComplete ? L10n.string("All set")
                  : L10n.format("%lld of %lld done", Int64(assistant.doneCount), Int64(assistant.steps.count)))
                 .font(.caption.weight(.medium))
-                .foregroundStyle(assistant.isComplete ? AnyShapeStyle(.green) : AnyShapeStyle.secondaryText)
+                .foregroundStyle(assistant.isComplete ? AnyShapeStyle(.successTint) : AnyShapeStyle.secondaryText)
         }
     }
 }
@@ -185,14 +185,14 @@ struct ConnectorValidatedField: View {
                 .focused($isFocused)
                 .modalInitialFocus(takesInitialFocus ? $isFocused : nil)
                 Image(systemName: validation.isValid ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                    .foregroundStyle(validation.isValid ? Color.green : Color.red)
+                    .foregroundStyle(validation.isValid ? Color.successTint : Color.badTint)
                     .opacity(validation == .empty ? 0 : 1)
                     .accessibilityHidden(true)
             }
             if let message = validation.message {
                 Text(message)
                     .font(.caption)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(.badTint)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

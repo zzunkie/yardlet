@@ -122,6 +122,6 @@ struct ConversationPlanStepRow: View {
 
     private var tint: Color {
         if isCurrent { return ParityTheme.accent }
-        return step.status == .completed ? .green : ParityTheme.text2
+        return step.status == .completed ? .successTint : ParityTheme.text2
     }
 }

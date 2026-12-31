@@ -76,7 +76,7 @@ struct CodexPlanCard: View {
         switch status {
         case .pending, .unknown: ParityTheme.text2.opacity(0.55)
         case .inProgress: ParityTheme.accent
-        case .completed: .green
+        case .completed: .successTint
         }
     }
 }

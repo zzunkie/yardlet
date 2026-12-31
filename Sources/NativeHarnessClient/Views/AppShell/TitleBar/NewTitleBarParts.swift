@@ -3,6 +3,7 @@ import SwiftUI
 enum NewTitleBarMetrics {
     static let trafficLightsLead: CGFloat = 19
     static let trafficLights: CGFloat = 78
+    static let collapsedToolsLead: CGFloat = trafficLights + 5
     static let historyLead: CGFloat = ParitySpace.s12
     static func historyWidth(scale: CGFloat) -> CGFloat { 3 + 30 * scale + 2 + 30 * scale + 3 }
     static let insideToolSpacing: CGFloat = 2
@@ -19,7 +20,7 @@ enum NewTitleBarMetrics {
         return min(scale, max(1, (width - fixed) / (DesignSidebarToolStyle.size.width * count)))
     }
     static func sidebarCollapsedWidth(scale: CGFloat) -> CGFloat {
-        trafficLights + ParitySpace.s8 * 3 + DesignMetrics.button * 2 * scale
+        collapsedToolsLead + ParitySpace.s8 * 3 + DesignMetrics.button * 2 * scale
     }
 }
 
@@ -67,7 +68,7 @@ struct NewTitleBarSidebarPart: View {
             } else {
                 HStack(spacing: 0) {
                     HStack(spacing: ParitySpace.s8) {
-                        Color.clear.frame(width: NewTitleBarMetrics.trafficLights)
+                        Color.clear.frame(width: NewTitleBarMetrics.collapsedToolsLead)
                         sidebarTool(isInside: false)
                         newTaskTool(isInside: false)
                     }

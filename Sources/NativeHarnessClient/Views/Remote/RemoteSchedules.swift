@@ -122,7 +122,7 @@ private struct RemoteScheduleRow: View {
                         if LegacyRemoteScheduleList.stoppedItself(schedule) {
                             Image(systemName: "exclamationmark.triangle.fill")
                                 .font(.system(size: 9))
-                                .foregroundStyle(.orange)
+                                .foregroundStyle(.warningTint)
                         } else if !schedule.enabled, schedule.canResume == true {
                             Image(systemName: "pause.fill")
                                 .font(.system(size: 8))
@@ -193,7 +193,7 @@ struct LegacyRemoteScheduleDetail: View {
                     Label {
                         Text(line).fixedSize(horizontal: false, vertical: true)
                     } icon: {
-                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.warningTint)
                     }
                     .font(.callout)
                     .foregroundStyle(.secondaryText)
@@ -259,7 +259,7 @@ struct LegacyRemoteScheduleDetail: View {
                 }
                 Text(run.line)
                     .font(.caption)
-                    .foregroundStyle(run.outcome == .failed ? .red : ParityTheme.text2)
+                    .foregroundStyle(run.outcome == .failed ? .badTint : ParityTheme.text2)
                     .lineLimit(2)
             }
             Spacer(minLength: 8)

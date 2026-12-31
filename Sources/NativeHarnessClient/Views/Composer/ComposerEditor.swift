@@ -197,7 +197,7 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
             if let notice = draft.notice {
                 Text(notice)
                     .font(.yardlet(.caption, scale: interfaceScale))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.warningTint)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, metrics.text.leading)
@@ -399,10 +399,12 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
         guard let mentionParties, let mention = typedMention else {
             return ComposerMentionChoices(parties: [], fileCount: 0)
         }
+        let all = mentionParties()
         let parties = ComposerMentionParties.matching(
-            ComposerMentionParties.available(mentionParties(), text: draft.text, typing: mention), query: mention.query)
+            ComposerMentionParties.available(all, text: draft.text, typing: mention), query: mention.query)
         return ComposerMentionChoices(parties: parties, fileCount: fileMentions.matches.count,
-                                      highlight: min(partyHighlight, max(0, parties.count + fileMentions.matches.count - 1)))
+                                      highlight: min(partyHighlight, max(0, parties.count + fileMentions.matches.count - 1)),
+                                      isFull: ComposerMentionParties.isFull(all, text: draft.text, typing: mention))
     }
 
     private func insertParty(_ party: BotParty, replacing token: ComposerMentionToken) {

@@ -90,7 +90,7 @@ struct CalendarEventDetail: View {
             if let failure {
                 Text(failure)
                     .font(.system(size: 12 * scale))
-                    .foregroundStyle(.red)
+                    .foregroundStyle(.badTint)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

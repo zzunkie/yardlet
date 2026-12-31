@@ -159,7 +159,7 @@ struct ImportConversationSheet: View {
             }
             if searches { searchField }
             list
-            if let error { Text(error).font(.callout).foregroundStyle(.orange) }
+            if let error { Text(error).font(.callout).foregroundStyle(.warningTint) }
             if ImportableConversation.canBeOpenElsewhere(harness) {
                 Text(L10n.string("A conversation still open in another app can be read here, and continues here once you close it there."))
                     .font(.caption).foregroundStyle(.secondaryText)

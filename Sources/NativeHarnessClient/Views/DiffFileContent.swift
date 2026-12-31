@@ -276,8 +276,8 @@ struct DiffFileContent: View {
     static func summary(_ file: DiffFile) -> some View {
         HStack(spacing: 5) {
             Text(file.headStatus).foregroundStyle(.secondaryText)
-            Text("+\(file.additionCount)").foregroundStyle(NewDesign.isOn ? ParityTheme.statusSuccess : .green)
-            Text("−\(file.deletionCount)").foregroundStyle(NewDesign.isOn ? ParityTheme.statusBad : .red)
+            Text("+\(file.additionCount)").foregroundStyle(.successTint)
+            Text("−\(file.deletionCount)").foregroundStyle(.badTint)
         }
         .font(.caption.monospacedDigit()).fixedSize()
         .accessibilityElement(children: .combine)
@@ -293,8 +293,8 @@ struct DiffFileContent: View {
     private static func foreground(for kind: DiffLineKind) -> Color {
         if NewDesign.isOn { return kind == .hunkHeader || kind == .metadata ? ParityTheme.text2 : ParityTheme.text }
         return switch kind {
-        case .addition: .green
-        case .deletion: .red
+        case .addition: .successTint
+        case .deletion: .badTint
         case .hunkHeader: .blue
         case .fileHeader: .primary
         case .context, .metadata: ParityTheme.text2
@@ -311,8 +311,8 @@ struct DiffFileContent: View {
             }
         }
         return switch kind {
-        case .addition: .green.opacity(Self.lineTintOpacity)
-        case .deletion: .red.opacity(Self.lineTintOpacity)
+        case .addition: .successTint.opacity(Self.lineTintOpacity)
+        case .deletion: .badTint.opacity(Self.lineTintOpacity)
         case .hunkHeader: .blue.opacity(0.055)
         case .fileHeader: ParityTheme.subtleFill
         default: .clear

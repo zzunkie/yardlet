@@ -12,7 +12,7 @@ struct YardletAccountSettingsView: View {
                 Text(L10n.string("Account")).font(SettingsMetrics.titleFont)
                 Text(detail)
                     .font(SettingsMetrics.detailFont)
-                    .foregroundStyle(service.accountError == nil ? ParityTheme.text2 : Color.orange)
+                    .foregroundStyle(service.accountError == nil ? ParityTheme.text2 : Color.warningTint)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                 if let url = service.browserSignInURL {

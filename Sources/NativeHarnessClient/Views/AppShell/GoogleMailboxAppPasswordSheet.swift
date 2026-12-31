@@ -39,7 +39,7 @@ struct GoogleMailboxAppPasswordSheet: View {
             if let issue {
                 Text(issue)
                     .font(.caption)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(.badTint)
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack {

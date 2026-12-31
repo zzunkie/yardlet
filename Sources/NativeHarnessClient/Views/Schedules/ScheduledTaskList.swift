@@ -174,7 +174,7 @@ struct ScheduleSectionHeader: View {
                     if warns {
                         Image(systemName: "exclamationmark.triangle.fill")
                             .font(.system(size: 9 * interfaceScale))
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(.warningTint)
                     }
                     DisclosureCaret(isOpen: isExpanded, size: 8 * interfaceScale)
                         .foregroundStyle(.secondaryText)
@@ -325,7 +325,7 @@ struct ScheduleStateMark: View {
         if schedule.state.stopReason == .repeatedFailures {
             Image(systemName: "exclamationmark.triangle.fill")
                 .font(.system(size: 9 * interfaceScale))
-                .foregroundStyle(.orange)
+                .foregroundStyle(.warningTint)
         } else if !schedule.isEnabled, schedule.state.stopReason == nil {
             Image(systemName: "pause.fill")
                 .font(.system(size: 8 * interfaceScale))

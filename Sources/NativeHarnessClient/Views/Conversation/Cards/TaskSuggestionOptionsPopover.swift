@@ -251,7 +251,7 @@ struct TaskSuggestionOptionsPopover: View {
             }
         } label: {
             ParityComposerControl(title: slot.title, systemName: "checkmark.shield", showsChevron: true,
-                                  tint: slot.isElevated ? .orange : ParityTheme.text2)
+                                  tint: slot.isElevated ? .warningTint : ParityTheme.text2)
         }
         .menuStyle(.borderlessButton)
         .fixedSize()

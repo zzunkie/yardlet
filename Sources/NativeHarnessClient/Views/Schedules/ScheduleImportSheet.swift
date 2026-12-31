@@ -111,7 +111,7 @@ struct ScheduleImportSheet: View {
                     .font(.system(size: 11 * interfaceScale)).foregroundStyle(.secondaryText).lineLimit(1).truncationMode(.middle)
                 ForEach(notes, id: \.self) { note in
                     Text(note).font(.system(size: 11 * interfaceScale))
-                        .foregroundStyle(imported ? ParityTheme.text2 : Color.orange).lineLimit(2)
+                        .foregroundStyle(imported ? ParityTheme.text2 : Color.warningTint).lineLimit(2)
                 }
             }
             Spacer(minLength: 8)
@@ -132,7 +132,7 @@ struct ScheduleImportSheet: View {
                 "To keep them from running twice, turn the originals off in the Claude app or the Codex app, or keep those apps closed. They run schedules only while they are open."))
                 .fixedSize(horizontal: false, vertical: true)
         } icon: {
-            Image(systemName: "exclamationmark.circle").foregroundStyle(.orange)
+            Image(systemName: "exclamationmark.circle").foregroundStyle(.warningTint)
         }
         .font(.yardlet(.callout, scale: interfaceScale))
         .padding(10)

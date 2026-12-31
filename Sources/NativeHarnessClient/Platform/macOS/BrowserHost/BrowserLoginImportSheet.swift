@@ -55,7 +55,7 @@ struct BrowserLoginImportSheet: View {
                 if let failure {
                     Text(failure)
                         .font(.callout)
-                        .foregroundStyle(.red)
+                        .foregroundStyle(.badTint)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }

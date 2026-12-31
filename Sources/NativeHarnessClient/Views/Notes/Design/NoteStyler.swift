@@ -35,6 +35,8 @@ enum NoteStyler {
     static let minor: CGFloat = 17
     static let code: CGFloat = 13
     static let markerGap: CGFloat = 8
+    static let bulletEnd: CGFloat = 9
+    static let boxEnd: CGFloat = 16
 
     struct Reservation: Equatable {
         let location: Int
@@ -64,11 +66,13 @@ enum NoteStyler {
             case .text where index == titleIndex:
                 storage.addAttributes(attributes(size: title, weight: .bold, color: palette.text, scale: scale, after: 6), range: span)
             case .bullet, .task:
+                let indent = contentIndent(line, in: storage)
                 storage.addAttributes(attributes(size: body, weight: .regular, color: palette.text, scale: scale,
-                                                 indent: markerWidth(line, in: storage) + markerGap), range: span)
+                                                 indent: indent), range: span)
                 storage.addAttribute(.foregroundColor, value: NSColor.clear, range: line.marker)
                 if line.marker.length > 0 {
-                    storage.addAttribute(.kern, value: markerGap * scale, range: NSRange(location: NSMaxRange(line.marker) - 1, length: 1))
+                    let kern = (indent - markerWidth(line, in: storage)) * scale / CGFloat(line.marker.length)
+                    storage.addAttribute(.kern, value: kern, range: line.marker)
                 }
                 if case .task(isDone: true) = line.kind {
                     let content = NSRange(location: NSMaxRange(line.marker), length: NSMaxRange(line.range) - NSMaxRange(line.marker))
@@ -109,8 +113,17 @@ enum NoteStyler {
     }
 
     static func markerWidth(_ line: NoteLine, in storage: NSTextStorage) -> CGFloat {
+        width((storage.string as NSString).substring(with: line.marker))
+    }
+
+    static func contentIndent(_ line: NoteLine, in storage: NSTextStorage) -> CGFloat {
+        guard case .task = line.kind else { return markerWidth(line, in: storage) + markerGap }
         let marker = (storage.string as NSString).substring(with: line.marker)
-        return (marker as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: body)]).width
+        return width(String(marker.prefix { $0 == " " || $0 == "\t" })) + width("- ") + markerGap + boxEnd - bulletEnd
+    }
+
+    private static func width(_ text: String) -> CGFloat {
+        (text as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: body)]).width
     }
 
     private static func hideMarker(_ marker: NSRange, in storage: NSTextStorage, palette: NotePalette, shows: Bool) {

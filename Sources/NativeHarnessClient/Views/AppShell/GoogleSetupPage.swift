@@ -57,7 +57,7 @@ struct GoogleSetupPage: View {
             Button(L10n.string("Add a mail account with an app password (IMAP)"), action: openMail)
                 .parityLinkButton()
             if let issue {
-                Text(issue).font(.caption).foregroundStyle(.red)
+                Text(issue).font(.caption).foregroundStyle(.badTint)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

@@ -35,7 +35,7 @@ struct MailAccountSetupPage: View {
             if let service = draft.serviceOfItsOwn {
                 Text(MailAccountWords.serviceOfItsOwn(service))
                     .font(.caption)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.warningTint)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if preset?.id == "gmail" {
@@ -160,7 +160,7 @@ struct MailAccountSetupPage: View {
             if let error {
                 Text(error)
                     .font(.caption)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(.badTint)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -180,7 +180,7 @@ struct MailAccountSetupPage: View {
                     Circle().fill(state.color).frame(width: 7, height: 7)
                     Text(state.word).font(.caption.weight(.medium)).foregroundStyle(.secondaryText)
                     if case .error(let reason) = state {
-                        Text(reason).font(.caption).foregroundStyle(.red).lineLimit(2).help(reason)
+                        Text(reason).font(.caption).foregroundStyle(.badTint).lineLimit(2).help(reason)
                     }
                     Spacer(minLength: 6)
                     ConnectorManageButtons(center: center, record: record)

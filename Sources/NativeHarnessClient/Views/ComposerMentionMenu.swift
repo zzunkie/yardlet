@@ -24,6 +24,7 @@ struct ComposerMentionMenu: View {
 
     private var rows: some View {
         VStack(alignment: .leading, spacing: 2) {
+            if choices.showsFullNote { status(L10n.string("Up to three at a time")) }
             ForEach(ComposerMentionParties.sections(choices.parties), id: \.section) { entry in
                 header(entry.section.title)
                 ForEach(entry.parties, id: \.key) { party in

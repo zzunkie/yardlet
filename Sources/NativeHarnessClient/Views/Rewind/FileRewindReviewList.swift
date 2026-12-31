@@ -55,11 +55,24 @@ struct FileRewindReviewList: View {
     }
 
     private func name(_ path: String) -> some View {
-        Text(path)
-            .font(.parity(.control, scale: interfaceScale))
-            .foregroundStyle(ParityTheme.text)
-            .lineLimit(1)
-            .truncationMode(.head)
+        let parts = Self.nameAndFolder(path)
+        return HStack(spacing: ParitySpace.s8) {
+            Text(parts.name)
+                .foregroundStyle(ParityTheme.text)
+                .layoutPriority(1)
+            if let folder = parts.folder {
+                Text(folder)
+                    .foregroundStyle(ParityTheme.text2)
+                    .truncationMode(.head)
+            }
+        }
+        .font(.parity(.control, scale: interfaceScale))
+        .lineLimit(1)
+    }
+
+    static func nameAndFolder(_ path: String) -> (name: String, folder: String?) {
+        guard let slash = path.lastIndex(where: { $0 == "/" || $0 == "\\" }), slash != path.startIndex else { return (path, nil) }
+        return (String(path[path.index(after: slash)...]), String(path[..<slash]))
     }
 
     private var skipped: some View {
@@ -87,8 +100,8 @@ struct FileRewindReviewList: View {
         }
         switch file.action {
         case .restore: return L10n.string("Modified")
-        case .remove: return L10n.string("Added")
-        case .recreate: return L10n.string("Deleted")
+        case .remove: return L10n.string("Will be deleted")
+        case .recreate: return L10n.string("Will come back")
         }
     }
 

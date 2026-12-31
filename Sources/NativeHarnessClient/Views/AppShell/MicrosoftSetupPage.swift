@@ -116,7 +116,7 @@ struct MicrosoftSetupPage: View {
     private var savedApp: some View {
         HStack(spacing: 10) {
             Image(systemName: "checkmark.seal.fill")
-                .foregroundStyle(.green)
+                .foregroundStyle(.successTint)
                 .frame(width: 18)
             VStack(alignment: .leading, spacing: 1) {
                 Text(L10n.string("Microsoft app saved")).font(.callout.weight(.medium))

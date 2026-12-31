@@ -295,10 +295,10 @@ struct SessionRailUsageCard: View {
                         Spacer(minLength: ParitySpace.s8)
                         Text(window.remainingText)
                             .monospacedDigit()
-                            .foregroundStyle(window.isLow ? AnyShapeStyle(.orange) : AnyShapeStyle(.primary))
+                            .foregroundStyle(window.isLow ? AnyShapeStyle(.warningTint) : AnyShapeStyle(.primary))
                     }
                     SessionRailMeter(fraction: window.remainingFraction ?? 0,
-                                     tint: window.isLow ? .orange : ParityTheme.text2)
+                                     tint: window.isLow ? .warningTint : ParityTheme.text2)
                         .frame(height: 4)
                     if let resetsAt = window.resetsAt {
                         Text(L10n.format("Resets %@", ProviderNoticeText.resetTime(resetsAt)))

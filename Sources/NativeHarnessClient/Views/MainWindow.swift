@@ -2982,7 +2982,7 @@ struct MainWindow: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if let failure = model.composerDrafts.storageFailure {
                 HStack(alignment: .top, spacing: 12) {
-                    Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
+                    Image(systemName: "exclamationmark.triangle").foregroundStyle(.warningTint)
                     Text(L10n.string(failure == .restore
                         ? "Drafts could not be restored. Copy your current input before closing."
                         : "Drafts could not be saved. Copy your input before closing."))
@@ -3337,7 +3337,7 @@ struct MainWindow: View {
             if let bootstrapError = model.bootstrapError ?? model.storageFailure ?? StateFileFailures.shared.notice {
                 Label(bootstrapError, systemImage: "exclamationmark.triangle")
                     .font(.caption)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(.badTint)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                     .frame(maxWidth: .infinity, alignment: .leading)

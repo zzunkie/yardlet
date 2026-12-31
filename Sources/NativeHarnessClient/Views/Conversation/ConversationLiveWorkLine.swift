@@ -137,7 +137,7 @@ struct ConversationLiveWorkLine<Cell: View>: View {
             Image(systemName: "hand.raised.fill")
                 .font(.system(size: 11 * interfaceScale))
                 .foregroundStyle(NewDesign.isOn ? AnyShapeStyle(ParityTheme.accent)
-                                 : AnyShapeStyle(ConversationDesign.noticeInk(.orange)))
+                                 : AnyShapeStyle(.warningTint))
                 .accessibilityHidden(true)
         case .reconnecting:
             Image(systemName: "arrow.triangle.2.circlepath")

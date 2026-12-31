@@ -42,7 +42,7 @@ struct RemoteSettingsView: View {
                     }
                     divider
                     row(title: L10n.string("Connections"), detail: reachText,
-                        detailColor: canPair ? ParityTheme.text2 : .orange) { EmptyView() }
+                        detailColor: canPair ? ParityTheme.text2 : .warningTint) { EmptyView() }
                 }
             }
             .padding(.horizontal, SettingsMetrics.groupHorizontalPadding)
@@ -315,11 +315,11 @@ struct RemoteSettingsView: View {
                     .padding(.bottom, ParitySpace.s12)
             }
             if let error = service.removalError {
-                Text(error).font(SettingsMetrics.detailFont).foregroundStyle(.red).padding(.bottom, ParitySpace.s12)
+                Text(error).font(SettingsMetrics.detailFont).foregroundStyle(.badTint).padding(.bottom, ParitySpace.s12)
             }
             if let error = service.permissionError {
                 HStack {
-                    Text(error).font(SettingsMetrics.detailFont).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                    Text(error).font(SettingsMetrics.detailFont).foregroundStyle(.badTint).fixedSize(horizontal: false, vertical: true)
                     if service.canRetryPermissionChange {
                         Button(L10n.string("Retry")) { Task { await service.retryPermissionChange() } }
                             .controlSize(.small)

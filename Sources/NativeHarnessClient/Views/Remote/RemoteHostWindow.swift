@@ -533,7 +533,7 @@ struct RemoteHostView: View {
             if showsRefusal, let error = model.commandError {
                 Text(error)
                     .font(.caption)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.warningTint)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 16)
@@ -988,7 +988,7 @@ struct RemoteConnectionBanner: View {
         if let text {
             HStack(spacing: 10) {
                 Image(systemName: model.connection == .removed ? "xmark.octagon" : "wifi.exclamationmark")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.warningTint)
                 Text(text)
                     .font(.callout)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1500,7 +1500,7 @@ struct RemoteTaskView: View {
                 if let error = model.refusal(for: conversation.taskID) {
                     Text(error)
                         .font(.caption)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(.warningTint)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let name = model.files.reading {

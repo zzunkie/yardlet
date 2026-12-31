@@ -1123,7 +1123,7 @@ struct TaskTranscriptView<Content: View>: View {
     }
 }
 
-private struct ConversationTopEdgeFade: View {
+struct ConversationTopEdgeFade: View {
     var body: some View {
         LinearGradient(colors: [ParityTheme.canvas, ParityTheme.canvas.opacity(0)], startPoint: .top, endPoint: .bottom)
             .frame(height: ParitySpace.s16)

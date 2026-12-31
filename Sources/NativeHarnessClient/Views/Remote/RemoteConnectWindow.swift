@@ -125,7 +125,7 @@ struct RemoteConnectWindow: View {
             } else if let error {
                 Text(error)
                     .font(.caption)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.warningTint)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 Text(L10n.string("The link works once, for 5 minutes. Pair once while both Macs are together; from then on this Mac connects on the same network, over Tailscale or through the Yardlet server."))

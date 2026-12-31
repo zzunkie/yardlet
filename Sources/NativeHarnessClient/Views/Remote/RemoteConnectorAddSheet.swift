@@ -274,10 +274,10 @@ struct RemoteConnectorAddSheet: View {
                 }
             }
             if let error = client.error {
-                Text(error).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                Text(error).foregroundStyle(.badTint).fixedSize(horizontal: false, vertical: true)
             }
             if isFinished {
-                Label(L10n.string("Connected"), systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                Label(L10n.string("Connected"), systemImage: "checkmark.circle.fill").foregroundStyle(.successTint)
             }
         }
         .font(.callout)

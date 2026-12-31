@@ -148,12 +148,13 @@ struct DiffPane: View {
 
     private var designScopeBar: some View {
         DiffDesignScopeBar(files: snapshot.files, scopes: offeredScopes, scope: $review.scope,
-                           showsSecondRow: showsRepositoryPicker || showsCommitPicker || showsMutationButtons,
+                           showsSecondRow: showsRepositoryPicker || showsCommitPicker,
+                           showsActions: showsMutationButtons,
                            onRewind: fileRewind?.offersRewind == true ? { rewindRequest = .rewind } : nil) {
             repositoryPicker
             commitPicker
         } actions: {
-            mutationButtons.buttonStyle(DesignButtonStyle(kind: .secondary, height: DesignMetrics.small))
+            mutationButtons
         }
     }
 
@@ -201,7 +202,7 @@ struct DiffPane: View {
         if review.scope == .unstaged, mutationIsAvailable {
             Button(L10n.string("Stage all")) { perform(.stage) }
                 .disabled(mutationUnavailableReason != nil).help(mutationUnavailableReason ?? "")
-            Button(L10n.string("Discard changes")) {
+            Button(L10n.string("Discard changes"), role: NewDesign.isOn ? .destructive : nil) {
                 if let loadedRepository { discardRequest = .init(workspaceURL: loadedRepository, snapshot: snapshot) }
             }
             .disabled(mutationUnavailableReason != nil).help(mutationUnavailableReason ?? "")
@@ -333,8 +334,8 @@ struct DiffPane: View {
                             HStack(spacing: ParitySpace.s8) {
                                 Text(file.status).foregroundStyle(.secondaryText)
                                 Spacer(minLength: 0)
-                                Text("+\(file.additionCount)").foregroundStyle(NewDesign.isOn ? ParityTheme.statusSuccess : .green)
-                                Text("−\(file.deletionCount)").foregroundStyle(NewDesign.isOn ? ParityTheme.statusBad : .red)
+                                Text("+\(file.additionCount)").foregroundStyle(.successTint)
+                                Text("−\(file.deletionCount)").foregroundStyle(.badTint)
                             }.font(.caption)
                         }
                         .padding(10).frame(maxWidth: .infinity, alignment: .leading)
@@ -380,12 +381,12 @@ struct DiffPane: View {
     private var statusText: String? {
         if isLoading { return L10n.string("Loading") }
         if errorMessage != nil { return L10n.string("Unavailable") }
-        if isNotRepository, review.scope != .lastTurn { return nil }
+        if NewDesign.isOn || (isNotRepository && review.scope != .lastTurn) { return nil }
         return snapshot.countsTitle
     }
 
     private var statusTint: Color {
-        errorMessage != nil ? (NewDesign.isOn ? ParityTheme.statusBad : .red) : ParityTheme.text2
+        errorMessage != nil ? .badTint : ParityTheme.text2
     }
 
     private var mutationIsAvailable: Bool {
@@ -536,7 +537,7 @@ private struct CodexChangeContext: View {
                 } label: {
                     HStack(spacing: 6) {
                         Image(systemName: change.isVerified ? "checkmark.shield" : "xmark.shield")
-                            .foregroundStyle(change.isVerified ? .green : .red)
+                            .foregroundStyle(change.isVerified ? .successTint : .badTint)
                         Text(change.locationLabel)
                             .font(.caption.monospaced()).fontDesign(nil)
                             .lineLimit(1)
@@ -575,7 +576,7 @@ private struct CodexChangeContext: View {
                 systemImage: CodexEditorHandoffProjection.symbolName(for: outcome)
             )
             .font(.caption2)
-            .foregroundStyle(outcome == .opened ? ParityTheme.text2 : Color.red)
+            .foregroundStyle(outcome == .opened ? ParityTheme.text2 : Color.badTint)
             .accessibilityValue(L10n.string(CodexEditorHandoffProjection.messageKey(for: outcome)))
         }
     }

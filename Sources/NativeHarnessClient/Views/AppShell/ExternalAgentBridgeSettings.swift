@@ -40,7 +40,7 @@ struct ExternalAgentBridgeSettings: View {
                             Text(L10n.format("Use 1 to %lld English letters, digits, spaces or - _ . ( ).",
                                              Int64(ExternalAgentToolCatalog.maximumNameLength)))
                                 .font(SettingsMetrics.detailFont)
-                                .foregroundStyle(.orange)
+                                .foregroundStyle(.warningTint)
                         }
                     }
                     Spacer(minLength: ParitySpace.s12)
@@ -67,7 +67,7 @@ struct ExternalAgentBridgeSettings: View {
                 Divider()
                 Text(L10n.format("The bridge couldn't start: %@", problem))
                     .font(SettingsMetrics.detailFont)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.warningTint)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.vertical, SettingsMetrics.rowVerticalPadding)
             }

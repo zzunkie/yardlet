@@ -99,7 +99,7 @@ struct ConnectorRegistrySection: View {
                     if let need = entry.need {
                         Text(need)
                             .font(.caption)
-                            .foregroundStyle(entry.isOutOfReach ? AnyShapeStyle(.orange) : AnyShapeStyle.tertiaryText)
+                            .foregroundStyle(entry.isOutOfReach ? AnyShapeStyle(.warningTint) : AnyShapeStyle.tertiaryText)
                             .lineLimit(1)
                             .help(need)
                     }
@@ -109,7 +109,7 @@ struct ConnectorRegistrySection: View {
                     .padding(.top, 1)
             }
             if let error, error.row == entry.id, !isOpen {
-                Text(error.message).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                Text(error.message).font(.caption).foregroundStyle(.badTint).fixedSize(horizontal: false, vertical: true)
             }
             if isOpen, case .key(let url, let header) = entry.reach {
                 keyEntry(entry, url: url, header: header)
@@ -177,7 +177,7 @@ struct ConnectorRegistrySection: View {
                 .font(.caption)
             }
             if let error, error.row == entry.id {
-                Text(error.message).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                Text(error.message).font(.caption).foregroundStyle(.badTint).fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -279,7 +279,7 @@ struct ConnectorProgramPage: View {
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 10) {
                 if let error {
-                    Text(error).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                    Text(error).font(.caption).foregroundStyle(.badTint).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
                 Button(L10n.string("Cancel"), action: onBack)

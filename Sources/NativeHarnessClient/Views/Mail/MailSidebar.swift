@@ -131,7 +131,7 @@ struct MailListRail: View {
             HStack(spacing: 6) {
                 Image(systemName: MailFolderIcon.name(window.searchResults != nil ? nil : folder?.role, all: window.mailbox == .allInboxes))
                     .font(.system(size: 12 * scale))
-                    .foregroundStyle(folder?.role.isSetAside == true ? AnyShapeStyle(Color.red) : AnyShapeStyle.secondaryText)
+                    .foregroundStyle(folder?.role.isSetAside == true ? AnyShapeStyle(Color.badTint) : AnyShapeStyle.secondaryText)
                 Text(MailListText.title(in: center, window: window))
                     .font(.system(size: 13 * scale, weight: .semibold))
                     .lineLimit(1)
@@ -222,7 +222,7 @@ struct MailFolderTree: View {
             HStack(spacing: 7) {
                 Image(systemName: systemName)
                     .font(.system(size: 12.5 * scale))
-                    .foregroundStyle(role?.isSetAside == true ? AnyShapeStyle(Color.red) : AnyShapeStyle.secondaryText)
+                    .foregroundStyle(role?.isSetAside == true ? AnyShapeStyle(Color.badTint) : AnyShapeStyle.secondaryText)
                     .frame(width: 18 * scale)
                 Text(title).font(.system(size: 13 * scale)).lineLimit(1)
                 Spacer(minLength: 4)
@@ -329,7 +329,7 @@ struct MailThreadRow: View {
                         if thread.hasDraft {
                             Text(L10n.string("Draft"))
                                 .font(.system(size: 12 * scale, weight: .semibold))
-                                .foregroundStyle(ThemeContrast.readableTint(.orange,
+                                .foregroundStyle(ThemeContrast.readableTint(.warningTint,
                                     over: ThemeSurface.canvas.resolve(in: environment), in: environment))
                         }
                         Text(MailText.subject(thread.subject)).lineLimit(1)

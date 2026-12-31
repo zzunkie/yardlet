@@ -88,7 +88,7 @@ struct DiffCommentCard: View {
             if !isNew, let onDelete {
                 Button(L10n.string("Delete"), role: .destructive, action: onDelete)
                     .buttonStyle(.borderless)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(.badTint)
             }
             Spacer(minLength: 0)
             Button(L10n.string("Cancel"), action: cancel)

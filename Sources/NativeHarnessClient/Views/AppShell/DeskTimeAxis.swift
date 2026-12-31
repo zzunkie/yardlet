@@ -165,7 +165,7 @@ struct DeskTimeAxis: View, @MainActor Equatable {
         case let .line(.run(run)):
             Button { onOpenSchedule(run.schedule.id) } label: {
                 runLabel(run.schedule.name, item: item,
-                         style: run.kind == .failed ? AnyShapeStyle(.red) : isPast ? AnyShapeStyle.secondaryText : AnyShapeStyle(.primary))
+                         style: run.kind == .failed ? AnyShapeStyle(.badTint) : isPast ? AnyShapeStyle.secondaryText : AnyShapeStyle(.primary))
             }
             .buttonStyle(.plain)
             .parityPointer()

@@ -408,7 +408,7 @@ struct ConnectorAddSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
             } icon: {
                 Image(systemName: "info.circle")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.warningTint)
             }
             Text(L10n.string("Create a Personal Mode client for each Google account you use with agent tools."))
                 .font(.caption)
@@ -469,7 +469,7 @@ struct ConnectorAddSheet: View {
                 }
             }
             if let error, error.row == preset.id, !isOpen {
-                Text(error.message).font(.caption).foregroundStyle(.red)
+                Text(error.message).font(.caption).foregroundStyle(.badTint)
             }
             if isOpen, kind == .key, !isAdded(preset) {
                 keyEntry(preset)
@@ -592,7 +592,7 @@ struct ConnectorAddSheet: View {
             if let error, error.row == preset.id {
                 Text(error.message)
                     .font(.caption2)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(.badTint)
                     .lineLimit(1)
                     .padding(.horizontal, 10)
                     .offset(y: 14)
@@ -627,7 +627,7 @@ struct ConnectorAddSheet: View {
                     } else if kind == .ownApp && !google {
                         Text(L10n.string("Needs an OAuth app of your own"))
                             .font(.caption.weight(.medium))
-                            .foregroundStyle(.orange)
+                            .foregroundStyle(.warningTint)
                     } else if let summary = ConnectorSetupGuide.summary(preset, gitHubSignIn: center.canSignInToGitHub) {
                         Text(summary).font(.caption).foregroundStyle(.secondaryText)
                     }
@@ -696,7 +696,7 @@ struct ConnectorAddSheet: View {
         if let error, error.row == row {
             Text(error.message)
                 .font(.caption)
-                .foregroundStyle(.red)
+                .foregroundStyle(.badTint)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
