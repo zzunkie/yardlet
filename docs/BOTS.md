@@ -622,9 +622,10 @@ draft, accept a rule change or answer a permission request for the party it reac
   party named, other than the conversation's owner, is called: it alone wakes, receives the recent turns of the
   conversation with the person's words, and answers under its own name and face in that conversation and in its
   own. The owner is not woken. Its next turn carries the exchange once, as context it has not read
-  (`<yardlet-context source="calls">`); a task receives it with the person's next message, and the
-  conversation hides the envelope. The exchange counts as read once that message shows in the task's
-  history, so a send that never arrived carries it again next time. A task's conversation shows the calls the
+  (`<yardlet-context source="calls">`); a task receives it with the person's next message, attached only as
+  that message goes to the harness (a new turn, a steer or a queued message being sent), and the
+  conversation hides the envelope. The exchange counts as read once the harness has taken that message, so a
+  send that failed or is still waiting carries it again; the composer and the queue never hold the envelope. A task's conversation shows the calls the
   task has not read yet, under its messages, and the earlier ones on request; a second call there also carries
   the replies to the earlier unread ones. With a file named beside a party, the file's path goes with the call.
 - **The limit.** Messages between agents count toward the chain of the conversation the person last spoke in,

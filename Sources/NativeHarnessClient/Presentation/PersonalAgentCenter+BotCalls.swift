@@ -2,6 +2,7 @@ import Foundation
 
 @MainActor
 protocol BotCallPersonalAgents: AnyObject {
+    var botCallConnected: Bool { get }
     func botCallParties(of provider: PersonalAgentProviderID) -> [BotParty]
     func botCallSend(_ text: String, to party: BotParty) async -> Bool
     func botCallReply(of party: BotParty, after date: Date) async -> String?
@@ -9,6 +10,8 @@ protocol BotCallPersonalAgents: AnyObject {
 
 extension PersonalAgentCenter: BotCallPersonalAgents {
     static let botCallReplyWait: Duration = .seconds(10 * 60)
+
+    var botCallConnected: Bool { client != nil }
 
     func botCallParties(of provider: PersonalAgentProviderID) -> [BotParty] {
         agents.filter { $0.provider == provider && $0.connection == .online }

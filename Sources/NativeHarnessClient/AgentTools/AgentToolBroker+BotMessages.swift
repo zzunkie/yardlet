@@ -2,6 +2,14 @@ import Foundation
 import YardletAgentTools
 
 extension AgentToolBroker {
+    func unreadCallContext(for localSessionID: UUID) -> TaskCallContext? {
+        botMessaging?.unreadCallContext(forTask: localSessionID.uuidString)
+    }
+
+    func callsWereRead(_ context: TaskCallContext) {
+        botMessaging?.noteTaskRead(context.ids, taskID: context.taskID)
+    }
+
     static let botMessageToolNames: Set<String> = [SessionToolCatalog.sendMessageToTask, SessionToolCatalog.sendMessageToDots]
 
     func botMessageDefinitions() -> [AgentToolDefinition] {

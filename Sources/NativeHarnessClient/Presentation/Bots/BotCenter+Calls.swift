@@ -76,11 +76,12 @@ extension BotCenter: BotMessaging {
         }
     }
 
-    func sendDraftMessage(_ content: BotDraftContent, botID: String) async -> Bool {
+    func sendDraftMessage(_ content: BotDraftContent, sendID: String, botID: String) async -> Bool {
         guard takesDraftMessage(content, botID: botID) else { return false }
         if let task = draftTask(content, botID: botID) {
             let sender = botParty(botID)
-            let tainted = readsOutside(sender)
+            let tainted = (try? services.state.drafts(botID: botID, statuses: [.sending]))?
+                .first { $0.sendID == sendID }?.tainted ?? true
             try? services.state.recordDelegation(botID: botID, targetID: task.id, tainted: tainted)
             try? services.state.resetExchanges(sender.key)
             switch message(content.body, from: sender, to: task, chainID: sender.key, outside: tainted, returnsReply: true) {
@@ -197,30 +198,14 @@ extension BotCenter: BotMessaging {
         heldCalls[conversation.key] = heldChains(for: conversation).count
     }
 
-    func unreadCallContext(forTask taskID: String) -> (envelope: YardletContextEnvelope, ids: [String])? {
+    func unreadCallContext(forTask taskID: String) -> TaskCallContext? {
         let conversation = BotParty.task(taskID, name: "")
         guard let unread = try? services.state.unreadCalls(in: conversation),
               let section = BotCallText.section(for: unread) else { return nil }
-        return (YardletContextEnvelope(source: BotCallText.contextSource, sections: [section]), unread.map(\.id))
+        return TaskCallContext(taskID: taskID,
+                               envelope: YardletContextEnvelope(source: BotCallText.contextSource, sections: [section]),
+                               ids: unread.map(\.id))
     }
-
-    func taskWillRead(_ ids: [String], taskID: String) {
-        let sent = services.now().addingTimeInterval(-5)
-        taskReads[taskID]?.cancel()
-        taskReads[taskID] = Task { [weak self] in
-            let clock = ContinuousClock()
-            let deadline = clock.now + Self.taskReadWait
-            while clock.now < deadline, !Task.isCancelled {
-                if let said = self?.tasks?.botCallLastPersonMessage(ofTask: taskID), said >= sent {
-                    self?.noteTaskRead(ids, taskID: taskID)
-                    return
-                }
-                try? await Task.sleep(for: .seconds(2))
-            }
-        }
-    }
-
-    static let taskReadWait: Duration = .seconds(30 * 60)
 
     func noteTaskRead(_ ids: [String], taskID: String) {
         try? services.state.markCallsRead(ids)

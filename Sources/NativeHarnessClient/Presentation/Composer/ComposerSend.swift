@@ -3,18 +3,6 @@ import Foundation
 enum ComposerSend: Equatable {
     case codexDraft(CodexComposerDraft, CodexComposerAction)
     case input(HarnessUserInput, CodexComposerAction)
-
-    func attaching(_ envelope: YardletContextEnvelope) -> ComposerSend {
-        guard !envelope.isEmpty else { return self }
-        switch self {
-        case let .codexDraft(draft, action):
-            return .codexDraft(CodexComposerDraft(inputs: [.text(envelope.text)] + draft.inputs), action)
-        case let .input(input, action):
-            var input = input
-            input.text = envelope.attached(to: input.text)
-            return .input(input, action)
-        }
-    }
 }
 
 enum UnsentMessagePlace {

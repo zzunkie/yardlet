@@ -660,12 +660,6 @@ struct PromptComposer: View {
     }
 
     private func deliver(_ message: ComposerSend?) {
-        var message = message
-        if let sending = message, let owner = callConversation, let botCenter,
-           let unread = botCenter.unreadCallContext(forTask: owner.id) {
-            message = sending.attaching(unread.envelope)
-            botCenter.taskWillRead(unread.ids, taskID: owner.id)
-        }
         switch message {
         case let .codexDraft(draft, action)?: actions.submitCodex?(draft, action)
         case let .input(input, .automatic)?: actions.send(input)

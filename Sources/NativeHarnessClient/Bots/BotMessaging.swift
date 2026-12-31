@@ -17,18 +17,25 @@ protocol BotMessaging: AnyObject {
     func dotsAgent(_ reference: String) -> BotParty?
     func sendToDots(_ text: String, to agent: BotParty) async -> Bool
     func proposeDots(_ text: String, to agent: BotParty, botID: String) async -> Result<BotDraft, BotDraftRefusal>
+    func unreadCallContext(forTask taskID: String) -> TaskCallContext?
+    func noteTaskRead(_ ids: [String], taskID: String)
+}
+
+extension BotMessaging {
+    func unreadCallContext(forTask taskID: String) -> TaskCallContext? { nil }
+    func noteTaskRead(_ ids: [String], taskID: String) {}
 }
 
 struct BotMessageDraftSender: BotDraftSending {
     var base: (any BotDraftSending)?
-    var message: @Sendable (BotDraftContent) async -> Bool
+    var message: @Sendable (BotDraftContent, String) async -> Bool
 
     func send(_ content: BotDraftContent, sendID: String) async throws -> BotDraftSendResult {
         guard content.kind == .message else {
             guard let base else { return .notSent("Yardlet has no way to send this yet") }
             return try await base.send(content, sendID: sendID)
         }
-        return await message(content) ? .sent(reference: nil) : .notSent("It could not be delivered")
+        return await message(content, sendID) ? .sent(reference: nil) : .notSent("It could not be delivered")
     }
 }
 

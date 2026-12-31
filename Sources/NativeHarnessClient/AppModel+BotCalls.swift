@@ -92,7 +92,34 @@ extension AppModel: BotCallTasks {
         return (caller.hostTaskID.uuidString, caller.title)
     }
 
+    func unreadCalls(for sessionID: UUID, before text: String) -> TaskCallContext? {
+        QueuedFollowUp.isNotFromPerson(text) ? nil : agentTools?.unreadCallContext(for: sessionID)
+    }
+
+    func callsWereRead(_ calls: TaskCallContext?) {
+        if let calls { agentTools?.callsWereRead(calls) }
+    }
+
     private func botCallSession(_ id: String) -> SessionRecord? {
         UUID(uuidString: id).flatMap { uuid in store.sessions.first { $0.id == uuid } }
+    }
+}
+
+struct TaskCallContext: Equatable, Sendable {
+    var taskID: String
+    var envelope: YardletContextEnvelope
+    var ids: [String]
+
+    func attached(to draft: CodexComposerDraft) -> CodexComposerDraft {
+        CodexComposerDraft(inputs: [.text(envelope.text)] + draft.inputs)
+    }
+}
+
+extension QueuedFollowUp {
+    func withCalls(_ calls: TaskCallContext?) -> QueuedFollowUp {
+        guard let calls else { return self }
+        var item = self
+        item.draft = calls.attached(to: draft)
+        return item
     }
 }

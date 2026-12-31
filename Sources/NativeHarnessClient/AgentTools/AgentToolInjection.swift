@@ -157,6 +157,8 @@ protocol AgentToolLaunchProviding: AnyObject {
     func scrubBrowserText(_ text: String) -> String
     func noteVaultValues(_ values: [String?])
     func allowsAgentDownload(from address: String?, fileName: String, sessionID: UUID) async -> Bool
+    func unreadCallContext(for localSessionID: UUID) -> TaskCallContext?
+    func callsWereRead(_ context: TaskCallContext)
 }
 
 extension AgentToolLaunchProviding {
@@ -164,6 +166,8 @@ extension AgentToolLaunchProviding {
     func scrubBrowserText(_ text: String) -> String { VaultSetupText.scrub(CredentialText.scrub(text)) }
     func noteVaultValues(_ values: [String?]) {}
     func allowsAgentDownload(from address: String?, fileName: String, sessionID: UUID) async -> Bool { true }
+    func unreadCallContext(for localSessionID: UUID) -> TaskCallContext? { nil }
+    func callsWereRead(_ context: TaskCallContext) {}
 }
 
 enum AgentToolPreference {

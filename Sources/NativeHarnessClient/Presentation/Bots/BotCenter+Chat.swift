@@ -18,8 +18,8 @@ extension BotCenter {
                                  workingFolder: folder, target: BotTarget(harnessID: agent, accountID: nil),
                                  now: services.now)
         let allowed = services.channelAllowed(botID)
-        let sender = BotMessageDraftSender(base: services.draftSender(botID)) { [weak self] content in
-            await self?.sendDraftMessage(content, botID: botID) ?? false
+        let sender = BotMessageDraftSender(base: services.draftSender(botID)) { [weak self] content, sendID in
+            await self?.sendDraftMessage(content, sendID: sendID, botID: botID) ?? false
         }
         let gate = BotDraftGate(botID: botID, store: services.state, sender: sender, now: services.now,
                                 channelAllowed: { [weak self] content in
