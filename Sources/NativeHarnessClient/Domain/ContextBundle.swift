@@ -90,25 +90,56 @@ struct ContextBundleConfiguration: Codable, Equatable, Hashable, Sendable {
     static let defaultShortUserMessageCharacterLimit = 20
     static let defaultMaxAttachedAgentExcerptCharacters = 2_000
     static let defaultLocalArchiveSearchNote =
-        "Older conversation history and any omitted details remain stored in Yardlet's local conversation archive and can be searched locally."
+        "Older conversation history and any omitted details remain stored in Yardlet's local conversation archive."
+    static let yardletToolsSearchNote =
+        "To find an omitted instruction, decision or detail, call the read_task tool with task_id \"self\" and a query."
 
     let tokenBudget: Int
+    let maxTokenBudget: Int
+    let lastAgentReplyTokenLimit: Int
     let shortUserMessageCharacterLimit: Int
     let maxAttachedAgentExcerptCharacters: Int
     let localArchiveSearchNote: String
+    let hasYardletTools: Bool
 
     static let `default` = ContextBundleConfiguration()
 
     init(
         tokenBudget: Int = Self.defaultTokenBudget,
+        maxTokenBudget: Int? = nil,
+        lastAgentReplyTokenLimit: Int? = nil,
         shortUserMessageCharacterLimit: Int = Self.defaultShortUserMessageCharacterLimit,
         maxAttachedAgentExcerptCharacters: Int = Self.defaultMaxAttachedAgentExcerptCharacters,
-        localArchiveSearchNote: String = Self.defaultLocalArchiveSearchNote
+        localArchiveSearchNote: String = Self.defaultLocalArchiveSearchNote,
+        hasYardletTools: Bool = false
     ) {
-        self.tokenBudget = max(0, tokenBudget)
+        let budget = max(0, tokenBudget)
+        self.tokenBudget = budget
+        self.maxTokenBudget = max(budget, maxTokenBudget ?? budget * 2)
+        self.lastAgentReplyTokenLimit = max(1, lastAgentReplyTokenLimit ?? budget / 4)
         self.shortUserMessageCharacterLimit = max(0, shortUserMessageCharacterLimit)
         self.maxAttachedAgentExcerptCharacters = max(0, maxAttachedAgentExcerptCharacters)
         self.localArchiveSearchNote = localArchiveSearchNote
+        self.hasYardletTools = hasYardletTools
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            tokenBudget: try container.decode(Int.self, forKey: .tokenBudget),
+            maxTokenBudget: try container.decodeIfPresent(Int.self, forKey: .maxTokenBudget),
+            lastAgentReplyTokenLimit: try container.decodeIfPresent(Int.self, forKey: .lastAgentReplyTokenLimit),
+            shortUserMessageCharacterLimit: try container.decode(Int.self, forKey: .shortUserMessageCharacterLimit),
+            maxAttachedAgentExcerptCharacters: try container.decode(Int.self, forKey: .maxAttachedAgentExcerptCharacters),
+            localArchiveSearchNote: try container.decode(String.self, forKey: .localArchiveSearchNote),
+            hasYardletTools: try container.decodeIfPresent(Bool.self, forKey: .hasYardletTools) ?? false
+        )
+    }
+
+    var historyNote: String {
+        let base = localArchiveSearchNote.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard hasYardletTools else { return base }
+        return [base, Self.yardletToolsSearchNote].filter { !$0.isEmpty }.joined(separator: " ")
     }
 }
 
@@ -350,9 +381,18 @@ enum ContextBundleBuilder {
         var excludedOtherCount: Int = 0
 
         mutating func addChangedFile(_ rawPath: String) {
-            let trimmed = CredentialText.scrub(rawPath).trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty, seenChangedFiles.insert(trimmed).inserted else { return }
-            changedFiles.append(trimmed)
+            var path = CredentialText.scrub(rawPath).trimmingCharacters(in: .whitespacesAndNewlines)
+            if path.hasPrefix("/") {
+                path = URL(fileURLWithPath: path).standardizedFileURL.path
+            }
+            guard !path.isEmpty, seenChangedFiles.insert(path).inserted else { return }
+            changedFiles.append(path)
+        }
+
+        mutating func addChangedFiles(_ paths: [String]) {
+            for path in paths {
+                addChangedFile(path)
+            }
         }
     }
 
@@ -396,6 +436,12 @@ enum ContextBundleBuilder {
         var keptAgentReplyCount: Int
         var keptChangedFileCount: Int
         var keptAdditionalIndices: Set<Int>
+        var truncateLastAgentReply = false
+    }
+
+    private enum AssemblyMode {
+        case full
+        case delta
     }
 
     private static let fileModifyingToolNames: Set<String> = [
@@ -438,11 +484,13 @@ enum ContextBundleBuilder {
 
     static func build(
         from archiveItems: [ConversationArchiveItem],
+        additionalChangedFiles: [String] = [],
         configuration: ContextBundleConfiguration = .default,
         additionalSections: [ContextBundleAdditionalSection] = []
     ) -> ContextBundle {
         buildDetailed(
             from: archiveItems,
+            additionalChangedFiles: additionalChangedFiles,
             configuration: configuration,
             additionalSections: additionalSections
         ).bundle
@@ -451,12 +499,14 @@ enum ContextBundleBuilder {
     static func build(
         fromArchiveStore store: any ConversationArchiveStore,
         taskID: UUID,
+        additionalChangedFiles: [String] = [],
         configuration: ContextBundleConfiguration = .default,
         additionalSections: [ContextBundleAdditionalSection] = []
     ) async throws -> ContextBundle {
         let items = try await store.loadItems(for: taskID)
         return build(
             from: items,
+            additionalChangedFiles: additionalChangedFiles,
             configuration: configuration,
             additionalSections: additionalSections
         )
@@ -464,11 +514,13 @@ enum ContextBundleBuilder {
 
     static func build(
         from entries: [TranscriptEntry],
+        additionalChangedFiles: [String] = [],
         configuration: ContextBundleConfiguration = .default,
         additionalSections: [ContextBundleAdditionalSection] = []
     ) -> ContextBundle {
         buildDetailed(
             from: entries,
+            additionalChangedFiles: additionalChangedFiles,
             configuration: configuration,
             additionalSections: additionalSections
         ).bundle
@@ -494,9 +546,7 @@ enum ContextBundleBuilder {
         additionalSections: [ContextBundleAdditionalSection] = []
     ) -> ContextBundle {
         var normalized = normalizeLegacyMessages(messages)
-        for path in changedFiles {
-            normalized.addChangedFile(path)
-        }
+        normalized.addChangedFiles(changedFiles)
         return assemble(
             from: normalized,
             configuration: configuration,
@@ -506,10 +556,12 @@ enum ContextBundleBuilder {
 
     static func buildDetailed(
         from entries: [TranscriptEntry],
+        additionalChangedFiles: [String] = [],
         configuration: ContextBundleConfiguration = .default,
         additionalSections: [ContextBundleAdditionalSection] = []
     ) -> BuildOutput {
-        let normalized = normalizeTranscriptEntries(entries)
+        var normalized = normalizeTranscriptEntries(entries)
+        normalized.addChangedFiles(additionalChangedFiles)
         return assemble(
             from: normalized,
             configuration: configuration,
@@ -519,16 +571,63 @@ enum ContextBundleBuilder {
 
     static func buildDetailed(
         from archiveItems: [ConversationArchiveItem],
+        additionalChangedFiles: [String] = [],
         configuration: ContextBundleConfiguration = .default,
         additionalSections: [ContextBundleAdditionalSection] = []
     ) -> BuildOutput {
         let active = activeArchiveItems(from: archiveItems)
-        let normalized = normalizeArchiveItems(active, rawCount: archiveItems.count)
+        var normalized = normalizeArchiveItems(active, rawCount: archiveItems.count)
+        normalized.addChangedFiles(additionalChangedFiles)
         return assemble(
             from: normalized,
             configuration: configuration,
             additionalSections: additionalSections
         )
+    }
+
+    static func buildDelta(
+        from archiveItems: [ConversationArchiveItem],
+        afterSequence boundarySequence: Int64,
+        additionalChangedFiles: [String] = [],
+        configuration: ContextBundleConfiguration = .default
+    ) -> ContextBundle {
+        let active = activeArchiveItems(from: archiveItems)
+        let delta = active.filter { $0.sequence > boundarySequence }
+        let seed = lastAgentText(in: active.filter { $0.sequence <= boundarySequence })
+        var normalized = normalizeArchiveItems(delta, rawCount: delta.count, seedAgentText: seed)
+        normalized.addChangedFiles(additionalChangedFiles)
+        return assemble(
+            from: normalized,
+            configuration: configuration,
+            additionalSections: [],
+            mode: .delta
+        ).bundle
+    }
+
+    static func buildDelta(
+        fromArchiveStore store: any ConversationArchiveStore,
+        taskID: UUID,
+        afterSequence boundarySequence: Int64,
+        additionalChangedFiles: [String] = [],
+        configuration: ContextBundleConfiguration = .default
+    ) async throws -> ContextBundle {
+        let items = try await store.loadItems(for: taskID)
+        return buildDelta(
+            from: items,
+            afterSequence: boundarySequence,
+            additionalChangedFiles: additionalChangedFiles,
+            configuration: configuration
+        )
+    }
+
+    private static func lastAgentText(in items: [ConversationArchiveItem]) -> String? {
+        for item in items.reversed() where item.kind == .assistantMessage || item.kind == .plan {
+            let scrubbed = CredentialText.scrub(item.payload.text ?? "")
+            if !scrubbed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return scrubbed
+            }
+        }
+        return nil
     }
 
     static func lastParagraph(of text: String, maxCharacters: Int? = nil) -> String? {
@@ -717,10 +816,14 @@ enum ContextBundleBuilder {
         return result
     }
 
-    private static func normalizeArchiveItems(_ items: [ConversationArchiveItem], rawCount: Int) -> NormalizedConversation {
+    private static func normalizeArchiveItems(
+        _ items: [ConversationArchiveItem],
+        rawCount: Int,
+        seedAgentText: String? = nil
+    ) -> NormalizedConversation {
         var result = NormalizedConversation(sourceItemCount: rawCount)
         var rawMessages: [NormalizedMessage] = []
-        var lastAgentOrReportText: String? = nil
+        var lastAgentOrReportText: String? = seedAgentText
         var currentTurnIndex = 0
         var hasStartedAnyTurn = false
         var turnHasUnfinished: [Int: Bool] = [:]
@@ -1352,11 +1455,11 @@ enum ContextBundleBuilder {
            failedStatuses.contains(outcome) {
             return []
         }
+        var paths = ConversationArchiveProjection.diffPaths(from: metadata)
         let activityKind = metadata?["activityKind"] ?? ""
         let modifying = isFileModifyingTool(toolCall.toolName) || isFileModifyingTool(activityKind)
-        guard modifying else { return [] }
+        guard modifying else { return paths }
 
-        var paths: [String] = []
         if let arguments = toolCall.arguments, !arguments.isEmpty {
             paths.append(contentsOf: extractFilePaths(
                 fromArguments: arguments,
@@ -1390,26 +1493,19 @@ enum ContextBundleBuilder {
         let trimmed = arguments.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
 
-        if trimmed.hasPrefix("{"), let data = trimmed.data(using: .utf8),
-           let object = try? JSONDecoder().decode([String: JSONValue].self, from: data) {
-            var found: [String] = []
-            for key in filePathJSONKeys {
-                if let value = object[key]?.stringValue, !value.isEmpty {
-                    found.append(value)
-                }
-            }
-            if let changes = object["changes"]?.arrayValue {
-                for change in changes {
-                    if let path = change["path"]?.stringValue, !path.isEmpty {
-                        found.append(path)
-                    }
-                    if let moved = change["kind"]?["move_path"]?.stringValue, !moved.isEmpty {
-                        found.append(moved)
-                    }
-                }
-            }
-            return found
+        if trimmed.hasPrefix("{"), let object = decodeJSONObject(trimmed) {
+            return filePaths(inJSONObject: object)
         }
+        let blocks = trimmed.components(separatedBy: "\n\n")
+        if blocks.count > 1, let object = blocks.lazy.compactMap({ block -> [String: JSONValue]? in
+            let candidate = block.trimmingCharacters(in: .whitespacesAndNewlines)
+            return candidate.hasPrefix("{") ? decodeJSONObject(candidate) : nil
+        }).first {
+            let found = filePaths(inJSONObject: object)
+            if !found.isEmpty { return found }
+        }
+        let keyed = filePathsFromKeyValueLines(trimmed)
+        if !keyed.isEmpty { return keyed }
 
         let normalizedTool = toolName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let normalizedKind = activityKind.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -1429,6 +1525,48 @@ enum ContextBundleBuilder {
             return [first]
         }
         return []
+    }
+
+    private static func decodeJSONObject(_ text: String) -> [String: JSONValue]? {
+        guard let data = text.data(using: .utf8) else { return nil }
+        return try? JSONDecoder().decode([String: JSONValue].self, from: data)
+    }
+
+    private static func filePaths(inJSONObject object: [String: JSONValue]) -> [String] {
+        var found: [String] = []
+        for key in filePathJSONKeys {
+            if let value = object[key]?.stringValue, !value.isEmpty {
+                found.append(value)
+            }
+        }
+        if let changes = object["changes"]?.arrayValue {
+            for change in changes {
+                if let path = change["path"]?.stringValue, !path.isEmpty {
+                    found.append(path)
+                }
+                if let moved = change["kind"]?["move_path"]?.stringValue, !moved.isEmpty {
+                    found.append(moved)
+                }
+            }
+        }
+        return found
+    }
+
+    private static let filePathLineKeys: Set<String> = Set(filePathJSONKeys.map { $0.lowercased() })
+
+    private static func filePathsFromKeyValueLines(_ text: String) -> [String] {
+        var found: [String] = []
+        for rawLine in text.split(separator: "\n", omittingEmptySubsequences: true) {
+            guard let first = rawLine.first, !first.isWhitespace,
+                  let separator = rawLine.range(of: ": ") else { continue }
+            let key = rawLine[..<separator.lowerBound].trimmingCharacters(in: .whitespaces).lowercased()
+            guard filePathLineKeys.contains(key) else { continue }
+            let value = rawLine[separator.upperBound...].trimmingCharacters(in: .whitespaces)
+            if looksLikeFilePath(value) {
+                found.append(value)
+            }
+        }
+        return found.count == 1 ? found : []
     }
 
     private static func looksLikeFilePath(_ candidate: String) -> Bool {
@@ -1458,8 +1596,10 @@ enum ContextBundleBuilder {
     private static func assemble(
         from normalized: NormalizedConversation,
         configuration: ContextBundleConfiguration,
-        additionalSections: [ContextBundleAdditionalSection]
+        additionalSections: [ContextBundleAdditionalSection],
+        mode: AssemblyMode = .full
     ) -> BuildOutput {
+        let isDelta = mode == .delta
         let allNormalizedMessages: [SideChatContext.Message] = normalized.messages.compactMap { message in
             if case .quotedPerson = message.kind, message.sourceMessageIndex != nil {
                 return nil
@@ -1523,7 +1663,7 @@ enum ContextBundleBuilder {
             switch message.kind {
             case .person:
                 userCounter += 1
-                if initialRequest == nil {
+                if initialRequest == nil, !isDelta {
                     initialRequest = PreparedInitialRequest(
                         messageIndex: index,
                         itemKey: message.itemKey,
@@ -1590,7 +1730,7 @@ enum ContextBundleBuilder {
                 ))
 
             case let .delegatedParent(senderID, senderName):
-                if initialRequest == nil {
+                if initialRequest == nil, !isDelta {
                     let renderedBlock = formatDelegatedInitialRequest(
                         senderID: senderID,
                         senderName: senderName,
@@ -1662,8 +1802,25 @@ enum ContextBundleBuilder {
         }
 
         let budget = configuration.tokenBudget
+        let maxBudget = configuration.maxTokenBudget
         let allAdditionalSet = Set(preparedAdditional.indices)
-        let noteText = configuration.localArchiveSearchNote.trimmingCharacters(in: .whitespacesAndNewlines)
+        let noteText = configuration.historyNote
+
+        let lastAgentOrdinal = agentPositionsInTimeline.lastIndex { position in
+            if case .agent = normalized.messages[recentTimeline[position].normalizedIndex].kind { return true }
+            return false
+        }
+        let forcedAgentCount = lastAgentOrdinal.map { agentPositionsInTimeline.count - $0 } ?? 0
+        let lastAgentPosition = lastAgentOrdinal.map { agentPositionsInTimeline[$0] }
+        let truncatedLastAgent: (formatted: String, tokenSavings: Int)? = lastAgentPosition.flatMap { position in
+            let entry = recentTimeline[position]
+            let message = normalized.messages[entry.normalizedIndex]
+            let limit = configuration.lastAgentReplyTokenLimit
+            guard ContextBundleTokenEstimator.estimate(message.text) > limit else { return nil }
+            let formatted = formatTruncatedAgentReply(message, tail: tail(of: message.text, maxTokens: limit))
+            let cost = ContextBundleTokenEstimator.estimate(formatted) + 1
+            return (formatted, max(0, entry.tokenCost - cost))
+        }
 
         let baseFramingOverhead: Int = {
             let headers = [
@@ -1708,6 +1865,9 @@ enum ContextBundleBuilder {
             if plan.keptAgentReplyCount > 0 {
                 let startIdx = recentStartIndexForKeptAgents(plan.keptAgentReplyCount, plan.keepInitialRequest)
                 total += recentPrefixTokens[recentTimeline.count] - recentPrefixTokens[startIdx]
+                if plan.truncateLastAgentReply, let truncatedLastAgent {
+                    total -= truncatedLastAgent.tokenSavings
+                }
             } else if agentPositionsInTimeline.isEmpty {
                 total += 8
             }
@@ -1729,6 +1889,20 @@ enum ContextBundleBuilder {
             return total
         }
 
+        func largestCount(in range: ClosedRange<Int>, fitting limit: Int, probe: (Int) -> LayoutPlan) -> Int {
+            var low = range.lowerBound
+            var high = range.upperBound
+            while low < high {
+                let mid = (low + high + 1) / 2
+                if estimatePlanTokens(probe(mid)) <= limit {
+                    low = mid
+                } else {
+                    high = mid - 1
+                }
+            }
+            return low
+        }
+
         func fitPlan(keepInitialRequest: Bool) -> LayoutPlan {
             var candidatePlan = LayoutPlan(
                 keepInitialRequest: keepInitialRequest && initialRequest != nil,
@@ -1742,48 +1916,28 @@ enum ContextBundleBuilder {
                 return candidatePlan
             }
 
-            if !agentPositionsInTimeline.isEmpty {
-                var low = 0
-                var high = agentPositionsInTimeline.count
-                while low < high {
-                    let mid = (low + high + 1) / 2
-                    var probe = candidatePlan
-                    probe.keptAgentReplyCount = mid
-                    if estimatePlanTokens(probe) <= budget {
-                        low = mid
-                    } else {
-                        high = mid - 1
-                    }
-                }
-                candidatePlan.keptAgentReplyCount = low
+            candidatePlan.keptAgentReplyCount = forcedAgentCount
+            if estimatePlanTokens(candidatePlan) > budget, truncatedLastAgent != nil {
+                candidatePlan.truncateLastAgentReply = true
             }
 
-            if estimatePlanTokens(candidatePlan) > budget,
+            if estimatePlanTokens(candidatePlan) > maxBudget,
                candidatePlan.keepInitialRequest,
                initialRequest?.isDirectPerson == false,
                !followUpUsers.isEmpty {
-                candidatePlan.keptAgentReplyCount = 0
                 candidatePlan.keepInitialRequest = false
             }
 
-            if estimatePlanTokens(candidatePlan) > budget, !followUpUsers.isEmpty {
-                candidatePlan.keptAgentReplyCount = 0
-                var low = 0
-                var high = followUpUsers.count
-                while low < high {
-                    let mid = (low + high + 1) / 2
-                    var probe = candidatePlan
-                    probe.keptFollowUpUserCount = mid
-                    if estimatePlanTokens(probe) <= budget {
-                        low = mid
-                    } else {
-                        high = mid - 1
-                    }
+            if estimatePlanTokens(candidatePlan) > maxBudget, !followUpUsers.isEmpty {
+                let base = candidatePlan
+                candidatePlan.keptFollowUpUserCount = largestCount(in: 0...followUpUsers.count, fitting: maxBudget) {
+                    var probe = base
+                    probe.keptFollowUpUserCount = $0
+                    return probe
                 }
-                candidatePlan.keptFollowUpUserCount = low
             }
 
-            if estimatePlanTokens(candidatePlan) > budget, !preparedAdditional.isEmpty {
+            if estimatePlanTokens(candidatePlan) > maxBudget, !preparedAdditional.isEmpty {
                 let evictionOrder = preparedAdditional.indices.sorted { lhs, rhs in
                     let a = preparedAdditional[lhs]
                     let b = preparedAdditional[rhs]
@@ -1792,25 +1946,31 @@ enum ContextBundleBuilder {
                     }
                     return a.insertionIndex > b.insertionIndex
                 }
-                for idx in evictionOrder where estimatePlanTokens(candidatePlan) > budget {
+                for idx in evictionOrder where estimatePlanTokens(candidatePlan) > maxBudget {
                     candidatePlan.keptAdditionalIndices.remove(idx)
                 }
             }
 
-            if estimatePlanTokens(candidatePlan) > budget, !fileLines.isEmpty {
-                var low = 0
-                var high = fileLines.count
-                while low < high {
-                    let mid = (low + high + 1) / 2
-                    var probe = candidatePlan
-                    probe.keptChangedFileCount = mid
-                    if estimatePlanTokens(probe) <= budget {
-                        low = mid
-                    } else {
-                        high = mid - 1
-                    }
+            if estimatePlanTokens(candidatePlan) > maxBudget, !fileLines.isEmpty {
+                let base = candidatePlan
+                candidatePlan.keptChangedFileCount = largestCount(in: 0...fileLines.count, fitting: maxBudget) {
+                    var probe = base
+                    probe.keptChangedFileCount = $0
+                    return probe
                 }
-                candidatePlan.keptChangedFileCount = low
+            }
+
+            if candidatePlan.keptAgentReplyCount < agentPositionsInTimeline.count,
+               estimatePlanTokens(candidatePlan) < budget {
+                let base = candidatePlan
+                candidatePlan.keptAgentReplyCount = largestCount(
+                    in: forcedAgentCount...agentPositionsInTimeline.count,
+                    fitting: budget
+                ) {
+                    var probe = base
+                    probe.keptAgentReplyCount = $0
+                    return probe
+                }
             }
 
             return candidatePlan
@@ -1823,7 +1983,7 @@ enum ContextBundleBuilder {
             keptChangedFileCount: 0,
             keptAdditionalIndices: []
         )
-        let initialFitsBudget = initialRequest != nil && estimatePlanTokens(minimalWithInitial) <= budget
+        let initialFitsBudget = initialRequest != nil && estimatePlanTokens(minimalWithInitial) <= maxBudget
         var plan = fitPlan(keepInitialRequest: initialFitsBudget)
 
         func renderForPlan(_ currentPlan: LayoutPlan) -> (bundle: ContextBundle, includedMessages: [SideChatContext.Message]) {
@@ -1852,7 +2012,7 @@ enum ContextBundleBuilder {
                     initialIncludedCount = 1
                     initialOmittedCount = 0
                 } else {
-                    initialBody = "[Initial request omitted to stay within the \(budget)-token budget.]"
+                    initialBody = "[Initial request omitted to stay within the \(maxBudget)-token budget.]"
                     initialIncludedCount = 0
                     initialOmittedCount = 1
                 }
@@ -1864,7 +2024,9 @@ enum ContextBundleBuilder {
 
             let instructionsBody: String
             if followUpUsers.isEmpty {
-                if initialRequest?.isDirectPerson == true {
+                if isDelta {
+                    instructionsBody = "(No new instructions from the person.)"
+                } else if initialRequest?.isDirectPerson == true {
                     instructionsBody = "(No additional instructions beyond the initial request.)"
                 } else {
                     instructionsBody = "(No direct person instructions recorded.)"
@@ -1873,7 +2035,7 @@ enum ContextBundleBuilder {
                 var parts: [String] = []
                 if omittedFollowUpsCount > 0 {
                     let noun = omittedFollowUpsCount == 1 ? "message" : "messages"
-                    parts.append("[Earlier person messages omitted: \(omittedFollowUpsCount) earlier person \(noun) omitted to stay within the \(budget)-token budget.]")
+                    parts.append("[Earlier person messages omitted: \(omittedFollowUpsCount) earlier person \(noun) omitted to stay within the \(maxBudget)-token budget.]")
                 }
                 parts.append(contentsOf: keptFollowUps.map(\.renderedBlock))
                 instructionsBody = parts.joined(separator: "\n\n")
@@ -1889,7 +2051,12 @@ enum ContextBundleBuilder {
                     parts.append("[Earlier agent replies omitted: \(omittedAgentsCount) earlier agent \(noun) omitted to stay within the \(budget)-token budget.]")
                 }
                 if currentPlan.keptAgentReplyCount > 0 {
-                    parts.append(contentsOf: recentTimeline[recentRange].map(\.formatted))
+                    parts.append(contentsOf: recentRange.map { position in
+                        if currentPlan.truncateLastAgentReply, position == lastAgentPosition, let truncatedLastAgent {
+                            return truncatedLastAgent.formatted
+                        }
+                        return recentTimeline[position].formatted
+                    })
                 }
                 recentBody = parts.joined(separator: "\n\n")
             }
@@ -1901,13 +2068,16 @@ enum ContextBundleBuilder {
                 var parts: [String] = []
                 if omittedFilesCount > 0 {
                     let noun = omittedFilesCount == 1 ? "path" : "paths"
-                    parts.append("[Earlier changed files omitted: \(omittedFilesCount) earlier file \(noun) omitted to stay within the \(budget)-token budget.]")
+                    parts.append("[Earlier changed files omitted: \(omittedFilesCount) earlier file \(noun) omitted to stay within the \(maxBudget)-token budget.]")
                 }
                 parts.append(contentsOf: keptFiles.map { "- \($0)" })
                 filesBody = parts.joined(separator: "\n")
             }
 
-            let localNoteBody = noteText
+            let deltaHasOmissions = omittedFollowUpsCount > 0 || omittedAgentsCount > 0
+            let localNoteBody: String? = isDelta
+                ? (configuration.hasYardletTools && deltaHasOmissions ? ContextBundleConfiguration.yardletToolsSearchNote : nil)
+                : noteText
 
             struct OrderedSectionDraft {
                 let section: ContextBundleSection
@@ -1936,8 +2106,9 @@ enum ContextBundleBuilder {
                 )
             }
 
-            var drafts: [OrderedSectionDraft] = [
-                OrderedSectionDraft(
+            var drafts: [OrderedSectionDraft] = []
+            if !isDelta {
+                drafts.append(OrderedSectionDraft(
                     section: makeSection(
                         id: ContextBundleSectionKind.initialRequest.defaultID,
                         kind: .initialRequest,
@@ -1948,44 +2119,50 @@ enum ContextBundleBuilder {
                         omittedItemCount: initialOmittedCount
                     ),
                     insertionIndex: -5
+                ))
+            }
+            drafts.append(OrderedSectionDraft(
+                section: makeSection(
+                    id: ContextBundleSectionKind.userInstructionsAndDecisions.defaultID,
+                    kind: .userInstructionsAndDecisions,
+                    title: isDelta
+                        ? Self.interveningInstructionsTitle
+                        : ContextBundleSectionKind.userInstructionsAndDecisions.defaultTitle,
+                    order: ContextBundleSectionKind.userInstructionsAndDecisions.defaultOrder,
+                    body: instructionsBody,
+                    includedItemCount: keptFollowUps.count,
+                    omittedItemCount: omittedFollowUpsCount
                 ),
-                OrderedSectionDraft(
-                    section: makeSection(
-                        id: ContextBundleSectionKind.userInstructionsAndDecisions.defaultID,
-                        kind: .userInstructionsAndDecisions,
-                        title: ContextBundleSectionKind.userInstructionsAndDecisions.defaultTitle,
-                        order: ContextBundleSectionKind.userInstructionsAndDecisions.defaultOrder,
-                        body: instructionsBody,
-                        includedItemCount: keptFollowUps.count,
-                        omittedItemCount: omittedFollowUpsCount
-                    ),
-                    insertionIndex: -4
+                insertionIndex: -4
+            ))
+            drafts.append(OrderedSectionDraft(
+                section: makeSection(
+                    id: ContextBundleSectionKind.recentConversation.defaultID,
+                    kind: .recentConversation,
+                    title: isDelta
+                        ? Self.interveningConversationTitle
+                        : ContextBundleSectionKind.recentConversation.defaultTitle,
+                    order: ContextBundleSectionKind.recentConversation.defaultOrder,
+                    body: recentBody,
+                    includedItemCount: currentPlan.keptAgentReplyCount > 0 ? recentRange.count : 0,
+                    omittedItemCount: omittedAgentsCount
                 ),
-                OrderedSectionDraft(
-                    section: makeSection(
-                        id: ContextBundleSectionKind.recentConversation.defaultID,
-                        kind: .recentConversation,
-                        title: ContextBundleSectionKind.recentConversation.defaultTitle,
-                        order: ContextBundleSectionKind.recentConversation.defaultOrder,
-                        body: recentBody,
-                        includedItemCount: currentPlan.keptAgentReplyCount > 0 ? recentRange.count : 0,
-                        omittedItemCount: omittedAgentsCount
-                    ),
-                    insertionIndex: -3
+                insertionIndex: -3
+            ))
+            drafts.append(OrderedSectionDraft(
+                section: makeSection(
+                    id: ContextBundleSectionKind.changedFiles.defaultID,
+                    kind: .changedFiles,
+                    title: ContextBundleSectionKind.changedFiles.defaultTitle,
+                    order: ContextBundleSectionKind.changedFiles.defaultOrder,
+                    body: filesBody,
+                    includedItemCount: keptFiles.count,
+                    omittedItemCount: omittedFilesCount
                 ),
-                OrderedSectionDraft(
-                    section: makeSection(
-                        id: ContextBundleSectionKind.changedFiles.defaultID,
-                        kind: .changedFiles,
-                        title: ContextBundleSectionKind.changedFiles.defaultTitle,
-                        order: ContextBundleSectionKind.changedFiles.defaultOrder,
-                        body: filesBody,
-                        includedItemCount: keptFiles.count,
-                        omittedItemCount: omittedFilesCount
-                    ),
-                    insertionIndex: -2
-                ),
-                OrderedSectionDraft(
+                insertionIndex: -2
+            ))
+            if let localNoteBody, !localNoteBody.isEmpty {
+                drafts.append(OrderedSectionDraft(
                     section: makeSection(
                         id: ContextBundleSectionKind.localArchiveSearchNote.defaultID,
                         kind: .localArchiveSearchNote,
@@ -1996,8 +2173,8 @@ enum ContextBundleBuilder {
                         omittedItemCount: 0
                     ),
                     insertionIndex: -1
-                )
-            ]
+                ))
+            }
 
             var omittedAdditionalIDs: [String] = []
             for idx in preparedAdditional.indices {
@@ -2185,9 +2362,14 @@ enum ContextBundleBuilder {
         }
 
         var result = renderForPlan(plan)
-        while result.bundle.manifest.estimatedTokens > budget {
-            if plan.keptAgentReplyCount > 0 {
+        while true {
+            let actual = result.bundle.manifest.estimatedTokens
+            if actual > budget, plan.keptAgentReplyCount > forcedAgentCount {
                 plan.keptAgentReplyCount -= 1
+            } else if actual > budget, !plan.truncateLastAgentReply, truncatedLastAgent != nil {
+                plan.truncateLastAgentReply = true
+            } else if actual <= maxBudget {
+                break
             } else if plan.keepInitialRequest, initialRequest?.isDirectPerson == false, !followUpUsers.isEmpty {
                 plan.keepInitialRequest = false
             } else if plan.keptFollowUpUserCount > 0 {
@@ -2263,6 +2445,35 @@ enum ContextBundleBuilder {
             ))
         }
         return records
+    }
+
+    private static let interveningInstructionsTitle = "Intervening Instructions and Decisions"
+    private static let interveningConversationTitle = "Intervening Conversation"
+
+    private static func tail(of text: String, maxTokens: Int) -> String {
+        guard ContextBundleTokenEstimator.estimate(text) > maxTokens else { return text }
+        let characters = Array(text)
+        var low = 0
+        var high = characters.count
+        while low < high {
+            let mid = (low + high + 1) / 2
+            if ContextBundleTokenEstimator.estimate(String(characters[(characters.count - mid)...])) <= maxTokens {
+                low = mid
+            } else {
+                high = mid - 1
+            }
+        }
+        return String(characters[(characters.count - low)...])
+    }
+
+    private static func formatTruncatedAgentReply(_ message: NormalizedMessage, tail: String) -> String {
+        let label: String
+        if case let .agent(role) = message.kind, role == "assistant-plan" {
+            label = "**Assistant (Plan):**"
+        } else {
+            label = "**Assistant:**"
+        }
+        return "\(label)\n[Beginning of this reply omitted to stay within the token budget; its end follows.]\n…\(tail)"
     }
 
     private static func formatDelegatedInitialRequest(
