@@ -3,6 +3,15 @@ import Foundation
 enum TemporaryItem {
     private static let pauses: [Duration] = [.milliseconds(100), .milliseconds(400), .seconds(2), .seconds(10), .seconds(30)]
 
+    static func makeForOutput(_ file: URL) throws -> FileHandle {
+        #if os(Windows)
+        return try WindowsFileOpening.makeForOutput(file)
+        #else
+        FileManager.default.createFile(atPath: file.path, contents: nil)
+        return try FileHandle(forWritingTo: file)
+        #endif
+    }
+
     static func remove(_ item: URL) {
         guard !isGone(item) else { return }
         Task.detached(priority: .utility) {

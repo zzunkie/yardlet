@@ -119,9 +119,7 @@ struct BotDraftSender: BotDraftSending {
     }
 
     private static func copyHashing(_ source: URL, to copy: URL) throws -> (Int, String) {
-        guard FileManager.default.createFile(atPath: copy.nativePath, contents: nil) else {
-            throw CocoaError(.fileWriteUnknown)
-        }
+        try StateFile.write(Data(), to: copy)
         let input = try FileHandle(forReadingFrom: source)
         defer { try? input.close() }
         let output = try FileHandle(forWritingTo: copy)

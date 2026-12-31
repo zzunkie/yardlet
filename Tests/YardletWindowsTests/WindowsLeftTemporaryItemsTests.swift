@@ -68,6 +68,32 @@ final class WindowsLeftTemporaryItemsTests: XCTestCase {
         XCTAssertEqual(names, Set(kept + [nested]))
     }
 
+    func testAFileForAProgramsOutputIsMadeNewAndMayGoWhileTheProgramHoldsIt() async throws {
+        let file = root.appending(path: "nhc-worktree-\(UUID().uuidString).out", directoryHint: .notDirectory)
+        let output = try TemporaryItem.makeForOutput(file)
+        XCTAssertThrowsError(try TemporaryItem.makeForOutput(file)) {
+            XCTAssertEqual(WindowsSystemErrorWords.code($0 as NSError), 80)
+        }
+        let process = Process(), input = Pipe.childInput()
+        process.executableURL = URL(filePath: ProcessInfo.processInfo.environment["ComSpec"] ?? #"C:\Windows\System32\cmd.exe"#)
+        process.arguments = ["/d", "/c", "echo ready& set /p answer="]
+        process.standardInput = input
+        process.standardOutput = output
+        process.standardError = FileHandle.childNullDevice()
+        let exit = try ProcessExit(running: process)
+        try output.close()
+        let reader = try FileHandle(forReadingFrom: file)
+        for _ in 0..<600 where try reader.seekToEnd() < 7 { try await Task.sleep(for: .milliseconds(100)) }
+        try reader.seek(toOffset: 0)
+        XCTAssertEqual(try reader.readToEnd(), Data("ready\r\n".utf8))
+        try reader.close()
+        TemporaryItem.remove(file)
+        XCTAssertFalse(files.fileExists(atPath: file.nativePath))
+        try input.fileHandleForWriting.close()
+        let ended = await exit.wait(timeout: .seconds(60))
+        XCTAssertTrue(ended)
+    }
+
     func testAFolderAProgramStillRunsInGoesOnceItHasEnded() async throws {
         let folder = root.appending(path: "Yardlet-ClaudeUsage-\(UUID().uuidString)", directoryHint: .isDirectory)
         try files.createDirectory(at: folder, withIntermediateDirectories: true)

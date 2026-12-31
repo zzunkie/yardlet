@@ -83,9 +83,7 @@ public enum RemoteFileDownload {
                 let url = folder.appending(path: safeName(part.name ?? ""))
                 do {
                     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-                    guard FileManager.default.createFile(atPath: url.path(percentEncoded: false), contents: nil) else {
-                        return .failure(.unwritable)
-                    }
+                    try KeptFile.replace(url, with: Data())
                     handle = try FileHandle(forWritingTo: url)
                 } catch {
                     return .failure(.unwritable)

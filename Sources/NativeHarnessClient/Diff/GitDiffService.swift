@@ -608,15 +608,14 @@ actor GitDiffService {
         let outputLimit = limit ?? self.outputLimit
         let temporaryURL = FileManager.default.temporaryDirectory
             .appending(path: "nhc-diff-\(UUID().uuidString).txt")
-        FileManager.default.createFile(atPath: temporaryURL.path, contents: nil)
-        defer { TemporaryItem.remove(temporaryURL) }
         let errorURL = temporaryURL.deletingPathExtension().appendingPathExtension("err")
-        FileManager.default.createFile(atPath: errorURL.path, contents: nil)
-        defer { TemporaryItem.remove(errorURL) }
-
-        let fileHandle = try FileHandle(forWritingTo: temporaryURL)
+        defer {
+            TemporaryItem.remove(temporaryURL)
+            TemporaryItem.remove(errorURL)
+        }
+        let fileHandle = try TemporaryItem.makeForOutput(temporaryURL)
         defer { try? fileHandle.close() }
-        let errorHandle = try FileHandle(forWritingTo: errorURL)
+        let errorHandle = try TemporaryItem.makeForOutput(errorURL)
         defer { try? errorHandle.close() }
         let reader = try FileHandle(forReadingFrom: temporaryURL)
         defer { try? reader.close() }

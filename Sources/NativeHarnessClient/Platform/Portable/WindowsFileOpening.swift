@@ -58,6 +58,21 @@ enum WindowsFileOpening {
         return data
     }
 
+    static func makeForOutput(_ file: URL) throws -> FileHandle {
+        let path = file.nativePath
+        let handle = extended(path).withCString(encodedAs: UTF16.self) {
+            CreateFileW($0, DWORD(GENERIC_WRITE), DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE), nil,
+                        DWORD(CREATE_NEW), DWORD(FILE_ATTRIBUTE_TEMPORARY), nil)
+        }
+        guard let handle, handle != INVALID_HANDLE_VALUE else { throw failure(GetLastError(), .fileWriteUnknown, at: path) }
+        let descriptor = _open_osfhandle(intptr_t(bitPattern: handle), 0)
+        guard descriptor >= 0 else {
+            CloseHandle(handle)
+            throw failure(DWORD(ERROR_TOO_MANY_OPEN_FILES), .fileWriteUnknown, at: path)
+        }
+        return FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+    }
+
     static func refusal(toChange file: URL) -> any Error {
         let path = file.nativePath
         let attributes = extended(path).withCString(encodedAs: UTF16.self) { GetFileAttributesW($0) }

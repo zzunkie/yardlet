@@ -691,15 +691,13 @@ actor TaskWorktreeService {
         let outputURL = FileManager.default.temporaryDirectory
             .appending(path: "nhc-worktree-\(UUID().uuidString).out")
         let errorURL = outputURL.deletingPathExtension().appendingPathExtension("err")
-        FileManager.default.createFile(atPath: outputURL.path, contents: nil)
-        FileManager.default.createFile(atPath: errorURL.path, contents: nil)
         defer {
             TemporaryItem.remove(outputURL)
             TemporaryItem.remove(errorURL)
         }
-        let outputHandle = try FileHandle(forWritingTo: outputURL)
+        let outputHandle = try TemporaryItem.makeForOutput(outputURL)
         defer { try? outputHandle.close() }
-        let errorHandle = try FileHandle(forWritingTo: errorURL)
+        let errorHandle = try TemporaryItem.makeForOutput(errorURL)
         defer { try? errorHandle.close() }
 
         executableURL = GitExecutableLocator.current(executableURL)

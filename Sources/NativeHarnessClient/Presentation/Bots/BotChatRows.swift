@@ -200,7 +200,6 @@ struct BotOutbox: Sendable {
             try? FileManager.default.removeItem(at: url)
             return
         }
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? JSONEncoder().encode(items).write(to: url, options: .atomic)
+        try? StateFile.write(JSONEncoder().encode(items), to: url)
     }
 }
