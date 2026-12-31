@@ -120,6 +120,31 @@ final class WindowsTaskWorktreeTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.nativePath).count, 2)
     }
 
+    func testATaskWaitsForAWorktreeThatIsJustBeingMade() async throws {
+        let repository = try repository()
+        let other = repository.appending(path: ".git/worktrees/other", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        try Data("ref: refs/heads/main\n".utf8).write(to: other.appending(path: "HEAD"))
+        try Data((root.appending(path: "other/.git").programPath + "\n").utf8).write(to: other.appending(path: "gitdir"))
+        let shared = other.appending(path: "commondir")
+        try Data().write(to: shared)
+        Thread.detachNewThread {
+            Thread.sleep(forTimeInterval: 0.6)
+            try? Data("../..\n".utf8).write(to: shared)
+        }
+        let made = try await service.create(from: repository, prompt: "Fix the login")
+        XCTAssertTrue(exists(made.worktreeURL.appending(path: "README.md")))
+    }
+
+    func testOnlyAHalfMadeWorktreeIsWaitedFor() {
+        XCTAssertTrue(TaskWorktreeService.metAHalfMadeWorktree(
+            "Preparing worktree\nfatal: failed to read .git/worktrees/fix-the-login/commondir: No error\n"))
+        XCTAssertTrue(TaskWorktreeService.metAHalfMadeWorktree(
+            "Schwerwiegend: Fehler beim Lesen von .git/worktrees/fix-the-login/commondir: Success\n"))
+        XCTAssertFalse(TaskWorktreeService.metAHalfMadeWorktree("fatal: failed to read .git/HEAD: No error\n"))
+        XCTAssertFalse(TaskWorktreeService.metAHalfMadeWorktree("fatal: 'main' is already checked out at 'C:/worktrees/commondir'\n"))
+    }
+
     func testAFailedStartLeavesAnEarlierWorktreeAndBranchAlone() async throws {
         let repository = try repository()
         let uncommitted = repository.appending(path: "uncommitted", directoryHint: .isDirectory)

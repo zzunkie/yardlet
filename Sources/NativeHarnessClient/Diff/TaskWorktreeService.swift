@@ -10,6 +10,7 @@ actor TaskWorktreeService {
     private var namesBeingMade: Set<String> = []
     private static let triesBesideAnotherCopy = 3
     private static let folderTriesBesideAnotherCopy = 10
+    private static let triesBesideAHalfMadeWorktree = 20
 
     init(
         layout: TaskWorktreeLayout = .live(),
@@ -669,8 +670,23 @@ actor TaskWorktreeService {
         String(text.prefix { !$0.isNewline })
     }
 
+    static func metAHalfMadeWorktree(_ errorText: String) -> Bool {
+        errorText.range(of: #"worktrees/[^/\n]+/commondir"#, options: .regularExpression) != nil
+    }
+
     private func run(_ arguments: [String], in directory: URL, timeout: Duration? = nil,
                      limit: Int? = nil) async throws -> Output {
+        var tries = Self.triesBesideAHalfMadeWorktree
+        while true {
+            let output = try await runOnce(arguments, in: directory, timeout: timeout, limit: limit)
+            tries -= 1
+            guard output.status != 0, tries > 0, Self.metAHalfMadeWorktree(output.errorText) else { return output }
+            try await Task.sleep(for: .milliseconds(30))
+        }
+    }
+
+    private func runOnce(_ arguments: [String], in directory: URL, timeout: Duration?,
+                         limit: Int?) async throws -> Output {
         let deadline = ContinuousClock.now + (timeout ?? self.timeout)
         let outputURL = FileManager.default.temporaryDirectory
             .appending(path: "nhc-worktree-\(UUID().uuidString).out")
