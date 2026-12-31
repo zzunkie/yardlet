@@ -78,14 +78,16 @@ final class ContextBundleBudgetTests: XCTestCase {
         XCTAssertEqual(recent?.body.contains("LAST-TAIL-MARKER"), true)
         XCTAssertEqual(recent?.body.contains("LAST-HEAD-MARKER"), false)
         XCTAssertEqual(recent?.body.contains("Beginning of this reply omitted"), true)
-        XCTAssertLessThanOrEqual(recent?.estimatedTokens ?? .max, 4_200)
+        XCTAssertLessThanOrEqual(recent?.estimatedTokens ?? .max, 4_100)
+        XCTAssertEqual(recent?.body.contains("PERSON-0320: "), false)
     }
 
-    func testAgentRepliesFillOnlyTheBaseBudgetAndAShortLastReplyStaysWhole() {
+    func testAgentRepliesFillOnlyTheBaseBudgetAndALongLastReplyStaysWholeWhenItFits() {
+        let longLastReply = String(lastAgentReply.prefix(20_000)) + " LAST-TAIL-MARKER"
+        XCTAssertGreaterThan(ContextBundleTokenEstimator.estimate(longLastReply), 4_000)
         let turns = (1...310).map { number in
             Turn(person: String(format: "PERSON-%04d: keep going please", number),
-                 agent: number == 310 ? String(lastAgentReply.prefix(20_000)) + " LAST-TAIL-MARKER"
-                     : agent(number, padding: 100))
+                 agent: number == 310 ? longLastReply : agent(number, padding: 100))
         }
         let bundle = ContextBundleBuilder.build(from: items(turns))
         let manifest = bundle.manifest
@@ -247,5 +249,138 @@ final class ContextBundleBudgetTests: XCTestCase {
         XCTAssertEqual(withoutTools.manifest.omittedUserMessages, withTools.manifest.omittedUserMessages)
         XCTAssertFalse(withoutTools.sections.contains { $0.kind == .localArchiveSearchNote })
         XCTAssertFalse(withoutTools.renderedText.contains("read_task"))
+    }
+
+    private func filler(_ marker: String, tokens: Int) -> String {
+        marker + " " + String(repeating: "abcd", count: tokens)
+    }
+
+    func testPersonWordsAreNotCountedTwiceAgainstTheExpandedBudget() {
+        let single = ContextBundleBuilder.build(from: items([
+            Turn(person: filler("ONLY-REQUEST", tokens: 18_000), agent: "Short answer.")
+        ]))
+        XCTAssertEqual(single.manifest.includedUserMessages, 1)
+        XCTAssertEqual(single.manifest.omittedUserMessages, 0)
+        XCTAssertLessThanOrEqual(single.manifest.estimatedTokens, 32_000)
+        XCTAssertTrue(single.renderedText.contains("Short answer."))
+
+        let turns = [
+            Turn(person: filler("TURN-ONE", tokens: 1_000), agent: "Answer one."),
+            Turn(person: filler("TURN-TWO", tokens: 8_000), agent: "Answer two."),
+            Turn(person: filler("TURN-THREE", tokens: 17_000), agent: "Answer three.")
+        ]
+        for conversation in [turns, turns.dropLast() + [Turn(person: turns[2].person, agent: nil)]] {
+            let bundle = ContextBundleBuilder.build(from: items(Array(conversation)))
+            XCTAssertEqual(bundle.manifest.omittedUserMessages, 0)
+            XCTAssertLessThanOrEqual(bundle.manifest.estimatedTokens, 32_000)
+            XCTAssertTrue(bundle.renderedText.contains("TURN-TWO"))
+            XCTAssertTrue(bundle.renderedText.contains("TURN-THREE"))
+        }
+    }
+
+    func testReportsAfterTheLastAgentReplyGoBeforeThePersonsWords() {
+        var all = items([
+            Turn(person: "Coordinate the workers and keep the schema.", agent: "Dispatched the workers."),
+            Turn(person: "Decision: hold the merge until Linux passes.", agent: nil)
+        ])
+        for index in 1...20 {
+            let report = TaskMessage(senderID: UUID().uuidString, senderName: "Worker \(index)",
+                                     body: filler("WORKER-REPORT-\(index)", tokens: 1_800), relation: .task)
+            let sequence = Int64(all.count + 1)
+            all.append(ConversationArchiveItem(
+                sequence: sequence, taskID: taskID, itemKey: "r-\(index)", version: 1, orderKey: Double(sequence),
+                position: all.count, kind: .userMessage, timestamp: baseDate.addingTimeInterval(Double(sequence)),
+                isFinal: true, payload: ConversationArchivePayload(text: report.text(in: .yardlet))
+            ))
+        }
+        let bundle = ContextBundleBuilder.build(from: all)
+
+        XCTAssertLessThanOrEqual(bundle.manifest.estimatedTokens, 16_000)
+        XCTAssertEqual(bundle.manifest.omittedUserMessages, 0)
+        XCTAssertTrue(bundle.renderedText.contains("Dispatched the workers."))
+        XCTAssertTrue(bundle.renderedText.contains("hold the merge until Linux passes"))
+        XCTAssertTrue(bundle.renderedText.contains("WORKER-REPORT-20 "))
+        XCTAssertFalse(bundle.renderedText.contains("WORKER-REPORT-1 "))
+        let omission = bundle.manifest.omissions.first { $0.category == .agentReplies }
+        XCTAssertEqual(omission?.count, bundle.manifest.omittedAgentReplies)
+        XCTAssertEqual(omission?.firstOmittedItemKey, "r-1")
+    }
+
+    func testChangedFilesNeverStretchTheBudgetOrPushOutThePersonsWords() {
+        let manyFiles = (1...4_000).map { String(format: "Sources/Generated/Module%04d/GeneratedFile.swift", $0) }
+        let short = ContextBundleBuilder.build(
+            from: items([Turn(person: "Regenerate the client.", agent: "Regenerated.")]),
+            additionalChangedFiles: manyFiles
+        )
+        XCTAssertLessThanOrEqual(short.manifest.estimatedTokens, 16_000)
+        XCTAssertGreaterThan(short.changedFiles.count, 0)
+        XCTAssertEqual(short.changedFiles.last, manyFiles.last)
+
+        let turns = (1...12).map { Turn(person: filler("RULE-\($0)", tokens: 1_000), agent: "Noted \($0).") }
+        let crowded = ContextBundleBuilder.build(from: items(turns), additionalChangedFiles: manyFiles)
+        XCTAssertEqual(crowded.manifest.omittedUserMessages, 0)
+        XCTAssertLessThanOrEqual(crowded.manifest.estimatedTokens, 16_000)
+        XCTAssertGreaterThan(crowded.manifest.omittedChangedFiles, 0)
+        XCTAssertEqual(crowded.changedFiles.last, manyFiles.last)
+    }
+
+    func testDeltaIgnoresOlderItemsStoredAfterTheBoundary() {
+        var all = items([
+            Turn(person: "Old request.", agent: "Old answer with OLD-ANSWER-MARKER.\n\nKeep A or B?"),
+            Turn(person: "A로 하자", agent: "Applied A.")
+        ])
+        let boundary = all.first { $0.itemKey == "a-1" }!.sequence
+        let older = ConversationArchiveItem(
+            sequence: Int64(all.count + 1), taskID: taskID, itemKey: "older-page", version: 1, orderKey: -5,
+            position: 0, kind: .userMessage, timestamp: baseDate, isFinal: true,
+            payload: ConversationArchivePayload(text: "PAGED-HISTORY-MARKER")
+        )
+        let rewritten = ConversationArchiveItem(
+            sequence: Int64(all.count + 2), taskID: taskID, itemKey: "a-1", version: 2, orderKey: 2,
+            position: 1, kind: .assistantMessage, timestamp: baseDate, isFinal: true,
+            payload: ConversationArchivePayload(text: "Old answer REWRITTEN-MARKER.\n\nKeep A or B?")
+        )
+        all.append(contentsOf: [older, rewritten])
+
+        let delta = ContextBundleBuilder.buildDelta(from: all, afterSequence: boundary)
+        XCTAssertFalse(delta.renderedText.contains("PAGED-HISTORY-MARKER"))
+        XCTAssertFalse(delta.renderedText.contains("REWRITTEN-MARKER"))
+        XCTAssertFalse(delta.renderedText.contains("OLD-ANSWER-MARKER"))
+        XCTAssertFalse(delta.renderedText.contains("Old request."))
+        XCTAssertTrue(delta.renderedText.contains("> Keep A or B?\nA로 하자"))
+        XCTAssertTrue(delta.renderedText.contains("Applied A."))
+        XCTAssertEqual(delta.manifest.totalUserMessages, 1)
+    }
+
+    func testLargeToolInputWithoutDiffsKeepsItsPathThroughTheArchiveStore() async throws {
+        let body = String(repeating: "print('generated line')\n", count: 400)
+        let jsonInput = "{\n  \"content\" : \"\(body.replacingOccurrences(of: "\n", with: "\\n"))\",\n  \"file_path\" : \"/tmp/acp-work/big.py\"\n}"
+        XCTAssertGreaterThan(jsonInput.utf8.count, 8_000)
+        let entries: [TranscriptEntry] = [
+            TranscriptEntry(content: .user(text: "Write the big file.")),
+            TranscriptEntry(content: .activity(HarnessActivity(id: "w-1", kind: "edit", title: "write_file", input: jsonInput),
+                                               state: .completed)),
+            TranscriptEntry(content: .activity(HarnessActivity(id: "w-2", kind: "Write", title: "Write",
+                                                               input: "/tmp/acp-work/other.py\n" + body),
+                                               state: .completed)),
+            TranscriptEntry(content: .assistant(text: "Wrote both.", isStreaming: false))
+        ]
+        let store = SQLiteConversationArchiveStore(inMemory: true)
+        try await store.enrollTask(ConversationArchiveTaskIdentity(
+            taskID: taskID, harness: "antigravity", providerSessionID: "acp-2", enrolledReason: .started
+        ))
+        _ = try await store.syncItems(taskID: taskID, items: ConversationArchiveProjection.records(from: entries),
+                                      anchorKey: nil, droppedFromHead: 0, isFullSnapshot: true, timestamp: baseDate)
+
+        let bundle = try await ContextBundleBuilder.build(fromArchiveStore: store, taskID: taskID)
+        XCTAssertEqual(bundle.changedFiles, ["/tmp/acp-work/big.py", "/tmp/acp-work/other.py"])
+    }
+
+    func testChangedPathsAreNormalizedWithoutTouchingTheFileSystem() {
+        XCTAssertEqual(ContextBundleBuilder.lexicallyNormalizedPath("/tmp/w/./sub/../a.py"), "/tmp/w/a.py")
+        XCTAssertEqual(ContextBundleBuilder.lexicallyNormalizedPath("./sub/../a.py"), "a.py")
+        XCTAssertEqual(ContextBundleBuilder.lexicallyNormalizedPath("../shared/a.py"), "../shared/a.py")
+        XCTAssertEqual(ContextBundleBuilder.lexicallyNormalizedPath("C:\\work\\.\\sub\\..\\a.py"), "C:\\work\\a.py")
+        XCTAssertEqual(ContextBundleBuilder.lexicallyNormalizedPath("/../a.py"), "/a.py")
     }
 }
