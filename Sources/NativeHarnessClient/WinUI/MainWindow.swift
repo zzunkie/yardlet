@@ -1574,13 +1574,7 @@ final class MainWindow {
 
     private func confirmRemoval(of hostID: String) {
         guard let saved = directory.host(hostID) else { return }
-        let dialog = ContentDialog()
-        dialog.title = L10n.format("Remove %@?", saved.name)
-        dialog.content = L10n.string("Its window closes and this computer forgets it. When it can be reached now, it forgets this computer too; otherwise remove this computer in its Settings › Remote.")
-        dialog.primaryButtonText = L10n.string("Remove")
-        dialog.closeButtonText = L10n.string("Cancel")
-        dialog.defaultButton = .close
-        dialog.place(over: root.xamlRoot)
+        let dialog = HostRemoval.question(saved.name, over: root.xamlRoot)
         Task { [weak self] in
             guard let result = try? await dialog.showAsync()?.get(), result == .primary, let self else { return }
             self.log.write("remote host removed: \(QAEventLog.masked(saved.name))")

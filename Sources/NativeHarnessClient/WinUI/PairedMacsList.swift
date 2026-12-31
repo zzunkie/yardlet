@@ -71,13 +71,7 @@ final class PairedMacsList {
     }
 
     private func confirmRemoval(of host: RemoteSavedHost) {
-        let dialog = ContentDialog()
-        dialog.title = L10n.format("Remove %@?", host.name)
-        dialog.content = L10n.string("Its window closes and this computer forgets it. When it can be reached now, it forgets this computer too; otherwise remove this computer in its Settings › Remote.")
-        dialog.primaryButtonText = L10n.string("Remove")
-        dialog.closeButtonText = L10n.string("Cancel")
-        dialog.defaultButton = .close
-        dialog.place(over: view.xamlRoot)
+        let dialog = HostRemoval.question(host.name, over: view.xamlRoot)
         Task {
             guard let result = try? await dialog.showAsync()?.get(), result == .primary else { return }
             log.write("remote host removed: \(QAEventLog.masked(host.name))")

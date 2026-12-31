@@ -217,8 +217,16 @@ final class MailThreadPane {
             },
             sendDraft: { [weak self] in self?.withMessage(id) { $0.window.sendDraft($1, in: $2, center: $0.center) } },
             editDraft: { [weak self] in self?.withMessage(id) { $0.window.edit($1, in: $2, center: $0.center) } },
-            discardDraft: { [weak self] in self?.withMessage(id) { $0.window.discardDraft($1, in: $2, center: $0.center) } },
+            discardDraft: { [weak self] in self?.askToDiscard(id) },
             page: .init(openLink: { [doors] in doors.openLink($0) }, scroll: { [weak self] in self?.wheel.turn($0) })))
+    }
+
+    private func askToDiscard(_ id: String) {
+        guard window.draftInHand == nil else { return }
+        AgentParts.confirm(L10n.string("Discard this message?"), L10n.string("What you wrote is deleted, also from Drafts."),
+                           action: L10n.string("Discard message"), over: view) { [weak self] in
+            self?.withMessage(id) { $0.window.discardDraft($1, in: $2, center: $0.center) }
+        }
     }
 
     private func withMessage(_ id: String, _ action: (MailThreadPane, MailMessage, MailThread) -> Void) {

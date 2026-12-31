@@ -14,7 +14,8 @@ struct GitDiscardReviewSheet: View {
                     ForEach(request.snapshot.changeableFiles) { file in Text(file.path).textSelection(.enabled) }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }.frame(maxHeight: 240)
-            Text(L10n.string("Unstaged changes and new files in this list will be discarded."))
+            Text(L10n.string(
+                "Unstaged changes in this list are discarded and its new files are deleted. This can’t be undone."))
                 .font(.callout).foregroundStyle(.secondaryText)
             HStack {
                 Spacer()

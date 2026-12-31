@@ -16,7 +16,8 @@ final class ComposerAttachments {
     var removeMention: (WorkspaceFileMatch) -> Void = { _ in }
     var removeComment: (BrowserComment.ID) -> Void = { _ in }
     var captureReplacement: (BrowserComment.ID) -> (URL) -> Void = { _ in { _ in } }
-    var removeReviewComments: () -> Void = {}
+    var reviewCommentRemoval: () -> ([DiffComment]) -> Void = { { _ in } }
+    var commentsOwner: () -> FrameworkElement? = { nil }
     var removeReviewComment: (UUID) -> Void = { _ in }
     var onLeave: () -> Void = {}
     let connectorList: ComposerConnectorsFlyout
@@ -237,7 +238,7 @@ final class ComposerAttachments {
     private func chip(_ comments: [DiffComment]) -> FrameworkElement {
         let title = DiffComment.countTitle(comments.count)
         let chip = Self.labelChip(title, glyph: "\u{E90A}", removing: L10n.string("Remove comments attachment")) { [weak self] in
-            self?.removeReviewComments()
+            self?.remove(comments)
         }
         try? AutomationProperties.setName(chip, title)
         HoverHint.show(DiffComment.help(comments), on: chip)
@@ -248,6 +249,14 @@ final class ComposerAttachments {
         choose.flyout = removalMenu(comments)
         if let row = chip.child as? StackPanel { row.children.insertAt(2, choose) }
         return chip
+    }
+
+    private func remove(_ comments: [DiffComment]) {
+        let removal = reviewCommentRemoval()
+        guard comments.count > 1, let owner = commentsOwner() else { return removal(comments) }
+        AgentParts.confirm(L10n.format("Remove %lld comments?", Int64(comments.count)),
+                           L10n.string("What you wrote in them is deleted."),
+                           action: L10n.string("Remove"), over: owner) { removal(comments) }
     }
 
     private func removalMenu(_ comments: [DiffComment]) -> MenuFlyout {

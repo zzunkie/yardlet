@@ -158,9 +158,11 @@ final class TaskComposer {
             let draft = self.model.composerDrafts.tasks.draft(for: task)
             return { draft.replaceCapture(of: id, with: $0) }
         }
-        attachments.removeReviewComments = { [weak self] in
-            guard let self, let task = self.sessionID else { return }
-            self.model.composerDrafts.tasks.draft(for: task).diffComments = []
+        attachments.commentsOwner = { [weak self] in self?.view }
+        attachments.reviewCommentRemoval = { [weak self] in
+            guard let self, let task = self.sessionID else { return { _ in } }
+            let draft = self.model.composerDrafts.tasks.draft(for: task)
+            return { removed in draft.diffComments.removeAll { comment in removed.contains { $0.id == comment.id } } }
         }
         attachments.removeReviewComment = { [weak self] id in
             guard let self, let task = self.sessionID else { return }

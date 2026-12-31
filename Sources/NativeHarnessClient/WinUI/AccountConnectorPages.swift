@@ -17,6 +17,7 @@ final class GoogleConnectorPage: ConnectorServicePage {
     private let signIn: Button
     private let save: Button
     private let remove: Button
+    private let question: ConnectorQuestion
     private let sharedSignIn: Button
     private let savedID = ConnectorSetupParts.code("")
     private var personalServices = Set(LocalConnectorService.googleDefaults)
@@ -30,6 +31,7 @@ final class GoogleConnectorPage: ConnectorServicePage {
         signIn = ConversationStyle.prominentButton(L10n.string("Sign in with Google")) {}
         save = SettingsGroup.button(L10n.string("Save")) {}
         remove = SettingsGroup.button(L10n.string("Remove the Google OAuth app")) {}
+        question = ConnectorQuestion(from: remove)
         sharedSignIn = SettingsGroup.button(L10n.string("Sign in with Google")) {}
         sharedSignIn.horizontalAlignment = .left
 
@@ -69,7 +71,7 @@ final class GoogleConnectorPage: ConnectorServicePage {
                 ConnectorSetupParts.link(L10n.string("Enable APIs"), url: ConnectorSetupAssistant.googleAPIs),
                 ConnectorSetupParts.link(L10n.string("Create client"), url: ConnectorSetupAssistant.googleClients)
             ]),
-            savedID, shared.view, ConnectorSetupParts.line([save, remove]), services, sharedSignIn
+            savedID, shared.view, ConnectorSetupParts.line([save, remove]), question.view, services, sharedSignIn
         ])
         return ConnectorSetupParts.fold(SettingsGroup.text(title, isTitle: true), name: title, isOpen: isOpen, contents)
     }
@@ -88,7 +90,11 @@ final class GoogleConnectorPage: ConnectorServicePage {
         personal.confirm(with: signIn) { [weak self] in self?.addAccount() }
         save.click.addHandler { [weak self] _, _ in self?.saveShared() }
         remove.click.addHandler { [weak self] _, _ in
-            self?.work.run(for: "Google") { [weak self] in try await self?.center.removeGoogleApp() }
+            self?.question.ask(L10n.string("Remove the Google OAuth app?"),
+                               L10n.string("Its client ID and secret are deleted from this computer."),
+                               action: L10n.string("Remove")) {
+                self?.work.run(for: "Google") { [weak self] in try await self?.center.removeGoogleApp() }
+            }
         }
         sharedSignIn.click.addHandler { [weak self] _, _ in
             guard let self else { return }

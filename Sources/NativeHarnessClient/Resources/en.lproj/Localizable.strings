@@ -158,9 +158,9 @@
 "Expand or collapse project tasks" = "Expand or collapse project tasks";
 "Delete task" = "Delete task";
 "Delete task?" = "Delete task?";
-"Delete task confirmation" = "“%@” will be removed from Yardlet.";
+"Delete task confirmation" = "“%@” will be removed from Yardlet. This can’t be undone.";
 "An ACP prompt is already running" = "An ACP prompt is already running";
-"Delete attached Codex task confirmation" = "“%@” will be deleted from Yardlet and Codex.";
+"Delete attached Codex task confirmation" = "“%@” will be deleted from Yardlet and Codex. This can’t be undone.";
 "Archive attached Codex tasks confirmation" = "Connected Codex tasks will also be archived in Codex.";
 "Subtasks that still wait to start will be stopped." = "Subtasks that still wait to start will be stopped.";
 "Approve tool call" = "Approve tool call";
@@ -738,7 +738,7 @@
 "Nothing was discarded. This repository has too many files to check first." = "Nothing was discarded. This repository has too many files to check first.";
 "Nothing was discarded. “%@” is a submodule at another commit; put it back with git submodule update." = "Nothing was discarded. “%@” is a submodule at another commit; put it back with git submodule update.";
 "Nothing was discarded. “%@” may be the file Git tracks as “%@”. Rename it back, then refresh and try again." = "Nothing was discarded. “%@” may be the file Git tracks as “%@”. Rename it back, then refresh and try again.";
-"Unstaged changes and new files in this list will be discarded." = "Unstaged changes and new files in this list will be discarded.";
+"Unstaged changes in this list are discarded and its new files are deleted. This can’t be undone." = "Unstaged changes in this list are discarded and its new files are deleted. This can’t be undone.";
 "Uncommitted changes" = "Uncommitted changes";
 "Base branch" = "Base branch";
 "Stop active work before starting a review." = "Stop active work before starting a review.";
@@ -4066,6 +4066,7 @@
 "Name on card" = "Name on card";
 "Card number" = "Card number";
 "This isn't a card number." = "This isn't a card number.";
+"Enter the month as 01 to 12 and the year as in 2030." = "Enter the month as 01 to 12 and the year as in 2030.";
 "Expires" = "Expires";
 "Month" = "Month";
 "Year" = "Year";
@@ -4202,6 +4203,7 @@
 "What you wrote is deleted, also from Drafts." = "What you wrote is deleted, also from Drafts.";
 "Close and keep as draft" = "Close and keep as draft";
 "This message has not been sent yet. Check it and send it again." = "This message has not been sent yet. Check it and send it again.";
+"Another window has unsaved changes to this draft. Send it there." = "Another window has unsaved changes to this draft. Send it there.";
 "This message may already have been sent. Check your sent mail before you send it again." = "This message may already have been sent. Check your sent mail before you send it again.";
 "From" = "From";
 "Sending…" = "Sending…";
@@ -5652,3 +5654,13 @@
 "The chosen project is no longer available." = "The chosen project is no longer available.";
 "The chosen project is no longer available, so “%@” is selected." = "The chosen project is no longer available, so “%@” is selected.";
 "Only the words of an earlier message can be changed, so files and pictures can't be added." = "Only the words of an earlier message can be changed, so files and pictures can't be added.";
+"Its window closes and this computer forgets it." = "Its window closes and this computer forgets it.";
+"Messages you wrote for it but have not sent are deleted." = "Messages you wrote for it but have not sent are deleted.";
+"Remove %lld comments?" = "Remove %lld comments?";
+"What you wrote in them is deleted." = "What you wrote in them is deleted.";
+"“%@” is still working. Archiving it stops that work." = "“%@” is still working. Archiving it stops that work.";
+"A program is still running in its terminal. Archiving the task ends it." = "A program is still running in its terminal. Archiving the task ends it.";
+"Remove the Google OAuth app?" = "Remove the Google OAuth app?";
+"Its client ID and secret are deleted from this computer." = "Its client ID and secret are deleted from this computer.";
+"Archive task?" = "Archive task?";
+"A command or agent that “%@” started is still running. Archiving the task stops it." = "A command or agent that “%@” started is still running. Archiving the task stops it.";

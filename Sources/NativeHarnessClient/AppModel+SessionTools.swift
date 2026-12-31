@@ -936,6 +936,15 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         sessionTools.waitCeilingOverride ?? SessionToolPolicy.waitCeiling(for: harness)
     }
 
+    func hasWorkBesideTurn(_ session: SessionRecord) -> Bool {
+        isShellCommandRunning(in: session) || sessionToolHasBackgroundTasks(session.id)
+            || sessionTools.runs(hostedBy: session.id).contains { !$0.state.isFinished }
+    }
+
+    func runsProgramInTerminal(_ taskID: UUID) -> Bool {
+        taskWorkspaces.loadedState(for: taskID)?.terminals.contains(where: \.isRunningProgram) == true
+    }
+
     static func isWorking(_ session: SessionRecord) -> Bool {
         session.status == .running || session.status == .waitingForApproval
     }

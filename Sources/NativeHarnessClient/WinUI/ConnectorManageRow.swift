@@ -11,7 +11,7 @@ final class ConnectorManageRow {
     private let onAct: @MainActor () -> Void
     private let disconnect = SettingsGroup.button(L10n.string("Disconnect")) {}
     private let remove = SettingsGroup.button(L10n.string("Remove…")) {}
-    private let question = StackPanel()
+    private let question: ConnectorQuestion
     private var record: ConnectorRecord?
 
     init(_ record: ConnectorRecord, name: String? = nil, service: String? = nil, startsWithName: Bool = false,
@@ -20,9 +20,9 @@ final class ConnectorManageRow {
         self.center = center
         self.onAct = onAct
         state = ConnectorStateLine(name: name, service: service, startsWithName: startsWithName)
+        question = ConnectorQuestion(from: remove)
         view.children.append(ConnectorSetupParts.ending(state.view, [disconnect, remove]))
-        view.children.append(question)
-        ConnectorSetupParts.show(question, when: false)
+        view.children.append(question.view)
         KeyboardRest.prepare(view)
         disconnect.click.addHandler { [weak self] _, _ in self?.act { $0.disconnect($1) } }
         remove.click.addHandler { [weak self] _, _ in self?.ask() }
@@ -36,34 +36,21 @@ final class ConnectorManageRow {
         ConnectorSetupParts.show(remove, when: !isBusy)
         KeptKeyboard.show(disconnect, when: !isBusy && disconnects, or: remove)
         if !isBusy, KeyboardRest.has(view) { WindowKeyboard.give(to: remove) }
-        if isBusy { close() }
+        if isBusy { question.close() }
         try? AutomationProperties.setName(disconnect, L10n.format("Disconnect %@", record.displayName))
         try? AutomationProperties.setName(remove, L10n.format("Remove %@", record.displayName))
     }
 
     private func act(_ change: @MainActor (ConnectorCenter, UUID) -> Void) {
-        close()
+        question.close()
         onAct()
         change(center, id)
     }
 
-    private func close() {
-        KeptKeyboard.handOn(from: question, to: remove)
-        question.children.clear()
-        ConnectorSetupParts.show(question, when: false)
-    }
-
     private func ask() {
         guard let record else { return }
-        question.children.clear()
-        question.children.append(ConnectorSetupParts.card([
-            SettingsGroup.text(L10n.format("Remove %@?", record.displayName), isTitle: true),
-            SettingsGroup.text(ConnectorSettingsProjection.removalMessage(record, in: center)),
-            ConnectorSetupParts.ending(StackPanel(), [
-                SettingsGroup.button(L10n.string("Cancel")) { [weak self] in self?.close() },
-                SettingsGroup.button(L10n.string("Remove")) { [weak self] in self?.act { $0.remove($1) } }
-            ])
-        ]))
-        ConnectorSetupParts.show(question, when: true)
+        question.ask(L10n.format("Remove %@?", record.displayName),
+                     ConnectorSettingsProjection.removalMessage(record, in: center),
+                     action: L10n.string("Remove")) { [weak self] in self?.act { $0.remove($1) } }
     }
 }

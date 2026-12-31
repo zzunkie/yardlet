@@ -58,7 +58,10 @@ enum WindowDialogs {
         return popups.compactMap { $0?.child as? ContentDialog }
     }
 
-    static func isQuestion(_ content: Any?) -> Bool { content == nil || content is String || content is TextBlock }
+    static func isQuestion(_ content: Any?) -> Bool {
+        if let lines = content as? StackPanel { return lines.children.allSatisfy { $0 is TextBlock } }
+        return content == nil || content is String || content is TextBlock
+    }
 
     static func cancelQuestion(over root: XamlRoot) {
         guard !DialogLeaving.holdsTyping else { return }

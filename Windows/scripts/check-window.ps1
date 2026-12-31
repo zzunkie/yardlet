@@ -318,7 +318,21 @@ try {
     [Desktop]::keybd_event(0x10, 0, 2, [UIntPtr]::Zero)
     [Desktop]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero)
     $archivedTitle = $null
-    if (Wait-For { @(Read-Events | Where-Object { $_ -like 'archived: *' }).Count -gt $archivedBefore } 5) {
+    # A task that is still working asks first, in a dialog whose button of agreement has this ID.
+    $agreement = New-Object System.Windows.Automation.AndCondition(
+        (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::AutomationIdProperty, 'PrimaryButton')),
+        (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, 'Archive')))
+    $isArchived = { @(Read-Events | Where-Object { $_ -like 'archived: *' }).Count -gt $archivedBefore }
+    [void](Wait-For { (& $isArchived) -or $automation.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $agreement) } 5)
+    $agree = $automation.FindFirst([System.Windows.Automation.TreeScope]::Descendants, $agreement)
+    if ($agree) {
+        $summary.archiveQuestion = 'asked'
+        Start-Sleep -Milliseconds 800
+        Save-Screen 'archive-question'
+        $agree.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+        if (-not (Wait-For $isArchived 10)) { throw 'the question about archiving was answered, but nothing was archived' }
+    }
+    if (& $isArchived) {
         $archivedTitle = (Read-Events | Where-Object { $_ -like 'archived: *' } | Select-Object -Last 1).Substring(10)
     }
     $summary.archivedTask = "$archivedTitle"

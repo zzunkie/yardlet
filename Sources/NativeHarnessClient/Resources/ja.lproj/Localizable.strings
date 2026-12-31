@@ -158,9 +158,9 @@
 "Expand or collapse project tasks" = "プロジェクトのタスクを展開または折りたたむ";
 "Delete task" = "タスクを削除";
 "Delete task?" = "タスクを削除しますか？";
-"Delete task confirmation" = "「%@」は Yardlet から削除されます。";
+"Delete task confirmation" = "「%@」は Yardlet から削除されます。この操作は取り消せません。";
 "An ACP prompt is already running" = "ACP プロンプトはすでに実行中です";
-"Delete attached Codex task confirmation" = "「%@」は Yardlet と Codex の両方から削除されます。";
+"Delete attached Codex task confirmation" = "「%@」は Yardlet と Codex の両方から削除されます。この操作は取り消せません。";
 "Archive attached Codex tasks confirmation" = "接続されている Codex タスクは Codex 側でもアーカイブされます。";
 "Subtasks that still wait to start will be stopped." = "まだ開始を待っているサブタスクは停止します。";
 "Approve tool call" = "ツール呼び出しを承認";
@@ -738,7 +738,7 @@
 "Nothing was discarded. This repository has too many files to check first." = "変更は破棄されていません。このリポジトリはファイルが多すぎるため、事前に確認できません。";
 "Nothing was discarded. “%@” is a submodule at another commit; put it back with git submodule update." = "変更は破棄されていません。「%@」は別のコミットにあるサブモジュールです。git submodule update で元に戻してください。";
 "Nothing was discarded. “%@” may be the file Git tracks as “%@”. Rename it back, then refresh and try again." = "変更は破棄されていません。「%@」は、Git が「%@」として追跡しているファイルの可能性があります。名前を元に戻し、再読み込みしてからもう一度お試しください。";
-"Unstaged changes and new files in this list will be discarded." = "このリストにある未ステージの変更と新規ファイルは破棄されます。";
+"Unstaged changes in this list are discarded and its new files are deleted. This can’t be undone." = "このリストにある未ステージの変更を破棄し、新規ファイルを削除します。この操作は取り消せません。";
 "Uncommitted changes" = "未コミットの変更";
 "Base branch" = "ベースブランチ";
 "Stop active work before starting a review." = "レビューを開始する前に実行中の作業を停止してください。";
@@ -3904,6 +3904,7 @@
 "Name on card" = "カード名義";
 "Card number" = "カード番号";
 "This isn't a card number." = "カード番号ではありません。";
+"Enter the month as 01 to 12 and the year as in 2030." = "月は01〜12、年は2030のように入力してください。";
 "Expires" = "有効期限";
 "Month" = "月";
 "Year" = "年";
@@ -4040,6 +4041,7 @@
 "What you wrote is deleted, also from Drafts." = "書いた内容は下書きからも削除されます。";
 "Close and keep as draft" = "閉じて下書きとして保存";
 "This message has not been sent yet. Check it and send it again." = "このメールはまだ送信されていません。内容を確認して、もう一度送信してください。";
+"Another window has unsaved changes to this draft. Send it there." = "別のウインドウに、この下書きの保存していない変更があります。そのウインドウから送信してください。";
 "This message may already have been sent. Check your sent mail before you send it again." = "このメールはすでに送信されている可能性があります。もう一度送信する前に送信済みメールを確認してください。";
 "From" = "差出人";
 "Sending…" = "送信中…";
@@ -5248,3 +5250,13 @@
 "The chosen project is no longer available." = "選択していたプロジェクトは使用できなくなりました。";
 "The chosen project is no longer available, so “%@” is selected." = "選択していたプロジェクトは使用できなくなったため、「%@」を選択しました。";
 "Only the words of an earlier message can be changed, so files and pictures can't be added." = "以前のメッセージはテキストだけを変更できるため、ファイルや写真は追加できません。";
+"Its window closes and this computer forgets it." = "ウインドウが閉じ、このコンピュータからペアリング情報が削除されます。";
+"Messages you wrote for it but have not sent are deleted." = "書いたまま送信していないメッセージは削除されます。";
+"Remove %lld comments?" = "%lld 件のコメントを削除しますか？";
+"What you wrote in them is deleted." = "コメントに書いた内容が削除されます。";
+"“%@” is still working. Archiving it stops that work." = "「%@」はまだ作業中です。アーカイブすると、その作業は停止します。";
+"A program is still running in its terminal. Archiving the task ends it." = "このタスクのターミナルでまだプログラムが実行中です。アーカイブすると終了します。";
+"Remove the Google OAuth app?" = "Google OAuth アプリを削除しますか？";
+"Its client ID and secret are deleted from this computer." = "クライアント ID とクライアントシークレットがこのコンピュータから削除されます。";
+"Archive task?" = "タスクをアーカイブしますか？";
+"A command or agent that “%@” started is still running. Archiving the task stops it." = "「%@」が開始したコマンドまたはエージェントがまだ実行中です。タスクをアーカイブすると停止します。";

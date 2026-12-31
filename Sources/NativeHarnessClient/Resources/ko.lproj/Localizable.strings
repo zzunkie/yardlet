@@ -158,9 +158,9 @@
 "Expand or collapse project tasks" = "프로젝트 작업 펼치기 또는 접기";
 "Delete task" = "작업 삭제";
 "Delete task?" = "작업을 삭제할까요?";
-"Delete task confirmation" = "“%@” 작업을 Yardlet에서 삭제합니다.";
+"Delete task confirmation" = "“%@” 작업을 Yardlet에서 삭제합니다. 되돌릴 수 없습니다.";
 "An ACP prompt is already running" = "ACP 작업이 이미 실행 중입니다";
-"Delete attached Codex task confirmation" = "“%@” 작업을 Yardlet과 Codex에서 삭제합니다.";
+"Delete attached Codex task confirmation" = "“%@” 작업을 Yardlet과 Codex에서 삭제합니다. 되돌릴 수 없습니다.";
 "Archive attached Codex tasks confirmation" = "연결된 Codex 작업은 Codex에서도 보관됩니다.";
 "Subtasks that still wait to start will be stopped." = "아직 시작을 기다리는 하위 작업은 중지됩니다.";
 "Approve tool call" = "도구 실행 승인";
@@ -738,7 +738,7 @@
 "Nothing was discarded. This repository has too many files to check first." = "아무 변경도 버리지 않았습니다. 이 저장소는 파일이 너무 많아 미리 확인할 수 없습니다.";
 "Nothing was discarded. “%@” is a submodule at another commit; put it back with git submodule update." = "아무 변경도 버리지 않았습니다. “%@”은(는) 다른 커밋에 있는 서브모듈입니다. git submodule update로 되돌리세요.";
 "Nothing was discarded. “%@” may be the file Git tracks as “%@”. Rename it back, then refresh and try again." = "아무 변경도 버리지 않았습니다. “%@” 파일은 Git이 “%@”(으)로 추적하는 파일일 수 있습니다. 이름을 되돌리고 새로고침한 뒤 다시 시도하세요.";
-"Unstaged changes and new files in this list will be discarded." = "목록에 있는 스테이징 전 변경 사항과 새 파일을 버립니다.";
+"Unstaged changes in this list are discarded and its new files are deleted. This can’t be undone." = "목록에 있는 스테이징 전 변경 사항을 버리고 새 파일을 삭제합니다. 되돌릴 수 없습니다.";
 "Uncommitted changes" = "커밋하지 않은 변경 사항";
 "Base branch" = "기준 브랜치";
 "Stop active work before starting a review." = "검토를 시작하기 전에 진행 중인 작업을 멈춰 주세요.";
@@ -3904,6 +3904,7 @@
 "Name on card" = "카드 소유자 이름";
 "Card number" = "카드 번호";
 "This isn't a card number." = "카드 번호가 아닙니다.";
+"Enter the month as 01 to 12 and the year as in 2030." = "월은 01~12, 연도는 2030처럼 입력하세요.";
 "Expires" = "만료";
 "Month" = "월";
 "Year" = "연도";
@@ -4040,6 +4041,7 @@
 "What you wrote is deleted, also from Drafts." = "작성한 내용이 임시보관함에서도 삭제됩니다.";
 "Close and keep as draft" = "닫고 임시보관함에 두기";
 "This message has not been sent yet. Check it and send it again." = "이 메일은 아직 보내지 않았습니다. 확인한 뒤 다시 보내세요.";
+"Another window has unsaved changes to this draft. Send it there." = "다른 창에 이 임시보관 메일의 저장하지 않은 변경 사항이 있습니다. 그 창에서 보내세요.";
 "This message may already have been sent. Check your sent mail before you send it again." = "이 메일은 이미 보내졌을 수 있습니다. 다시 보내기 전에 보낸 메일함을 확인하세요.";
 "From" = "보내는 사람";
 "Sending…" = "보내는 중…";
@@ -5248,3 +5250,13 @@
 "The chosen project is no longer available." = "선택한 프로젝트를 더 이상 쓸 수 없습니다.";
 "The chosen project is no longer available, so “%@” is selected." = "선택한 프로젝트를 더 이상 쓸 수 없어 “%@” 프로젝트를 선택했습니다.";
 "Only the words of an earlier message can be changed, so files and pictures can't be added." = "앞서 쓴 메시지는 글만 바꿀 수 있어 파일이나 사진을 추가할 수 없습니다.";
+"Its window closes and this computer forgets it." = "창이 닫히고 이 컴퓨터에서 상대 컴퓨터를 지웁니다.";
+"Messages you wrote for it but have not sent are deleted." = "쓰고 보내지 않은 메시지는 삭제됩니다.";
+"Remove %lld comments?" = "댓글 %lld개를 제거할까요?";
+"What you wrote in them is deleted." = "댓글에 쓴 내용이 삭제됩니다.";
+"“%@” is still working. Archiving it stops that work." = "“%@” 작업이 아직 진행 중입니다. 보관하면 하던 일이 중지됩니다.";
+"A program is still running in its terminal. Archiving the task ends it." = "이 작업의 터미널에서 아직 프로그램이 실행 중입니다. 보관하면 종료됩니다.";
+"Remove the Google OAuth app?" = "Google OAuth 앱을 제거할까요?";
+"Its client ID and secret are deleted from this computer." = "클라이언트 ID와 secret이 이 컴퓨터에서 삭제됩니다.";
+"Archive task?" = "작업을 보관할까요?";
+"A command or agent that “%@” started is still running. Archiving the task stops it." = "“%@” 작업에서 시작한 명령이나 에이전트가 아직 실행 중입니다. 작업을 보관하면 중지됩니다.";

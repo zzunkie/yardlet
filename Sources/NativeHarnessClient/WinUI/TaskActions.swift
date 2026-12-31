@@ -486,14 +486,43 @@ final class TaskActions {
     func archive(_ id: UUID) {
         guard let session = session(id) else { return }
         guard !WindowsBeep.refuses(held: source.presses.holds(id)) else { return }
-        log.write("archived: \(QAEventLog.masked(session.title))")
-        switch source {
-        case let .local(model):
+        let losses = lossesOfArchiving(session)
+        guard !losses.isEmpty else {
             let end = WindowKeyboard.ask()
             Task {
-                await model.archive(session)
+                await archiveNow(id)
                 end()
             }
+            return
+        }
+        let content = StackPanel()
+        content.spacing = 8
+        for loss in losses { content.children.append(Self.text(loss)) }
+        noteQueuedChildTasks(of: [session], in: content)
+        ask(title: L10n.string("Archive task?"), content: content,
+            confirm: L10n.string("Archive")) { [weak self] in await self?.archiveNow(id) }
+    }
+
+    private func lossesOfArchiving(_ session: SessionRecord) -> [String] {
+        var losses: [String] = []
+        if AppModel.isWorking(session) {
+            losses.append(L10n.format("“%@” is still working. Archiving it stops that work.", session.title))
+        } else if model?.hasWorkBesideTurn(session) == true {
+            losses.append(L10n.format("A command or agent that “%@” started is still running. Archiving the task stops it.",
+                                      session.title))
+        }
+        if model?.runsProgramInTerminal(session.id) == true {
+            losses.append(L10n.string("A program is still running in its terminal. Archiving the task ends it."))
+        }
+        return losses
+    }
+
+    private func archiveNow(_ id: UUID) async {
+        guard let session = session(id) else { return }
+        guard !WindowsBeep.refuses(held: source.presses.holds(id)) else { return }
+        log.write("archived: \(QAEventLog.masked(session.title))")
+        switch source {
+        case let .local(model): await model.archive(session)
         case let .remote(model):
             _ = WindowKeyboard.ask(lasting: Self.hostPatience)
             send(.archiveTask(taskID: session.id.uuidString), for: [id], to: model)

@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import UWP
+@preconcurrency import WindowsFoundation
 import WinUI
 import YardletRemote
 
@@ -109,13 +110,14 @@ final class RemoteConnectionBanner {
     }
 
     private func act() {
-        if removes {
-            log.write("remote forget: \(QAEventLog.masked(model.name))")
-            let directory = directory, id = model.id
-            onRemove()
-            Task { await directory.forget(id) }
-        } else {
-            model.reconnectNow()
+        guard removes else { return model.reconnectNow() }
+        let dialog = HostRemoval.question(model.name, isGoneThere: true, over: view.xamlRoot)
+        let directory = directory, id = model.id, name = model.name, log = log
+        Task { [weak self] in
+            guard let result = try? await dialog.showAsync()?.get(), result == .primary else { return }
+            log.write("remote forget: \(QAEventLog.masked(name))")
+            self?.onRemove()
+            await directory.forget(id)
         }
     }
 }

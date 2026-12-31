@@ -21,7 +21,7 @@ enum DiscardChangesDialog {
         scroller.content = files
         content.children.append(scroller)
         content.children.append(ConversationStyle.prose(
-            L10n.string("Unstaged changes and new files in this list will be discarded."),
+            L10n.string("Unstaged changes in this list are discarded and its new files are deleted. This can’t be undone."),
             size: ConversationStyle.calloutSize, tone: .secondary))
 
         let dialog = ContentDialog()

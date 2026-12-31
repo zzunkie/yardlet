@@ -158,9 +158,9 @@
 "Expand or collapse project tasks" = "展开或折叠项目任务";
 "Delete task" = "删除任务";
 "Delete task?" = "删除任务？";
-"Delete task confirmation" = "“%@”将从 Yardlet 中移除。";
+"Delete task confirmation" = "“%@”将从 Yardlet 中移除。此操作无法撤销。";
 "An ACP prompt is already running" = "已有 ACP 提示正在运行";
-"Delete attached Codex task confirmation" = "“%@”将从 Yardlet 和 Codex 中删除。";
+"Delete attached Codex task confirmation" = "“%@”将从 Yardlet 和 Codex 中删除。此操作无法撤销。";
 "Archive attached Codex tasks confirmation" = "关联的 Codex 任务也会在 Codex 中归档。";
 "Subtasks that still wait to start will be stopped." = "仍在等待开始的子任务会被停止。";
 "Approve tool call" = "批准工具调用";
@@ -738,7 +738,7 @@
 "Nothing was discarded. This repository has too many files to check first." = "未放弃任何更改。此仓库的文件过多，无法事先检查。";
 "Nothing was discarded. “%@” is a submodule at another commit; put it back with git submodule update." = "未放弃任何更改。“%@”是位于其他提交的子模块；请使用 git submodule update 将其还原。";
 "Nothing was discarded. “%@” may be the file Git tracks as “%@”. Rename it back, then refresh and try again." = "未放弃任何更改。“%@”可能就是 Git 以“%@”跟踪的文件。请改回原名，刷新后重试。";
-"Unstaged changes and new files in this list will be discarded." = "此列表中未暂存的更改和新文件将被放弃。";
+"Unstaged changes in this list are discarded and its new files are deleted. This can’t be undone." = "将放弃此列表中未暂存的更改，并删除其中的新文件。此操作无法撤销。";
 "Uncommitted changes" = "未提交的更改";
 "Base branch" = "基础分支";
 "Stop active work before starting a review." = "开始审查前，请先停止当前进行中的工作。";
@@ -3904,6 +3904,7 @@
 "Name on card" = "持卡人姓名";
 "Card number" = "卡号";
 "This isn't a card number." = "这不是有效的卡号。";
+"Enter the month as 01 to 12 and the year as in 2030." = "月份请输入 01 至 12，年份请按 2030 的格式输入。";
 "Expires" = "有效期";
 "Month" = "月";
 "Year" = "年";
@@ -4040,6 +4041,7 @@
 "What you wrote is deleted, also from Drafts." = "你撰写的内容将被删除，草稿中的也会一并删除。";
 "Close and keep as draft" = "关闭并保留为草稿";
 "This message has not been sent yet. Check it and send it again." = "这封邮件尚未发送。请检查后重新发送。";
+"Another window has unsaved changes to this draft. Send it there." = "另一个窗口中有此草稿的未保存更改。请在那里发送。";
 "This message may already have been sent. Check your sent mail before you send it again." = "这封邮件可能已经发送。再次发送前，请先查看已发送邮件。";
 "From" = "发件人";
 "Sending…" = "正在发送…";
@@ -5248,3 +5250,13 @@
 "The chosen project is no longer available." = "所选项目已不可用。";
 "The chosen project is no longer available, so “%@” is selected." = "所选项目已不可用，因此已选择“%@”。";
 "Only the words of an earlier message can be changed, so files and pictures can't be added." = "之前的消息只能更改文字，因此无法添加文件或照片。";
+"Its window closes and this computer forgets it." = "其窗口将关闭，且此电脑会忘记该设备。";
+"Messages you wrote for it but have not sent are deleted." = "已撰写但尚未发送的消息将被删除。";
+"Remove %lld comments?" = "要移除 %lld 条评论吗？";
+"What you wrote in them is deleted." = "评论中所写的内容将被删除。";
+"“%@” is still working. Archiving it stops that work." = "“%@”仍在工作。归档后，该工作会停止。";
+"A program is still running in its terminal. Archiving the task ends it." = "此任务的终端中仍有程序在运行。归档后，该程序会结束。";
+"Remove the Google OAuth app?" = "要移除 Google OAuth 应用吗？";
+"Its client ID and secret are deleted from this computer." = "其客户端 ID 和密钥将从此电脑中删除。";
+"Archive task?" = "要归档任务吗？";
+"A command or agent that “%@” started is still running. Archiving the task stops it." = "“%@”启动的命令或代理仍在运行。归档任务后，它会停止。";
