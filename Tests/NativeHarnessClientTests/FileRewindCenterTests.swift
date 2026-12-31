@@ -1,0 +1,155 @@
+import Foundation
+import XCTest
+@testable import NativeHarnessClient
+
+@MainActor
+final class FileRewindCenterTests: XCTestCase {
+    private var folder: URL!
+
+    override func setUpWithError() throws {
+        folder = FileManager.default.temporaryDirectory.appending(path: "rewind-center-\(UUID().uuidString)",
+                                                                  directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: folder)
+    }
+
+    func testTheNextTurnHearsWhichFilesChangedOnlyOnceItWasDelivered() async throws {
+        let center = FileRewindCenter(storageRoot: folder)
+        let model = try makeModel(center)
+        let task = UUID()
+        XCTAssertNil(center.nextTurnContext(for: task))
+        center.record(FileRewindNotice(kind: .reverted, paths: ["a.txt", "b.txt"]), for: task)
+        center.record(FileRewindNotice(kind: .reapplied, paths: ["b.txt"]), for: task)
+
+        let unsent = try XCTUnwrap(model.unreadCalls(for: task, before: "Keep going"))
+        XCTAssertEqual(unsent.fileRewindNotices, 2)
+        let text = unsent.envelope.text
+        XCTAssertTrue(text.hasPrefix(#"<yardlet-context source="file-rewind" sections="files">"#))
+        XCTAssertTrue(text.contains("Reverted to how they were before an earlier turn: a.txt."))
+        XCTAssertTrue(text.contains("Reapplied after an earlier revert: b.txt."))
+        XCTAssertEqual(YardletContextEnvelope.personText(unsent.envelope.attached(to: "Keep going")), "Keep going")
+        XCTAssertNotNil(model.unreadCalls(for: task, before: "Keep going"), "A send that failed keeps the notice")
+
+        let sending = try XCTUnwrap(model.unreadCalls(for: task, before: "Keep going"))
+        center.record(FileRewindNotice(kind: .reverted, paths: ["c.txt"]), for: task)
+        model.callsWereRead(sending)
+        let left = try XCTUnwrap(center.nextTurnContext(for: task))
+        XCTAssertEqual(left.count, 1)
+        XCTAssertTrue(left.envelope.text.contains("c.txt"))
+        XCTAssertFalse(left.envelope.text.contains("a.txt"))
+        model.callsWereRead(model.unreadCalls(for: task, before: "Next"))
+        XCTAssertNil(center.nextTurnContext(for: task))
+
+        XCTAssertEqual(FileRewindNotice(kind: .reverted, paths: ["a.txt"]).timelineText, "Reverted 1 file")
+        XCTAssertEqual(FileRewindNotice(kind: .reapplied, paths: ["a.txt", "b.txt"]).timelineText, "Reapplied 2 files")
+    }
+
+    func testACancelledTurnLeavesNoRecord() async throws {
+        let center = FileRewindCenter(storageRoot: folder)
+        let task = UUID()
+        center.turnStarted(taskID: task, workspace: folder)
+        XCTAssertTrue(center.isRunningTurn(of: task))
+        center.cancelTurn(taskID: task)
+        XCTAssertFalse(center.isRunningTurn(of: task))
+        XCTAssertNil(center.turnEnded(taskID: task))
+        let store = center.engine.store
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertTrue(store.turns(of: task).isEmpty)
+    }
+
+    func testTheRewindNoteStaysOutOfTheSentMessage() throws {
+        let envelope = YardletContextEnvelope(source: FileRewindCenter.contextSource, sections: [
+            .init(id: "files", title: "Files changed outside your turn", body: "Reverted: a.txt.")
+        ])
+        let sent = envelope.attached(to: "Keep going")
+        let codex = CodexUserMessageItem(content: [.object(["type": .string("text"), "text": .string(sent)])], clientID: nil)
+        XCTAssertEqual(codex.sentContent.text, "Keep going")
+        let projected = TranscriptConversationProjection.presentation(
+            from: [TranscriptEntry(content: .user(text: sent)), TranscriptEntry(content: .assistant(text: "Done.", isStreaming: false))],
+            harness: .claudeCode, status: .ready, latestTurnIsComplete: true)
+        XCTAssertEqual(try XCTUnwrap(projected.turns.first?.prompt.first).sentText, "Keep going")
+    }
+
+    func testACodexTurnIgnoresCommandsTheTurnBeforeItFinished() throws {
+        let center = FileRewindCenter(storageRoot: folder)
+        let model = try makeModel(center)
+        let task = UUID()
+        let decoder = CodexTaskDecoder()
+        func command(_ id: String, _ lifecycle: CodexItemLifecycle) -> CodexItemState {
+            decoder.item(from: .object([
+                "id": .string(id), "type": .string("commandExecution"), "command": .string("swift build"),
+                "cwd": .string(folder.path), "status": .string("completed"), "aggregatedOutput": .null
+            ]), fallbackID: id, lifecycle: lifecycle)
+        }
+        var state = CodexTaskState(thread: decoder.thread(from: .object([
+            "id": .string("thread"), "turns": .array([
+                .object(["id": .string("turn-1"), "status": .string("completed"), "items": .array([])])
+            ])
+        ])))
+        state.thread?.turns[0].items = [command("first", .completed)]
+        center.turnStarted(taskID: task, workspace: folder, after: "turn-1")
+
+        model.noteFileActivity(state, in: task)
+        XCTAssertTrue(center.wantsFileActivity(of: task), "The finished turn's command is not this turn's")
+
+        var next = try XCTUnwrap(decoder.turn(from: .object([
+            "id": .string("turn-2"), "status": .string("inProgress"), "items": .array([])
+        ]), fallbackID: "turn-2"))
+        next.items = [command("second", .inProgress)]
+        state.thread?.turns.append(next)
+        model.noteFileActivity(state, in: task)
+        XCTAssertFalse(center.wantsFileActivity(of: task))
+        center.cancelTurn(taskID: task)
+    }
+
+    private func makeModel(_ center: FileRewindCenter) throws -> AppModel {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("FileRewindCenter")))
+        let model = AppModel(store: SessionStore(repository: InMemorySessionRepository()),
+                             runtimeSelections: RuntimeSelectionStore(defaults: defaults, discoversRuntimes: false,
+                                                                      loadsPersistedSelections: false),
+                             preferences: defaults, restoresIndexOnLaunch: false)
+        addTeardownBlock { await model.shutdown() }
+        model.transcriptSnapshots.fileRewind = center
+        return model
+    }
+
+    func testTheHarnessRouteListsFilesItCannotRewind() {
+        XCTAssertFalse(FileRewindCenter.route(harnessRewindsFiles: true).supportsFileSelection)
+        XCTAssertTrue(FileRewindCenter.route(harnessRewindsFiles: false).supportsFileSelection)
+        let root = folder.resolvingSymlinksInPath()
+        let turn = TurnSnapshotRecord(
+            id: UUID(), taskID: UUID(), messageID: nil, workspaceRoot: root.nativePath, startedAt: Date(), finishedAt: Date(),
+            lastUsedAt: Date(), ineligibility: nil, overlappingTaskIDs: [],
+            changes: [TurnFileChange(path: "app/a.txt", before: .absent, after: .absent),
+                      TurnFileChange(path: "script-output.txt", before: .absent, after: .absent)],
+            skipped: [RewindSkippedFile(path: "link", reason: .symbolicLink)])
+        let unsupported = FileRewindCenter.harnessUnsupportedFiles(
+            harnessFiles: [root.appending(path: "app/a.txt").nativePath], workspace: root.appending(path: "app"), turns: [turn])
+        XCTAssertEqual(unsupported, [RewindSkippedFile(path: "script-output.txt", reason: .harnessUnsupported),
+                                     RewindSkippedFile(path: "link", reason: .symbolicLink)])
+        XCTAssertEqual(FileRewindCenter.relativePath(of: "a.txt", workspace: root.appending(path: "app"), root: root), "app/a.txt")
+    }
+
+    func testStartingATurnReturnsAtOnceAndDeletingTheTaskRemovesItsSnapshots() async throws {
+        let center = FileRewindCenter(storageRoot: folder)
+        let workspace = folder.appending(path: "plain", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+        let model = try makeModel(center)
+        let session = try await model.store.createSession(
+            harness: .codex, workspaceURL: workspace, runtimeExecutableURL: URL(filePath: "/bin/echo"), title: "Rewind",
+            titleOrigin: .provisional, providerSessionID: nil, selectsSession: false)
+        let clock = ContinuousClock()
+        let started = clock.now
+        center.turnStarted(taskID: session.id, workspace: workspace)
+        XCTAssertLessThan(clock.now - started, .milliseconds(50))
+        let record = await center.turnEnded(taskID: session.id)?.value
+        XCTAssertEqual(record?.ineligibility, .notGitRepository)
+        let store = center.engine.store
+        XCTAssertTrue(store.taskIDs().contains(session.id))
+        try await model.discardSession(id: session.id)
+        try await waitUntil { !store.taskIDs().contains(session.id) }
+    }
+}

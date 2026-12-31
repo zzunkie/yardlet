@@ -20,7 +20,8 @@ enum BotCallText {
     }
 
     static func withoutCalls(_ text: String) -> String {
-        guard let parsed = YardletContextEnvelope.parse(text), parsed.envelope.source == contextSource else { return text }
+        guard let parsed = YardletContextEnvelope.parse(text),
+              [contextSource, FileRewindCenter.contextSource].contains(parsed.envelope.source) else { return text }
         return parsed.message
     }
 
