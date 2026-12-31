@@ -910,6 +910,10 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   records a change to a file only once the program writing it closes it (seen on a PC), and Codex keeps its rollout
   files open, so once a minute the thread also compares the sizes of the `.jsonl` and `-wal` files changed within two
   days, asking for each file itself (`GetFileAttributesExW`), whose size is current while the folder's listing is not.
+  It knows these files from what Windows reports and from a walk through every folder at the start, every ten minutes
+  and after reports were lost; a walk each minute cost more than all else a quiet app does. A folder that can't be
+  watched is still walked through each minute. The handle of a watched folder goes with it when it is renamed, so the
+  thread also compares, once a minute, which folder stands at its path.
 - **CLI updates.** Settings › CLI Updates (`WinUI/CLIUpdateSettings.swift`) and the updates themselves are the Mac's
   (`CLIUpdateCenter`). `CLIInstallDetector` tells the Windows installs apart by where the program is. A `.cmd` that is
   npm's shim is a global package: npm installs its newest version with `--prefix` set to the shim's folder, so the copy

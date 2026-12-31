@@ -45,6 +45,26 @@ final class WindowsFolderWatcherTests: XCTestCase {
         }
     }
 
+    func testAFolderMovedAwayAndMadeAnewIsWatched() async throws {
+        let place = root.appending(path: "place"), file = place.appending(path: "new.jsonl"), changes = Changes()
+        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+        let watcher = try XCTUnwrap(WindowsFolderWatcher(roots: [place], latency: 0.1, recheck: 0.2) {
+            changes.add($0, rescan: $1)
+        })
+        defer { watcher.stop() }
+        try await Task.sleep(for: .milliseconds(300))
+        try FileManager.default.moveItem(at: place, to: root.appending(path: "aside"))
+        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+        try Data("one\n".utf8).write(to: file)
+        try await waitUntil { changes.needsRescan }
+        changes.clear()
+        let handle = try FileHandle(forWritingTo: file)
+        defer { try? handle.close() }
+        try handle.seekToEnd()
+        try handle.write(contentsOf: Data("two\n".utf8))
+        try await waitUntil { changes.paths.contains(self.native(file)) }
+    }
+
     func testReportsAFileThatAnotherProgramKeepsOpen() async throws {
         let file = root.appending(path: "2026/12/open.jsonl")
         try Data("one\n".utf8).write(to: file)
@@ -59,6 +79,34 @@ final class WindowsFolderWatcherTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(200))
         try handle.write(contentsOf: Data("two\n".utf8))
         try await waitUntil { changes.paths.contains(self.native(file)) }
+    }
+
+    func testAFileMadeOrMovedInLaterIsFollowedWhileAnotherProgramKeepsItOpen() async throws {
+        let outside = FileManager.default.temporaryDirectory.appending(path: "yardlet-watcher-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: outside) }
+        try Data("one\n".utf8).write(to: outside.appending(path: "moved.jsonl"))
+        let changes = Changes()
+        let watcher = try XCTUnwrap(WindowsFolderWatcher(roots: [root], latency: 0.1, recheck: 0.3) {
+            changes.add($0, rescan: $1)
+        })
+        defer { watcher.stop() }
+        try await Task.sleep(for: .milliseconds(200))
+        let made = root.appending(path: "2027/01/made.jsonl"), folder = root.appending(path: "2026/folder")
+        try FileManager.default.createDirectory(at: made.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("one\n".utf8).write(to: made)
+        try FileManager.default.moveItem(at: outside, to: folder)
+        try await waitUntil { changes.paths.contains(self.native(made)) && changes.paths.contains(self.native(folder)) }
+        for file in [made, folder.appending(path: "moved.jsonl")] {
+            let handle = try FileHandle(forWritingTo: file)
+            defer { try? handle.close() }
+            try handle.seekToEnd()
+            try await Task.sleep(for: .milliseconds(500))
+            changes.clear()
+            try handle.write(contentsOf: Data("two\n".utf8))
+            try await waitUntil { changes.paths.contains(self.native(file)) }
+            XCTAssertFalse(changes.needsRescan)
+        }
     }
 
     func testRestsWhileNothingCanGrowAndThenTellsWhatGrew() async throws {
