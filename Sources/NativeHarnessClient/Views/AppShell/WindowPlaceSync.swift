@@ -26,6 +26,7 @@ struct WindowPlaceSync: ViewModifier {
                 bots?.activeWindow = own.id
                 adopt(bots?.screen)
             }
+            .onChange(of: bots.map(ObjectIdentifier.init)) { _, _ in connectBots() }
             .onChange(of: own?.selection, initial: true) { _, _ in show() }
             .task(id: MailWait(item: own?.selection, accounts: mailbox.accounts.map(\.id))) { showMail() }
             .onChange(of: mail.selection) { _, thread in follow(thread) }
@@ -39,15 +40,22 @@ struct WindowPlaceSync: ViewModifier {
 
     private func claim() {
         guard own == nil else { return }
-        let claimed = windows.claim()
-        own = claimed
-        if let bots {
-            bots.isShowing = { [weak windows] id in windows?.shows(.bot(id)) ?? false }
-            bots.onForget = { [weak windows] id in windows?.replace(.bot(id), with: nil) }
-        }
+        own = windows.claim()
+        connectBots()
         DispatchQueue.main.async {
             for _ in 0..<windows.takeUnclaimedWindows() { openWindow(id: "main") }
         }
+    }
+
+    private func connectBots() {
+        guard let bots, let own else { return }
+        bots.isShowing = { [weak windows] id in windows?.shows(.bot(id)) ?? false }
+        bots.onForget = { [weak windows] id in windows?.replace(.bot(id), with: nil) }
+        if appearsActive {
+            bots.activeWindow = own.id
+            adopt(bots.screen)
+        }
+        show()
     }
 
     private func show() {

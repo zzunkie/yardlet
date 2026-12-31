@@ -194,6 +194,7 @@ final class BotCenter {
         let offered = offeredAccess
         isFilling = true
         fillProblem = nil
+        let window = screenWindow ?? activeWindow
         fillTask = Task { [weak self] in
             do {
                 let filled = try await filler.fill(sentence, agent: agent, into: blank, offered: offered)
@@ -201,6 +202,7 @@ final class BotCenter {
                 self.isFilling = false
                 self.sketch = filled
                 self.screen = .review
+                self.screenWindow = window
             } catch {
                 guard !Task.isCancelled, let self else { return }
                 self.isFilling = false

@@ -564,9 +564,13 @@ struct MainWindow: View {
         guard NewDesign.isOn else { return legacySection = .tasks }
         guard sidebarSection != .tasks else { return }
         closeArchivedTasks()
+        showSection(.tasks, fallback: .home)
+    }
+
+    private func showSection(_ section: ShellSection, opening item: WindowItem? = nil, fallback: WindowItem) {
         let open = splits.tabs
         let keeping = WindowTabClosing(closing: open, tabs: open, pinned: splits.pinnedTabs, shown: splits.selection)
-        splits.showSection(.tasks, fallback: .home)
+        splits.showSection(section, opening: item, fallback: fallback)
         if splits.tabs.isEmpty, !open.isEmpty { keepUnsavedWork(keeping) }
     }
 
@@ -590,7 +594,7 @@ struct MainWindow: View {
             if item == nil, RemoteHostView.isCommandClick(NSApp.currentEvent) {
                 splits.openInNewTab(splits.lastItem(in: section) ?? fallback)
             } else {
-                splits.showSection(section, opening: item, fallback: fallback)
+                showSection(section, opening: item, fallback: fallback)
             }
         }
     }
@@ -1775,7 +1779,7 @@ struct MainWindow: View {
             targets = TaskCommandTargets.make(
                 layout: sidebarActivity.map(\.layout) ?? layout,
                 selection: showsScreenStandIn ? .home : splits.selection,
-                shownSession: showsScreenStandIn ? nil : model.store.selectedSession,
+                shownSession: showsScreenStandIn ? nil : sessionRecord(shownSessionID),
                 sidebarSessions: sidebarSessions,
                 splits: splits.splits,
                 details: model.taskAttentionDetails,
@@ -2392,10 +2396,10 @@ struct MainWindow: View {
     }
 
     private var stopShownTask: (() -> Void)? {
-        guard commandTaskID != nil, let session = model.store.selectedSession,
+        guard let session = sessionRecord(commandTaskID),
               session.status == .running || session.status == .waitingForApproval else { return nil }
         return {
-            guard let shown = model.store.selectedSession else { return }
+            guard let shown = sessionRecord(commandTaskID) else { return }
             Task { await model.interrupt(shown) }
         }
     }
@@ -2748,7 +2752,7 @@ struct MainWindow: View {
         if let own = ownSplits {
             model.splitWindows.reportsHome(in: own.id) { model.taskWindowIDs.contains(own.id) && showsHomeWorkspace }
             model.setShowsTasks(sidebarSection == .tasks, inWindow: own.id)
-        } else {
+        } else if !NewDesign.isOn {
             model.splitWindows.showsHome = { _ in model.taskWindowIDs.contains(windowID) && showsHomeWorkspace }
             model.setShowsTasks(sidebarSection == .tasks, inWindow: windowID)
         }
@@ -3656,13 +3660,13 @@ struct MainWindow: View {
                     shortcut: MacShortcut.toggleSessionRail.binding,
                     action: toggleSessionRail
                 ), at: 0)
-                if let session = model.store.selectedSession {
+                if let session = sessionRecord(commandTaskID) {
                     panelItems.append(.harnessSettings(for: session) { presentHarnessSettings(session) })
                 }
             }
             items.insert(contentsOf: panelItems, at: min(3, items.count))
         }
-        if let session = model.store.selectedSession {
+        if let session = sessionRecord(shownSessionID) {
             if session.status == .running || session.status == .waitingForApproval {
                 items.append(
                     CommandPaletteItem(
