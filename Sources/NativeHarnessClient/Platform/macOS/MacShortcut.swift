@@ -18,7 +18,7 @@ enum MacShortcut: Hashable, Identifiable {
     case browserEscape
     case simulatorHome, simulatorLock, simulatorClose
     case imageCopy, imagePrevious, imageNext, imageClose, imageZoomIn, imageZoomOut, imageFit, markupUndo
-    case sendMail
+    case sendMail, confirmBotCard
     case palettePrevious, paletteNext, paletteChoose, paletteClose
     case previousItem, nextItem, chooseItem, chooseItemSpace, leftItem, rightItem, nextGroup, previousGroup
     case addressNext, addressPrevious, addressNextTab, addressPreviousTab, addressRemove
@@ -66,11 +66,13 @@ enum MacShortcut: Hashable, Identifiable {
         .browserEscape,
         .simulatorHome, .simulatorLock, .simulatorClose, .imageCopy,
         .imagePrevious, .imageNext, .imageClose, .imageZoomIn, .imageZoomOut, .imageFit, .markupUndo,
-        .sendMail, .palettePrevious, .paletteNext, .paletteChoose, .paletteClose,
+        .sendMail, .confirmBotCard, .palettePrevious, .paletteNext, .paletteChoose, .paletteClose,
         .previousItem, .nextItem, .chooseItem, .chooseItemSpace, .leftItem, .rightItem, .nextGroup, .previousGroup,
         .addressNext, .addressPrevious, .addressNextTab, .addressPreviousTab, .addressRemove,
         .previousFindMatch, .cancelDrag, .confirmDialog, .dismiss,
     ] + (1...9).flatMap { [.pinnedRow($0), .browserTab($0), .modelOption($0), .answerOption($0)] }
+
+    static var offered: [Self] { NewDesign.isOn ? all : all.filter { $0 != .confirmBotCard } }
 
     var definition: Definition {
         switch self {
@@ -166,6 +168,7 @@ enum MacShortcut: Hashable, Identifiable {
         case .imageFit: .init("Images", "Fit to window", "0", .command)
         case .markupUndo: .init("Images", "Undo markup", "z", .command)
         case .sendMail: .init("Mail", "Send mail", .return, .command)
+        case .confirmBotCard: .init("Bots", "Confirm card", .return, .command)
         case .palettePrevious: .init("Command palette", "Previous command", .upArrow, [])
         case .paletteNext: .init("Command palette", "Next command", .downArrow, [])
         case .paletteChoose: .init("Command palette", "Run command", .return, [])

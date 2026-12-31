@@ -5,6 +5,7 @@ struct BotRuleChangeCard: View {
     let name: String
     var agent: String?
     let center: BotCenter
+    var takesConfirm = true
     var takesEscape = true
     @Environment(\.yardletInterfaceScale) private var scale
 
@@ -40,8 +41,15 @@ struct BotRuleChangeCard: View {
                     }
                     .designButton(.secondary)
                 }
-                Button { center.approve(proposal) } label: { DesignKeyLabel(L10n.string("Change all"), key: "↩") }
-                    .designButton(.primary)
+                Button { center.approve(proposal) } label: {
+                    if takesConfirm, let key = MacShortcut.confirmBotCard.binding {
+                        DesignKeyLabel(L10n.string("Change all"), key: key.displayText)
+                    } else {
+                        Text(L10n.string("Change all"))
+                    }
+                }
+                .designButton(.primary)
+                .keyboardShortcut(takesConfirm ? MacShortcut.confirmBotCard.binding : nil)
             }
         }
     }

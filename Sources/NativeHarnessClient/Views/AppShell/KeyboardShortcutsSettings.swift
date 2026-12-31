@@ -140,8 +140,8 @@ struct KeyboardShortcutsSettings: View {
 
     private var filtered: [MacShortcut] {
         let query = editor.query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return MacShortcut.all }
-        return MacShortcut.all.filter { command in
+        guard !query.isEmpty else { return MacShortcut.offered }
+        return MacShortcut.offered.filter { command in
             let item = command.definition
             return [L10n.string(item.title), L10n.string(item.scope), preferences.displayedKeys(for: command, send: send) ?? ""]
                 .contains { $0.localizedStandardContains(query) }
@@ -252,7 +252,7 @@ struct ShortcutRecorder: NSViewRepresentable {
 
 extension KeyboardShortcutsSettings {
     static var searchItems: [SettingsSearchItem] {
-        MacShortcut.all.map { command in
+        MacShortcut.offered.map { command in
             let item = command.definition
             let name = L10n.string(item.title)
             return SettingsSearchItem(id: "command:\(command.id)", kind: .command,

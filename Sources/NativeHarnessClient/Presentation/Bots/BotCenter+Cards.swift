@@ -33,7 +33,8 @@ enum BotCardKey: Equatable, Sendable {
 }
 
 extension BotCenter {
-    func returnTarget(_ botID: String) -> BotCardKey? {
+    func confirmTarget(_ botID: String, composing: String = "") -> BotCardKey? {
+        guard composing.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         if rules[botID] != nil { return .rule }
         return drafts[botID]?.first { !$0.isLeaving && !$0.isAnswering }.map { .draft($0.id) }
     }
@@ -41,14 +42,6 @@ extension BotCenter {
     func escapeTarget(_ botID: String) -> BotCardKey? {
         if let leaving = drafts[botID]?.first(where: \.isLeaving) { return .draft(leaving.id) }
         return rules[botID] != nil ? .rule : nil
-    }
-
-    func pressReturn(_ botID: String) {
-        switch returnTarget(botID) {
-        case .rule: if let rule = rules[botID] { approve(rule) }
-        case let .draft(id): if let card = drafts[botID]?.first(where: { $0.id == id }) { send(card) }
-        case nil: break
-        }
     }
 
     func received(_ notice: BotDraftNotice, botID: String) {

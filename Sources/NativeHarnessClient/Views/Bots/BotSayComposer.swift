@@ -5,7 +5,6 @@ struct BotSayComposer: View {
     let name: String
     @Binding var text: String
     let send: () -> Void
-    var sendEmpty: (() -> Void)?
     @FocusState private var isFocused: Bool
     @Environment(\.yardletInterfaceScale) private var scale
 
@@ -24,7 +23,9 @@ struct BotSayComposer: View {
                 .onSubmit(submit)
                 .padding(.bottom, 6)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            DesignIconButton(systemName: "arrow.up", help: L10n.string("Send"), isProminent: hasWords, size: 30, action: submit)
+            DesignIconButton(systemName: "arrow.up", help: L10n.string("Send"), isProminent: hasWords, size: 30,
+                             shortcut: hasWords ? MacShortcut.confirmBotCard.binding : nil, action: submit)
+                .keyboardShortcut(hasWords ? MacShortcut.confirmBotCard.binding : nil)
                 .disabled(!hasWords)
         }
         .padding(10)
@@ -33,7 +34,7 @@ struct BotSayComposer: View {
     }
 
     private func submit() {
-        if hasWords { send() } else { sendEmpty?() }
+        if hasWords { send() }
     }
 
     private func addFiles() {

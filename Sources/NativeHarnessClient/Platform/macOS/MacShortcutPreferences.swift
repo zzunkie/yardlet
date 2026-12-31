@@ -298,7 +298,7 @@ final class MacShortcutPreferences: Sendable {
         if chord != ownDefault, let item = current.nativeMenu.first(where: { $0.chord == chord || $0.chord == equivalent }) {
             return .refused(L10n.format("The macOS menu command %@ uses %@.", item.name, chord.displayText))
         }
-        let conflicts = MacShortcut.all.filter { other in
+        let conflicts = MacShortcut.offered.filter { other in
             guard other != command, let binding = binding(for: other, send: send) else { return false }
             if (chord == ownDefault || equivalent == ownDefault) && current.overrides[other.id] == nil { return false }
             if MacKeyChord(binding) == chord || MacKeyChord(binding) == equivalent { return true }

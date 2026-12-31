@@ -97,15 +97,19 @@ struct BotAboutCard: View {
             }
         }
         SessionRailInfoSplit()
-        Toggle(isOn: Binding(get: { about.sendByWord }, set: { isOn in
-            center.setSendByWord(isOn, botID: botID)
-            snapshot = center.about(botID)
-        })) {
+        HStack(spacing: 12) {
             Text(L10n.string("Allow sending by word")).font(.parity(.body, scale: scale)).foregroundStyle(ParityTheme.text)
+            Spacer(minLength: 12)
+            Toggle(L10n.string("Allow sending by word"), isOn: Binding(get: { about.sendByWord }, set: { isOn in
+                center.setSendByWord(isOn, botID: botID)
+                snapshot = center.about(botID)
+            }))
+            .toggleStyle(.designSwitch)
+            .labelsHidden()
         }
-        .toggleStyle(.designSwitch)
         .padding(.horizontal, 12)
-        .frame(height: 36 * scale)
+        .padding(.vertical, 4)
+        .frame(minHeight: 36 * scale)
         SessionRailInfoSplit()
         replies(about)
         BotAboutUsage(usage: about.usage)

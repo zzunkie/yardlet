@@ -29,7 +29,7 @@ final class MacShortcutTests: XCTestCase {
         let controls: [(String, String)] = [
             ("Composer", "↩ ⌘↩ ⇧↩ ⎋ ⌘↩ → ⇥ ⌘V ⌫ ↑ ↓"),
             ("Terminal", "⇧⌘L"), ("Simulator", "⇧⌘H ⌘L ⌘W"),
-            ("Images", "⌘C ← → ⎋ ⌘= ⌘- ⌘0 ⌘Z"), ("Mail", "⌘↩"),
+            ("Images", "⌘C ← → ⎋ ⌘= ⌘- ⌘0 ⌘Z"), ("Mail", "⌘↩"), ("Bots", "⌘↩"),
             ("Command palette", "↑ ↓ ↩ ⎋"), ("Focused list", "↑ ↓ ↩ Space"), ("Focused control", "← →"),
             ("Home", "⇥ ⇧⇥"), ("Address field", "↓ ↑ ⇥ ⇧⇥ ⇧⌦"), ("Find bar", "⇧↩"),
             ("Dialog", "↩"), ("Dialog or menu", "⎋"), ("Select model", "1 2 3 4 5 6 7 8 9"),
@@ -142,6 +142,23 @@ extension MacShortcutTests {
         prefs.restoreAll()
         XCTAssertNil(defaults.object(forKey: MacShortcutPreferences.key))
         XCTAssertEqual(prefs.binding(for: .toggleTerminal)?.displayText, "⌘J")
+    }
+
+    @MainActor
+    func testTheBotCardShortcutIsOfferedOnlyWithTheNewDesign() throws {
+        let wasOn = NewDesign.isOn
+        defer { NewDesign.isOn = wasOn }
+        let prefs = MacShortcutPreferences(defaults: try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("ShortcutBotCard"))))
+        let chord = MacKeyChord(MacShortcut.confirmBotCard.defaultBinding())
+        for isOn in [false, true] {
+            NewDesign.isOn = isOn
+            XCTAssertEqual(MacShortcut.offered.contains(.confirmBotCard), isOn)
+            XCTAssertEqual(KeyboardShortcutsSettings.searchItems.contains { $0.id == "command:confirmBotCard" }, isOn)
+            guard case let .conflicts(conflicts) = prefs.proposal(chord, for: .newTask, send: .return) else {
+                return XCTFail("Command-Return is taken by the mail composer")
+            }
+            XCTAssertEqual(conflicts.contains(.confirmBotCard), isOn)
+        }
     }
 
     @MainActor
