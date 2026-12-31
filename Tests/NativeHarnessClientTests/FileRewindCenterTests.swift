@@ -105,6 +105,43 @@ final class FileRewindCenterTests: XCTestCase {
         center.cancelTurn(taskID: task)
     }
 
+    func testARewindReviewedBeforeATurnStartedChangesNothing() async throws {
+        let center = FileRewindCenter(storageRoot: folder)
+        let workspace = folder.appending(path: "repo", directoryHint: .isDirectory).resolvingSymlinksInPath()
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+        let file = workspace.appending(path: "a.txt")
+        try "one\n".write(to: file, atomically: true, encoding: .utf8)
+        for arguments in [["init", "-q"], ["config", "maintenance.auto", "false"], ["config", "gc.auto", "0"],
+                          ["add", "-A"], ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "start"]] {
+            let git = Process()
+            git.executableURL = URL(filePath: "/usr/bin/git")
+            git.arguments = arguments
+            git.currentDirectoryURL = workspace
+            try git.run()
+            git.waitUntilExit()
+        }
+        let model = try makeModel(center)
+        let session = try await model.store.createSession(
+            harness: .codex, workspaceURL: workspace, runtimeExecutableURL: URL(filePath: "/bin/echo"), title: "Rewind",
+            titleOrigin: .provisional, providerSessionID: nil, selectsSession: false)
+        center.turnStarted(taskID: session.id, workspace: workspace)
+        try await Task.sleep(for: .milliseconds(50))
+        try "two\n".write(to: file, atomically: true, encoding: .utf8)
+        _ = await center.turnEnded(taskID: session.id)?.value
+        let review = try await model.reviewFileRewind(in: session)
+
+        center.turnStarted(taskID: session.id, workspace: workspace)
+        do {
+            _ = try await model.applyFileRewind(review, selecting: review.defaultSelection)
+            XCTFail("A turn is running")
+        } catch FileRewindError.unavailable {}
+        center.cancelTurn(taskID: session.id)
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "two\n")
+
+        _ = try await model.applyFileRewind(review, selecting: review.defaultSelection)
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "one\n")
+    }
+
     private func makeModel(_ center: FileRewindCenter) throws -> AppModel {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("FileRewindCenter")))
         let model = AppModel(store: SessionStore(repository: InMemorySessionRepository()),

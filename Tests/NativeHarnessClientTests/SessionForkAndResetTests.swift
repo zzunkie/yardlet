@@ -755,9 +755,27 @@ final class SessionForkAndResetTests: XCTestCase {
         let preview = try await model.previewClaudeFiles(pointID: point.id, in: fixture.parent)
         try Data("changed by user".utf8).write(to: file)
         do { _ = try await model.restoreClaudeFiles(preview); XCTFail() } catch {}
+
+        let storage = fixture.root.appending(path: "rewind-store", directoryHint: .isDirectory)
+        model.transcriptSnapshots.fileRewind = FileRewindCenter(storageRoot: storage)
+        let root = fixture.parent.workspaceURL.resolvingSymlinksInPath()
+        let turn = TurnSnapshotRecord(
+            id: UUID(), taskID: fixture.parent.id, messageID: nil, workspaceRoot: root.nativePath, startedAt: Date(),
+            finishedAt: Date(), lastUsedAt: Date(), ineligibility: nil, overlappingTaskIDs: [],
+            changes: [TurnFileChange(path: "file.swift", before: .absent, after: .absent)], skipped: [])
+        let again = try await model.previewClaudeFiles(pointID: point.id, in: fixture.parent)
+        try Data("changed again".utf8).write(to: file)
+        let review = FileRewindReview(harness: again, taskID: fixture.parent.id, turn: turn, workspace: fixture.parent.workspaceURL)
+        do {
+            _ = try await model.applyFileRewind(review, selecting: review.defaultSelection)
+            XCTFail()
+        } catch let FileRewindError.changedSincePreview(paths) {
+            XCTAssertEqual(paths, ["file.swift"])
+        }
         let restores = await adapter.fileRestoreCount
         XCTAssertEqual(restores, 0)
-        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "changed by user")
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "changed again")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: storage.appending(path: RewindSnapshotStore.folderName).appending(path: "blobs").path))
         await model.shutdown()
     }
 

@@ -51,14 +51,14 @@ extension AppModel {
         guard NewDesign.isOn, let rewind = fileRewind else { return nil }
         return TaskFileRewindActions(
             taskID: session.id, center: rewind,
-            isIdle: session.status != .running && session.status != .waitingForApproval,
+            isIdle: idleSession(session.id) != nil,
             review: { try await self.reviewFileRewind(in: session) },
             reviewReapply: { try await self.reviewFileReapply($0, in: session) },
             apply: { try await self.applyFileRewind($0, selecting: $1) })
     }
 
     func reviewFileRewind(in source: SessionRecord) async throws -> FileRewindReview {
-        guard let rewind = fileRewind, let session = idleSession(source) else { throw FileRewindError.unavailable }
+        guard let rewind = fileRewind, let session = idleSession(source.id) else { throw FileRewindError.unavailable }
         await rewind.refresh(session.id)
         guard let turn = rewind.state(of: session.id).turn, !turn.changes.isEmpty else { throw FileRewindError.unavailable }
         switch fileRewindRoute(for: session) {
@@ -75,16 +75,19 @@ extension AppModel {
     }
 
     func reviewFileReapply(_ recordID: UUID, in source: SessionRecord) async throws -> FileRewindReview {
-        guard let rewind = fileRewind, let session = idleSession(source) else { throw FileRewindError.unavailable }
+        guard let rewind = fileRewind, let session = idleSession(source.id) else { throw FileRewindError.unavailable }
         return FileRewindReview(try await rewind.previewReapply(taskID: session.id, recordID: recordID))
     }
 
     func applyFileRewind(_ review: FileRewindReview, selecting selection: Set<String>) async throws -> FileRewindOutcome {
-        guard let rewind = fileRewind else { throw FileRewindError.unavailable }
+        guard let rewind = fileRewind, let session = idleSession(review.taskID) else { throw FileRewindError.unavailable }
         switch review.source {
         case let .snapshot(preview):
+            guard beginConversationChange(of: session.id) else { throw FileRewindError.unavailable }
+            defer { endConversationChange(of: session.id) }
             return try await rewind.apply(preview, selecting: selection)
         case let .harness(preview, turnIDs, root, paths):
+            try await requireUnchangedClaudeFiles(preview, in: session, root: root)
             let before = try await rewind.currentStates(of: paths, root: root)
             let result = try await restoreClaudeFiles(preview)
             guard result.canRewind else {
@@ -94,9 +97,25 @@ extension AppModel {
         }
     }
 
-    private func idleSession(_ source: SessionRecord) -> SessionRecord? {
-        guard let session = store.sessions.first(where: { $0.id == source.id }),
-              session.status != .running, session.status != .waitingForApproval else { return nil }
+    private func requireUnchangedClaudeFiles(_ preview: FileRewindPreview, in session: SessionRecord, root: String) async throws {
+        let files = preview.result.filesChanged ?? []
+        let current = try await Task.detached(priority: .userInitiated) {
+            try ClaudeSubagentTranscriptReader.fileFingerprints(files, in: session)
+        }.value
+        let changed = files.filter { current[$0] != preview.fileFingerprints[$0] }
+        guard !changed.isEmpty else { return }
+        forgetFileRewindReview(preview.id)
+        let rootURL = URL(filePath: root, directoryHint: .isDirectory)
+        throw FileRewindError.changedSincePreview(changed.map {
+            FileRewindCenter.relativePath(of: $0, workspace: session.workspaceURL, root: rootURL) ?? $0
+        })
+    }
+
+    private func idleSession(_ id: UUID) -> SessionRecord? {
+        guard let session = store.sessions.first(where: { $0.id == id }),
+              session.status != .running, session.status != .waitingForApproval,
+              fileRewind?.isRunningTurn(of: id) != true,
+              !isHeld(session, by: TaskBlocker.holdingOffConversationUse) else { return nil }
         return session
     }
 }

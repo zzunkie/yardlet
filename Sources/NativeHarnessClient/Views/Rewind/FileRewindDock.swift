@@ -6,6 +6,7 @@ struct FileRewindDock: View {
 
     var body: some View {
         let state = actions.state
+        let showsNotices = actions.isIdle && !state.entries.isEmpty
         VStack(alignment: .leading, spacing: ParitySpace.s8) {
             if actions.offersRewind {
                 TurnChangedFilesCard(changes: state.changes, lineCounts: state.lineCounts) { request = .rewind }
@@ -16,6 +17,7 @@ struct FileRewindDock: View {
                 }
             }
         }
+        .padding(.bottom, actions.offersRewind || showsNotices ? ParitySpace.s8 : 0)
         .task(id: actions.isIdle) { await actions.refresh() }
         .sheet(item: $request) { request in
             FileRewindReviewSheet(request: request, actions: actions) { self.request = nil }
@@ -33,18 +35,17 @@ struct TurnChangedFilesCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: ParitySpace.s8) {
-                Text(changes.count == 1 ? L10n.string("Changed 1 file") : L10n.format("Changed %lld files", Int64(changes.count)))
-                    .font(.parity(.control, weight: .semibold, scale: interfaceScale))
-                    .foregroundStyle(ParityTheme.text)
-                    .lineLimit(1)
-                Spacer(minLength: ParitySpace.s8)
-                Button(L10n.string("Rewind…"), action: onRewind)
-                    .designButton(.quiet, height: DesignMetrics.small)
-                if let openTaskChanges {
-                    Button(L10n.string("View changes")) { openTaskChanges() }
-                        .designButton(.secondary, height: DesignMetrics.small)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: ParitySpace.s8) {
+                    title.fixedSize()
+                    Spacer(minLength: ParitySpace.s8)
+                    buttons
                 }
+                VStack(alignment: .leading, spacing: ParitySpace.s4) {
+                    title
+                    HStack(spacing: ParitySpace.s8) { buttons }
+                }
+                .padding(.vertical, ParitySpace.s8)
             }
             .padding(.leading, ParitySpace.s16)
             .padding(.trailing, 10)
@@ -79,6 +80,23 @@ struct TurnChangedFilesCard: View {
         }
         .background(ParityTheme.card, in: RoundedRectangle(cornerRadius: ParityRadius.surface, style: .continuous))
         .accessibilityElement(children: .contain)
+    }
+
+    private var title: some View {
+        Text(changes.count == 1 ? L10n.string("Changed 1 file") : L10n.format("Changed %lld files", Int64(changes.count)))
+            .font(.parity(.control, weight: .semibold, scale: interfaceScale))
+            .foregroundStyle(ParityTheme.text)
+            .lineLimit(1)
+    }
+
+    @ViewBuilder
+    private var buttons: some View {
+        Button(L10n.string("Rewind…"), action: onRewind)
+            .designButton(.quiet, height: DesignMetrics.small)
+        if let openTaskChanges {
+            Button(L10n.string("View changes")) { openTaskChanges() }
+                .designButton(.secondary, height: DesignMetrics.small)
+        }
     }
 }
 

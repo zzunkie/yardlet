@@ -111,7 +111,8 @@ struct DiffPane: View {
             scope: review.scope,
             commit: review.commit,
             repositoryPath: review.repositoryPath,
-            lastTurnRevision: review.scope == .lastTurn ? effectiveLastTurn.diff?.revision ?? "" : nil
+            lastTurnRevision: review.scope == .lastTurn ? effectiveLastTurn.diff?.revision ?? "" : nil,
+            rewindRevision: fileRewind?.state.revision ?? []
         )) {
             reloadTask?.cancel()
             if !(review.scope == .lastTurn && shownScope == .lastTurn) {
@@ -217,6 +218,7 @@ struct DiffPane: View {
         let commit: String?
         let repositoryPath: String?
         let lastTurnRevision: String?
+        let rewindRevision: [UUID]
     }
 
     private var selectedRepository: URL? {

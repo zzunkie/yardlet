@@ -16,6 +16,7 @@ struct FileRewindTaskState: Equatable, Sendable {
 
     var changes: [TurnFileChange] { turn?.changes ?? [] }
     var canRewind: Bool { !changes.isEmpty }
+    var revision: [UUID] { [turn?.id].compactMap { $0 } + entries.map(\.id) }
 }
 
 extension FileRewindCenter {

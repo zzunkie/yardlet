@@ -90,7 +90,7 @@ final class SidebarTitleButtons {
         try? ToolTipService.setToolTip(newTask, WindowsShortcut.newTask.named(L10n.string("New task")))
     }
 
-    private static func button(_ glyph: String, _ name: String) -> Button {
+    static func button(_ glyph: String, _ name: String) -> Button {
         let button = ComposerParts.iconButton(glyph, name: name, size: 14, foreground: WindowsTheme.text, fill: nil,
                                               radius: NewDesign.isOn ? 9 : SidebarTitlePlace.buttonSize / 2,
                                               side: SidebarTitlePlace.buttonSize)

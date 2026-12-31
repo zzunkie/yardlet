@@ -91,7 +91,7 @@ enum WindowTabProjection {
                             details: [UUID: TaskAttentionDetail], shellBusy: Set<UUID>, agents: Agents) -> WindowTab? {
         switch item {
         case .home:
-            return WindowTab(id: item, title: L10n.string("New task"), kind: .newTask,
+            return WindowTab(id: item, title: L10n.string(NewDesign.isOn ? "Home" : "New task"), kind: .newTask,
                              status: nil, hasUnreadUpdate: false)
         case let .session(id):
             guard let session = byID[id] else { return nil }

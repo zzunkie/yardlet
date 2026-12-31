@@ -9007,6 +9007,10 @@ extension AppModel {
         return preview
     }
 
+    func forgetFileRewindReview(_ id: UUID) {
+        reviewedFileRewinds.removeValue(forKey: id)
+    }
+
     private static func fileFingerprints(_ paths: [String], in session: SessionRecord) async throws -> [String: String] {
         try await Task.detached(priority: .userInitiated) {
             try ClaudeSubagentTranscriptReader.fileFingerprints(paths, in: session)

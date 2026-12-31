@@ -5,7 +5,6 @@ enum NewTitleBarMetrics {
     static let trafficLights: CGFloat = 78
     static let historyLead: CGFloat = ParitySpace.s12
     static func historyWidth(scale: CGFloat) -> CGFloat { 3 + 30 * scale + 2 + 30 * scale + 3 }
-    static let plateTrailing: CGFloat = 10
     static let insideToolSpacing: CGFloat = 2
     static let insideToolTrailing: CGFloat = SidebarMetrics.rowInset
     static func plateRowHeight(_ height: CGFloat, scale: CGFloat) -> CGFloat {
@@ -16,8 +15,8 @@ enum NewTitleBarMetrics {
     }
     static func plateToolScale(width: CGFloat, tools: Int, scale: CGFloat) -> CGFloat {
         let count = CGFloat(tools)
-        let fixed = trafficLights - DesignMetrics.sidebarInset + ParitySpace.s8 * (count + 1) + 4 + plateTrailing
-        return min(scale, max(1, (width - fixed) / (DesignMetrics.button * count)))
+        let fixed = trafficLights - DesignMetrics.sidebarInset + insideToolSpacing * (count + 1) + 4 + insideToolTrailing
+        return min(scale, max(1, (width - fixed) / (DesignSidebarToolStyle.size.width * count)))
     }
     static func sidebarCollapsedWidth(scale: CGFloat) -> CGFloat {
         trafficLights + ParitySpace.s8 * 3 + DesignMetrics.button * 2 * scale

@@ -95,7 +95,7 @@ struct FileRewindReviewSheet: View {
             Button(L10n.string(isReapply ? "Reapply" : "Rewind")) { Task { await apply() } }
                 .designButton(.primary)
                 .keyboardShortcut(MacShortcut.confirmDialog.binding)
-                .disabled(isBusy || review == nil || selection.isEmpty || isStale)
+                .disabled(isBusy || review == nil || selection.isEmpty || isStale || !actions.isIdle)
         }
     }
 
