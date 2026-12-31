@@ -115,7 +115,7 @@ final class TaskConversationPane {
     }
 
     var session: SessionRecord? {
-        sessionID.flatMap { id in model.store.sessions.first { $0.id == id } }
+        sessionID.flatMap(model.store.session)
     }
 
     private func placeParts() {

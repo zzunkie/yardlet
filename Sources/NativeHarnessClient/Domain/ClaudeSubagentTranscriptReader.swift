@@ -415,16 +415,25 @@ struct ClaudeSubagentTranscriptReader: Sendable {
         workspaceURL: URL = URL(filePath: FileManager.default.currentDirectoryPath, directoryHint: .isDirectory),
         lookup: ExecutableLookup = .current
     ) -> URL {
+        configDirectories(connection: connection, environment: environment, homeURL: homeURL, lookup: lookup)(workspaceURL)
+    }
+
+    static func configDirectories(connection: ProviderConnection?, environment: [String: String], homeURL: URL,
+                                  lookup: ExecutableLookup = .current) -> (_ workspaceURL: URL) -> URL {
         let rules: PathRules = lookup.isWindows ? .windows : .posix
         let values = environment.merging(connection?.environment ?? [:]) { _, new in new }
         if let path = lookup.value(of: "CLAUDE_CONFIG_DIR", in: values), !path.isEmpty {
-            return rules.isAbsolute(path) ? URL(filePath: path, directoryHint: .isDirectory)
-                : rules.url(for: path, in: workspaceURL, directoryHint: .isDirectory).standardizedFileURL
+            guard rules.isAbsolute(path) else {
+                return { rules.url(for: path, in: $0, directoryHint: .isDirectory).standardizedFileURL }
+            }
+            let chosen = URL(filePath: path, directoryHint: .isDirectory)
+            return { _ in chosen }
         }
         let home = lookup.homePath(in: values).flatMap {
             rules.isAbsolute($0) ? URL(filePath: $0, directoryHint: .isDirectory) : nil
         } ?? homeURL
-        return home.appending(path: ".claude", directoryHint: .isDirectory)
+        let usual = home.appending(path: ".claude", directoryHint: .isDirectory)
+        return { _ in usual }
     }
 
     static func timestamp(_ value: String) -> Date? {

@@ -1972,7 +1972,7 @@ final class AppModel {
     }
 
     func isRunning(_ sessionID: UUID) -> Bool {
-        let status = store.sessions.first(where: { $0.id == sessionID })?.status
+        let status = store.session(sessionID)?.status
         return status == .running || status == .waitingForApproval
     }
 
@@ -2312,7 +2312,7 @@ final class AppModel {
         guard let thread = codexPresentations[id]?.thread,
               let parentThread = TaskLineage.codexParentThreadID(forkedFromID: thread.forkedFromID,
                                                                  parentThreadID: thread.parentThreadID),
-              let session = store.sessions.first(where: { $0.id == id }), session.parentTaskID == nil,
+              let session = store.session(id), session.parentTaskID == nil,
               !session.isLineageDetached,
               let parent = TaskLineage.task(continuing: parentThread, harness: session.harness, among: store.sessions,
                                            environmentScope: session.environmentScope, connection: session.connection),
@@ -7504,9 +7504,7 @@ final class AppModel {
                     defer { EventCostLog.record(.codexState, since: eventStart) }
 #endif
                     guard let self else { return }
-                    guard let session = self.store.sessions.first(where: { $0.id == handle.localSessionID }) else {
-                        return
-                    }
+                    guard let session = self.store.session(handle.localSessionID) else { return }
                     self.noteFileActivity(state, in: handle.localSessionID)
                     var merged = state
                     if !self.isHeld(session, by: TaskBlocker.holdingOffConversationUse) {
@@ -7553,7 +7551,7 @@ final class AppModel {
     }
 
     func accept(_ event: HarnessEventEnvelope) async {
-        guard store.sessions.contains(where: { $0.id == event.localSessionID }) else { return }
+        guard store.session(event.localSessionID) != nil else { return }
         publicationCounts.events += 1
         eventsBySessionID[event.localSessionID, default: []].appendKeepingLast(event.withoutProviderData, limit: 100)
         if Self.changesTranscript(event.payload) { noteProviderActivity(event.localSessionID, at: event.timestamp) }
@@ -8101,10 +8099,7 @@ final class AppModel {
             if store.selectedSessionID != sessionID { publicationCounts.backgroundTranscripts += 1 }
         }
         guard !entries.isEmpty else { return }
-        if store.sessions.first(where: { $0.id == sessionID })?.harness == .codex,
-           codexPresentationBySessionID[sessionID]?.thread != nil {
-            return
-        }
+        if store.session(sessionID)?.harness == .codex, codexPresentationBySessionID[sessionID]?.thread != nil { return }
         guard !store.isTemporary(sessionID) else { return }
         transcriptSnapshots.scheduleSave(entries, for: sessionID)
         if archivesChange {
@@ -8149,7 +8144,7 @@ final class AppModel {
     }
 
     private func showPersistedTranscript(_ builder: TranscriptBuilder?, for id: UUID) {
-        guard var builder, store.sessions.contains(where: { $0.id == id }) else {
+        guard var builder, store.session(id) != nil else {
             transcriptBuilders.fill(id, with: nil)
             return
         }
@@ -8421,7 +8416,7 @@ final class AppModel {
 
     private func adoptProviderTitle(_ candidate: String?, for sessionID: UUID) async {
         guard let title = SessionTitleProjection.normalizedProviderTitle(candidate),
-              let current = store.sessions.first(where: { $0.id == sessionID }) else { return }
+              let current = store.session(sessionID) else { return }
         switch current.titleOrigin {
         case .manual:
             return

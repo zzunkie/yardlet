@@ -181,13 +181,15 @@ extension AppModel {
             }
         }
         let environment = ProcessInfo.processInfo.environment, home = FileManager.default.homeDirectoryForCurrentUser
+        var configDirectories: [ProviderConnection?: (URL) -> URL] = [:]
         for session in store.sessions where session.harness == .claudeCode {
             guard let id = session.providerSessionID, !id.isEmpty else { continue }
+            let directory = configDirectories[session.connection] ?? ClaudeSubagentTranscriptReader.configDirectories(
+                connection: session.connection, environment: environment, homeURL: home
+            )
+            configDirectories[session.connection] = directory
             request.claudeConversations.append(ClaudeConversationReference(
-                taskID: session.id, providerSessionID: id,
-                configDirectory: ClaudeSubagentTranscriptReader.configDirectory(
-                    connection: session.connection, environment: environment, homeURL: home, workspaceURL: session.workspaceURL
-                )
+                taskID: session.id, providerSessionID: id, configDirectory: directory(session.workspaceURL)
             ))
         }
         return request

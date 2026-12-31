@@ -17,17 +17,17 @@ final class SidebarPullRequestLooks {
         }
 
         let rows: [[String]]
-        let places: [String: Place]
+        let places: [UUID: Place]
 
         init(rows: [[String]], sessions: [SessionRecord]) {
             self.rows = rows
-            let listed = Set(rows.joined())
-            var places: [String: Place] = [:]
-            for session in sessions {
-                let key = SidebarRowKey.task(session.id)
-                guard listed.contains(key) else { continue }
-                places[key] = Place(folder: session.workspaceURL, conversation: session.providerSessionID,
-                                    isWorking: session.status == .running || session.status == .waitingForApproval)
+            let listed = Set(rows.joined().compactMap { key in
+                if case let .session(id) = SidebarRowKey.item(key) { id } else { nil }
+            })
+            var places: [UUID: Place] = [:]
+            for session in sessions where listed.contains(session.id) {
+                places[session.id] = Place(folder: session.workspaceURL, conversation: session.providerSessionID,
+                                           isWorking: session.status == .running || session.status == .waitingForApproval)
             }
             self.places = places
         }
