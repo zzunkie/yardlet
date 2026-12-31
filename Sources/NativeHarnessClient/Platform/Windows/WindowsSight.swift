@@ -134,6 +134,8 @@ final class WindowsSight {
 
     var isAway: Bool { QABackground.isOn ? askedAway : absence.isAway }
 
+    var isOutOfReach: Bool { QABackground.isOn ? askedAway : WindowsSessionState.isOutOfReach() }
+
     func follow(_ owner: AnyObject, repeatedly repeats: Bool = false, changed: @escaping @MainActor () -> Void) {
         followers.add(owner, changed: changed)
         if repeats { repeatedly.add(owner, changed: changed) }

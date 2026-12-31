@@ -310,6 +310,7 @@ final class VaultCenter: ObservableObject {
         var now: () -> Date = Date.init
         var defaults: UserDefaults = .yardlet
         var isClosed: @Sendable () -> Bool = { false }
+        var cannotAsk: @MainActor () -> Bool = { false }
         var holdsWallet: @Sendable () -> Bool = { false }
         var holdsSignIns: @Sendable () -> Bool = { false }
         var writeFile: @Sendable (Data, URL) throws -> Void = { try StateFile.write($0, to: $1, isPrivate: true) }
@@ -591,6 +592,11 @@ final class VaultCenter: ObservableObject {
         default:
             break
         }
+        let asksAnyway = environment.isClosed() || item.policy == .everyTime || item.policy == .whileUnlocked && !isUnlocked
+        if asksAnyway || request.afterAgentScript, environment.cannotAsk() {
+            return refuse(request, item: item, Self.nobodyThere + " did not fill “\(item.name)”. "
+                + (asksAnyway ? "" : Self.askedForScripts) + Self.whenNobodyIsThere, retry: .later)
+        }
         let lockAtStart = lockGeneration
         let confirmation: VaultUse.Confirmation
         switch item.policy {
@@ -658,8 +664,18 @@ final class VaultCenter: ObservableObject {
                            describeTask(sessionID)?.title ?? L10n.string("A task"), host, item.name), sessionID)
     }
 
+    func refusalToKeepASetup(_ request: VaultFillRequest) -> VaultRefusal? {
+        guard isClosed, environment.cannotAsk() else { return nil }
+        let host = VaultSite.host(of: request.origin)
+        guard case let .failure(refusal) = refuse(
+            request, item: nil, Self.nobodyThere + " kept nothing of the two-factor setup that \(host) shows. "
+                + Self.whenNobodyIsThere, retry: .later) else { return nil }
+        return refusal
+    }
+
     func openForCodes(on origin: String, sessionID: UUID) async {
-        guard isClosed, let item = items(for: origin).first(where: \.hasOneTimeCode) else { return }
+        guard isClosed, !environment.cannotAsk(),
+              let item = items(for: origin).first(where: \.hasOneTimeCode) else { return }
         tellWaiting(sessionID, host: VaultSite.host(of: origin), item: item)
         try? await open()
     }
@@ -699,6 +715,11 @@ final class VaultCenter: ObservableObject {
         if let saved {
             return refuse(request, item: saved, "\(Self.label(saved)) is already saved for \(host). Yardlet makes a new "
                 + "password only for a new account; changing a saved one is for the person at this \(HostWords.kind), so hand them the tab.")
+                .map { _ in .always }
+        }
+        if request.afterAgentScript || environment.isClosed(), environment.cannotAsk() {
+            return refuse(request, item: nil, Self.nobodyThere + " made no password for \(host). "
+                + (environment.isClosed() ? "" : Self.askedForScripts) + Self.whenNobodyIsThere, retry: .later)
                 .map { _ in .always }
         }
         guard request.afterAgentScript else { return .success(.always) }
@@ -870,6 +891,14 @@ final class VaultCenter: ObservableObject {
             + (around.count == 1 ? "a page of \(around[0])" : "pages of " + around.joined(separator: ", ")) + ". Yardlet "
             + "fills a field in a frame only from an item saved for every one of them."
     }
+
+    private static let nobodyThere = "This \(HostWords.kind) is locked, so nobody can confirm there that it is them, and Yardlet"
+
+    private static let askedForScripts = "It has to ask only because you ran your own scripts on this page (browser_evaluate "
+        + "here or in a tab linked to it). " + afterScriptAgain + " "
+
+    private static let whenNobodyIsThere = "Hand the tab to the person with browser_handoff (they can sign in from a paired "
+        + "device), or try again once they are back at this \(HostWords.kind)."
 
     private static let afterScriptAgain = "Close the other tabs linked to it (one of them opened the other, directly or "
         + "through other tabs), reload the page (browser_navigate to its address) and fill it without running scripts first."

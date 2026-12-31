@@ -19,7 +19,7 @@ enum WindowsVault {
                 confirm: { reason in
                     QAEventLog.shared.write("password confirmation: \(reason)")
                     return qaConfirm?(reason) ?? confirms
-                }, writeFile: WindowsVaultFiles.write))
+                }, cannotAsk: { WindowsSight.shared.isOutOfReach }, writeFile: WindowsVaultFiles.write))
             if let file = environment[WindowsVaultQAItems.variable], !file.isEmpty {
                 Task { @MainActor in
                     let saved = await (try? WindowsVaultQAItems(file: URL(filePath: file)))?.save(in: center)
@@ -37,7 +37,7 @@ enum WindowsVault {
         let center = VaultCenter(environment: VaultCenter.Environment(
             secrets: secrets, repository: repository, hmac: hmac, isAllowedBuild: false,
             checkBuild: { await WindowsHelloKey.isSupported() }, confirm: confirm, isClosed: { !secrets.isOpen },
-            holdsWallet: { secrets.holdsWallet }, holdsSignIns: { (try? secrets.holdsSignIns()) == true },
+            cannotAsk: { WindowsSight.shared.isOutOfReach }, holdsWallet: { secrets.holdsWallet }, holdsSignIns: { (try? secrets.holdsSignIns()) == true },
             writeFile: WindowsVaultFiles.write))
         opened.center = center
         Task { await center.prepare() }
@@ -63,6 +63,7 @@ enum WindowsVault {
     static func confirm(_ reason: String) async -> Bool { await questions.confirm(reason) }
 
     private static func ask(_ reason: String) async -> Bool {
+        guard !WindowsSight.shared.isOutOfReach else { return false }
         LocalRefusals.shared.clear(.confirming)
         let words = "\(YardletProduct.name): \(reason)", window = WindowsHelloQuestion.asker
         let answer = try? await WindowsHelloKey.within(WindowsHelloKey.patience) {

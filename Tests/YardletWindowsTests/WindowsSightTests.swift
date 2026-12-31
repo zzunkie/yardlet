@@ -229,6 +229,26 @@ struct WindowsSightTests {
     }
 
     @Test
+    func nobodyIsAtASessionThatIsLockedOrDisconnected() {
+        func answer(level: UInt32 = 1, state: Int32 = 0, flags: Int32 = 1, count: Int = 24) -> Bool {
+            var bytes = [UInt8](repeating: 0, count: 24)
+            withUnsafeBytes(of: level) { bytes.replaceSubrange(0..<4, with: $0) }
+            withUnsafeBytes(of: state) { bytes.replaceSubrange(12..<16, with: $0) }
+            withUnsafeBytes(of: flags) { bytes.replaceSubrange(16..<20, with: $0) }
+            return Array(bytes.prefix(count)).withUnsafeBytes { WindowsSessionState.isOutOfReach($0) }
+        }
+        #expect(!answer())
+        #expect(!answer(state: 1))
+        #expect(answer(flags: 0))
+        #expect(answer(state: 4))
+        #expect(answer(state: 4, flags: 0))
+        #expect(!answer(level: 0, state: 4))
+        #expect(!answer(state: 4, count: 18))
+        #expect(!answer(count: 0))
+        if WindowsSessionState.isLocked() { #expect(WindowsSessionState.isOutOfReach()) }
+    }
+
+    @Test
     func aPageRestsOnlyWhenNothingNeedsIt() {
         #expect(WebPageRest().rests(isAway: true, isResting: false))
         #expect(!WebPageRest().rests(isAway: false, isResting: true))

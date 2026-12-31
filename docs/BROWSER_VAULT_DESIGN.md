@@ -134,6 +134,14 @@ only the person can bring back.
 - **Opening:** the first use after Yardlet starts asks for Windows Hello once. The vault then stays open until Yardlet
   quits, so "Always" works while the person is away. An agent's fill that finds the vault closed notifies the person and
   waits up to two minutes.
+- **While the PC is locked, or its session is disconnected,** nobody can answer Windows Hello, and a question would only
+  hold the agent for those two minutes and then stand there for the person who comes back. A fill or a new password that
+  needs an answer is refused at once instead (`VaultCenter.Environment.cannotAsk`, which asks Windows in that moment
+  through `WindowsSessionState.isOutOfReach`), and so is keeping a two-factor setup of a page while the vault is closed.
+  The agent is told that the PC is locked, that it can hand the tab over with `browser_handoff` (the person can sign in
+  there from a paired device), or that it can try again later; when only its own scripts on the page made the question
+  necessary, also how to fill without them. An open vault still fills what is set to "Always". A screen that is only off
+  doesn't count: whoever sits there can answer.
 - While the vault is open, the key is kept encrypted for this process (`CryptProtectMemory`) and is put together only for
   the moment it is used.
 - The question for that key belongs to the Yardlet window in front, or else to the main window, from Windows 11 24H2 on

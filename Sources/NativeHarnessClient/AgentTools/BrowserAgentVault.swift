@@ -1645,6 +1645,7 @@ extension BrowserAgentTools {
         request.afterAgentScript = page.scriptMayReach(frame.pageLoaderID)
         var kept = ""
         if kind == .oneTimeCode, let setup = await setupShown(on: page, objectID: objectID, in: frame, sessionID: sessionID) {
+            if let refusal = vault.refusalToKeepASetup(request) { throw BrowserAgentToolError(refusal.message, refusal.failure) }
             let item = try await askToKeep(setup, origin: frame.frame.origin, on: page, sessionID: sessionID)
             request.itemID = item.id
             kept = "The person saved the page's two-factor setup in “\(item.name)”. "

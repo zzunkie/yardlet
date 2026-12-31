@@ -374,6 +374,71 @@ final class WindowsVaultTests: XCTestCase {
         XCTAssertEqual(notes, [0])
     }
 
+    @MainActor
+    func testAnAgentIsToldAtOnceThatNobodyCanConfirmWhileThePCIsLocked() async throws {
+        let keys = FakeKeys(), reasons = Reasons(), place = Place()
+        let always = VaultItem(name: "Always", sites: ["example.com"], username: "dana", policy: .always)
+        let everyTime = VaultItem(name: "Every time", sites: ["example.net"], username: "dana", policy: .everyTime)
+        let sealed = WindowsVaultSecretStore(directory: directory, keys: keys)
+        for item in [always, everyTime] { try sealed.save(VaultSecret(password: "swordfish"), for: item.id) }
+        let secrets = WindowsVaultSecretStore(directory: directory, keys: keys)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "yardlet-vault-\(UUID().uuidString)"))
+        let saved = [always, everyTime].map { item in
+            var item = item
+            (item.hasPassword, item.hasOneTimeCode) = (true, true)
+            return item
+        }
+        let center = VaultCenter(environment: VaultCenter.Environment(
+            secrets: secrets, repository: InMemoryVaultRepository(items: saved), hmac: WindowsVault.hmac, isAllowedBuild: true,
+            confirm: { reason in
+                reasons.asked.append(reason)
+                return true
+            }, defaults: defaults, isClosed: { !secrets.isOpen }, cannotAsk: { place.isLocked }))
+        var notes = 0
+        center.notify = { _, _, _ in notes += 1 }
+        keys.asked = []
+        func fill(_ host: String, afterAgentScript: Bool = false) async -> Result<VaultFillGrant, VaultRefusal> {
+            await center.authorize(VaultFillRequest(sessionID: UUID(), itemName: nil, kind: .login, origin: "https://\(host)",
+                                                    afterAgentScript: afterAgentScript))
+        }
+        func expectsNobody(_ refusal: VaultRefusal?, _ words: String, line: UInt = #line) {
+            XCTAssertEqual(refusal?.failure.retry, .later, line: line)
+            XCTAssertTrue(refusal?.message.contains(words) == true, refusal?.message ?? "not refused", line: line)
+            XCTAssertTrue(refusal?.message.contains("browser_handoff") == true, line: line)
+        }
+        let newPassword = VaultFillRequest(sessionID: UUID(), itemName: nil, kind: .newPassword, origin: "https://example.org")
+
+        place.isLocked = true
+        expectsNobody(await fill("example.com").refusal, "“Always”")
+        expectsNobody(await fill("example.net").refusal, "“Every time”")
+        expectsNobody(await center.authorizeNewPassword(newPassword, username: "dana").refusal, "example.org")
+        await center.openForCodes(on: "https://example.com", sessionID: UUID())
+        let setup = VaultFillRequest(sessionID: UUID(), itemName: nil, kind: .oneTimeCode, origin: "https://example.org")
+        expectsNobody(center.refusalToKeepASetup(setup), "example.org")
+        let scripted = await fill("example.com", afterAgentScript: true).refusal
+        XCTAssertFalse(scripted?.message.contains("browser_navigate") == true, "a reload doesn't open a closed vault")
+        XCTAssertEqual(keys.asked, [])
+        XCTAssertEqual(reasons.asked, [])
+        XCTAssertEqual(notes, 0)
+
+        place.isLocked = false
+        let first = try await fill("example.com").get()
+        XCTAssertEqual(first.password, "swordfish")
+        XCTAssertEqual(keys.asked, [false])
+
+        place.isLocked = true
+        let away = try await fill("example.com").get()
+        XCTAssertEqual(away.password, "swordfish", "an open vault fills what is set to Always while the person is away")
+        let made = try await center.authorizeNewPassword(newPassword, username: "dana").get()
+        XCTAssertEqual(made, .always)
+        XCTAssertNil(center.refusalToKeepASetup(setup), "a paired device can answer, and an open vault asks nothing more")
+        let afterScript = await fill("example.com", afterAgentScript: true).refusal
+        expectsNobody(afterScript, "“Always”")
+        XCTAssertTrue(afterScript?.message.contains("browser_navigate") == true, "without scripts it is filled at once")
+        expectsNobody(await fill("example.net").refusal, "“Every time”")
+        XCTAssertEqual(reasons.asked, [])
+    }
+
     func testOneTimeCodesMatchThePublishedExamples() {
         let key = Data("12345678901234567890".utf8), date = Date(timeIntervalSince1970: 59)
         let sha1 = OneTimeCodeSecret(key: key, digits: 8, period: 30, algorithm: .sha1)
@@ -393,6 +458,18 @@ private actor Hello {
         asked += 1
         return isSetUp
     }
+}
+
+private extension Result where Failure == VaultRefusal {
+    var refusal: VaultRefusal? {
+        guard case let .failure(refusal) = self else { return nil }
+        return refusal
+    }
+}
+
+@MainActor
+private final class Place {
+    var isLocked = false
 }
 
 @MainActor
