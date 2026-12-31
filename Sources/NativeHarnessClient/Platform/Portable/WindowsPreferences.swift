@@ -21,14 +21,14 @@ final class WindowsPreferences: UserDefaults {
     private static let writes = DispatchQueue(label: "yardlet.preferences", qos: .utility)
     private let lock = NSLock()
     private let saving = NSLock()
-    private let changing = NSRecursiveLock()
     private var willWrite = false
     private var known: [String: Any] = [:]
-    private var removed: Set<String> = []
-    private var unsaved: [String: (data: Data, turn: Int)] = [:]
+    private var changes: [String: (value: Any?, turn: Int)] = [:]
     private var turn = 0
     private var copy: PreferencesCopy?
     private var isUnread = false
+    private var isFromCopy = false
+    private var last: Data?
 
     static func live() -> UserDefaults {
         (try? WindowsDataFolder.url()).flatMap { open(in: $0, movingFrom: .standard) } ?? .standard
@@ -46,6 +46,7 @@ final class WindowsPreferences: UserDefaults {
         preferences.copy = copy
         if let values = saved ?? copy.kept() {
             preferences.known = values
+            preferences.isFromCopy = saved == nil
         } else {
             preferences.isUnread = true
             StateFile.reportUnreadable(plist)
@@ -53,97 +54,84 @@ final class WindowsPreferences: UserDefaults {
         if isNew {
             for (key, value) in earlier.dictionaryRepresentation() { preferences.set(value, forKey: key) }
         }
+        if preferences.isFromCopy { preferences.writeSoon() }
         return preferences
     }
 
-    override func object(forKey defaultName: String) -> Any? {
-        let (kept, isRemoved) = lock.withLock { (known[defaultName], removed.contains(defaultName)) }
-        guard !isRemoved else { return nil }
-        if let data = kept as? Data { return data }
-        let value = super.object(forKey: defaultName)
-        return value is Data ? kept ?? value : value ?? kept
-    }
+    override func object(forKey defaultName: String) -> Any? { lock.withLock { known[defaultName] } }
 
-    override func dictionaryRepresentation() -> [String: Any] {
-        let (known, removed) = lock.withLock { (known, removed) }
-        return known.merging(super.dictionaryRepresentation()) { kept, current in kept is Data ? kept : current }
-            .filter { !removed.contains($0.key) }
-    }
+    override func dictionaryRepresentation() -> [String: Any] { lock.withLock { known } }
 
     override func set(_ value: Any?, forKey defaultName: String) {
         guard let value else { return removeObject(forKey: defaultName) }
-        if let data = value as? Data { return hold(data, forKey: defaultName) }
-        changing.withLock {
-            super.set(value, forKey: defaultName)
-            remember(defaultName)
+        guard let plain = Self.plain((value as? URL)?.absoluteURL.path ?? value) else {
+            return assertionFailure("Not a property list: \(defaultName)")
         }
-        changed()
+        change(defaultName, to: plain)
     }
 
-    override func set(_ url: URL?, forKey defaultName: String) {
-        guard let url else { return removeObject(forKey: defaultName) }
-        super.set(url, forKey: defaultName)
-        remember(defaultName)
-        changed()
+    override func set(_ url: URL?, forKey defaultName: String) { change(defaultName, to: url?.absoluteURL.path) }
+
+    override func removeObject(forKey defaultName: String) { change(defaultName, to: nil) }
+
+    static func plain(_ value: Any) -> Any? {
+        if type(of: value) == Bool.self { return value }
+        if let text = value as? String { return text }
+        if let data = value as? Data { return data.startIndex == 0 ? data : Data(data) }
+        if let date = value as? Date { return date }
+        if let number = value as? NSNumber {
+            if let bool = [true, false].first(where: { number === NSNumber(value: $0) }) { return bool }
+            return ["d", "f"].contains(String(cString: number.objCType)) ? number.doubleValue : number as? Int ?? number
+        }
+        if let list = value as? [Any] {
+            let items = list.compactMap(plain)
+            return items.count == list.count ? items : nil
+        }
+        if let number = value as? CGFloat { return Double(number) }
+        guard let values = value as? [String: Any] else { return nil }
+        let items = values.compactMapValues(plain)
+        return items.count == values.count ? items : nil
     }
 
-    override func removeObject(forKey defaultName: String) {
-        changing.withLock {
-            lock.withLock {
-                known[defaultName] = nil
-                unsaved[defaultName] = nil
-                removed.insert(defaultName)
-            }
-            super.removeObject(forKey: defaultName)
+    private func change(_ name: String, to value: Any?) {
+        lock.withLock {
+            turn += 1
+            changes[name] = (value, turn)
+            known[name] = value
         }
         changed()
     }
 
     override func synchronize() -> Bool {
-        saving.withLock {
-            guard !isUnread, copy?.isReadable != false else { return false }
-            passOnData()
-            let isWritten = super.synchronize()
-            let hadLeft = changing.withLock {
-                let left = lock.withLock { removed }.filter { super.object(forKey: $0) != nil }
-                for name in left { super.removeObject(forKey: name) }
-                return !left.isEmpty
-            }
-            return hadLeft ? super.synchronize() : isWritten
+        let (isSaved, tookNewer) = saving.withLock { () -> (Bool, Bool) in
+            guard !isUnread, let copy else { return (false, false) }
+            let (due, all) = lock.withLock { (changes, known) }
+            guard !due.isEmpty || isFromCopy else { return (true, false) }
+            do { return (true, try write(due, of: all, to: copy)) } catch { return (false, false) }
         }
+        if tookNewer { NotificationCenter.default.post(name: UserDefaults.didChangeNotification, object: self) }
+        return isSaved
     }
 
-    private func hold(_ data: Data, forKey defaultName: String) {
+    private func write(_ due: [String: (value: Any?, turn: Int)], of all: [String: Any],
+                       to copy: PreferencesCopy) throws -> Bool {
+        let saved = try copy.saved(knowing: isFromCopy ? nil : last)
+        var values = saved ?? all
+        for (name, change) in due { values[name] = change.value }
+        if saved == nil || !due.isEmpty {
+            let file = try PreferencesFile.data(of: values)
+            try StateFile.write(file, to: copy.file)
+            last = file
+            try? StateFile.write(file, to: copy.copy)
+        }
         lock.withLock {
-            turn += 1
-            unsaved[defaultName] = (data, turn)
-            known[defaultName] = data
-            removed.remove(defaultName)
+            for (name, change) in due where changes[name]?.turn == change.turn { changes[name] = nil }
+            guard saved != nil else { return }
+            for (name, change) in changes { values[name] = change.value }
+            known = values
         }
-        changed()
-    }
-
-    private func passOnData() {
-        for (name, value) in lock.withLock({ unsaved }) {
-            super.set(value.data, forKey: name)
-            changing.withLock {
-                let later: Any? = lock.withLock {
-                    guard let waiting = unsaved[name] else { return removed.contains(name) ? nil : known[name] }
-                    if waiting.turn == value.turn { unsaved[name] = nil }
-                    return nil
-                }
-                if let later { super.set(later, forKey: name) }
-            }
-        }
-    }
-
-    private func remember(_ defaultName: String) {
-        let value = super.object(forKey: defaultName)
-        lock.withLock {
-            known[defaultName] = value
-            unsaved[defaultName] = nil
-            removed.remove(defaultName)
-        }
+        isFromCopy = false
+        return saved != nil
     }
 
     private func changed() {
@@ -171,13 +159,35 @@ final class WindowsPreferences: UserDefaults {
     @discardableResult
     func writeNow() -> Bool {
         guard !isUnread else { return false }
-        let isWritten = (try? StateFile.patiently { () throws -> Void in
-            let earlier = copy?.saved
-            guard synchronize() || copy?.saved != earlier else { throw CocoaError(.fileWriteNoPermission) }
-        }) != nil
+        let isWritten = synchronize()
         if let copy { StateFile.report(copy.file, saved: isWritten) }
-        if isWritten { copy?.keep() }
         return isWritten
+    }
+}
+
+enum PreferencesFile {
+    static let large = 4_000
+
+    static func data(of values: [String: Any]) throws -> Data {
+        var small = values, marks: [(mark: Data, name: String)] = []
+        for (name, value) in values where (value as? Data).map({ $0.count > large }) == true {
+            let mark = withUnsafeBytes(of: UUID().uuid) { Data($0) }
+            small[name] = mark
+            marks.append((mark.base64EncodedData(), name))
+        }
+        let file = try PropertyListSerialization.data(fromPropertyList: small, format: .xml, options: 0)
+        let places = marks.compactMap { mark, name in file.range(of: mark).map { ($0, name) } }
+        guard places.count == marks.count else {
+            return try PropertyListSerialization.data(fromPropertyList: values, format: .xml, options: 0)
+        }
+        var whole = Data(), end = file.startIndex
+        for (place, name) in places.sorted(by: { $0.0.lowerBound < $1.0.lowerBound }) {
+            whole.append(file[end..<place.lowerBound])
+            if let data = values[name] as? Data { whole.append(data.base64EncodedData()) }
+            end = place.upperBound
+        }
+        whole.append(file[end...])
+        return whole
     }
 }
 
@@ -185,23 +195,20 @@ struct PreferencesCopy {
     let file: URL
     let copy: URL
 
-    var saved: Date? {
-        (try? FileManager.default.attributesOfItem(atPath: file.nativePath))?[.modificationDate] as? Date
-    }
-
     func keep() {
         guard let saved = try? StateFile.data(file) else {
             if !StateFile.exists(file) { try? StateFile.remove(copy) }
             return
         }
-        guard Self.isWhole(saved), saved != (try? StateFile.data(copy)) else { return }
+        guard saved != (try? StateFile.data(copy)), Self.isWhole(saved) else { return }
         try? StateFile.write(saved, to: copy)
     }
 
-    var isReadable: Bool {
-        guard StateFile.exists(file) else { return true }
-        guard let saved = try? Data(contentsOf: file) else { return false }
-        return Self.isWhole(saved) || (try? restore()) != nil
+    func saved(knowing last: Data?) throws -> [String: Any]? {
+        guard let saved = try StateFile.data(file), saved != last else { return nil }
+        if let values = Self.values(saved) { return values }
+        guard saved.isEmpty || KeptFile.keepAside(file) else { throw CocoaError(.fileReadCorruptFile) }
+        return nil
     }
 
     func kept() -> [String: Any]? {
@@ -225,7 +232,8 @@ struct PreferencesCopy {
     private static func isWhole(_ data: Data) -> Bool { values(data) != nil }
 
     private static func values(_ data: Data) -> [String: Any]? {
-        (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any]
+        (try? PropertyListSerialization.propertyList(from: data, format: nil))
+            .flatMap(WindowsPreferences.plain) as? [String: Any]
     }
 }
 #endif

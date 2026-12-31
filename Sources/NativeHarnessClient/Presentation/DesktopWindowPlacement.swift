@@ -69,13 +69,11 @@ struct DesktopWindowPlacement: Codable, Equatable {
 
     static func forget(_ key: String, in defaults: UserDefaults = .yardlet) {
         defaults.removeObject(forKey: key)
-        defaults.synchronize()
     }
 
     func save(_ key: String, in defaults: UserDefaults = .yardlet) {
         guard frame.width > 0, frame.height > 0, let data = try? JSONEncoder().encode(self) else { return }
         defaults.set(data, forKey: key)
-        defaults.synchronize()
     }
 }
 
@@ -109,6 +107,5 @@ enum DesktopSidebarWidth {
 
     static func save(_ width: Double, in defaults: UserDefaults = .yardlet) {
         defaults.set(clamped(width), forKey: key)
-        defaults.synchronize()
     }
 }

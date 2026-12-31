@@ -55,6 +55,10 @@ final class WindowsPreferencesTests: XCTestCase {
         preferences.set(nil, forKey: "theme")
         XCTAssertNil(preferences.string(forKey: "theme"))
         XCTAssertEqual(try written { $0.isEmpty } as NSDictionary, [:])
+        preferences.set(folder, forKey: "folder")
+        XCTAssertEqual(preferences.string(forKey: "folder"), folder.path)
+        preferences.set(nil as URL?, forKey: "folder")
+        XCTAssertNil(preferences.object(forKey: "folder"))
     }
 
     func testAValueSetAgainWhileTheFileIsWrittenStays() throws {
@@ -146,6 +150,103 @@ final class WindowsPreferencesTests: XCTestCase {
         XCTAssertEqual(names.filter { !isSame(saved[$0], expected[$0]) }, [])
     }
 
+    func testAChangeWhileTheFileIsHeldLeavesTheOtherSettingsAlone() throws {
+        let plist = try save(["theme": "dark", "size": 240])
+        let preferences = try XCTUnwrap(WindowsPreferences.open(in: folder, movingFrom: Self.earlier([:])) as? WindowsPreferences)
+        let draft = Data(repeating: 7, count: 100_000)
+        let holder = try hold(plist)
+        preferences.set(draft, forKey: "draft")
+        preferences.removeObject(forKey: "size")
+        XCTAssertFalse(preferences.writeNow())
+        XCTAssertEqual(preferences.data(forKey: "draft"), draft)
+        CloseHandle(holder)
+        XCTAssertTrue(preferences.writeNow())
+        XCTAssertEqual(Self.values(in: plist) as NSDictionary?, ["theme": "dark", "draft": draft])
+    }
+
+    func testWhatAnotherWriterChangedStaysAfterEverySave() throws {
+        let preferences = try XCTUnwrap(WindowsPreferences.open(in: folder, movingFrom: Self.earlier([:])) as? WindowsPreferences)
+        preferences.set("dark", forKey: "theme")
+        preferences.set(1, forKey: "gone")
+        XCTAssertTrue(preferences.writeNow())
+        let file = folder.appending(path: "\(WindowsPreferences.fileName).plist")
+        var others = try XCTUnwrap(Self.values(in: file))
+        others["theme"] = "light"
+        others["added"] = "new"
+        others["gone"] = nil
+        try PropertyListSerialization.data(fromPropertyList: others, format: .xml, options: 0).write(to: file)
+        let told = expectation(forNotification: UserDefaults.didChangeNotification, object: preferences)
+        told.expectedFulfillmentCount = 4
+        for turn in 1...3 {
+            preferences.set(turn, forKey: "own")
+            XCTAssertTrue(preferences.writeNow())
+            XCTAssertEqual(try XCTUnwrap(Self.values(in: file)) as NSDictionary, ["theme": "light", "added": "new", "own": turn])
+            XCTAssertEqual(preferences.string(forKey: "theme"), "light")
+            XCTAssertNil(preferences.object(forKey: "gone"))
+        }
+        wait(for: [told], timeout: 30)
+    }
+
+    func testAStartFromAnOlderCopyTakesTheNewerFileOnceItCanBeRead() throws {
+        let plist = try save(["theme": "dark", "draft": Data("new".utf8)])
+        try save(["theme": "light", "draft": Data("old".utf8)], as: WindowsPreferences.copyName)
+        let holder = try hold(plist)
+        let preferences = try XCTUnwrap(WindowsPreferences.open(in: folder, movingFrom: Self.earlier([:])) as? WindowsPreferences)
+        XCTAssertEqual(preferences.data(forKey: "draft"), Data("old".utf8))
+        preferences.set(240, forKey: "size")
+        XCTAssertFalse(preferences.writeNow())
+        CloseHandle(holder)
+        XCTAssertTrue(preferences.writeNow())
+        XCTAssertEqual(preferences.data(forKey: "draft"), Data("new".utf8))
+        XCTAssertEqual(preferences.string(forKey: "theme"), "dark")
+        XCTAssertEqual(Self.values(in: plist) as NSDictionary?, ["theme": "dark", "draft": Data("new".utf8), "size": 240])
+    }
+
+    func testAFileDamagedMeanwhileIsWrittenWhole() throws {
+        let plist = try save(["theme": "dark"])
+        let preferences = try XCTUnwrap(WindowsPreferences.open(in: folder, movingFrom: Self.earlier([:])) as? WindowsPreferences)
+        for damaged in [nil, Data(), Data("<plist><dict><key>theme".utf8)] {
+            if let damaged { try damaged.write(to: plist) } else { try FileManager.default.removeItem(at: plist) }
+            preferences.set(damaged?.count ?? 1, forKey: "size")
+            XCTAssertTrue(preferences.writeNow())
+            XCTAssertEqual(Self.values(in: plist) as NSDictionary?, ["theme": "dark", "size": damaged?.count ?? 1])
+        }
+    }
+
+    func testValuesAreReadAsAfterTheNextStart() throws {
+        let preferences = try XCTUnwrap(WindowsPreferences.open(in: folder, movingFrom: Self.earlier([:])) as? WindowsPreferences)
+        let place = URL(filePath: "C:/work/설정", directoryHint: .notDirectory), bytes = Data((0..<100).map { UInt8($0) })
+        preferences.set(true, forKey: "flag")
+        preferences.set(3, forKey: "count")
+        preferences.set(Float(0.5), forKey: "half")
+        preferences.set(place, forKey: "place")
+        preferences.set(bytes[50...], forKey: "slice")
+        preferences.set(1, forKey: "one")
+        preferences.set(["names": ["one", "two"], "nested": ["on": true, "size": 2, "zoom": 1.0]], forKey: "values")
+        XCTAssertTrue(preferences.writeNow())
+        let later = try XCTUnwrap(WindowsPreferences.open(in: folder, movingFrom: Self.earlier([:])))
+        for shown in [preferences, later] {
+            XCTAssertTrue(shown.bool(forKey: "flag"))
+            XCTAssertEqual(shown.integer(forKey: "flag"), 1)
+            XCTAssertEqual(shown.integer(forKey: "count"), 3)
+            XCTAssertEqual(shown.double(forKey: "count"), 3)
+            XCTAssertEqual(shown.float(forKey: "half"), 0.5)
+            XCTAssertEqual(shown.url(forKey: "place")?.nativePath, place.nativePath)
+            XCTAssertEqual(shown.data(forKey: "slice")?[0], 50)
+            XCTAssertEqual(shown.dictionary(forKey: "values")?["names"] as? [String], ["one", "two"])
+            XCTAssertEqual(shown.object(forKey: "flag") as? Bool, true)
+            XCTAssertEqual(shown.object(forKey: "one") as? Int, 1)
+            XCTAssertNil(shown.object(forKey: "one") as? Bool)
+            XCTAssertEqual(shown.object(forKey: "half") as? Double, 0.5)
+            let nested = shown.dictionary(forKey: "values")?["nested"] as? [String: Any]
+            XCTAssertEqual(nested?["on"] as? Bool, true)
+            XCTAssertEqual(nested?["size"] as? Int, 2)
+            XCTAssertEqual(nested?["zoom"] as? Double, 1)
+            XCTAssertNil(shown.stringArray(forKey: "values"))
+        }
+        XCTAssertEqual(preferences.dictionaryRepresentation() as NSDictionary, later.dictionaryRepresentation() as NSDictionary)
+    }
+
     func testAFileLeftHalfWrittenIsTakenFromItsCopy() throws {
         let whole = try PropertyListSerialization.data(fromPropertyList: ["theme": "dark", "size": 240], format: .xml, options: 0)
         for broken in [Data(), Data(whole.prefix(whole.count / 2))] {
@@ -234,6 +335,21 @@ final class WindowsPreferencesTests: XCTestCase {
         XCTAssertEqual(AppLanguagePreference.stored(in: preferences), chosen)
         AppLanguagePreference.store(.system, in: preferences)
         XCTAssertEqual(AppLanguagePreference.stored(in: preferences), .system)
+    }
+
+    @discardableResult
+    private func save(_ values: [String: Any], as name: String = WindowsPreferences.fileName) throws -> URL {
+        let file = folder.appending(path: "\(name).plist")
+        try PropertyListSerialization.data(fromPropertyList: values, format: .xml, options: 0).write(to: file)
+        return file
+    }
+
+    private func hold(_ file: URL) throws -> HANDLE {
+        let holder = file.nativePath.withCString(encodedAs: UTF16.self) {
+            CreateFileW($0, GENERIC_READ, 0, nil, DWORD(OPEN_EXISTING), 0, nil)
+        }
+        XCTAssertNotEqual(holder, INVALID_HANDLE_VALUE)
+        return try XCTUnwrap(holder)
     }
 
     private static func earlier(_ values: [String: Any]) -> UserDefaults {
