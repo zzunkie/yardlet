@@ -7,6 +7,7 @@ enum FileTable {
     private nonisolated static let rowsInStep = 100
     private nonisolated static let cellsInStep = 4_000
     private nonisolated static let cellsAtOnce = 300
+    private nonisolated static let cellsInPart = 120
     fileprivate static let cellPadding = Thickness(left: 6, top: 4, right: 8, bottom: 4)
 
     static func make(_ table: DelimitedFilePreview, name: String) -> (view: FrameworkElement, scroller: ScrollViewer?) {
@@ -15,7 +16,7 @@ enum FileTable {
         }
         let cells = FileTableCells(table), widths = cells.widths(), head = columns(widths)
         let steps = rowSteps(columns: table.columnCount), below = FileTableColumns(widths)
-        let rows = FileTableRows(cells, columns: below, inPart: steps.step)
+        let rows = FileTableRows(cells, columns: below, inPart: rowsInPart(columns: table.columnCount))
         for (index, width) in widths.enumerated() { addHead(index, width: width, of: cells, to: head, over: below) }
         let page = StackPanel()
         page.children.append(rows.view)
@@ -47,6 +48,8 @@ enum FileTable {
         let step = max(10, min(rowsInStep, cellsInStep / columns))
         return (step, max(1, min(step, cellsAtOnce / columns)))
     }
+
+    nonisolated static func rowsInPart(columns: Int) -> Int { max(1, min(rowsInStep, cellsInPart / columns)) }
 
     nonisolated static func place(of row: Int, inPart size: Int) -> (part: Int, row: Int) { (row / size, row % size) }
 
@@ -176,6 +179,7 @@ private final class FileTableRows {
     private func addPart() {
         let part = columns.part()
         part.background = ConversationStyle.clear.brush
+        ScreenReader.gather(part)
         FileTableCells.offerCopy(on: part, from: parts.count * inPart, of: cells)
         parts.append(part)
         view.children.append(part)

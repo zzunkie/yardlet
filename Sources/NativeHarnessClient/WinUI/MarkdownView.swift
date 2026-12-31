@@ -307,10 +307,10 @@ enum MarkdownView {
         ProseRuns(attributed, joins: false, target: links.target).plain?.text
     }
 
-    static func wide(_ table: AnswerTable, links: ConversationLinks) -> Grid {
+    static func wide(_ table: AnswerTable, links: ConversationLinks) -> StackPanel {
         let table = MarkdownTable(table, tone: .primary, at: Place(links: links))
         table.fitWhenOpened()
-        return table.grid
+        return table.view
     }
 
     static func codeBlock(language: String?, code: String) -> UIElement {

@@ -40,6 +40,7 @@ enum ConversationWorkLines {
         }
         let panel = StackPanel()
         panel.spacing = 4
+        ScreenReader.gather(panel)
         panel.children.append(header)
         let accessibleName = ConversationLineWording.spoken(lines, marksFailure: marksFailure)
         let thumbnails = ConversationImages.thumbnails(pictures)

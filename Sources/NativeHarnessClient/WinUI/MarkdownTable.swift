@@ -14,7 +14,9 @@ final class MarkdownTable {
     private static let inset: Double = 10
     private static let widestWhenOpened: CGFloat = 520
 
-    let grid = Grid()
+    let view = StackPanel()
+    private let partSize: Int
+    private var parts: [Grid] = []
     private let table: ShownAnswerTable
     private let tone: ConversationStyle.Tone
     private let place: MarkdownView.Place
@@ -29,15 +31,10 @@ final class MarkdownTable {
         self.tone = tone
         self.place = place
         actions = place.texts == nil ? [] : AnswerTable.menuActions(of: shown, links: place.links)
-        grid.padding = Thickness(left: Self.inset, top: Self.inset, right: Self.inset, bottom: Self.inset)
-        grid.columnSpacing = Double(TranscriptTableWidths.columnSpacing)
-        grid.rowSpacing = Double(TranscriptTableWidths.rowSpacing)
-        grid.horizontalAlignment = .left
-        for _ in 0..<table.columnCount {
-            let column = ColumnDefinition()
-            column.width = GridLength(value: 0, gridUnitType: .auto)
-            grid.columnDefinitions.append(column)
-        }
+        partSize = FileTable.rowsInPart(columns: max(1, table.columnCount))
+        view.padding = Thickness(left: Self.inset, top: Self.inset, right: Self.inset, bottom: Self.inset)
+        view.spacing = Double(TranscriptTableWidths.rowSpacing)
+        view.horizontalAlignment = .left
         fitted = Array(repeating: 0, count: table.columnCount)
         showRows()
     }
@@ -48,7 +45,7 @@ final class MarkdownTable {
         scroller.horizontalScrollMode = .enabled
         scroller.verticalScrollBarVisibility = .disabled
         scroller.verticalScrollMode = .disabled
-        scroller.content = grid
+        scroller.content = view
         scroller.sizeChanged.addHandler { _, change in
             guard let change, change.newSize.width != change.previousSize.width else { return }
             self.width = CGFloat(change.newSize.width)
@@ -81,9 +78,13 @@ final class MarkdownTable {
         let next = [table.now.headers] + table.now.rows
         let same = zip(next, rows).prefix { $0 == $1.cells }.count
         if same < rows.count {
-            for row in rows[same...] {
-                for _ in row.cells { grid.children.removeAtEnd() }
-                grid.rowDefinitions.removeAtEnd()
+            for row in rows[same...].reversed() {
+                guard let part = parts.last else { break }
+                for _ in row.cells { part.children.removeAtEnd() }
+                part.rowDefinitions.removeAtEnd()
+                guard part.rowDefinitions.size == 0 else { continue }
+                view.children.removeAtEnd()
+                parts.removeLast()
             }
             rows.removeSubrange(same...)
             place.texts?.remove(under: place.path, from: same)
@@ -92,7 +93,9 @@ final class MarkdownTable {
     }
 
     private func append(_ cells: [TranscriptInlineContent]) {
-        let index = rows.count
+        let index = rows.count, spot = FileTable.place(of: index, inPart: partSize)
+        if spot.part == parts.count { addPart() }
+        let grid = parts[spot.part]
         var shown = Row(cells: cells, isHeader: index == 0)
         let row = RowDefinition()
         row.height = GridLength(value: 0, gridUnitType: .auto)
@@ -107,11 +110,26 @@ final class MarkdownTable {
                 holder.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
             }
             holder.child = text
-            try? Grid.setRow(holder, Int32(index))
+            try? Grid.setRow(holder, Int32(spot.row))
             try? Grid.setColumn(holder, Int32(column))
             grid.children.append(holder)
         }
         rows.append(shown)
+    }
+
+    private func addPart() {
+        let part = Grid()
+        part.columnSpacing = Double(TranscriptTableWidths.columnSpacing)
+        part.rowSpacing = Double(TranscriptTableWidths.rowSpacing)
+        part.horizontalAlignment = .left
+        for width in fitted {
+            let column = ColumnDefinition()
+            column.width = GridLength(value: Double(width), gridUnitType: width > 0 ? .pixel : .auto)
+            part.columnDefinitions.append(column)
+        }
+        ScreenReader.gather(part)
+        parts.append(part)
+        view.children.append(part)
     }
 
     private func text(_ cell: TranscriptInlineContent, row: Int, column: Int) -> TextBlock {
@@ -166,7 +184,9 @@ final class MarkdownTable {
 
     private func set(_ widths: [CGFloat]) {
         for (index, width) in widths.enumerated() where width != fitted[index] {
-            grid.columnDefinitions.getAt(UInt32(index))?.width = GridLength(value: Double(width), gridUnitType: .pixel)
+            for part in parts {
+                part.columnDefinitions.getAt(UInt32(index))?.width = GridLength(value: Double(width), gridUnitType: .pixel)
+            }
         }
         fitted = widths
     }

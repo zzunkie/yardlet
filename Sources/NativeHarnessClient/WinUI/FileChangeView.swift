@@ -49,6 +49,7 @@ private final class PreviewLines {
         for block in 0..<blocks.blocks {
             let frame = Border()
             frame.height = Double(blocks.lines(of: block).count) * lineHeight
+            ScreenReader.gather(frame)
             frames.append(frame)
             stack.children.append(frame)
         }

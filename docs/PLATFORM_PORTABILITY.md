@@ -1327,6 +1327,15 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   the process. The loop only notes when it starts and stops working. A second thread looks at a turn that lasts longer
   than a second and asks the thread with a window message, which an open menu, a file dialog or a dragged window still
   answers; it sleeps while the window is idle.
+- **Screen readers in long views.** WinUI has no element for a panel, so every text and button beneath a scroller, however
+  deep, is the scroller's direct child for a program that reads the window, and WinUI gathers that whole list anew for each
+  step from one child to the next: reading 1,500 pieces took 8 s, with the window standing still meanwhile.
+  `ScreenReader.gather` gives a row, a turn or a block of lines an element of its own that only the raw view knows (a name
+  set and taken back makes WinUI create it, `AccessibilityView.raw` keeps it out of what is read). The same pieces then take
+  0.3 s and are read as before. A conversation's turns and work lines, lists in an answer, the blocks of a change's lines,
+  the parts of a table in an answer or a file (about 120 cells each), `KeyedRows` and other rows with several pieces use it. A panel with a
+  name has its element already and is left alone; one that is named later must not be gathered, or its name isn't read.
+  The rows of a `ListView` can't be grouped: 300 of them in one list take about 6 s.
 - **The WinUI bindings.** [swift-winrt](https://github.com/thebrowsercompany/swift-winrt) generates them from the
   metadata (.winmd) in Microsoft's NuGet packages (the Windows App SDK 2.7.0's Foundation, InteractiveExperiences and
   WinUI, the Windows SDK contracts and WebView2), whose versions and SHA-512 hashes `Windows/Bindings/projections.json`

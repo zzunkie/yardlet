@@ -211,7 +211,9 @@ final class ConnectorRegistryList {
         let icon = ConnectorIcon.element(entry.title, sources: .make(serverURL: entry.remote?.url, serverIcons: entry.icons, preset: nil))
         icon.verticalAlignment = .top
         icon.margin = Thickness(left: 0, top: isFirst ? 8 : 9, right: 0, bottom: 0)
-        return ConnectorIcon.leading(icon, frame)
+        let element = ConnectorIcon.leading(icon, frame)
+        ScreenReader.gather(element)
+        return element
     }
 
     private func title(_ entry: MCPRegistryEntry) -> TextBlock {

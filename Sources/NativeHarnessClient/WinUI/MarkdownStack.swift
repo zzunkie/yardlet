@@ -54,6 +54,7 @@ final class MarkdownList {
             column.width = width
             view.columnDefinitions.append(column)
         }
+        ScreenReader.gather(view)
     }
 
     func show(_ block: TranscriptMarkdownBlock) -> Bool {

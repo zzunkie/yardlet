@@ -12,10 +12,19 @@ enum ScreenReader {
         try? peer.raiseNotificationEvent(.other, topic == .conversation ? .all : .mostRecent, words, topic.rawValue)
     }
 
+    static func gather(_ element: FrameworkElement) {
+        guard element is Panel || element is Border,
+              ((try? AutomationProperties.getName(element)) ?? "").isEmpty else { return }
+        try? AutomationProperties.setName(element, " ")
+        try? AutomationProperties.setName(element, "")
+        try? AutomationProperties.setAccessibilityView(element, .raw)
+    }
+
     private static func peer(of element: UIElement) -> AutomationPeer? {
         var next = element as? FrameworkElement
         while let element = next, element.visibility == .visible {
-            if let peer = try? FrameworkElementAutomationPeer.createPeerForElement(element) { return peer }
+            if (try? AutomationProperties.getAccessibilityView(element)) != .raw,
+               let peer = try? FrameworkElementAutomationPeer.createPeerForElement(element) { return peer }
             next = element.parent as? FrameworkElement
         }
         return nil

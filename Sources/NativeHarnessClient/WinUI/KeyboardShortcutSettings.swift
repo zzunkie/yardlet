@@ -261,6 +261,7 @@ final class FixedKeyRows {
         try? Grid.setColumn(keys, 1)
         line.children.append(name)
         line.children.append(keys)
+        ScreenReader.gather(line)
         return line
     }
 }
@@ -286,6 +287,7 @@ final class ShortcutSettingRow {
         self.command = command
         self.editor = editor
         view.spacing = 8
+        ScreenReader.gather(view)
         keys.click.addHandler { [weak self] _, _ in
             guard let self else { return }
             _ = try? self.keys.focus(.programmatic)

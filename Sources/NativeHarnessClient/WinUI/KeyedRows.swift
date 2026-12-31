@@ -28,7 +28,9 @@ final class KeyedRows<Row: Equatable> {
         for old in drawn where (old.element as? Control)?.focusState ?? .unfocused != .unfocused { focused = old.entry.id }
         let next = entries.map { entry in
             if let old = kept[entry.id], old.entry == entry { return old }
-            return (entry: entry, element: make(entry))
+            let element = make(entry)
+            ScreenReader.gather(element)
+            return (entry: entry, element: element)
         }
         view.keepChildren(next.map(\.element), shown: drawn.map(\.element))
         drawn = next

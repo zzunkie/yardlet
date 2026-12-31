@@ -301,7 +301,9 @@ final class TokenUsageSettings {
         more?.verticalAlignment = .center
         more?.maxWidth = 160
         let parts: [FrameworkElement?] = [logo, title, more]
-        return ConversationStyle.row(parts.compactMap { $0 }, shortening: logo == nil ? 0 : 1, spacing: 8)
+        let row = ConversationStyle.row(parts.compactMap { $0 }, shortening: logo == nil ? 0 : 1, spacing: 8)
+        ScreenReader.gather(row)
+        return row
     }
 
     private static func shareBar(_ shares: [Double]) -> Grid {

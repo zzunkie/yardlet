@@ -79,6 +79,7 @@ enum ImportListParts {
         let row = Grid()
         row.columnSpacing = 10
         row.padding = Thickness(left: 12, top: 7, right: 12, bottom: 7)
+        ScreenReader.gather(row)
         SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
         let parts: [FrameworkElement?] = [box, HarnessIcon.element(for: harness, size: 16), words, trailing]
         for (column, part) in parts.enumerated() {

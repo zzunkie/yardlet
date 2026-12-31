@@ -26,12 +26,13 @@ final class WindowsFilePreviewTests: XCTestCase {
     }
 
     func testEachRowOfALongTableHasOnePlaceInASmallPart() {
-        let size = FileTable.rowSteps(columns: 5).step
-        XCTAssertEqual(size, 100)
-        let places = (0..<250).map { FileTable.place(of: $0, inPart: size) }
-        XCTAssertEqual(places.enumerated().filter { $1.part * size + $1.row != $0 }.count, 0)
-        XCTAssertEqual(places.map(\.part).max(), 2)
-        XCTAssertEqual(places.map(\.row).max(), size - 1)
+        for (columns, size) in [(1, 100), (5, 24), (40, 3), (128, 1), (300, 1)] {
+            XCTAssertEqual(FileTable.rowsInPart(columns: columns), size)
+            let places = (0..<250).map { FileTable.place(of: $0, inPart: size) }
+            XCTAssertEqual(places.enumerated().filter { $1.part * size + $1.row != $0 }.count, 0)
+            XCTAssertEqual(places.map(\.part).max(), 249 / size)
+            XCTAssertEqual(places.map(\.row).max(), size - 1)
+        }
     }
 
     func testALongTableIsMadeAFewCellsAtATimeAndAShortOneAtOnce() {

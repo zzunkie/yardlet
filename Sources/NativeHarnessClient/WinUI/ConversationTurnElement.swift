@@ -150,6 +150,7 @@ final class ConversationTurnElement {
         self.context = context
         self.memory = memory
         view.spacing = ConversationStyle.itemSpacing
+        ScreenReader.gather(view)
         draw()
     }
 

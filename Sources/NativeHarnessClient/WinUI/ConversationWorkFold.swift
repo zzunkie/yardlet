@@ -93,6 +93,7 @@ final class ConversationWorkFold {
         try? Grid.setColumn(beside, 1)
         header.children.append(beside)
         steps.padding = Thickness(left: 0, top: 4, right: 0, bottom: 4)
+        ScreenReader.gather(steps)
         frame.cornerRadius = ConversationStyle.corners(10)
         frame.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
         frame.borderBrush = WindowsTheme.separator.brush
