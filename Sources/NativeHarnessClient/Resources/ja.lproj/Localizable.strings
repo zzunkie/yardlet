@@ -5243,6 +5243,8 @@
 "Windows Hello could not confirm that it is you, so nothing was done." = "Windows Hello で本人確認ができなかったため、何も行われませんでした。";
 "Adding attachment…" = "添付を追加中…";
 "The settings could not be changed, so the message was not sent." = "設定を変更できなかったため、メッセージは送信されませんでした。";
+"Your message will be sent once the settings are changed." = "設定の変更が済むと、メッセージが送信されます。";
+"The connection was renewed before this was attached. Add it again." = "添付する前に接続が更新されました。もう一度追加してください。";
 "The chosen project is no longer available." = "選択していたプロジェクトは使用できなくなりました。";
 "The chosen project is no longer available, so “%@” is selected." = "選択していたプロジェクトは使用できなくなったため、「%@」を選択しました。";
 "Only the words of an earlier message can be changed, so files and pictures can't be added." = "以前のメッセージはテキストだけを変更できるため、ファイルや写真は追加できません。";

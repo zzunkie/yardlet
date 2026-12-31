@@ -562,6 +562,10 @@ final class FollowUpQueueStore {
         return succeeded
     }
 
+    func isChangingSettings(of sessionID: UUID) -> Bool {
+        settingChanges[sessionID] != nil
+    }
+
     func settingsAreSettled(for sessionID: UUID) async -> Bool {
         await settingChanges[sessionID]?.settled() ?? true
     }

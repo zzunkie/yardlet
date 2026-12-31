@@ -994,21 +994,27 @@ final class PersonalAgentCenter {
         return .init(agent: agent, draft: draft, generation: generation)
     }
 
-    func attach(_ sources: [PersonalAgentFileSource], to target: PersonalAgentFileTarget) async {
+    @discardableResult
+    func attach(_ sources: [PersonalAgentFileSource], to target: PersonalAgentFileTarget) async -> Bool {
         await attach(to: target) { await $0.addFiles(sources) }
     }
 
-    func attachImage(to target: PersonalAgentFileTarget, encode: @escaping @Sendable () -> Data?) async {
+    @discardableResult
+    func attachImage(to target: PersonalAgentFileTarget, encode: @escaping @Sendable () -> Data?) async -> Bool {
         await attach(to: target) { await $0.addImage(name: "image.png", mimeType: "image/png", encode: encode) }
     }
 
-    private func attach(to target: PersonalAgentFileTarget, _ add: (PersonalAgentDraft) async -> [UUID]) async {
-        guard target.generation == generation else { return }
+    private func attach(to target: PersonalAgentFileTarget, _ add: (PersonalAgentDraft) async -> [UUID]) async -> Bool {
+        guard target.generation == generation else {
+            target.draft.editor.refuseAttachment(L10n.string("The connection was renewed before this was attached. Add it again."))
+            return false
+        }
         let added = await add(target.draft)
         for id in added {
             if target.generation == generation { startUpload(id, in: target.draft, for: target.agent) }
             else { target.draft.setState(id, .failed(.uploadInterrupted)) }
         }
+        return target.draft.editor.attachmentNotice == nil
     }
 
     func retryUploads() {

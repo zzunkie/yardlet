@@ -48,6 +48,35 @@ final class CodexModePreservationTests: XCTestCase {
         }
     }
 
+    func testAMessageThatWaitsForASettingNeverTradesPlacesWithAnEdit() async throws {
+        let fixture = try CommandFixture(routed: false)
+        defer { fixture.cleanup() }
+        let model = fixture.model, session = try current(fixture.model, fixture.session)
+        let draft = model.composerDrafts.tasks.draft(for: session.id), gate = WorkUnderWay()
+        let edit = ConversationEditState(session: session, targetID: "turn-1", previousID: nil, originalText: "x",
+                                         draft: TaskDraftSnapshot(), entries: [])
+        for beginsAsEdit in [true, false] {
+            draft.editState = beginsAsEdit ? edit : nil
+            let work = gate.begin()
+            let change = Task { await model.followUps.changeSettings(of: session.id) { await gate.settled() } }
+            while !model.followUps.isChangingSettings(of: session.id) { await Task.yield() }
+            let message = Task {
+                await model.sendPersonsCodexDraft(.init(inputs: [.text("Later")]), action: .automatic, to: session)
+            }
+            for _ in 0..<50 { await Task.yield() }
+            XCTAssertEqual(model.followUps.isSending(in: session.id), !beginsAsEdit, "kept on disk unless it is still in the box")
+            draft.editState = beginsAsEdit ? nil : edit
+            gate.end(work)
+            _ = await change.value
+            await message.value
+            XCTAssertFalse(model.followUps.isSending(in: session.id))
+            XCTAssertEqual(model.followUps.queue(for: session.id).map(\.draft.text), beginsAsEdit ? [] : ["Later"])
+            let starts = await fixture.transport.requests.filter { $0.method == "turn/start" }
+            XCTAssertTrue(starts.isEmpty)
+        }
+        await model.shutdown()
+    }
+
     func testTheChosenModeIsKeptWithTheTaskAndRestoredAfterARestart() async throws {
         var saved: [String: String] = [:]
         do {

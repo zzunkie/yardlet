@@ -42,7 +42,7 @@ final class AgentComposer {
     private var shown: Reading?
     private var textInDraft = ""
     private let typing = DraftTyping()
-    private var adding: Task<Void, Never>?
+    private var adding: [PersonalAgentIdentity: (work: Int, task: Task<Void, Never>)] = [:]
     private var follows = 0
     private var keyboardPlace = NewPlace()
 
@@ -322,17 +322,18 @@ final class AgentComposer {
     private func attach(_ urls: [URL], to target: PersonalAgentFileTarget) {
         add(to: target) { [center] in
             let sources = Self.sources(await WindowsShortcutFiles.followed(urls, toFolders: false))
-            await center.attach(sources, to: target)
+            return await center.attach(sources, to: target)
         }
     }
 
-    private func add(to target: PersonalAgentFileTarget, _ add: @escaping @MainActor () async -> Void) {
-        let editor = target.draft.editor, work = editor.attaching.begin(), before = adding
-        adding = Task {
+    private func add(to target: PersonalAgentFileTarget, _ add: @escaping @MainActor () async -> Bool) {
+        let editor = target.draft.editor, work = editor.attaching.begin(), agent = target.agent.id, before = adding[agent]?.task
+        adding[agent] = (work, Task { [weak self] in
             await before?.value
-            await add()
-            editor.attaching.end(work, succeeded: editor.attachmentNotice == nil)
-        }
+            let isAdded = await add()
+            if self?.adding[agent]?.work == work { self?.adding[agent] = nil }
+            editor.attaching.end(work, succeeded: isAdded)
+        })
     }
 
     nonisolated static func sources(_ urls: [URL]) -> [PersonalAgentFileSource] {

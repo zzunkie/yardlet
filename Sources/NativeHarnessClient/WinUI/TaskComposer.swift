@@ -325,7 +325,7 @@ final class TaskComposer {
         let draft = model.composerDrafts.tasks.draft(for: id)
         let (state, text, notice, carried, comments, reviewed, edit, limit, offersAccount, isReadingEdit) = withObservationTracking {
             let limit = draft.blockedAction.flatMap { action in session.flatMap { model.planLimit(for: $0, action: action) } }
-            _ = draft.isCheckingFiles
+            _ = (draft.isCheckingFiles, draft.attaching.isUnderWay)
             return (read(id), draft.text, draft.notice, draft.attachments, draft.browserComments, draft.diffComments,
                     draft.editState, limit, limit != nil && session.flatMap { model.alternativeAccount(for: $0) } != nil,
                     draft.isReadingEdit)
@@ -605,7 +605,7 @@ final class TaskComposer {
     private func showSendable(_ typed: String) {
         let held = shown?.isHeld ?? true
         let draft = sessionID.map { model.composerDrafts.tasks.draft(for: $0) }
-        let carries = draft.map { !$0.attachments.isEmpty || $0.sendsComments } ?? false
+        let carries = draft.map { !$0.attachments.isEmpty || $0.sendsComments || $0.attaching.isUnderWay } ?? false
         ComposerParts.enableSend(sendButton, sessionID != nil && !held && draft?.isCheckingFiles != true
             && (ComposerKeys.canSend(typed) || carries), beside: card.field)
     }

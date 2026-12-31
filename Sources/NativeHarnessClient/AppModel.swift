@@ -1181,9 +1181,7 @@ final class AppModel {
 
     func sendPersonsMessage(_ input: HarnessUserInput, action requested: CodexComposerAction = .automatic,
                             to session: SessionRecord, allowing approval: PlanLimit? = nil, fromRemote: Bool = false) async {
-        guard await followUps.settingsAreSettled(for: session.id) else {
-            return giveBackUnsettled(Self.codexDraft(from: input), to: fromRemote ? .queue : .composer, in: session.id)
-        }
+        guard await settingsLet(Self.codexDraft(from: input), go: fromRemote ? .queue : .composer, in: session.id) else { return }
         let (action, waits) = sendingWhileWaiting(requested, text: input.text, in: session)
         noteConversationOpened(session.id)
         if action != .queue || fromRemote, let limit = planLimit(for: session, action: action), limit != approval {
@@ -1231,9 +1229,7 @@ final class AppModel {
 
     func sendPersonsCodexDraft(_ draft: CodexComposerDraft, action requested: CodexComposerAction, to session: SessionRecord,
                                allowing approval: PlanLimit? = nil, returning place: UnsentMessagePlace = .composer) async {
-        guard await followUps.settingsAreSettled(for: session.id) else {
-            return giveBackUnsettled(draft, to: place, in: session.id)
-        }
+        guard await settingsLet(draft, go: place, in: session.id) else { return }
         noteConversationOpened(session.id)
         let (action, waits) = draft.isEmpty ? (requested, nil) : sendingWhileWaiting(requested, text: draft.text, in: session)
         if action != .queue, let limit = planLimit(for: session, action: action), limit != approval {
@@ -1281,6 +1277,34 @@ final class AppModel {
         followUps.append(QueuedFollowUp(draft: message, state: .failed, failureMessage: reason, unstartedEntryID: entryID),
                          to: id)
         return false
+    }
+
+    private func settingsLet(_ message: CodexComposerDraft, go place: UnsentMessagePlace, in id: UUID) async -> Bool {
+        guard followUps.isChangingSettings(of: id) else { return true }
+        let draft = composerDrafts.tasks.draft(for: id), edit = place == .composer ? draft.editState?.id : nil
+        let kept = place.isPersons && edit == nil && !message.isEmpty ? QueuedFollowUp(draft: message) : nil
+        if let kept { followUps.startSending(kept, in: id) }
+        let telling = place == .composer ? tellWait(in: draft) : nil
+        let isSettled = await followUps.settingsAreSettled(for: id)
+        telling?.cancel()
+        if draft.notice == Self.waitsForSettings { draft.notice = nil }
+        if kept != nil, followUps.isStopping { return false }
+        defer { if let kept { followUps.doneSending(kept.id, in: id) } }
+        guard place != .composer || draft.editState?.id == edit else {
+            if edit == nil { _ = waitForEdit(message, from: .queue, in: id) }
+            return false
+        }
+        if !isSettled { giveBackUnsettled(message, to: place, in: id) }
+        return isSettled
+    }
+
+    private static var waitsForSettings: String { L10n.string("Your message will be sent once the settings are changed.") }
+
+    private func tellWait(in draft: TaskComposerDraft) -> Task<Void, Never> {
+        Task {
+            try? await Task.sleep(for: .seconds(1))
+            if !Task.isCancelled, draft.notice == nil { draft.notice = Self.waitsForSettings }
+        }
     }
 
     private func giveBackUnsettled(_ message: CodexComposerDraft, to place: UnsentMessagePlace, in id: UUID) {
@@ -2753,8 +2777,10 @@ final class AppModel {
         case let .serviceTier(tier):
             let catalog = composerCodexCapabilities(for: matchingSession(session) ?? session).modelCatalog
             guard let selection = catalog.selectingServiceTier(catalog.serviceTier == tier ? "default" : tier) else { return }
-            guard isAttached(session.id) else { return await chooseCodexModelBeforeAttach(selection, for: session) }
-            await changeCodexSettings(of: session) { try await applyCodexModel(selection, for: session) }
+            await changeCodexSettings(of: session) {
+                guard isAttached(session.id) else { return await chooseCodexModelBeforeAttach(selection, for: session) }
+                try await applyCodexModel(selection, for: session)
+            }
         case .planMode:
             await changeCodexSettings(of: session) { try await switchCodexPlanMode(in: session) }
         case .initialize:

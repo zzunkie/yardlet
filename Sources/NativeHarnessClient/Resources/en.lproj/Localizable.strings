@@ -5646,6 +5646,8 @@
 "Windows Hello could not confirm that it is you, so nothing was done." = "Windows Hello could not confirm that it is you, so nothing was done.";
 "Adding attachment…" = "Adding attachment…";
 "The settings could not be changed, so the message was not sent." = "The settings could not be changed, so the message was not sent.";
+"Your message will be sent once the settings are changed." = "Your message will be sent once the settings are changed.";
+"The connection was renewed before this was attached. Add it again." = "The connection was renewed before this was attached. Add it again.";
 "The chosen project is no longer available." = "The chosen project is no longer available.";
 "The chosen project is no longer available, so “%@” is selected." = "The chosen project is no longer available, so “%@” is selected.";
 "Only the words of an earlier message can be changed, so files and pictures can't be added." = "Only the words of an earlier message can be changed, so files and pictures can't be added.";

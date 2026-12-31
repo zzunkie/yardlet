@@ -142,7 +142,9 @@ struct PromptComposer: View {
         }
     }
 
-    private func allowsWaitingApproval() -> Bool { answersWaitingApproval(allowing: true) }
+    private func allowsWaitingApproval() -> Bool {
+        !composerDraft.attaching.isUnderWay && answersWaitingApproval(allowing: true)
+    }
 
     private func answersWaitingApproval(allowing: Bool) -> Bool {
         guard isRunning, currentDraft.isEmpty, !isBashMode, let answer = actions.answerApproval else { return false }
