@@ -1122,7 +1122,8 @@ filled-document rules of section 5.3.
 - **Where:** Settings → Passwords has an "Addresses and cards" section: a switch ("Save and fill addresses and cards",
   on by default as in Chrome and Safari, in a team-signed build), the saved addresses (the name, then the street, city
   and postal code) and cards (the nickname or network and the last four digits, then the expiry and the name), adding
-  and editing one in a sheet, and "Delete All Addresses and Cards…". They are one keychain item of the vault's service
+  and editing one in a sheet (one that was changed or deleted elsewhere while the sheet was open is not saved over; the
+  sheet says so, as a sign-in's does), and "Delete All Addresses and Cards…". They are one keychain item of the vault's service
   (account `wallet`), apart from the passwords' items: "Delete all passwords…" leaves it, its own Delete All removes the
   keychain item. Turning the switch off stops every bar and fill and keeps what is saved, as Chrome's and the vault's
   own switch do; nothing else is written anywhere.

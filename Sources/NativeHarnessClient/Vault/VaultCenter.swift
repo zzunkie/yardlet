@@ -282,6 +282,10 @@ struct VaultFillGrant {
 struct VaultRefusal: Error, Equatable {
     var message: String
     var failure = AgentToolFailure(.refused, retry: .no)
+
+    static var changedElsewhere: VaultRefusal {
+        VaultRefusal(message: L10n.string("This item changed elsewhere while it was open. Close it and open it again."))
+    }
 }
 
 struct VaultChangedOutside: Error {}
@@ -1128,11 +1132,13 @@ final class VaultCenter: ObservableObject {
         NotificationCenter.default.post(name: Self.didChangeNotification, object: self)
     }
 
-    func saveAddress(_ address: VaultAddress) async throws {
+    func saveAddress(_ address: VaultAddress, openedAs original: VaultAddress? = nil) async throws {
         await beginChange()
         defer { endChange() }
         var wallet = try await readWallet()
-        if let index = wallet.addresses.firstIndex(where: { $0.id == address.id }) {
+        let index = wallet.addresses.firstIndex { $0.id == address.id }
+        if let original, index.map({ wallet.addresses[$0] }) != original { throw VaultRefusal.changedElsewhere }
+        if let index {
             wallet.addresses[index] = address
         } else {
             wallet.addresses.append(address)
@@ -1140,11 +1146,13 @@ final class VaultCenter: ObservableObject {
         try await storeWallet(wallet)
     }
 
-    func saveCard(_ card: VaultCard) async throws {
+    func saveCard(_ card: VaultCard, openedAs original: VaultCard? = nil) async throws {
         await beginChange()
         defer { endChange() }
         var wallet = try await readWallet()
-        if let index = wallet.cards.firstIndex(where: { $0.id == card.id }) {
+        let index = wallet.cards.firstIndex { $0.id == card.id }
+        if let original, index.map({ wallet.cards[$0] }) != original { throw VaultRefusal.changedElsewhere }
+        if let index {
             wallet.cards[index] = card
         } else {
             wallet.cards.append(card)

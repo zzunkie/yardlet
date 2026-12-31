@@ -18,7 +18,7 @@ struct VaultAddressDraft {
     @MainActor
     func save(in vault: VaultCenter) async throws {
         guard canSave else { return }
-        try await vault.saveAddress(address)
+        try await vault.saveAddress(address, openedAs: original)
     }
 }
 
@@ -75,7 +75,7 @@ struct VaultCardDraft {
     @MainActor
     func save(in vault: VaultCenter) async throws {
         guard let card else { return }
-        try await vault.saveCard(card)
+        try await vault.saveCard(card, openedAs: original)
     }
 }
 

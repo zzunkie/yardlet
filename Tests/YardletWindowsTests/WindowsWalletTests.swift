@@ -459,6 +459,37 @@ final class WindowsWalletTests: XCTestCase {
         XCTAssertEqual(try store.loadWallet()?.addresses.map(\.place), [address.place])
     }
 
+    func testAnEntryThatChangedMeanwhileIsNotSavedOver() async throws {
+        let vault = try center(InMemoryVaultSecretStore()), address = self.address, card = self.card
+        try await vault.saveAddress(address)
+        try await vault.saveCard(card)
+        var addressDraft = VaultAddressDraft(address), cardDraft = VaultCardDraft(card)
+        addressDraft.address.city = "Shelbyville"
+        cardDraft.nickname = "Travel"
+        var moved = address, renewed = card
+        moved.phone = "555 0100"
+        renewed.expiryYear += 1
+        try await vault.saveAddress(moved, openedAs: address)
+        try await vault.saveCard(renewed, openedAs: card)
+        for isDeleted in [false, true] {
+            if isDeleted {
+                try await vault.deleteWalletEntry(address.id)
+                try await vault.deleteWalletEntry(card.id)
+            }
+            for save in [addressDraft.save, cardDraft.save] {
+                do {
+                    try await save(vault)
+                    XCTFail("saved over what another window wrote")
+                } catch {
+                    XCTAssertEqual(error as? VaultRefusal, VaultRefusal.changedElsewhere)
+                }
+            }
+            let wallet = try await vault.readWallet()
+            XCTAssertEqual(wallet.addresses, isDeleted ? [] : [moved])
+            XCTAssertEqual(wallet.cards, isDeleted ? [] : [renewed])
+        }
+    }
+
     func testTheSettingHasAnEffectOnWindows() {
         XCTAssertEqual(YardletSettingCatalog.withoutEffectHere, [YardletSetting.agentCodeMode.id])
         XCTAssertNotNil(YardletSettingCatalog.setting("addresses_and_cards"))

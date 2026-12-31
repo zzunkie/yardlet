@@ -104,6 +104,23 @@ final class WindowsScheduleWaitTests: XCTestCase {
         XCTAssertTrue(center.schedules.isEmpty)
     }
 
+    func testAnEditOfTheModelKeepsAnAccountThatWasMovedMeanwhile() throws {
+        let clock = Clock(), center = center(clock, Runs())
+        var schedule = once(clock.now.addingTimeInterval(60))
+        schedule.destination.accountID = "old"
+        center.create(schedule)
+        let opened = try XCTUnwrap(center.schedules.first)
+        center.moveAccount("old", to: "new")
+        var edited = opened
+        edited.destination.startsInNewWorktree = true
+        XCTAssertTrue(center.save(edited, openedAs: opened))
+        XCTAssertEqual(center.schedules.first?.destination.accountID, "new")
+        XCTAssertEqual(center.schedules.first?.destination.startsInNewWorktree, true)
+        edited.destination.harness = .codex
+        XCTAssertTrue(center.save(edited, openedAs: opened))
+        XCTAssertEqual(center.schedules.first?.destination, edited.destination, "an account belongs to its harness")
+    }
+
     func testAHostKeepsWhereAScheduleRunsUnlessItWasChangedHere() throws {
         let project = Project(name: "Project", primaryRoot: URL(filePath: "C:/made-up")), picks = ["model": "opus"]
         var opened = once(Date(timeIntervalSince1970: 1_790_000_000))

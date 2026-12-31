@@ -176,8 +176,29 @@ enum ScheduleRunPolicy {
             result.agentTaskID = edited.agentTaskID
         }
         if edited.trigger != start.trigger { result.trigger = edited.trigger }
-        if edited.destination != start.destination { result.destination = edited.destination }
+        if edited.destination != start.destination {
+            result.destination = Self.destination(edited.destination, openedAs: start.destination, over: present.destination)
+        }
         if edited.eventTriggers != start.eventTriggers { result.eventTriggers = edited.eventTriggers }
+        return result
+    }
+
+    private static func destination(_ edited: ScheduleDestination, openedAs start: ScheduleDestination,
+                                    over present: ScheduleDestination) -> ScheduleDestination {
+        func place(_ destination: ScheduleDestination) -> ScheduleDestination {
+            var place = destination
+            place.accountID = nil
+            place.modelChoice = nil
+            place.startsInNewWorktree = false
+            place.browserProfile = nil
+            return place
+        }
+        guard place(edited) == place(start), present.harness == start.harness else { return edited }
+        var result = present
+        if edited.accountID != start.accountID { result.accountID = edited.accountID }
+        if edited.modelChoice != start.modelChoice { result.modelChoice = edited.modelChoice }
+        if edited.startsInNewWorktree != start.startsInNewWorktree { result.startsInNewWorktree = edited.startsInNewWorktree }
+        if edited.browserProfile != start.browserProfile { result.browserProfile = edited.browserProfile }
         return result
     }
 
