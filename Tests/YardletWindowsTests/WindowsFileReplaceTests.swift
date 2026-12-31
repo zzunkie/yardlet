@@ -62,11 +62,11 @@ final class WindowsFileReplaceTests: XCTestCase {
     }
 
     func testAFileStaysOneThatCanBeOpenedToBeEdited() {
-        let line = String(repeating: "a ", count: 5_000) + "\r", file = String(repeating: line, count: 30)
+        let line = String(repeating: "a ", count: 5_000) + "\r", file = String(repeating: line, count: 60)
         XCTAssertNotNil(replaced("a", with: "b", in: file))
         XCTAssertNotNil(replaced("a", with: "", in: file))
         XCTAssertNotNil(replaced("a", with: "가", in: line))
-        XCTAssertNil(replaced("a", with: "가", in: file), "300,030 letters fit, their 600,030 bytes don't")
+        XCTAssertNil(replaced("a", with: "가", in: file), "600,060 letters fit, their 1,200,060 bytes don't")
         XCTAssertNil(replaced("a", with: "bbbb", in: line), "The line gets longer than one that can be edited")
     }
 

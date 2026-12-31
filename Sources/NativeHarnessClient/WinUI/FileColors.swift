@@ -54,7 +54,7 @@ struct FileColors: Equatable, Sendable {
         let count: Int
     }
 
-    mutating func change(to next: [Token], count total: Int, most: Int = .max) -> Change? {
+    mutating func change(to next: [Token], count total: Int, most: (Int) -> Int = { $0 }) -> Change? {
         guard !isRestored else {
             self = FileColors(count: total)
             tokens = next
@@ -78,7 +78,7 @@ struct FileColors: Equatable, Sendable {
         let isSame = isColored && head == count && shift == 0 && first + last == next.count && next.count == tokens.count
         let start = first > 0 ? NSMaxRange(next[first - 1].range) : 0
         let whole = last > 0 ? next[next.count - last].range.location : total
-        let isPart = next.count - last - first > most
+        let left = next.count - last - first, most = most(left), isPart = left > most
         let end = isPart ? NSMaxRange(next[first + most - 1].range) : whole
         self = FileColors(count: total)
         tokens = next

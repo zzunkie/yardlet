@@ -8,7 +8,9 @@ final class FileEditorPaint {
     private static let undoLimit: UInt32 = 1_000
     private static let partsAtFirst = 400
     private static let partsAtOnce = 150
+    private static let mostPortions = 20
     private static let statesKept = 40
+    private static let partsKept = 400_000
 
     private let box: RichEditBox
     private let read: @MainActor () -> String
@@ -16,6 +18,7 @@ final class FileEditorPaint {
     private var wanted: (shown: String, tokens: [FileColors.Token])?
     private var isLoaded = false
     private var isWaiting = false
+    private var portion: Int?
     private(set) var isComposing = false
     private var keepsRedo = false
     private var painted: Set<Int> = []
@@ -66,6 +69,7 @@ final class FileEditorPaint {
 
     func show(_ tokens: [FileColors.Token], in shown: String) {
         wanted = (shown, tokens)
+        portion = nil
         isWaiting = true
         paint()
     }
@@ -84,8 +88,13 @@ final class FileEditorPaint {
               let inks, let document = box.document, read().isSameText(as: wanted.shown) else { return }
         next?.cancel()
         let started = Date()
-        let change = colors.change(to: wanted.tokens, count: wanted.shown.utf16.count,
-                                   most: all ? .max : document.undoLimit == 0 ? Self.partsAtFirst : Self.partsAtOnce)
+        let change = colors.change(to: wanted.tokens, count: wanted.shown.utf16.count) { left in
+            guard !all else { return left }
+            guard document.undoLimit > 0 else { return Self.partsAtFirst }
+            let portion = self.portion ?? max(Self.partsAtOnce, left / Self.mostPortions)
+            self.portion = portion
+            return portion
+        }
         isWaiting = colors.isPartlyColored
         if !isWaiting { remember(wanted.shown, colored: wanted.tokens) }
         guard let change else { return }
@@ -133,8 +142,11 @@ final class FileEditorPaint {
         let text = Self.key(shown)
         painted.insert(text)
         states.removeAll { $0.text == text }
-        if states.count >= Self.statesKept { states.removeFirst() }
         states.append((text, .init(tokens: tokens, count: shown.utf16.count)))
+        var parts = states.reduce(0) { $0 + $1.colors.tokens.count }
+        while states.count > 1, states.count > Self.statesKept || parts > Self.partsKept {
+            parts -= states.removeFirst().colors.tokens.count
+        }
     }
 
     private static func key(_ text: String) -> Int {

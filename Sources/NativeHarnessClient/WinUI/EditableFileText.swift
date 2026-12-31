@@ -1,8 +1,8 @@
 import Foundation
 
 struct EditableFileText: Equatable, Sendable {
-    static let characterLimit = 400_000
-    static let lineLimit = 3_000
+    static let characterLimit = 1_000_000
+    static let lineLimit = 10_000
     static let lineLengthLimit = 20_000
     private static let breaksOfTheBox: [Unicode.Scalar] = ["\u{0B}", "\u{0C}", "\u{2028}", "\u{2029}"]
 

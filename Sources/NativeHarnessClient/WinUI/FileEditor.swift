@@ -26,6 +26,7 @@ final class FileEditor {
     private var isBehind = false
     private var waiting: WorkspaceFileDocument?
     private let typing = DraftTyping()
+    private static let keysThatMove = [VK_LEFT, VK_UP, VK_RIGHT, VK_DOWN, VK_HOME, VK_END, VK_PRIOR, VK_NEXT, VK_ESCAPE]
 
     init?(_ document: WorkspaceFileDocument) {
         guard document.isEditable, document.sourceDigest != nil, let text = EditableFileText(document.text) else { return nil }
@@ -66,8 +67,10 @@ final class FileEditor {
             self.paint?.finish()
             try? self.box.document.selection.paste(CF_UNICODETEXT)
         }
+        box.contextMenuOpening.addHandler { [weak self] _, _ in self?.paint?.finish() }
+        box.dragEnter.addHandler { [weak self] _, _ in self?.paint?.finish() }
         box.previewKeyDown.addHandler { [weak self] _, args in
-            self?.paint?.finish()
+            if !Self.onlyMoves(args) { self?.paint?.finish() }
             self?.pressed(args)
         }
         typing.keep = { [weak self] in self?.edited() }
@@ -251,6 +254,11 @@ final class FileEditor {
         isBehind = !joined.isSameText(as: next)
         onEdit(agreed)
         if isBehind, paint?.isComposing != true { _ = take(agreed) }
+    }
+
+    private static func onlyMoves(_ args: KeyRoutedEventArgs?) -> Bool {
+        guard let args, let press = TaskKeys.terminalPress(args.key.rawValue) else { return false }
+        return BrowserPanelCommand.isModifier(press) || keysThatMove.contains(press.key)
     }
 
     private func pressed(_ args: KeyRoutedEventArgs?) {

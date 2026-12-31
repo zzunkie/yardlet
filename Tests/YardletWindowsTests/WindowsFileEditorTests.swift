@@ -43,7 +43,9 @@ final class WindowsFileEditorTests: XCTestCase {
         let line = String(repeating: "a", count: EditableFileText.lineLengthLimit)
         XCTAssertNotNil(EditableFileText("\(line)\n\(line)"))
         XCTAssertNil(EditableFileText("one\n\(line)a\ntwo"))
-        XCTAssertNil(EditableFileText(String(repeating: "a\n", count: 2_000) + String(repeating: "\(line)\n", count: 20)))
+        let many = EditableFileText.characterLimit / EditableFileText.lineLengthLimit
+        XCTAssertNotNil(EditableFileText(String(repeating: "\(line)\n", count: many - 1)))
+        XCTAssertNil(EditableFileText(String(repeating: "\(line)\n", count: many)))
     }
 
     func testALinksColumnIsAPlaceInItsLine() {
@@ -218,7 +220,7 @@ final class WindowsFileEditorTests: XCTestCase {
     func testAWholeFileIsColoredInParts() {
         let text = (1...50).map { "let a\($0) = \($0)\r" }.joined(), count = text.utf16.count, all = tokens(text)
         var colors = FileColors(count: count), ranges: [NSRange] = [], found: [FileColors.Token] = []
-        while let change = colors.change(to: all, count: count, most: 30) {
+        while let change = colors.change(to: all, count: count, most: { _ in 30 }) {
             XCTAssertEqual(change.range.location, ranges.last.map(NSMaxRange) ?? 0)
             ranges.append(change.range)
             found += change.tokens
@@ -228,7 +230,7 @@ final class WindowsFileEditorTests: XCTestCase {
         XCTAssertEqual(ranges.last.map(NSMaxRange), count)
         XCTAssertEqual(found, all)
         colors.forget()
-        let first = colors.change(to: all, count: count, most: 30)
+        let first = colors.change(to: all, count: count, most: { _ in 30 })
         let next = text + "let z = 1\r"
         colors.edited(from: Array(text.utf16), to: Array(next.utf16), caret: next.utf16.count)
         let rest = colors.change(to: tokens(next), count: next.utf16.count)
@@ -240,10 +242,10 @@ final class WindowsFileEditorTests: XCTestCase {
         let text = (1...50).map { "let a\($0) = \($0)\r" }.joined(), count = text.utf16.count, all = tokens(text)
         for painted in 1...4 {
             var colors = FileColors(count: count)
-            for _ in 0..<painted { _ = colors.change(to: all, count: count, most: 30) }
+            for _ in 0..<painted { _ = colors.change(to: all, count: count, most: { _ in 30 }) }
             colors.forget()
             var end = 0, found: [FileColors.Token] = []
-            while let change = colors.change(to: all, count: count, most: 30) {
+            while let change = colors.change(to: all, count: count, most: { _ in 30 }) {
                 XCTAssertEqual(change.range.location, end)
                 end = NSMaxRange(change.range)
                 found += change.tokens

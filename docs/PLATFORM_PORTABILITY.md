@@ -280,7 +280,7 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   (`WinUI/FileListView.swift` reuses its rows; in a large folder `WinUI/WorkspaceFileFinder.swift` looks away from the
   window's thread, the old rows stay until the answer is there, and Enter waits for it), and the chosen file's text, with the Mac's notes for a large or not
   UTF-8 file. Unsaved edits whose file is gone or can't be read are shown with the reason; saving them doesn't make the
-  file again. Up to 3,000 lines and 400,000 bytes, with no line over 20,000 bytes, it can be edited
+  file again. Up to 10,000 lines and 1,000,000 bytes, with no line over 20,000 bytes, it can be edited
   (`WinUI/FileEditor.swift`), in a box that scrolls by itself, as WinUI draws every coloured part of such a box
   anew with each letter, and only what is in view when the box scrolls (`WinUI/EditedFileView.swift` moves the line
   numbers and the find bar's marks along, and keeps the place being read when WinUI would go to the caret); longer
