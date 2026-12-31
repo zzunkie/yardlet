@@ -99,6 +99,41 @@ final class WindowsFileSaveTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: file), Data("two".utf8))
     }
 
+    func testAFileAnotherProgramReadsForAMomentIsSavedAfterIt() throws {
+        let file = root.appending(path: "문서/a.txt"), shared = DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE)
+        try Data("one".utf8).write(to: file)
+        func reader() throws -> HANDLE {
+            let handle = file.nativePath.withCString(encodedAs: UTF16.self) {
+                CreateFileW($0, DWORD(GENERIC_READ), shared, nil, DWORD(OPEN_EXISTING), 0, nil)
+            }
+            return try XCTUnwrap(handle == INVALID_HANDLE_VALUE ? nil : handle)
+        }
+        func save(_ words: String, over reviewed: String, pause: (TimeInterval) -> Void) throws {
+            try WorkspaceFileReplacement.replace(path: "문서/a.txt", in: root, with: Data(words.utf8),
+                                                 expectedDigest: WorkspaceFileReplacement.digest(Data(reviewed.utf8)),
+                                                 maximumBytes: 1_000, pause: pause)
+        }
+        var held = try reader(), pauses = 0
+        try save("two", over: "one") { _ in
+            pauses += 1
+            if pauses == 2 { CloseHandle(held) }
+        }
+        XCTAssertEqual(pauses, 2)
+        XCTAssertEqual(try Data(contentsOf: file), Data("two".utf8))
+
+        held = try reader()
+        pauses = 0
+        XCTAssertThrowsError(try save("three", over: "two") { _ in pauses += 1 })
+        CloseHandle(held)
+        XCTAssertEqual(pauses, 4)
+        XCTAssertEqual(try Data(contentsOf: file), Data("two".utf8))
+        XCTAssertEqual(try names, ["a.txt"])
+
+        pauses = 0
+        XCTAssertThrowsError(try save("three", over: "one") { _ in pauses += 1 })
+        XCTAssertEqual(pauses, 0)
+    }
+
     func testARefusedSaveLeavesNothingBehind() throws {
         let file = root.appending(path: "문서/a.txt")
         try Data("one".utf8).write(to: file)

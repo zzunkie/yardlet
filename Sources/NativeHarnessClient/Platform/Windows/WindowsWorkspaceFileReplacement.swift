@@ -4,10 +4,31 @@ import WinSDK
 import YardletRemote
 
 enum WorkspaceFileReplacement {
+    private static let waits: [TimeInterval] = [0.02, 0.05, 0.1, 0.2]
+    private static let passing = [ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION, ERROR_ACCESS_DENIED, ERROR_USER_MAPPED_FILE]
+
     static func digest(_ data: Data) -> String { SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined() }
 
     static func replace(path: String, in root: URL, with data: Data, expectedDigest: String, maximumBytes: Int,
-                        authorize: () throws -> Void = {}) throws {
+                        authorize: () throws -> Void = {},
+                        pause: (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) }) throws {
+        for wait in waits {
+            do {
+                return try replaceOnce(path: path, in: root, with: data, expectedDigest: expectedDigest,
+                                       maximumBytes: maximumBytes, authorize: authorize)
+            } catch let error as CocoaError where isHeld(error) { pause(wait) }
+        }
+        try replaceOnce(path: path, in: root, with: data, expectedDigest: expectedDigest, maximumBytes: maximumBytes,
+                        authorize: authorize)
+    }
+
+    private static func isHeld(_ error: CocoaError) -> Bool {
+        guard let cause = error.userInfo[NSUnderlyingErrorKey] as? NSError else { return false }
+        return passing.contains { Int($0) == cause.code }
+    }
+
+    private static func replaceOnce(path: String, in root: URL, with data: Data, expectedDigest: String, maximumBytes: Int,
+                                    authorize: () throws -> Void) throws {
         let names = PathRules.windows.names(path)
         guard let name = names.last, ScopedFiles.isPlainName(name) else { throw WorkspaceFileError.notWritable }
         let replaced = try ScopedFiles(root: root).inFolder(Array(names.dropLast())) { folder -> Bool? in
