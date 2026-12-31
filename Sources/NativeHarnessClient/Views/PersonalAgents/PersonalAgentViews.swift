@@ -1235,7 +1235,7 @@ private struct PersonalAgentFileChip: View {
                         if file.failure != nil {
                             Image(systemName: "exclamationmark.circle.fill")
                                 .symbolRenderingMode(.palette)
-                                .foregroundStyle(.white, .badTint)
+                                .foregroundStyle(NewDesign.isOn ? ParityTheme.canvas : .white, .badTint)
                                 .font(.system(size: 13 * interfaceScale))
                                 .padding(3)
                                 .allowsHitTesting(false)

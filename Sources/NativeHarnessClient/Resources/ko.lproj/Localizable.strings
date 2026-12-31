@@ -5300,6 +5300,9 @@
 "Earlier version not kept" = "앞의 상태를 보관하지 않음";
 "Changed by a command" = "명령이 바꿈";
 "Will be deleted" = "지워집니다";
+"Symbolic link" = "심볼릭 링크";
+"Reapplied %d file" = "파일 %d개를 다시 적용했습니다";
+"Reapplied %d files" = "파일 %d개를 다시 적용했습니다";
 "Will come back" = "되살아납니다";
 "Stopped without giving a reason" = "이유를 남기지 않고 멈췄습니다";
 "Up to three at a time" = "한 번에 셋까지 부를 수 있습니다";

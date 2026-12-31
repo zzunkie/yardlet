@@ -32,7 +32,7 @@ struct FileRewindReviewList: View {
             if review.supportsFileSelection {
                 Toggle(isOn: Binding(get: { selection.contains(file.path) },
                                      set: { if $0 { selection.insert(file.path) } else { selection.remove(file.path) } })) {
-                    name(file.path)
+                    name(file.path, .control)
                 }
                 .toggleStyle(.designCheckbox)
             } else {
@@ -41,7 +41,7 @@ struct FileRewindReviewList: View {
                     .foregroundStyle(ParityTheme.text2)
                     .frame(width: 17)
                     .accessibilityHidden(true)
-                name(file.path)
+                name(file.path, .control)
             }
             Spacer(minLength: ParitySpace.s8)
             Text(Self.note(for: file))
@@ -54,7 +54,7 @@ struct FileRewindReviewList: View {
         .help(file.path)
     }
 
-    private func name(_ path: String) -> some View {
+    private func name(_ path: String, _ type: ParityType) -> some View {
         let parts = Self.nameAndFolder(path)
         return HStack(spacing: ParitySpace.s8) {
             Text(parts.name)
@@ -66,7 +66,7 @@ struct FileRewindReviewList: View {
                     .truncationMode(.head)
             }
         }
-        .font(.parity(.control, scale: interfaceScale))
+        .font(.parity(type, scale: interfaceScale))
         .lineLimit(1)
     }
 
@@ -81,7 +81,7 @@ struct FileRewindReviewList: View {
                 .foregroundStyle(ParityTheme.text2)
             ForEach(review.skipped, id: \.path) { item in
                 HStack(spacing: ParitySpace.s8) {
-                    Text(item.path).foregroundStyle(ParityTheme.text).lineLimit(1).truncationMode(.head)
+                    name(item.path, .caption)
                     Spacer(minLength: ParitySpace.s8)
                     Text(Self.reason(item.reason)).foregroundStyle(ParityTheme.text2).lineLimit(1).fixedSize()
                 }
@@ -107,7 +107,7 @@ struct FileRewindReviewList: View {
 
     static func reason(_ reason: RewindSkipReason) -> String {
         switch reason {
-        case .symbolicLink: L10n.string("Link")
+        case .symbolicLink: L10n.string("Symbolic link")
         case .outsideWorkspace: L10n.string("Outside the task folder")
         case .tooLargeNewFile, .tooLargeFile: L10n.string("Too large to keep")
         case .notAFile: L10n.string("Not a file")

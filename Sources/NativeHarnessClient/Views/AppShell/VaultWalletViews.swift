@@ -270,7 +270,7 @@ struct VaultCardSheet: View {
                     Text(verbatim: "/").foregroundStyle(.secondaryText)
                     TextField(L10n.string("Year"), text: $draft.year, prompt: Text(verbatim: "YYYY").designPrompt).frame(width: 72)
                 }
-                .foregroundColor(draft.isExpiryWrong ? .red : nil)
+                .foregroundColor(draft.isExpiryWrong ? .badTint : nil)
             }
             GridRow {
                 walletLabel(L10n.string("Nickname"))

@@ -5637,6 +5637,7 @@
 "Earlier version not kept" = "Earlier version not kept";
 "Changed by a command" = "Changed by a command";
 "Will be deleted" = "Will be deleted";
+"Symbolic link" = "Symbolic link";
 "Will come back" = "Will come back";
 "Stopped without giving a reason" = "Stopped without giving a reason";
 "Up to three at a time" = "Up to three at a time";
