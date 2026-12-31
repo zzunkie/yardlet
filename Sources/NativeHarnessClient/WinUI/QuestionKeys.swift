@@ -64,7 +64,10 @@ final class QuestionKeys {
             if !isTyping, let number = NumberKeys.number(args, in: .question) {
                 guard self.choices.indices.contains(number - 1) else { return }
                 args.handled = true
-                if !isHeld { self.choices[number - 1].pick() }
+                guard !isHeld else { return }
+                let choice = self.choices[number - 1]
+                if choice.picksOnArrow { _ = try? choice.control.focus(.keyboard) }
+                choice.pick()
                 return
             }
             if isStepped, let offset = self.offset(args) {

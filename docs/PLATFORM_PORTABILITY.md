@@ -340,7 +340,7 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   When what has the focus is hidden, WinUI passes the focus on, often to the line that resizes the sidebar; the window
   gives it to the message box instead, trying again for a few seconds while that isn't shown yet, and looks again when it
   comes forward other than by a click if that happened behind another program.
-  In an agent's question 1 to 9 choose an answer, Enter goes on while an answer has the focus and Left and Right go to
+  In an agent's question 1 to 9 choose an answer and give it the focus, Enter goes on from there and Left and Right go to
   the question before and after, and in the open model picker Left and Right step the reasoning effort, and 1 to 9
   choose a model in its list (`WinUI/QuestionKeys.swift`); both rows of numbers can be changed in Settings, as on the Mac. In a list that scrolls, Up and Down move the keyboard from row to row (`ListKeys.moveRows` in `WinUI/ListKeys.swift`), and on Home they stay in their column (`moveInScrolled`); WinUI's scroll area would take them and only scroll until its end is reached. A press that comes within a double click of a new question, page
   permission, page dialog or confirmation appearing isn't taken, as it was meant for what stood there before, and neither
