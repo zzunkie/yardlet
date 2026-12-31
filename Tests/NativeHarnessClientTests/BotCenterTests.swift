@@ -481,6 +481,10 @@ final class BotCenterTests: XCTestCase {
         }
         func botCallReply(ofTask id: String) async -> String? { "Task reply" }
         func botCallLastPersonMessage(ofTask id: String) -> Date? { nil }
+        var projects: [String?] = ["Work"]
+        var unasked = false
+        func botCallTaskProjects(ofTask id: String) -> [String?] { projects }
+        func botCallTaskRunsUnasked(_ id: String) -> Bool { unasked }
     }
 
     @MainActor private final class CallAgents: BotCallPersonalAgents {
@@ -495,9 +499,10 @@ final class BotCenterTests: XCTestCase {
         func botCallReply(of party: BotParty, after date: Date) async -> String? { "Hermes reply" }
     }
 
-    private func makeBot(_ center: BotCenter, named name: String) throws -> String {
+    private func makeBot(_ center: BotCenter, named name: String, projects: String? = "Work") throws -> String {
         center.useTemplate(.talk)
         center.sketch?.name = name
+        if let projects { center.sketch?.access.insert(BotAccessItem(kind: .projects, name: projects)) }
         return try XCTUnwrap(center.create())
     }
 
@@ -561,21 +566,21 @@ final class BotCenterTests: XCTestCase {
         XCTAssertEqual(center.messageTarget(tasks.task.id, from: sender), tasks.task)
         XCTAssertEqual(center.messageTarget("ben", from: tasks.task), center.botParty(ben))
         XCTAssertEqual(center.messageTarget("Hermes", from: tasks.task)?.id, "hermes:one")
-        guard case .refused = center.message("hi", from: sender, to: sender, chainID: chain, readsExternalContent: false,
+        guard case .refused = await center.message("hi", from: sender, to: sender, chainID: chain, readsExternalContent: false,
                                              returnsReply: false) else { return XCTFail("Messaged itself") }
-        guard case .refused = center.message("hi", from: sender, to: agents.dot, chainID: chain,
+        guard case .refused = await center.message("hi", from: sender, to: agents.dot, chainID: chain,
                                              readsExternalContent: false, returnsReply: false) else {
             return XCTFail("Reached Dots without the person")
         }
 
         let targets = [center.botParty(ben), center.botParty(cy), tasks.task]
         for index in 0..<BotLimits.exchangesWithoutPerson {
-            guard case .sent = center.message("step \(index)", from: sender, to: targets[index % 3], chainID: chain,
+            guard case .sent = await center.message("step \(index)", from: sender, to: targets[index % 3], chainID: chain,
                                               readsExternalContent: false, returnsReply: false) else {
                 return XCTFail("Held too early at \(index)")
             }
         }
-        guard case .held = center.message("one more", from: sender, to: center.botParty(ben), chainID: chain,
+        guard case .held = await center.message("one more", from: sender, to: center.botParty(ben), chainID: chain,
                                           readsExternalContent: false, returnsReply: false) else {
             return XCTFail("Seventh exchange was not held")
         }
@@ -589,7 +594,7 @@ final class BotCenterTests: XCTestCase {
         XCTAssertEqual(try center.services.state.exchangeChain(chain)?.count, 1)
 
         for index in 0..<BotLimits.exchangesWithoutPerson {
-            _ = center.message("again \(index)", from: sender, to: tasks.task, chainID: chain, readsExternalContent: false,
+            _ = await center.message("again \(index)", from: sender, to: tasks.task, chainID: chain, readsExternalContent: false,
                                returnsReply: false)
         }
         XCTAssertEqual(center.held(in: sender), 1)
@@ -621,10 +626,67 @@ final class BotCenterTests: XCTestCase {
             XCTAssertEqual(refusal, .needsCheck)
         }
         XCTAssertTrue(agents.sent.isEmpty)
-        XCTAssertTrue(center.takesDraftMessage(draft.content))
-        let sent = await center.sendDraftMessage(draft.content)
+        XCTAssertTrue(center.takesDraftMessage(draft.content, botID: ana))
+        let sent = await center.sendDraftMessage(draft.content, botID: ana)
         XCTAssertTrue(sent)
         XCTAssertEqual(agents.sent.map(\.to), [dot])
+    }
+
+    func testABotReachesOnlyItsProjectsTasksAndRiskyMessagesWaitForTheButton() async throws {
+        let fixture = try fixture()
+        let center = fixture.center
+        let tasks = CallTasks()
+        center.tasks = tasks
+        let ana = try makeBot(center, named: "Ana", projects: nil)
+        let ben = try makeBot(center, named: "Ben")
+        XCTAssertNil(center.messageTarget(tasks.task.id, from: center.botParty(ana)))
+        guard case .refused = await center.message("run it", from: center.botParty(ana), to: tasks.task,
+                                                   chainID: "bot:" + ana, readsExternalContent: false,
+                                                   returnsReply: false) else { return XCTFail("Reached another project") }
+
+        let sender = center.botParty(ben)
+        tasks.unasked = true
+        guard case .drafted = await center.message("deploy", from: sender, to: tasks.task, chainID: sender.key,
+                                                   readsExternalContent: false, returnsReply: false) else {
+            return XCTFail("Sent to a task that runs without asking")
+        }
+        tasks.unasked = false
+        guard case .drafted = await center.message("from mail", from: sender, to: tasks.task, chainID: sender.key,
+                                                   readsExternalContent: true, returnsReply: false) else {
+            return XCTFail("Sent after reading outside content")
+        }
+        try await waitUntil { center.drafts[ben]?.count == 2 }
+        XCTAssertTrue(tasks.delivered.isEmpty)
+        let card = try XCTUnwrap(center.drafts[ben]?.first)
+        XCTAssertEqual(card.draft.content.channel, BotMessageText.taskChannel)
+        XCTAssertTrue(card.draft.content.kind.sendsOnlyByButton)
+        let sent = await center.sendDraftMessage(card.draft.content, botID: ben)
+        XCTAssertTrue(sent)
+        try await waitUntil { tasks.delivered.count == 1 }
+        guard case .sent = await center.message("plain", from: sender, to: tasks.task, chainID: sender.key,
+                                                readsExternalContent: false, returnsReply: false) else {
+            return XCTFail("A plain message waited")
+        }
+        try await waitUntil { tasks.delivered.count == 2 }
+    }
+
+    func testAHeldChainShowsItsCardWhereThePersonLastSpokeAndWhereItWaits() async throws {
+        let fixture = try fixture()
+        let center = fixture.center
+        center.tasks = CallTasks()
+        let ana = try makeBot(center, named: "Ana")
+        let ben = try makeBot(center, named: "Ben")
+        let task = BotParty.task(UUID().uuidString, name: "Notes")
+        let chain = task.key
+        for index in 0...BotLimits.exchangesWithoutPerson {
+            _ = await center.message("step \(index)", from: center.botParty(ana), to: center.botParty(ben), chainID: chain,
+                                     readsExternalContent: false, returnsReply: false)
+        }
+        XCTAssertEqual(center.held(in: task), 1)
+        XCTAssertEqual(center.held(in: center.botParty(ana)), 1)
+        center.continueChain(in: center.botParty(ana))
+        XCTAssertEqual(center.held(in: task), 0)
+        try await waitUntil { fixture.runner.sent.contains { $0.text.contains("step 6") } }
     }
 }
 

@@ -166,7 +166,7 @@ extension AgentToolBroker {
                         details: ["tool": .string(name), "similar": .array(names.map(ToolJSON.string))])
     }
 
-    private nonisolated static func strings(in value: ToolJSON) -> [String] {
+    nonisolated static func strings(in value: ToolJSON) -> [String] {
         switch value {
         case let .string(text): [text]
         case let .array(items): items.flatMap(strings)

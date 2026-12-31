@@ -5569,3 +5569,6 @@
 "One message waits until you decide." = "One message waits until you decide.";
 "%lld messages wait until you decide." = "%lld messages wait until you decide.";
 "Sending to %@ soon" = "Sending to %@ soon";
+"Hide earlier calls" = "Hide earlier calls";
+"Show %lld earlier call" = "Show %lld earlier call";
+"Show %lld earlier calls" = "Show %lld earlier calls";

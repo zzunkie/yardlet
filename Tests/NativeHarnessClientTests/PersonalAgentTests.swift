@@ -2270,6 +2270,29 @@ final class PersonalAgentTests: XCTestCase {
         }
     }
 
+    func testABotCallSendsBesideThePersonsDraftAndReadsRepliesWhicheverAgentIsShown() async throws {
+        let center = PersonalAgentCenter()
+        let atlas = fixtureAgent()
+        let bolt = PersonalAgent(id: .init(accountID: "account", userID: "person", agentID: "dot2", roomID: "room2"),
+                                 name: "Bolt", rootThreadID: "thread2", isPaused: false, isPrimary: false)
+        let reader = FixturePersonalAgentReader(agents: [atlas, bolt], losesFirstSend: true)
+        await center.connect(sourceKey: "saved-account") { reader }
+        await center.select(bolt.id)
+        center.conversation?.draft.editor.text = "half typed"
+        let party = BotParty(kind: .personalAgent, id: atlas.id.reference, name: atlas.name)
+        let lost = await center.botCallSend("hello", to: party)
+        XCTAssertFalse(lost)
+        let sent = await center.botCallSend("hello", to: party)
+        XCTAssertTrue(sent)
+        XCTAssertEqual(center.selectedID, bolt.id)
+        XCTAssertEqual(center.conversation?.draft.editor.text, "half typed")
+        await reader.setRoomPage(atlas.id.roomID, [PersonalAgentMessage(id: "r1", author: .agent, text: "Done",
+                                                                       createdAt: Date(), isDeleted: false,
+                                                                       attachments: [])])
+        let reply = await center.botCallReply(of: party, after: Date().addingTimeInterval(-60))
+        XCTAssertEqual(reply, "Done")
+    }
+
     private func fixtureAgent(account: String = "account") -> PersonalAgent {
         .init(id: .init(accountID: account, userID: "person", agentID: "dot", roomID: "room"),
               name: "Atlas", rootThreadID: "thread", isPaused: false, isPrimary: true)

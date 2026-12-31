@@ -642,6 +642,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
             [VaultToolCatalog.tool],
             TaskSuggestionToolCatalog.tools,
             SessionToolCatalog.tools,
+            [SessionToolCatalog.dotsTool],
             [TerminalToolCatalog.tool],
             SettingsToolCatalog.tools,
             ScheduleToolCatalog.tools,
@@ -725,6 +726,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
         let catalogs: [[AgentToolDefinition]] = [
             TaskSuggestionToolCatalog.tools,
             SessionToolCatalog.tools,
+            [SessionToolCatalog.dotsTool],
             SettingsToolCatalog.tools,
             ScheduleToolCatalog.tools,
             SimulatorToolCatalog.tools,

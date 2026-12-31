@@ -6,7 +6,11 @@ extension AgentToolBroker {
 
     func botMessageDefinitions() -> [AgentToolDefinition] {
         guard botMessaging != nil else { return [] }
-        return [SessionToolCatalog.definition(named: SessionToolCatalog.sendMessageToTask), SessionToolCatalog.dotsTool]
+        return Self.botMessageTools
+    }
+
+    static var botMessageTools: [AgentToolDefinition] {
+        [SessionToolCatalog.definition(named: SessionToolCatalog.sendMessageToTask), SessionToolCatalog.dotsTool]
             .compactMap { $0 }
     }
 
@@ -16,6 +20,9 @@ extension AgentToolBroker {
             return call.tool == SessionToolCatalog.sendMessageToDots ? BotMessageText.dotsUnavailable : nil
         }
         let sender = BotParty.task(caller.taskID, name: caller.title)
+        if Self.strings(in: call.arguments).contains(where: carriesVaultValue) {
+            return .failure(BotToolText.secretRefusal, .refused, retry: .withChanges)
+        }
         let reference = call.arguments[call.tool == SessionToolCatalog.sendMessageToDots ? "agent" : "task_id"]?.stringValue ?? ""
         let askPerson: (String, String) async -> Bool = { [weak self] title, detail in
             await self?.approvals?.askPerson(title: title, detail: detail, callerID: sessionID) ?? false
@@ -23,27 +30,32 @@ extension AgentToolBroker {
         if call.tool == SessionToolCatalog.sendMessageToDots {
             return await sendToDots(call.arguments, to: reference, from: sender, messaging: messaging, approve: askPerson)
         }
-        guard let target = messaging.messageTarget(reference, from: sender) else {
-            guard UUID(uuidString: reference) == nil, messaging.dotsAgent(reference) != nil else { return nil }
+        let named = reference.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !named.isEmpty else { return nil }
+        guard let target = messaging.messageTarget(named, from: sender) else {
+            guard UUID(uuidString: named) == nil, messaging.dotsAgent(named) != nil else { return nil }
             return await sendToDots(call.arguments, to: reference, from: sender, messaging: messaging, approve: askPerson)
         }
         guard target.kind != .task else { return nil }
         switch Self.checkedMessage(call.arguments) {
         case let .failure(refusal): return refusal.result
         case let .success(text):
-            return BotMessageText.outcome(messaging.message(text, from: sender, to: target, chainID: sender.key,
+            return BotMessageText.outcome(await messaging.message(text, from: sender, to: target, chainID: sender.key,
                                                             readsExternalContent: false, returnsReply: true), to: target)
         }
     }
 
     func runBotMessageTool(_ call: AgentToolCall, botID: String) async -> AgentToolResult {
         guard let messaging = botMessaging,
-              let definition = SessionToolCatalog.definition(named: call.tool) else {
+              let definition = Self.botMessageTools.first(where: { $0.name == call.tool }) else {
             return .failure("This bot has no tool named \(call.tool).", .unknownTool, retry: .withChanges)
         }
         if let failure = AgentToolArgumentCheck.failure(tool: call.tool, arguments: call.arguments,
                                                         schema: definition.inputSchema) {
             return failure
+        }
+        if Self.strings(in: call.arguments).contains(where: carriesVaultValue) {
+            return .failure(BotToolText.secretRefusal, .refused, retry: .withChanges)
         }
         let sender = messaging.botParty(botID)
         let text: String
@@ -64,7 +76,7 @@ extension AgentToolBroker {
             return BotMessageText.unknownTarget
         }
         let turn = BotTurnContexts.shared.current(botID: botID)
-        return BotMessageText.outcome(messaging.message(text, from: sender, to: target,
+        return BotMessageText.outcome(await messaging.message(text, from: sender, to: target,
                                                         chainID: turn?.chainID ?? sender.key,
                                                         readsExternalContent: turn?.readExternalContent ?? true,
                                                         returnsReply: true), to: target)

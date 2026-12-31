@@ -99,6 +99,7 @@ final class BotCenter {
     private(set) var focus: BotSourceRef?
     var calls: [String: [BotCall]] = [:]
     var heldCalls: [String: Int] = [:]
+    @ObservationIgnored var taskReads: [String: Task<Void, Never>] = [:]
     @ObservationIgnored var callRuns: [String: Task<Void, Never>] = [:]
     @ObservationIgnored weak var tasks: (any BotCallTasks)?
     @ObservationIgnored weak var personalAgents: (any BotCallPersonalAgents)?

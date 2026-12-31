@@ -4,6 +4,7 @@ import YardletAgentTools
 enum BotMessageOutcome: Equatable, Sendable {
     case sent(BotCall)
     case held(BotCall)
+    case drafted(String)
     case refused(String)
 }
 
@@ -12,7 +13,7 @@ protocol BotMessaging: AnyObject {
     func botParty(_ botID: String) -> BotParty
     func messageTarget(_ reference: String, from sender: BotParty) -> BotParty?
     func message(_ text: String, from sender: BotParty, to target: BotParty, chainID: String,
-                 readsExternalContent: Bool, returnsReply: Bool) -> BotMessageOutcome
+                 readsExternalContent: Bool, returnsReply: Bool) async -> BotMessageOutcome
     func dotsAgent(_ reference: String) -> BotParty?
     func sendToDots(_ text: String, to agent: BotParty) async -> Bool
     func proposeDots(_ text: String, to agent: BotParty, botID: String) async -> Result<BotDraft, BotDraftRefusal>
@@ -27,12 +28,13 @@ struct BotMessageDraftSender: BotDraftSending {
             guard let base else { return .notSent("Yardlet has no way to send this yet") }
             return try await base.send(content, sendID: sendID)
         }
-        return await message(content) ? .sent(reference: nil) : .notSent("Dots could not take the message")
+        return await message(content) ? .sent(reference: nil) : .notSent("It could not be delivered")
     }
 }
 
 enum BotMessageText {
     static let dotsChannel = "dots"
+    static let taskChannel = "task"
 
     static func outcome(_ outcome: BotMessageOutcome, to target: BotParty) -> AgentToolResult {
         switch outcome {
@@ -43,6 +45,10 @@ enum BotMessageText {
             return .text("Not sent yet: \(BotLimits.exchangesWithoutPerson) messages went between bots and tasks "
                 + "without the person, so Yardlet paused and asked the person whether to continue. It goes once they "
                 + "agree; do not send it again.")
+        case let .drafted(name):
+            return .text("Not sent yet: shown to the person as a message to \(name), because that task runs without "
+                + "asking or this turn read outside content. It goes only when they send it; the reply comes back "
+                + "here as a message.")
         case let .refused(reason):
             return .failure("Not sent: \(reason)", .refused, retry: .no)
         }

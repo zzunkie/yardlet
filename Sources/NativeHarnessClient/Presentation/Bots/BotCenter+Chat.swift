@@ -19,12 +19,12 @@ extension BotCenter {
                                  now: services.now)
         let allowed = services.channelAllowed(botID)
         let sender = BotMessageDraftSender(base: services.draftSender(botID)) { [weak self] content in
-            await self?.sendDraftMessage(content) ?? false
+            await self?.sendDraftMessage(content, botID: botID) ?? false
         }
         let gate = BotDraftGate(botID: botID, store: services.state, sender: sender, now: services.now,
                                 channelAllowed: { [weak self] content in
                                     guard content.kind == .message else { return await allowed(content) }
-                                    return await self?.takesDraftMessage(content) ?? false
+                                    return await self?.takesDraftMessage(content, botID: botID) ?? false
                                 },
                                 notify: { [weak self] notice in
                                     Task { @MainActor in self?.received(notice, botID: botID) }

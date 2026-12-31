@@ -134,7 +134,9 @@ enum BotChatRows {
         guard let parsed = TaskMessage.parse(message), parsed.relation != .itself else { return nil }
         if parsed.senderID.hasPrefix(callSenderPrefix) {
             let id = String(parsed.senderID.dropFirst(callSenderPrefix.count))
-            guard let call = calls.first(where: { $0.id == id }) else { return nil }
+            guard let call = calls.first(where: { $0.id == id }) else {
+                return (BotParty(kind: .bot, id: parsed.senderID, name: parsed.senderName ?? ""), parsed.body, "")
+            }
             return (call.conversation, call.text, "")
         }
         let kind: BotParty.Kind = UUID(uuidString: parsed.senderID) != nil ? .task : .bot

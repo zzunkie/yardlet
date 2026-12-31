@@ -611,8 +611,11 @@ draft, accept a rule change or answer a permission request for the party it reac
 
 - **Messages.** A bot and a task each use `send_message_to_task`; its `task_id` also takes a bot's or a personal
   agent's name. From a task, a target that is a task keeps the task path unchanged; only a bot or a personal
-  agent goes through the bot center. A bot's message to a task is recorded as a delegation ("Outside content").
-  The reply comes back to the sender as a message. A Hermes agent is reached like a bot. A dot is never reached
+  agent goes through the bot center. A bot reaches only the tasks of the projects its `projects` access names
+  ("Mail, calendars and the web"). Its message to a task that runs without asking, or from a turn that read
+  outside content, is shown to the person as a draft that only its button sends; otherwise it goes at once. A
+  bot's message to a task is recorded as a delegation ("Outside content"). The reply comes back to the sender
+  as a message. A Hermes agent is reached like a bot. A dot is never reached
   without the person: a bot drafts with `send_message_to_dots`, and the draft is a `message` that only its
   button sends, never a spoken "send it"; a task's message to a dot asks the person each time.
 - **Calls.** In a conversation the person may write `@` and a bot's, a Hermes agent's or a task's name. The first
@@ -620,12 +623,15 @@ draft, accept a rule change or answer a permission request for the party it reac
   conversation with the person's words, and answers under its own name and face in that conversation and in its
   own. The owner is not woken. Its next turn carries the exchange once, as context it has not read
   (`<yardlet-context source="calls">`); a task receives it with the person's next message, and the
-  conversation hides the envelope. A task's conversation shows a call until the task has read it; the called
-  party's conversation and the calls record keep it.
+  conversation hides the envelope. The exchange counts as read once that message shows in the task's
+  history, so a send that never arrived carries it again next time. A task's conversation shows the calls the
+  task has not read yet, under its messages, and the earlier ones on request; a second call there also carries
+  the replies to the earlier unread ones. With a file named beside a party, the file's path goes with the call.
 - **The limit.** Messages between agents count toward the chain of the conversation the person last spoke in,
   whichever bots and tasks they pass through. After six without the person, the next one is held and the
   conversation shows "They talked 6 times without you. Keep going?": Continue resets the count and sends what
-  was held, Stop leaves it stopped. The person speaking in that conversation resets the count.
+  was held, Stop leaves it stopped. The card shows in the conversation that owns the chain and in any
+  conversation holding a held call. The person speaking in that conversation resets the count.
 
 The record keeps a list of called parties with rounds, though one call now reaches one party.
 
@@ -639,7 +645,7 @@ that is not listed is not there: no tool, no account in a list, no name in an er
 | `mail` | The reading tools of the mail accounts it names (Gmail, Outlook, Mail over IMAP), and `bot_draft` for mail from them |
 | `calendar` | The reading tools of the calendar accounts it names (Google, Outlook, the Mac's calendars), and `bot_draft` for invitations from the Google and Outlook ones; the Mac's calendars cannot send invitations |
 | `web` | Yardlet's browser for reading: open, read, scroll, wait, screenshot and the tab list. Only for a bot that reads neither mail nor calendars, since a page address is a way out. A change that opens these tools, such as dropping mail from a bot that has `web`, waits for the person's approval |
-| `projects` | Nothing yet: no project or task tool reaches a bot |
+| `projects` | Which tasks the bot may message with `send_message_to_task`: a project's name, id or folder, or `all`. A task in another project is neither found nor reached. No other project or task tool reaches a bot |
 
 - **Names.** A name in `mail` or `calendar` matches an account's address or its name in Connectors, ignoring case;
   `all` or `true` takes every connected account of that kind. An account turned off in Yardlet stays off.

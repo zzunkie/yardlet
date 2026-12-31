@@ -2717,6 +2717,7 @@ struct MainWindow: View {
             .onChange(of: botCenter != nil, initial: true) { _, has in
                 agentsWindow.joinsBots = NewDesign.isOn && has
                 botCenter?.showHarnesses = { presentHarnesses() }
+                botCenter?.personalAgents = personalAgents
             }
             .task(id: agentsWindow.loadKey) { await agentsWindow.load() }
             .task(id: splits.shownPersonalAgent) {
@@ -2725,7 +2726,6 @@ struct MainWindow: View {
             }
             .onAppear {
                 agentsWindow.follow(model.personalAgentWatch)
-                botCenter?.personalAgents = personalAgents
             }
             .onDisappear { Task { await personalAgents.disconnect() } }
             .onChange(of: model.personalAgentReveal, initial: true) { _, reveal in

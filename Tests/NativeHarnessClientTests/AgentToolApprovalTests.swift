@@ -97,8 +97,32 @@ final class AgentToolApprovalTests: XCTestCase {
 
         let other = UUID().uuidString
         _ = await send(other)
-        XCTAssertEqual(sessions.calls, [SessionToolCatalog.sendMessageToTask])
+        _ = await send("  ")
+        XCTAssertEqual(sessions.calls, [SessionToolCatalog.sendMessageToTask, SessionToolCatalog.sendMessageToTask])
         XCTAssertEqual(messaging.messages, 0)
+        XCTAssertEqual(messaging.dots.count, 2)
+
+        broker.noteVaultValues(["Vault-Secret-123456"])
+        approvals.answer = true
+        let secret = await broker.handle(AgentToolCall(token: token, session: session.uuidString,
+                                                       tool: SessionToolCatalog.sendMessageToTask,
+                                                       arguments: .object(["task_id": .string("Planner"),
+                                                                           "message": .string("Vault-Secret-123456")])))
+        XCTAssertTrue(secret.isError)
+        XCTAssertEqual(messaging.dots.count, 2)
+    }
+
+    func testAReadOnlyTaskCannotReachDots() async throws {
+        let (broker, session, token, _, _) = try makeBroker(policy: policy(readOnly: true))
+        let messaging = DotsMessaging()
+        broker.sessions = SenderSessions(taskID: session.uuidString)
+        broker.botMessaging = messaging
+        let result = await broker.handle(AgentToolCall(token: token, session: session.uuidString,
+                                                       tool: SessionToolCatalog.sendMessageToDots,
+                                                       arguments: .object(["agent": .string("Planner"),
+                                                                           "message": .string("Plan it")])))
+        XCTAssertTrue(result.isError, result.text)
+        XCTAssertTrue(messaging.dots.isEmpty)
     }
 
     func testADeclinedCardRunsNothing() async throws {
@@ -1129,16 +1153,18 @@ private final class DotsMessaging: BotMessaging {
     func botParty(_ botID: String) -> BotParty { .bot(botID, name: botID) }
     func messageTarget(_ reference: String, from sender: BotParty) -> BotParty? { nil }
     func message(_ text: String, from sender: BotParty, to target: BotParty, chainID: String,
-                 readsExternalContent: Bool, returnsReply: Bool) -> BotMessageOutcome {
+                 readsExternalContent: Bool, returnsReply: Bool) async -> BotMessageOutcome {
         messages += 1
         return .refused("no")
     }
     func dotsAgent(_ reference: String) -> BotParty? { reference == dot.name ? dot : nil }
+    var proposed: [String] = []
     func sendToDots(_ text: String, to agent: BotParty) async -> Bool {
         dots.append(text)
         return true
     }
     func proposeDots(_ text: String, to agent: BotParty, botID: String) async -> Result<BotDraft, BotDraftRefusal> {
-        .failure(.channelUnavailable)
+        proposed.append(text)
+        return .failure(.channelUnavailable)
     }
 }

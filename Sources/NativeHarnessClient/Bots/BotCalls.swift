@@ -18,6 +18,14 @@ struct BotParty: Hashable, Sendable {
     static func task(_ id: String, name: String) -> BotParty { BotParty(kind: .task, id: id, name: name) }
 
     func sameParty(_ other: BotParty) -> Bool { kind == other.kind && id == other.id }
+
+    static func owner(ofChain chainID: String) -> BotParty? {
+        for kind in [Kind.bot, .task] where chainID.hasPrefix(kind.rawValue + ":") {
+            let id = String(chainID.dropFirst(kind.rawValue.count + 1))
+            return id.isEmpty ? nil : BotParty(kind: kind, id: id, name: "")
+        }
+        return nil
+    }
 }
 
 enum BotCalleeStatus: String, Equatable, Sendable {

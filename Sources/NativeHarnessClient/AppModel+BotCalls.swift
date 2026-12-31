@@ -8,6 +8,8 @@ protocol BotCallTasks: AnyObject {
     func botCallDeliver(_ text: String, from sender: BotParty, toTask id: String) async -> String?
     func botCallReply(ofTask id: String) async -> String?
     func botCallLastPersonMessage(ofTask id: String) -> Date?
+    func botCallTaskProjects(ofTask id: String) -> [String?]
+    func botCallTaskRunsUnasked(_ id: String) -> Bool
 }
 
 extension AppModel: BotCallTasks {
@@ -17,6 +19,17 @@ extension AppModel: BotCallTasks {
     func botCallTaskParties() -> [BotParty] {
         store.sessions.sorted { $0.updatedAt > $1.updatedAt }.prefix(Self.botCallTaskLimit)
             .map { BotParty.task($0.id.uuidString, name: $0.title.isEmpty ? L10n.string("New task") : $0.title) }
+    }
+
+    func botCallTaskProjects(ofTask id: String) -> [String?] {
+        guard let session = botCallSession(id) else { return [] }
+        guard let project = project(for: session) else { return [session.workspaceURL.nativePath] }
+        return [project.name, project.id.uuidString] + project.roots.map(\.nativePath)
+    }
+
+    func botCallTaskRunsUnasked(_ id: String) -> Bool {
+        guard let session = botCallSession(id) else { return true }
+        return sessionToolPermission(of: session) == .elevated
     }
 
     func botCallTaskParty(_ reference: String) -> BotParty? {

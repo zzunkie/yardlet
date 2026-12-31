@@ -615,6 +615,15 @@ struct PromptComposer: View {
         return .task(session.id.uuidString, name: session.title)
     }
 
+    private var callText: String? {
+        var paths: [String] = []
+        for attachment in composerDraft.attachments {
+            guard case let .mention(_, path) = attachment else { return nil }
+            paths.append(path.nativePath)
+        }
+        return ([composerDraft.text] + paths).joined(separator: "\n")
+    }
+
     private var mentionParties: (@MainActor () -> [BotParty])? {
         guard let botCenter, let owner = callConversation else { return nil }
         return { botCenter.callParties(excluding: owner) }
@@ -626,8 +635,7 @@ struct PromptComposer: View {
             runShellCommand()
             return
         }
-        if let owner = callConversation, let botCenter, composerDraft.attachments.isEmpty,
-           botCenter.call(composerDraft.text, in: owner) {
+        if let owner = callConversation, let botCenter, let text = callText, botCenter.call(text, in: owner) {
             composerDraft.clear()
             return
         }
@@ -656,7 +664,7 @@ struct PromptComposer: View {
         if let sending = message, let owner = callConversation, let botCenter,
            let unread = botCenter.unreadCallContext(forTask: owner.id) {
             message = sending.attaching(unread.envelope)
-            botCenter.noteTaskRead(unread.ids, taskID: owner.id)
+            botCenter.taskWillRead(unread.ids, taskID: owner.id)
         }
         switch message {
         case let .codexDraft(draft, action)?: actions.submitCodex?(draft, action)
