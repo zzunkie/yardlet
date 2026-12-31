@@ -32,6 +32,9 @@ struct ComposerMentionMenu: View {
                         HStack(spacing: 7) {
                             BotCallFace(party: party, center: center, size: 16)
                             Text(party.name).font(.callout.weight(.medium)).foregroundStyle(ParityTheme.text).lineLimit(1)
+                            if let model = center?.otherAIModel(party) {
+                                Text(model).font(.caption).foregroundStyle(.secondaryText).lineLimit(1)
+                            }
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 9).padding(.vertical, 6)

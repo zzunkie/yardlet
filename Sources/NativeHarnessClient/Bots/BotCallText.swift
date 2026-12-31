@@ -11,8 +11,9 @@ enum BotCallText {
     static let lineCharacters = 1_200
 
     static func request(_ call: BotCall, from caller: String, context: [BotCallLine]) -> String {
+        let alone = call.callees(in: 1).count > 1 ? "" : "Only you were woken; "
         var parts = ["\(caller) called you by name in the conversation \"\(clean(call.conversation.name))\". "
-            + "Only you were woken; your reply is shown there under your name."]
+            + alone + "your reply is shown there under your name."]
         let excerpt = transcript(context)
         if !excerpt.isEmpty { parts.append("The conversation so far, oldest first:\n" + excerpt) }
         parts.append("What \(caller) said to you:\n" + call.text)
@@ -36,8 +37,11 @@ enum BotCallText {
         var lines = ["The person said: " + oneLine(call.text)]
         for callee in call.callees {
             switch callee.status {
+            case .answered where callee.isQuiet:
+                continue
             case .answered:
-                lines.append("\(clean(callee.party.name)) replied: " + oneLine(callee.reply ?? ""))
+                let verb = callee.round > 1 ? " added after reading the others: " : " replied: "
+                lines.append(clean(callee.party.name) + verb + oneLine(callee.reply ?? ""))
             case .failed:
                 lines.append("\(clean(callee.party.name)) could not reply.")
             case .waiting, .held, .stopped:
@@ -60,7 +64,7 @@ enum BotCallText {
     }
 
     static func oneLine(_ text: String) -> String {
-        let flat = text.split(whereSeparator: \.isNewline).joined(separator: " ")
+        let flat = CredentialText.scrub(text).split(whereSeparator: \.isNewline).joined(separator: " ")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return flat.count > lineCharacters ? String(flat.prefix(lineCharacters)) + "…" : flat
     }

@@ -47,6 +47,16 @@ enum ComposerMentionParties {
         }
     }
 
+    static func available(_ parties: [BotParty], text: String, typing token: ComposerMentionToken) -> [BotParty] {
+        let value = text as NSString
+        let range = NSRange(location: token.location, length: token.length)
+        let rest = range.location >= 0 && NSMaxRange(range) <= value.length
+            ? value.replacingCharacters(in: range, with: " ") : text
+        let called = BotMentions.callees(in: rest, among: parties, owner: nil)
+        guard called.count < BotGroupCalls.maximumCallees else { return [] }
+        return parties.filter { party in !called.contains(where: party.sameParty) }
+    }
+
     static func sections(_ parties: [BotParty]) -> [(section: ComposerMentionSection, parties: [BotParty])] {
         ComposerMentionSection.allCases.compactMap { section in
             let members = parties.filter { ComposerMentionSection($0.kind) == section }

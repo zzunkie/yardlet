@@ -3751,6 +3751,7 @@ final class AppModel {
 
     func discardSession(id: UUID) async throws {
         try await store.discardSession(id: id)
+        agentTools?.taskRemoved(id, discarded: true)
         taskWorkspaces.remove(for: id)
         conversationArchive.deleteTask(id)
         fileRewind?.deleteTask(id)
@@ -3776,6 +3777,7 @@ final class AppModel {
         sessionJobsBySessionID.removeValue(forKey: session.id)
         clearBackgroundNotificationDeduplication(for: session.id)
         agentTools?.releaseAgentTools(for: session.id)
+        agentTools?.taskRemoved(session.id, discarded: false)
         connectorScopeBySessionID.removeValue(forKey: session.id)
         await closing?.value
         splitWindows.removeSession(session.id)
@@ -6269,6 +6271,7 @@ final class AppModel {
         splitWindows.persistNow()
         await StateFileWriter.shared.flushed()
         await simulators.stopForQuit()
+        await agentTools?.stopBotsForQuit()
         taskWorkspaces.persistNow()
         let attachments = handlesBySessionID.dictionary.compactMap { localSessionID, handle in
             adaptersBySessionID[localSessionID].map { ($0, handle) }

@@ -5,9 +5,16 @@ enum BotProactive {
     static let checkedNothing = "Checked, nothing to do"
 
     static func isQuiet(_ reply: String, for work: BotWork) -> Bool {
-        guard work.kind.mayStayQuiet else { return false }
-        return reply.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters.subtracting(["[", "]"])))
-            == quietReply
+        (work.kind.mayStayQuiet || work.mayStayQuiet) && isQuietToken(reply)
+    }
+
+    static func isQuietToken(_ reply: String) -> Bool {
+        let edges = CharacterSet.whitespacesAndNewlines.union(.punctuationCharacters).union(.symbols)
+            .subtracting(["[", "]"])
+        let trimmed = reply.trimmingCharacters(in: edges)
+        guard trimmed.hasPrefix("[["), trimmed.hasSuffix("]]"), trimmed.count >= 4 else { return false }
+        let inner = trimmed.dropFirst(2).dropLast(2).filter { !$0.isWhitespace }
+        return "[[" + inner.lowercased() + "]]" == quietReply
     }
 }
 

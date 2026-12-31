@@ -44,6 +44,9 @@ struct BotCallee: Equatable, Sendable {
     var status: BotCalleeStatus = .waiting
     var reply: String?
     var repliedAt: Date?
+    var callID = ""
+
+    var isQuiet: Bool { status == .answered && (reply ?? "").isEmpty }
 }
 
 struct BotCall: Identifiable, Equatable, Sendable {

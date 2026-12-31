@@ -53,6 +53,7 @@ final class HarnessBotRunner: BotRunner, @unchecked Sendable {
             if HarnessBotProcessPlans.needsFence(kind), harnessHome == nil || fencing.availability != .available {
                 capabilities.turnsOffConnectors = false
                 capabilities.blocksShellAndWebExfiltration = false
+                capabilities.keepsWorkspaceReadOnly = false
             }
             return BotAgentProfile(vendor: $0.vendor, capabilities: capabilities)
         }
@@ -190,7 +191,7 @@ final class HarnessBotRunner: BotRunner, @unchecked Sendable {
         if refusesToolFree || (launch.policy != .unrestricted && fenced != true) {
             throw BotRunnerError.startFailed("this agent cannot keep a bot inside its limits")
         }
-        if launch.withoutTools {
+        if launch.withoutTools || !launch.attachesTools {
             _ = await (adapter as? any HarnessHistoryFreeSessionConfiguring)?.keepNoHistory(for: localID)
         } else if let toolServer, let configuring = adapter as? any HarnessAgentToolConfiguring,
                   AgentToolInjectionRoute.route(for: kind) != nil {

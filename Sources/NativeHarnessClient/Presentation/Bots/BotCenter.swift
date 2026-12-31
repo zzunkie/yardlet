@@ -100,6 +100,7 @@ final class BotCenter {
     var calls: [String: [BotCall]] = [:]
     var heldCalls: [String: Int] = [:]
     @ObservationIgnored var callRuns: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored let otherAIs: BotOtherAISessions
     @ObservationIgnored weak var tasks: (any BotCallTasks)?
     @ObservationIgnored var agentWindows: [BotAgentWindow] = []
     @ObservationIgnored weak var firstAgents: (any BotCallPersonalAgents)?
@@ -117,6 +118,8 @@ final class BotCenter {
         self.services = services
         self.defaults = defaults
         outbox = BotOutbox(url: services.outboxURL)
+        otherAIs = BotOtherAISessions(runner: services.runner, scratch: services.workingRoot.deletingLastPathComponent()
+            .appending(path: "bot-scratch/calls", directoryHint: .isDirectory))
         recipient = BotHomeRecipient(stored: defaults?.string(forKey: BotHomeRecipient.defaultsKey))
         reloadBots()
         if case let .bot(id) = recipient, !bots.contains(where: { $0.id == id }) { recipient = .newTask }
@@ -302,6 +305,7 @@ final class BotCenter {
         drafts[botID] = nil
         rules[botID] = nil
         replies[botID] = nil
+        closeCalls(in: .bot(botID, name: ""), deletes: false)
         calls[BotParty.bot(botID, name: "").key] = nil
         heldCalls[BotParty.bot(botID, name: "").key] = nil
         outbox.remove(botID: botID)

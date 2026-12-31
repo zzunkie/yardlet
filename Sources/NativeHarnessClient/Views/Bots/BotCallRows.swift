@@ -8,6 +8,8 @@ struct BotCallFace: View {
     var body: some View {
         if party.kind == .bot, let bot = center?.bot(party.id) {
             BotFaceView(source: bot.face, size: size, name: bot.name)
+        } else if party.kind == .otherAI, let descriptor = HarnessCatalog.descriptor(for: HarnessKind(rawValue: party.id)) {
+            HarnessLogoView(descriptor: descriptor, size: size)
         } else {
             Image(systemName: party.kind == .task ? "text.bubble" : "person.crop.circle")
                 .font(.system(size: size * 0.72, weight: .medium))
@@ -41,16 +43,32 @@ struct BotGuestReply: View {
     @Environment(\.yardletInterfaceScale) private var scale
 
     var body: some View {
+        if !(callee.round > 1 && callee.isQuiet) {
+            reply
+        }
+    }
+
+    private var reply: some View {
         VStack(alignment: .leading, spacing: 6) {
             BotCallSpeaker(party: callee.party, center: center)
             switch callee.status {
             case .answered:
                 TranscriptMarkdownText(text: callee.reply ?? "")
             case .waiting:
-                status(L10n.string("Working on it…"))
+                HStack(spacing: 10) {
+                    status(L10n.string("Working on it…"))
+                    if let center, center.leadsWaiting(callee) {
+                        Button(L10n.string("Stop")) { center.stopCall(callee.callID) }.designButton(.quiet)
+                    }
+                }
             case .failed:
-                status(L10n.format("Couldn't reply: %@", callee.reply?.isEmpty == false ? callee.reply ?? ""
-                    : L10n.string("It didn't answer.")))
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    status(L10n.format("Couldn't reply: %@", callee.reply?.isEmpty == false ? callee.reply ?? ""
+                        : L10n.string("It didn't answer.")))
+                    if let center, center.mayRetry(callee) {
+                        Button(L10n.string("Retry")) { center.retry(callee) }.designButton(.quiet)
+                    }
+                }
             case .held:
                 status(L10n.string("Waits until you continue."))
             case .stopped:

@@ -396,10 +396,11 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
     }
 
     private var mentionChoices: ComposerMentionChoices {
-        guard let mentionParties, let query = typedMention?.query else {
+        guard let mentionParties, let mention = typedMention else {
             return ComposerMentionChoices(parties: [], fileCount: 0)
         }
-        let parties = ComposerMentionParties.matching(mentionParties(), query: query)
+        let parties = ComposerMentionParties.matching(
+            ComposerMentionParties.available(mentionParties(), text: draft.text, typing: mention), query: mention.query)
         return ComposerMentionChoices(parties: parties, fileCount: fileMentions.matches.count,
                                       highlight: min(partyHighlight, max(0, parties.count + fileMentions.matches.count - 1)))
     }

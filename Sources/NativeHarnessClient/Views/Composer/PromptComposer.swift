@@ -626,7 +626,7 @@ struct PromptComposer: View {
 
     private var mentionParties: (@MainActor () -> [BotParty])? {
         guard let botCenter, let owner = callConversation else { return nil }
-        return { botCenter.callParties(excluding: owner) }
+        return { botCenter.callParties(in: owner) }
     }
 
     private func submit(_ action: CodexComposerAction) {

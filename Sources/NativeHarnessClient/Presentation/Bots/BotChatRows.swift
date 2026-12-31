@@ -62,7 +62,7 @@ enum BotChatRows {
                 rows.append(BotChatRow(id: "item-\(item.sequence)", date: item.timestamp, kind: .person(said),
                                        position: item.position))
             case .assistantMessage:
-                guard text != BotProactive.quietReply else { continue }
+                guard !BotProactive.isQuietToken(text) else { continue }
                 rows.append(BotChatRow(id: "item-\(item.sequence)", date: item.timestamp, kind: .bot(text),
                                        position: item.position))
             default:
@@ -103,7 +103,7 @@ enum BotChatRows {
         if call.isFromPerson {
             rows.append(BotChatRow(id: "call-\(call.id)-said", date: call.createdAt, kind: .person(call.text)))
         }
-        for (slot, callee) in call.callees.enumerated() {
+        for (slot, callee) in call.callees.enumerated() where !(callee.round > 1 && callee.isQuiet) {
             let id = "call-\(call.id)-\(callee.round)-\(slot)"
             if !call.isFromPerson {
                 rows.append(BotChatRow(id: id + "-asked", date: call.createdAt, kind: .asked(callee, call.text)))

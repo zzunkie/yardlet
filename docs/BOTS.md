@@ -186,7 +186,7 @@ fake. Bot conversations do not go through the task list, so they never show up a
 
 ### What each harness can do
 
-Each harness descriptor states seven bot capabilities. A capability is on only where Yardlet has checked
+Each harness descriptor states eight bot capabilities. A capability is on only where Yardlet has checked
 it; everything else is off and the runtime uses the fallback.
 
 | Capability | When it is off |
@@ -198,6 +198,7 @@ it; everything else is off and the runtime uses the fallback.
 | Shell and web blocked | The harness cannot run a bot with mail, calendar or web access |
 | Unattended runs confirmed | Schedules and events run only when `enabled: true` is written for them, and cleanup only when `memory_cleanup: daily` is written ("Speaking first") |
 | Draws images | The harness is not offered for drawing a bot's look ("Looks") |
+| Workspace kept read only | Another AI called into a conversation gets an empty folder instead of the project ("Calling several at once") |
 
 No harness has unattended runs confirmed yet. Work that runs with no tools (the nightly cleanup and filling in a
 new bot from one sentence) needs no capability of its own: it runs on any harness with "Connectors off" and "Shell
@@ -206,18 +207,18 @@ and web blocked" (`HarnessBotCapabilities.closesEveryWayOut`), as described in "
 `BotAgentFit.reasons` names which of "Connectors off" and "Shell and web blocked" a harness lacks (`connectorsStayOn`, `shellAndWebStayOpen`), so a
 screen can say why a harness cannot be chosen for a bot that reads mail, calendars or the web.
 
-| Harness | Instructions | Compaction | Memory off | Connectors off | Shell and web blocked | Draws images |
-| --- | --- | --- | --- | --- | --- | --- |
-| Claude Code | yes | yes | yes | yes | yes | no |
-| Codex | yes | yes | yes | yes | yes | yes |
-| Antigravity | yes | yes | no | yes | yes | yes |
-| Grok Build | yes | no | no | no | no | no |
-| Pi | yes | no | no | no | no | no |
-| OpenCode | no | no | no | no | no | no |
-| Kimi Code | no | no | no | no | no | no |
-| Kiro CLI | no | no | no | no | no | no |
-| Muse Code | no | no | no | no | no | no |
-| Cursor | no | no | no | no | no | no |
+| Harness | Instructions | Compaction | Memory off | Connectors off | Shell and web blocked | Draws images | Read only |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Claude Code | yes | yes | yes | yes | yes | no | yes |
+| Codex | yes | yes | yes | yes | yes | yes | yes |
+| Antigravity | yes | yes | no | yes | yes | yes | yes |
+| Grok Build | yes | no | no | no | no | no | no |
+| Pi | yes | no | no | no | no | no | no |
+| OpenCode | no | no | no | no | no | no | no |
+| Kimi Code | no | no | no | no | no | no | no |
+| Kiro CLI | no | no | no | no | no | no | no |
+| Muse Code | no | no | no | no | no | no | no |
+| Cursor | no | no | no | no | no | no | no |
 
 A "no" is either something only the harness can change or a check Yardlet has not yet made with a signed-in copy
 of the harness. Each is listed here with who has to act.
@@ -754,8 +755,9 @@ draft, accept a rule change or answer a permission request for the party it reac
   as a message. A Hermes agent is reached like a bot. A dot is never reached
   without the person: a bot drafts with `send_message_to_dots`, and the draft is a `message` that only its
   button sends, never a spoken "send it"; a task's message to a dot asks the person each time.
-- **Calls.** In a conversation the person may write `@` and a bot's, a Hermes agent's or a task's name. The first
-  party named, other than the conversation's owner, is called: it alone wakes, receives the recent turns of the
+- **Calls.** In a conversation the person may write `@` and the name of another AI, a bot, a Hermes agent or a
+  task. Up to three parties named in one message are called; naming only the conversation's owner calls no one,
+  and naming it beside another asks for its view too. Each party called wakes, receives the recent turns of the
   conversation with the person's words, and answers under its own name and face in that conversation and in its
   own. The owner is not woken. Its next turn carries the exchange once, as context it has not read
   (`<yardlet-context source="calls">`); a task receives it with the person's next message, attached only as
@@ -770,7 +772,52 @@ draft, accept a rule change or answer a permission request for the party it reac
   was held, Stop leaves it stopped. The card shows in the conversation that owns the chain and in any
   conversation holding a held call. The person speaking in that conversation resets the count.
 
-The record keeps a list of called parties with rounds, though one call now reaches one party.
+### Calling several at once
+
+When the person calls two or three parties in one message, `BotCenter+GroupCalls.swift` gives each the same
+snapshot of the conversation and runs them at the same time; none sees another's first answer
+(`BotGroupCalls.firstRequest`). Once every first answer has settled, each party that answered receives the others'
+answers and is called once more (round 2, `BotGroupCalls.crossRead`). Only bots, other AIs and the owner's
+read-only copy take part in round 2; a task or personal agent answers once, so its live transcript never receives
+the cross-read. A party with nothing to add replies with the quiet marker only (`BotProactive.isQuietToken`
+accepts it in any case, with spaces inside or wrapped in quotes or markdown); that reply is stored empty, nothing
+is shown for it, and a bot's quiet turn is not added to its own conversation. There is never a third round, and a
+single call, or a call a bot or task makes on its own, has no second round. Three parties answering twice is six
+turns, the same as the limit above. The owner stays asleep through both rounds and reads both on its next turn.
+
+- **Calling the owner.** The owner may be one of the parties when its harness can be kept read only; otherwise it
+  is not offered. It answers through its own read-only sub-session, like another AI on the owner's harness, so its
+  live session is never steered and its transcript gets no call turns. The owner then reads both rounds once,
+  with the person's next message.
+- **A failure.** A party that fails or reaches its plan's limit shows the harness's reason and **Retry** under its
+  name; the others go on. Only a call the person made can be retried. Retrying a first answer after the others have settled starts the second round then.
+- **Stop.** The **Stop** beside the first party still working stops every open party of that call and cancels the
+  second round. Another AI's sub-session is closed; a bot or task finishes its turn but its reply is not kept.
+- **Sending meanwhile.** A message the person sends while parties are answering follows the conversation's usual
+  queue; the call reaches the owner once it has settled.
+
+**Other AI.** The `@` list starts with one entry per connected harness that can be kept in
+(`HarnessBotCapabilities.closesEveryWayOut`), named by the harness and showing the model its last task used. The
+first call in a conversation starts a hidden sub-session that belongs to that conversation
+(`BotOtherAISessions`): its first message carries the conversation as a context bundle, later calls send only
+the question and the turns it has not seen, and both rounds use the same sub-session. It keeps no provider
+history, attaches no Yardlet tools, and never appears in the sidebar or New Replies. A sub-session counts as
+seeded only after a turn succeeds, so a retry after a failed first call carries the context bundle again. It is
+closed when the conversation's task is removed or its bot deleted, when a Stop arrives while it is still starting,
+and when Yardlet quits; leftover empty folders are removed at the next launch. Discarding a task for good also
+deletes its calls.
+
+The sub-session may read the project and change nothing. Yardlet enforces this with the harness's own settings
+and the process fence, not with instructions alone (`HarnessBotSessionPolicy.readOnly`):
+
+| Harness | How the project stays read only |
+| --- | --- |
+| Claude Code | Edit, MultiEdit, Write and NotebookEdit are taken away on top of a bot's blocked tools; permission requests are refused |
+| Codex | The read-only sandbox (`:read-only`), with web search, connectors and memory off; the shell can read but not write or reach the network |
+| Antigravity | The process fence makes the project read only, only `read_file` passes the tool hook, and the sub-session uses a throwaway settings folder |
+
+A harness without "Workspace kept read only" gets an empty folder and the conversation only. The bot's own
+settings folders are never used.
 
 ## Mail, calendars and the web
 
@@ -885,7 +932,8 @@ puts it in the environment; nothing about bots is stored on `AppModel`.
   its own composer already holds a draft, the text is added there for the person to send instead. Files go
   only with a new task: the add button is hidden and a draft holding files cannot be sent to a recipient.
 - **Command palette.** "New bot" and each bot open the same screens as the sidebar.
-- **`@` in a composer.** In a task's composer and a bot's, `@` lists, in order, bots and Hermes agents, recent
-  tasks and the folder's files (`ComposerMentionMenu`). Choosing a party writes its name; sending a message that
+- **`@` in a composer.** In a task's composer and a bot's, `@` lists, in order, other AI, bots and Hermes agents,
+  recent tasks and the folder's files (`ComposerMentionMenu`). Once three parties are named in the message, no
+  more parties are listed; files still are. Choosing a party writes its name; sending a message that
   names one calls it ("Talking with other bots and tasks"). With the new design off, `@` lists files only, as
   before. In a bot's composer a file is written as its full path.

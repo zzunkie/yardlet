@@ -18,6 +18,7 @@ struct BotRunnerLaunch: Equatable, Sendable {
     var accountID: String?
     var instructions: String?
     var policy: HarnessBotSessionPolicy
+    var attachesTools = true
 
     var withoutTools: Bool { policy.withoutTools }
 }
