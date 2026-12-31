@@ -5260,5 +5260,17 @@
 "Its client ID and secret are deleted from this computer." = "クライアント ID とクライアントシークレットがこのコンピュータから削除されます。";
 "Archive task?" = "タスクをアーカイブしますか？";
 "A command or agent that “%@” started is still running. Archiving the task stops it." = "「%@」が開始したコマンドまたはエージェントがまだ実行中です。タスクをアーカイブすると停止します。";
+"No columns for the address and the password were found in this file." = "このファイルにはアドレスとパスワードの列が見つかりませんでした。";
+"Left out, because Yardlet saves passwords only for https:// addresses (%lld):" = "https:// アドレスのパスワードだけを保存するため、除外しました(%lld 件):";
+"Left out, because the file has no web address that Yardlet can use (%lld):" = "Yardlet が使える Web アドレスがファイルにないため、除外しました(%lld 件):";
+"Could not be saved (%lld):" = "保存できませんでした(%lld 件):";
+"Two-factor codes of a kind that Yardlet can’t read (%lld):" = "Yardlet が読み取れない種類の2要素認証コード(%lld 件):";
+"Imported %lld sign-in." = "%lld 件のサインイン情報を読み込みました。";
+"You have not copied the key. Without it nobody can open the backup. To close anyway, press Done again." = "復旧キーをまだコピーしていません。キーがないと、誰もバックアップを開けません。このまま閉じるには、もう一度「完了」を押してください。";
+"No name" = "名前なし";
+"The file still holds what was left out. Anyone who can open it can read its passwords, so delete it when you are done with it." = "読み込まれなかった内容は、まだファイルに残っています。ファイルを開ける人は誰でもパスワードを読めるため、不要になったら削除してください。";
+"%lld saved password was replaced. The earlier one is under “Previous passwords”." = "保存済みのパスワード %lld 件を置き換えました。以前のパスワードは「以前のパスワード」にあります。";
+"%lld saved passwords were replaced. The earlier ones are under “Previous passwords”." = "保存済みのパスワード %lld 件を置き換えました。以前のパスワードは「以前のパスワード」にあります。";
+"Notes in the file were not imported." = "ファイル内のメモは読み込まれませんでした。";
 "Reset This Site's Permissions" = "このサイトの権限をリセット";
 "This site asks again when it needs a permission. What it uses now stops when you reload the page." = "このサイトは、権限が必要になると再び確認を求めます。現在使用中のものは、ページを再読み込みすると止まります。";

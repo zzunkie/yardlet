@@ -470,14 +470,22 @@ Passwords
   of the search, apart from case and accents, as the search of Chrome's password manager and the Passwords app does
   (section 16).
 - "Import File…" takes a CSV or Yardlet's encrypted backup. CSV import takes the `name,url,username,password` shape
-  that Chrome, 1Password and Bitwarden export, and their code columns (section 14.3). "Import QR Code…" reads
+  that Chrome, 1Password and Bitwarden export, and their code columns (section 14.3). It knows KeePass' column names
+  too, takes the `email` column when a row has no username, and reads a file whose first line has semicolons or tabs in
+  place of commas. "Import QR Code…" reads
   authenticator app exports (section 14.3). Imported items also default to "Always". Rows of one sign-in one after
   another (the same name, username, password and code) become one item with each row's site, as Yardlet's export
-  writes them; such rows apart from each other stay two items, as two accounts that share a password are. A row with a
+  writes them; such rows apart from each other stay two items, as two accounts that share a password are. Two rows of one
+  username whose passwords differ and that name two hosts of one domain keep those hosts as their sites; reduced to the
+  domain, the second would replace the first. `www.` counts as the bare host there, since browsers often keep an old and
+  a new password of one account under both. An item saved for the whole domain earlier stays beside the two. A row with a
   code but no site Yardlet fills on keeps only the code, as a code with no site (section 14.3). The file is read by
   Unicode scalar, as other managers read it, so a comma or quote followed by a combining mark still separates or
-  quotes. After an import, Yardlet asks whether to move the source files to the Trash, since they hold secrets in the
-  clear.
+  quotes. The result names what stayed out, up to five rows of each kind: `http://` addresses, rows with no address Yardlet can
+  use, two-factor codes of another kind (Steam, counter-based), and what the vault could not save. It also says how many
+  saved passwords were replaced (the earlier one stays under "Previous passwords") and that notes are not imported. After an import, Yardlet asks whether to move the source files
+  to the Trash, since they hold secrets in the clear; while something stayed out, notes too, it does not offer that, as
+  the file is then the only place that has it.
 - "Export" (a menu, while the vault holds an item) is the way out, in two kinds. "CSV for Another Password Manager…":
   Touch ID or the login password ("export all saved passwords to a file"), then a save panel that says passkeys are
   not included and that anyone who can open the file can read the passwords; only then are the secrets read, into a

@@ -5260,5 +5260,17 @@
 "Its client ID and secret are deleted from this computer." = "클라이언트 ID와 secret이 이 컴퓨터에서 삭제됩니다.";
 "Archive task?" = "작업을 보관할까요?";
 "A command or agent that “%@” started is still running. Archiving the task stops it." = "“%@” 작업에서 시작한 명령이나 에이전트가 아직 실행 중입니다. 작업을 보관하면 중지됩니다.";
+"No columns for the address and the password were found in this file." = "이 파일에서 주소와 비밀번호 열을 찾지 못했습니다.";
+"Left out, because Yardlet saves passwords only for https:// addresses (%lld):" = "https:// 주소의 비밀번호만 저장하므로 뺐습니다(%lld개):";
+"Left out, because the file has no web address that Yardlet can use (%lld):" = "파일에 Yardlet이 쓸 수 있는 웹 주소가 없어 뺐습니다(%lld개):";
+"Could not be saved (%lld):" = "저장하지 못했습니다(%lld개):";
+"Two-factor codes of a kind that Yardlet can’t read (%lld):" = "Yardlet이 읽을 수 없는 종류의 2단계 인증 코드(%lld개):";
+"Imported %lld sign-in." = "로그인 정보 %lld개를 가져왔습니다.";
+"You have not copied the key. Without it nobody can open the backup. To close anyway, press Done again." = "복구 키를 아직 복사하지 않았습니다. 이 키가 없으면 아무도 백업을 열 수 없습니다. 그대로 닫으려면 완료를 다시 누르세요.";
+"No name" = "이름 없음";
+"The file still holds what was left out. Anyone who can open it can read its passwords, so delete it when you are done with it." = "빠진 내용은 아직 파일에 있습니다. 파일을 열 수 있는 사람은 누구나 비밀번호를 볼 수 있으니, 더 필요하지 않으면 파일을 삭제하세요.";
+"%lld saved password was replaced. The earlier one is under “Previous passwords”." = "저장되어 있던 비밀번호 %lld개를 바꿨습니다. 이전 비밀번호는 “이전 비밀번호”에 있습니다.";
+"%lld saved passwords were replaced. The earlier ones are under “Previous passwords”." = "저장되어 있던 비밀번호 %lld개를 바꿨습니다. 이전 비밀번호는 “이전 비밀번호”에 있습니다.";
+"Notes in the file were not imported." = "파일에 있는 메모는 가져오지 않았습니다.";
 "Reset This Site's Permissions" = "이 사이트의 권한 초기화";
 "This site asks again when it needs a permission. What it uses now stops when you reload the page." = "이 사이트가 권한이 필요할 때 다시 묻습니다. 지금 쓰고 있는 것은 페이지를 새로고침하면 멈춥니다.";

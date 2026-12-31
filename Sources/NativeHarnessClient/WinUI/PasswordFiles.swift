@@ -102,7 +102,14 @@ final class PasswordFiles {
     private func tell(_ result: VaultFileResult) async {
         let dialog = AccountDialogs.dialog(title: result.title, in: view)
         dialog.place(over: root)
-        if let detail = result.detail { dialog.content = AccountDialogs.words(detail) }
+        if let detail = result.detail {
+            let scroller = ScrollViewer()
+            scroller.maxHeight = max(200, Double(root?.size.height ?? 0) - 240)
+            scroller.horizontalScrollBarVisibility = .disabled
+            scroller.verticalScrollBarVisibility = .auto
+            scroller.content = AccountDialogs.words(detail)
+            dialog.content = scroller
+        }
         if result.offersTrash { dialog.primaryButtonText = L10n.string("Move the file to the Recycle Bin") }
         dialog.closeButtonText = L10n.string(result.offersTrash ? "Keep" : "OK")
         dialog.defaultButton = .close
@@ -123,11 +130,12 @@ final class PasswordFiles {
             let vault = files.vault, suffixes = vault.suffixes
             let data = try await Task.detached { try Data(contentsOf: file) }.value
             if VaultBackup.isBackup(data) { return await files.restore(data, named: file.lastPathComponent) }
-            let entries = await Task.detached { VaultCSVImport.entries(WindowsVaultFiles.text(data), suffixes: suffixes) }.value
-            if !entries.isEmpty { try await vault.open() }
-            let count = await vault.importSignIns(entries)
-            files.log.write("passwords: imported \(count) sign-ins of \(entries.count)")
-            return .imported(count, from: file)
+            let table = await Task.detached { VaultCSVImport.table(WindowsVaultFiles.text(data), suffixes: suffixes) }.value
+            if !table.entries.isEmpty { try await vault.open() }
+            let result = await vault.saveSignIns(table.entries)
+            let left = table.leftOut.count
+            files.log.write("passwords: imported \(result.saved) sign-ins of \(table.entries.count), \(left) left out")
+            return .imported(result, of: table, from: file)
         }
     }
 

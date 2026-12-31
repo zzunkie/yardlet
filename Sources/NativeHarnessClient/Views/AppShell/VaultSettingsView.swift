@@ -346,8 +346,8 @@ struct VaultSettingsView: View {
         }
         var encoding = String.Encoding.utf8
         let text = (try? String(contentsOf: url, usedEncoding: &encoding)) ?? ""
-        let count = await vault.importSignIns(VaultCSVImport.entries(text, suffixes: vault.suffixes))
-        imported = .imported(count, from: url)
+        let table = VaultCSVImport.table(text, suffixes: vault.suffixes)
+        imported = .imported(await vault.saveSignIns(table.entries), of: table, from: url)
     }
 
     private func exportCSV() {

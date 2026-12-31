@@ -9,6 +9,8 @@ final class PasswordRecoveryKeyDialog {
     private let export: VaultCenter.BackupExport
     private let copied = SettingsGroup.text("")
     private var place = NewPlace()
+    private var isCopied = false
+    private var isWarned = false
 
     init(_ export: VaultCenter.BackupExport) {
         self.export = export
@@ -28,18 +30,38 @@ final class PasswordRecoveryKeyDialog {
         dialog.content = content
         dialog.primaryButtonText = L10n.string("Copy")
         dialog.closeButtonText = L10n.string("Done")
-        dialog.defaultButton = .close
-        dialog.primaryButtonClick.addHandler { [weak self] _, args in
+        dialog.defaultButton = .primary
+        dialog.primaryButtonClick.addHandler { [weak self] sender, args in
             args?.cancel = true
-            self?.copy()
+            guard let self, self.place.takesPress, self.copy() else { return }
+            self.isCopied = true
+            self.place.appear()
+            sender?.defaultButton = .close
+            Self.focusDone(in: sender)
         }
         dialog.opened.addHandler { [weak self] _, _ in self?.place.appear() }
         dialog.closing.addHandler { [weak self] _, args in
-            if self?.place.takesPress == false { args?.cancel = true }
+            if self?.mayClose() == false { args?.cancel = true }
         }
         WindowsVaultFiles.hidesFromCapture(window, true)
         _ = await PasswordParts.answer(to: dialog)
         WindowsVaultFiles.hidesFromCapture(window, false)
+    }
+
+    private static func focusDone(in dialog: ContentDialog?) {
+        guard let dialog, WindowKeyboard.mayMove(in: dialog) else { return }
+        _ = try? (DialogScale.part("CloseButton", of: dialog, depth: 12) as? Button)?.focus(.programmatic)
+    }
+
+    private func mayClose() -> Bool {
+        guard place.takesPress else { return false }
+        guard !isCopied, !isWarned else { return true }
+        isWarned = true
+        place.appear()
+        ConnectorSetupParts.tell(
+            L10n.string("You have not copied the key. Without it nobody can open the backup. To close anyway, press Done again."),
+            in: copied)
+        return false
     }
 
     private func keyBox() -> Border {
@@ -57,14 +79,16 @@ final class PasswordRecoveryKeyDialog {
         return box
     }
 
-    private func copy() {
+    private func copy() -> Bool {
         guard WindowsPasswordClipboard.copy(export.recoveryKey) else {
             WindowsBeep.refuse()
-            return ConnectorSetupParts.tell(ConversationStyle.notCopied, in: copied)
+            ConnectorSetupParts.tell(ConversationStyle.notCopied, in: copied)
+            return false
         }
         let words = L10n.string("Copied. It will be cleared from the clipboard in 90 seconds.")
         ConnectorSetupParts.show(words, in: copied)
         ScreenReader.say(words, from: copied)
+        return true
     }
 }
 

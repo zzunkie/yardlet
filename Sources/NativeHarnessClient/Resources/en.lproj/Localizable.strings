@@ -5664,5 +5664,17 @@
 "Its client ID and secret are deleted from this computer." = "Its client ID and secret are deleted from this computer.";
 "Archive task?" = "Archive task?";
 "A command or agent that “%@” started is still running. Archiving the task stops it." = "A command or agent that “%@” started is still running. Archiving the task stops it.";
+"No columns for the address and the password were found in this file." = "No columns for the address and the password were found in this file.";
+"Left out, because Yardlet saves passwords only for https:// addresses (%lld):" = "Left out, because Yardlet saves passwords only for https:// addresses (%lld):";
+"Left out, because the file has no web address that Yardlet can use (%lld):" = "Left out, because the file has no web address that Yardlet can use (%lld):";
+"Could not be saved (%lld):" = "Could not be saved (%lld):";
+"Two-factor codes of a kind that Yardlet can’t read (%lld):" = "Two-factor codes of a kind that Yardlet can’t read (%lld):";
+"Imported %lld sign-in." = "Imported %lld sign-in.";
+"You have not copied the key. Without it nobody can open the backup. To close anyway, press Done again." = "You have not copied the key. Without it nobody can open the backup. To close anyway, press Done again.";
+"No name" = "No name";
+"The file still holds what was left out. Anyone who can open it can read its passwords, so delete it when you are done with it." = "The file still holds what was left out. Anyone who can open it can read its passwords, so delete it when you are done with it.";
+"%lld saved password was replaced. The earlier one is under “Previous passwords”." = "%lld saved password was replaced. The earlier one is under “Previous passwords”.";
+"%lld saved passwords were replaced. The earlier ones are under “Previous passwords”." = "%lld saved passwords were replaced. The earlier ones are under “Previous passwords”.";
+"Notes in the file were not imported." = "Notes in the file were not imported.";
 "Reset This Site's Permissions" = "Reset This Site's Permissions";
 "This site asks again when it needs a permission. What it uses now stops when you reload the page." = "This site asks again when it needs a permission. What it uses now stops when you reload the page.";

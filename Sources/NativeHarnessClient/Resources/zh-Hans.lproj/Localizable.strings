@@ -5260,5 +5260,17 @@
 "Its client ID and secret are deleted from this computer." = "其客户端 ID 和密钥将从此电脑中删除。";
 "Archive task?" = "要归档任务吗？";
 "A command or agent that “%@” started is still running. Archiving the task stops it." = "“%@”启动的命令或代理仍在运行。归档任务后，它会停止。";
+"No columns for the address and the password were found in this file." = "在此文件中找不到地址列和密码列。";
+"Left out, because Yardlet saves passwords only for https:// addresses (%lld):" = "已略过，因为 Yardlet 仅为 https:// 地址保存密码（%lld 项）：";
+"Left out, because the file has no web address that Yardlet can use (%lld):" = "已略过，因为文件中没有 Yardlet 可用的网址（%lld 项）：";
+"Could not be saved (%lld):" = "无法保存（%lld 项）：";
+"Two-factor codes of a kind that Yardlet can’t read (%lld):" = "Yardlet 无法读取的双重认证验证码类型（%lld 项）：";
+"Imported %lld sign-in." = "已导入 %lld 条登录信息。";
+"You have not copied the key. Without it nobody can open the backup. To close anyway, press Done again." = "您尚未复制恢复密钥。没有它，任何人都无法打开备份。若仍要关闭，请再次按“完成”。";
+"No name" = "无名称";
+"The file still holds what was left out. Anyone who can open it can read its passwords, so delete it when you are done with it." = "未导入的内容仍在文件中。任何能打开该文件的人都能看到其中的密码，因此不再需要时请将其删除。";
+"%lld saved password was replaced. The earlier one is under “Previous passwords”." = "已替换 %lld 个已保存的密码。之前的密码在“历史密码”中。";
+"%lld saved passwords were replaced. The earlier ones are under “Previous passwords”." = "已替换 %lld 个已保存的密码。之前的密码在“历史密码”中。";
+"Notes in the file were not imported." = "文件中的备注未导入。";
 "Reset This Site's Permissions" = "重置此网站的权限";
 "This site asks again when it needs a permission. What it uses now stops when you reload the page." = "此网站需要权限时会再次询问。正在使用的权限会在重新加载页面后停止。";
