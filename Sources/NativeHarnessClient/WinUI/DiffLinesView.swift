@@ -76,6 +76,7 @@ final class DiffLinesView {
     struct Notes {
         let read: @MainActor () -> [DiffComment]
         let write: @MainActor ([DiffComment]) -> Void
+        let edit: @MainActor (UUID, String?) -> Void
     }
 
     @MainActor
@@ -194,7 +195,10 @@ final class DiffLinesView {
             for (id, card) in cards { edits[id] = card.unsavedEdit }
             return edits
         }
-        set { keptEdits = newValue }
+        set {
+            keptEdits = newValue
+            for (id, words) in newValue { notes?.edit(id, words) }
+        }
     }
 
     var unsavedComment: DiffComment? {
@@ -361,7 +365,10 @@ final class DiffLinesView {
             },
             onCancel: { [weak self] in self?.takeKeyboard() },
             onDelete: { [weak self] in self?.delete(id) })
-        card.onTyped = { [weak self] in self?.onTyped() }
+        card.onTyped = { [weak self, weak card] in
+            self?.notes?.edit(id, card?.unsavedEdit)
+            self?.onTyped()
+        }
         cards[id] = card
         return card
     }

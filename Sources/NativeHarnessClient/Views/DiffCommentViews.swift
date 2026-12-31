@@ -1,5 +1,14 @@
 import SwiftUI
 
+struct DiffCommentEdits {
+    var read: @MainActor (UUID) -> String? = { _ in nil }
+    var keep: @MainActor (String?, UUID) -> Void = { _, _ in }
+}
+
+extension EnvironmentValues {
+    @Entry var diffCommentEdits = DiffCommentEdits()
+}
+
 struct DiffCommentCard: View {
     let title: String
     let text: String
@@ -7,22 +16,24 @@ struct DiffCommentCard: View {
     let onSave: (String) -> Void
     let onCancel: () -> Void
     var onDelete: (() -> Void)? = nil
+    var onEdit: ((String?) -> Void)? = nil
 
     @State private var editedText: String
     @State private var isEditing: Bool
     @FocusState private var isFocused: Bool
     @Environment(\.yardletInterfaceScale) private var interfaceScale
 
-    init(title: String, text: String = "", isNew: Bool, onSave: @escaping (String) -> Void,
-         onCancel: @escaping () -> Void = {}, onDelete: (() -> Void)? = nil) {
+    init(title: String, text: String = "", edit: String? = nil, isNew: Bool, onSave: @escaping (String) -> Void,
+         onCancel: @escaping () -> Void = {}, onDelete: (() -> Void)? = nil, onEdit: ((String?) -> Void)? = nil) {
         self.title = title
         self.text = text
         self.isNew = isNew
         self.onSave = onSave
         self.onCancel = onCancel
         self.onDelete = onDelete
-        _editedText = State(initialValue: text)
-        _isEditing = State(initialValue: isNew)
+        self.onEdit = onEdit
+        _editedText = State(initialValue: edit ?? text)
+        _isEditing = State(initialValue: isNew || edit != nil)
     }
 
     var body: some View {
@@ -36,7 +47,8 @@ struct DiffCommentCard: View {
             RoundedRectangle(cornerRadius: ParityRadius.row)
                 .stroke(isEditing && isFocused ? ParityTheme.text2.opacity(0.6) : ParityTheme.separator)
         }
-        .onAppear { if isEditing { isFocused = true } }
+        .onAppear { if isNew { isFocused = true } }
+        .onChange(of: unsavedEdit) { _, words in onEdit?(words) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(title)
     }
@@ -114,6 +126,10 @@ struct DiffCommentCard: View {
         RoundedRectangle(cornerRadius: ParityRadius.row)
             .fill(Color(ThemeSurface.review))
             .overlay { RoundedRectangle(cornerRadius: ParityRadius.row).fill(ParityTheme.subtleFill) }
+    }
+
+    private var unsavedEdit: String? {
+        !isNew && isEditing && canSave ? editedText.trimmingCharacters(in: .whitespacesAndNewlines) : nil
     }
 
     private var canSave: Bool {

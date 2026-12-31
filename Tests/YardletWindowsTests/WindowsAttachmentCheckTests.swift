@@ -140,6 +140,44 @@ final class WindowsAttachmentCheckTests: XCTestCase {
     }
 
     @MainActor
+    func testAnOpenEditOfACommentGoesWithTheMessage() async throws {
+        let draft = TaskComposerDraft(), line = DiffComment.Anchor(side: .right, line: 3)
+        let kept = DiffComment(path: "a.swift", workspaceRoot: nil, start: line, end: line, diffHunk: nil, body: "Keep this")
+        let edited = DiffComment(path: "b.swift", workspaceRoot: nil, start: line, end: line, diffHunk: nil, body: "Old words")
+        draft.diffComments = [kept, edited]
+        draft.keepCommentEdit("New words", of: edited.id)
+        XCTAssertEqual(draft.commentEdit(of: edited.id), "New words")
+
+        draft.text = "/compact"
+        draft.saveCommentEdits()
+        XCTAssertEqual(draft.diffComments, [kept, edited], "A command goes alone, and the edit stays open")
+
+        draft.text = "Please look"
+        let message = await draft.takeWhenReady(for: Self.claude) {
+            let sent = draft.submission
+            draft.clear()
+            return .codexDraft(sent, .automatic)
+        }
+        guard case let .codexDraft(sent, _)? = message else { return XCTFail("nothing was sent") }
+        XCTAssertTrue(sent.text.contains("New words"))
+        XCTAssertTrue(sent.text.contains("Keep this"))
+        XCTAssertFalse(sent.text.contains("Old words"))
+        XCTAssertTrue(draft.diffComments.isEmpty)
+        XCTAssertNil(draft.commentEdit(of: edited.id))
+    }
+
+    @MainActor
+    func testADroppedEditOfACommentIsNotSent() {
+        let draft = TaskComposerDraft(), line = DiffComment.Anchor(side: .right, line: 3)
+        let comment = DiffComment(path: "a.swift", workspaceRoot: nil, start: line, end: line, diffHunk: nil, body: "Old words")
+        draft.diffComments = [comment]
+        draft.keepCommentEdit("New words", of: comment.id)
+        draft.keepCommentEdit(nil, of: comment.id)
+        draft.saveCommentEdits()
+        XCTAssertEqual(draft.diffComments, [comment])
+    }
+
+    @MainActor
     func testADraftKeepsEverythingWhenAFileCannotBeSent() async throws {
         let folder = try folder()
         let draft = TaskComposerDraft()

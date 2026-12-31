@@ -765,6 +765,8 @@ struct TaskDetail: View {
                 fileRewind: conversationActions.fileRewind,
                 onClose: { closeSidePanelTab(TaskSurface.diff.rawValue) }
             )
+            .environment(\.diffCommentEdits, DiffCommentEdits(read: { composerDraft.commentEdit(of: $0) },
+                                                              keep: { composerDraft.keepCommentEdit($0, of: $1) }))
             .id(session.id)
         case .terminal:
             terminalPane(inSidePanel: false)

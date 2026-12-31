@@ -29,6 +29,7 @@ struct DiffFileContent: View {
     @State private var markdownOutcome: MarkdownReviewDiff.Outcome?
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     @Environment(\.yardletCodeFont) private var codeFont
+    @Environment(\.diffCommentEdits) private var commentEdits
 
     init(file: DiffFile, width: CGFloat, showsHeader: Bool, commentRoot: String?,
          comments: Binding<[DiffComment]>, newComment: DiffLineSelection? = nil,
@@ -225,12 +226,13 @@ struct DiffFileContent: View {
 
     private func savedCard(_ comment: DiffComment) -> DiffCommentCard {
         DiffCommentCard(
-            title: comment.lineTitle, text: comment.body, isNew: false,
+            title: comment.lineTitle, text: comment.body, edit: commentEdits.read(comment.id), isNew: false,
             onSave: { body in
                 guard let index = comments.firstIndex(where: { $0.id == comment.id }) else { return }
                 comments[index].body = body
             },
-            onDelete: { comments.removeAll { $0.id == comment.id } }
+            onDelete: { comments.removeAll { $0.id == comment.id } },
+            onEdit: { commentEdits.keep($0, comment.id) }
         )
     }
 

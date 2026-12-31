@@ -35,6 +35,7 @@ final class TaskComposerDraft {
     var browserComments: [BrowserComment] = [] { didSet { if browserComments != oldValue { onChange?() } } }
     var nextMessageSuggestion: String?
     @ObservationIgnored var onChange: (() -> Void)?
+    @ObservationIgnored private var commentEdits: [UUID: String] = [:]
     @ObservationIgnored private var savedSelection: NSRange?
     @ObservationIgnored private var unansweredMessageID: String?
     @ObservationIgnored private var unansweredChoices: [String] = []
@@ -102,6 +103,19 @@ final class TaskComposerDraft {
         return true
     }
 
+    func commentEdit(of id: UUID) -> String? { commentEdits[id] }
+
+    func keepCommentEdit(_ words: String?, of id: UUID) { commentEdits[id] = words }
+
+    func saveCommentEdits() {
+        guard sendsComments, !commentEdits.isEmpty else { return }
+        diffComments = diffComments.map { comment in
+            var comment = comment
+            comment.body = commentEdits[comment.id] ?? comment.body
+            return comment
+        }
+    }
+
     var sendsComments: Bool {
         guard !diffComments.isEmpty || !browserComments.isEmpty, editState == nil, !isBashMode else { return false }
         return !text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("/")
@@ -131,6 +145,7 @@ final class TaskComposerDraft {
         guard !isCheckingFiles else { return nil }
         isCheckingFiles = true
         defer { isCheckingFiles = false }
+        saveCommentEdits()
         let submitted = snapshot
         var ready = submitted
         do {
@@ -196,6 +211,7 @@ final class TaskComposerDraft {
         if sendsComments {
             diffComments = []
             browserComments = []
+            commentEdits = [:]
         }
         savedSelection = nil
         text = ""

@@ -254,7 +254,8 @@ final class TaskSurfacePane {
         }
         sidePanel.reviewNotes = { [model] id in
             let draft = model.composerDrafts.tasks.draft(for: id)
-            return DiffLinesView.Notes(read: { draft.diffComments }, write: { draft.diffComments = $0 })
+            return DiffLinesView.Notes(read: { draft.diffComments }, write: { draft.diffComments = $0 },
+                                       edit: { draft.keepCommentEdit($1, of: $0) })
         }
         sidePanel.reviewChanged = { [weak self] id in
             if self?.sessionID == id { self?.railFeed.refresh() }

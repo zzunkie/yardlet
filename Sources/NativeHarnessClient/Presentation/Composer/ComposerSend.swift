@@ -17,6 +17,7 @@ enum UnsentMessagePlace {
 extension TaskComposerDraft {
     func takeMessage(options: ComposerSessionOptions, action: CodexComposerAction, submitsCodexDraft: Bool,
                      submitsFollowUp: Bool) -> ComposerSend? {
+        saveCommentEdits()
         let draft = submission
         guard !draft.isEmpty else { return nil }
         if options.submission == .codexDraft, submitsCodexDraft {
