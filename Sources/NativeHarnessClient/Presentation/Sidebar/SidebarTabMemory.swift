@@ -34,5 +34,5 @@ struct SidebarTabMemory: Codable, Equatable, Sendable {
 
     var data: Data? { try? JSONEncoder().encode(self) }
 
-    static func stored(in defaults: UserDefaults = .standard) -> Self { Self(defaults.data(forKey: key)) }
+    static func stored(in defaults: UserDefaults) -> Self { Self(defaults.data(forKey: key)) }
 }

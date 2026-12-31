@@ -4,10 +4,11 @@ struct BotScreenHost: View {
     let center: BotCenter
     let screen: BotScreen
     let titleBar: (AnyView) -> AnyView
+    @Environment(\.botWindowID) private var window
     @State private var width: CGFloat = 0
 
     private var aboutBotID: String? {
-        if case let .chat(id) = screen, center.aboutBotID == id { id } else { nil }
+        if case let .chat(id) = screen, center.showsAbout(id, in: window) { id } else { nil }
     }
 
     private var makesRoom: Bool { aboutBotID != nil && width >= DesignMetrics.info + BotScreenHost.narrowestChat }
@@ -40,6 +41,7 @@ struct BotScreenHost: View {
 struct BotTitle: View {
     let center: BotCenter
     let screen: BotScreen
+    @Environment(\.botWindowID) private var window
     @Environment(\.yardletInterfaceScale) private var scale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -59,11 +61,11 @@ struct BotTitle: View {
                 }
             }
             Spacer(minLength: 8)
-            if case let .chat(id) = screen, center.aboutBotID != id, let bot = center.bot(id) {
+            if case let .chat(id) = screen, !center.showsAbout(id, in: window), let bot = center.bot(id) {
                 DesignIconButton(systemName: "info.circle", help: L10n.format("About %@", bot.name)) {
                     withAnimation(ParityMotion.easeInOut(reduceMotion: reduceMotion)) { center.aboutBotID = id }
                 }
-            } else if case let .chat(id) = screen, center.aboutBotID == id {
+            } else if case let .chat(id) = screen, center.showsAbout(id, in: window) {
                 DesignIconButton(systemName: "info.circle", help: L10n.string("Close"), isOn: true) {
                     withAnimation(ParityMotion.easeInOut(reduceMotion: reduceMotion)) { center.aboutBotID = nil }
                 }
@@ -84,4 +86,8 @@ struct BotTitle: View {
                 .lineLimit(1)
         }
     }
+}
+
+extension EnvironmentValues {
+    @Entry var botWindowID: UUID? = nil
 }

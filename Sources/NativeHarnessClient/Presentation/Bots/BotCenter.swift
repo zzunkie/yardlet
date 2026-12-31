@@ -72,8 +72,17 @@ final class BotCenter {
     @ObservationIgnored let services: Services
     @ObservationIgnored let defaults: UserDefaults?
     private(set) var bots: [BotSummary] = []
-    var screen: BotScreen?
-    var aboutBotID: String?
+    var screen: BotScreen? {
+        didSet { screenWindow = screen == nil ? nil : activeWindow }
+    }
+    var aboutBotID: String? {
+        didSet { aboutWindow = aboutBotID == nil ? nil : activeWindow }
+    }
+    private(set) var screenWindow: UUID?
+    private(set) var aboutWindow: UUID?
+    @ObservationIgnored var activeWindow: UUID?
+    @ObservationIgnored var isShowing: @MainActor (_ botID: String) -> Bool = { _ in false }
+    @ObservationIgnored var onForget: @MainActor (_ botID: String) -> Void = { _ in }
     var sketch: BotSketch?
     private(set) var isFilling = false
     private(set) var fillProblem: String?
@@ -137,6 +146,24 @@ final class BotCenter {
     func close() {
         screen = nil
         aboutBotID = nil
+    }
+
+    func close(in window: UUID?) {
+        guard let window else { return close() }
+        if screenWindow == nil || screenWindow == window { screen = nil }
+        if aboutWindow == nil || aboutWindow == window { aboutBotID = nil }
+    }
+
+    func showsScreen(in window: UUID?) -> Bool {
+        screen != nil && (window == nil || screenWindow == nil || screenWindow == window)
+    }
+
+    func showsAbout(_ botID: String, in window: UUID?) -> Bool {
+        aboutBotID == botID && (window == nil || aboutWindow == nil || aboutWindow == window)
+    }
+
+    func markRead(_ botID: String) {
+        if replies[botID] != nil { replies[botID] = nil }
     }
 
     func start() {
@@ -239,7 +266,7 @@ final class BotCenter {
     }
 
     func noteReply(_ botID: String) {
-        guard screen != .chat(botID) else { return }
+        guard screen != .chat(botID), !isShowing(botID) else { return }
         replies[botID, default: 0] += 1
     }
 
@@ -271,5 +298,6 @@ final class BotCenter {
         if recipient == .bot(botID) { recipient = .newTask }
         if screen == .chat(botID) { screen = nil }
         if aboutBotID == botID { aboutBotID = nil }
+        onForget(botID)
     }
 }

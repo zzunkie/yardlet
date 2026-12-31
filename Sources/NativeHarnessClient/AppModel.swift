@@ -1047,7 +1047,7 @@ final class AppModel {
             guard let selected = window === splits ? store.selectedSessionID : window.focusedSessionID else { return false }
             return (selected == id || taskWorkspaces.state(for: selected).showsBeside(id)) && splitWindows.isSeen(window.id)
         } || splitWindows.stores.contains {
-            splitWindows.showsHome($0.id) && taskWorkspaces.state(for: TaskWorkspaceStore.draftID).showsBeside(id)
+            splitWindows.isShowingHome($0.id) && taskWorkspaces.state(for: TaskWorkspaceStore.draftID).showsBeside(id)
                 && splitWindows.isSeen($0.id)
         }
     }

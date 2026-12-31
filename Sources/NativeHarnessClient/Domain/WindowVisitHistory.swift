@@ -17,6 +17,20 @@ struct WindowVisitHistory: Codable, Equatable, Sendable {
         forward.removeAll()
     }
 
+    mutating func rewrite(_ transform: (WindowItem) -> WindowItem?) {
+        func rewritten(_ list: [WindowVisit]) -> [WindowVisit] {
+            var kept: [WindowVisit] = []
+            for visit in list {
+                guard let item = transform(visit.item) else { continue }
+                let next = WindowVisit(tab: visit.tab, item: item)
+                if kept.last != next { kept.append(next) }
+            }
+            return kept
+        }
+        back = rewritten(back)
+        forward = rewritten(forward)
+    }
+
     func canStep(forward: Bool, from shown: WindowVisit, isVisitable: (WindowVisit) -> Bool) -> Bool {
         (forward ? self.forward : back).contains { $0 != shown && isVisitable($0) }
     }

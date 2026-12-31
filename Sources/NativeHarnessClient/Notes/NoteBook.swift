@@ -34,6 +34,7 @@ final class NoteBook {
     private(set) var revision: NoteRevision?
     private(set) var asking = Asking.idle
     private(set) var hasListed = false
+    private(set) var moved: NoteMove?
     var failure: String?
 
     @ObservationIgnored let defaults: UserDefaults
@@ -233,6 +234,7 @@ final class NoteBook {
         guard let next = try? library.rename(name, toTitle: NoteTitle.title(of: text), avoiding: Set(unresolved.keys)), next != name
         else { return }
         NotePins.rename(name, to: next, in: defaults)
+        moved = NoteMove(from: name, to: next)
         selection = next
         defaults.set(next, forKey: Self.shownKey)
     }
@@ -245,7 +247,10 @@ final class NoteBook {
         do {
             let saved = try library.replace(name, with: text, avoiding: Set(unresolved.keys))
             unresolved[name] = nil
-            if saved.name != name { NotePins.rename(name, to: saved.name, in: defaults) }
+            if saved.name != name {
+                NotePins.rename(name, to: saved.name, in: defaults)
+                moved = NoteMove(from: name, to: saved.name)
+            }
             selection = saved.name
             digest = saved.digest
             isDirty = false
@@ -286,6 +291,7 @@ final class NoteBook {
             if !isHeld || library.digest(of: name) != nil { try library.moveToTrash(name) }
             unresolved[name] = nil
             NotePins.forget(name, in: defaults)
+            moved = NoteMove(from: name, to: nil)
             if isShown { close() }
             refresh()
         } catch {
@@ -402,4 +408,10 @@ final class NoteBook {
         guard NoteFolder.itemType(at: folder) == .typeDirectory else { return nil }
         return (try? FileManager.default.attributesOfItem(atPath: folder.path(percentEncoded: false)))?[.modificationDate] as? Date
     }
+}
+
+struct NoteMove: Equatable {
+    let id = UUID()
+    let from: String
+    let to: String?
 }

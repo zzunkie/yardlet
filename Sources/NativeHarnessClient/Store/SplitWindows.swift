@@ -15,6 +15,10 @@ final class SplitWindows {
     @ObservationIgnored private var leavesSaved = false
     @ObservationIgnored private var used: [UUID] = []
     @ObservationIgnored private var claimed: Set<UUID> = []
+    @ObservationIgnored private var homeChecks: [UUID: @MainActor () -> Bool] = [:]
+    @ObservationIgnored private var known: Set<UUID>?
+    @ObservationIgnored private var hasOpenedSaved = false
+    @ObservationIgnored private var hasOfferedSaved = false
 
     init(repository: any SplitRepository) {
         self.repository = repository
@@ -33,7 +37,10 @@ final class SplitWindows {
     }
 
     func adopt(selection: UUID?, knownSessionIDs: Set<UUID>, isFinal: Bool) {
-        if isFinal { isRestored = true }
+        if isFinal {
+            isRestored = true
+            known = knownSessionIDs
+        }
         for splits in stores {
             splits.adopt(selection: splits === front ? selection : nil, knownSessionIDs: knownSessionIDs, isFinal: isFinal)
         }
@@ -41,6 +48,7 @@ final class SplitWindows {
 
     func restore(knownSessionIDs: Set<UUID>, fallbackSessionID: UUID?) {
         isRestored = true
+        known = knownSessionIDs
         for splits in stores {
             splits.restore(knownSessionIDs: knownSessionIDs,
                            fallbackSessionID: splits === front ? fallbackSessionID : nil)
@@ -52,6 +60,7 @@ final class SplitWindows {
             let splits = SplitStore(repository: repository.window(stores.count + 1))
             if splits.isUnread { leavesSaved = true }
             add(splits)
+            if let known { splits.adopt(selection: nil, knownSessionIDs: known, isFinal: true) }
         }
     }
 
@@ -81,13 +90,24 @@ final class SplitWindows {
     }
 
     func claim() -> SplitStore {
+        if !hasOpenedSaved {
+            hasOpenedSaved = true
+            openSaved()
+        }
         let splits = stores.first { !claimed.contains($0.id) } ?? open()
         claimed.insert(splits.id)
         return splits
     }
 
+    func takeUnclaimedWindows() -> Int {
+        guard !hasOfferedSaved else { return 0 }
+        hasOfferedSaved = true
+        return stores.filter { !claimed.contains($0.id) }.count
+    }
+
     func release(_ splits: SplitStore) {
         claimed.remove(splits.id)
+        homeChecks[splits.id] = nil
         close(splits)
     }
 
@@ -176,7 +196,11 @@ final class SplitWindows {
             .filter { seen.insert($0).inserted }
     }
 
-    var showsHomeAnywhere: Bool { stores.contains { showsHome($0.id) } }
+    func reportsHome(in windowID: UUID, _ check: (@MainActor () -> Bool)?) { homeChecks[windowID] = check }
+
+    func isShowingHome(_ windowID: UUID) -> Bool { homeChecks[windowID]?() ?? showsHome(windowID) }
+
+    var showsHomeAnywhere: Bool { stores.contains { isShowingHome($0.id) } }
 
     func leave(_ sessionIDs: Set<UUID>) {
         for splits in stores {
@@ -191,6 +215,14 @@ final class SplitWindows {
 
     func removeRemoteHost(_ hostID: String) {
         for splits in stores { splits.removeRemoteHost(hostID) }
+    }
+
+    func shows(_ item: WindowItem) -> Bool {
+        stores.contains { claimed.contains($0.id) && $0.selection == item }
+    }
+
+    func replace(_ old: WindowItem, with new: WindowItem?) {
+        for splits in stores { splits.replace(old, with: new) }
     }
 
     func persistNow() {

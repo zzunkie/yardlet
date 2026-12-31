@@ -270,7 +270,8 @@ final class SplitStore {
         splits = snapshot.splits.filter(\.isComplete)
         let saved = snapshot.selection ?? .home
         let isLater = snapshot.savedAt.map { now().timeIntervalSince($0) > Self.relaunchWindow } ?? false
-        let shown: WindowItem = isLater ? .home : saved
+        let showable = crossesTabs || saved == .home || saved.isTaskContent
+        let shown: WindowItem = isLater || !showable ? .home : saved
         self.selection = shown
         visitedSelection = shown
         let pinned = Set(snapshot.pinnedTabs ?? [])
@@ -287,6 +288,9 @@ final class SplitStore {
         if savedIDs != nil, var saved = snapshot.visits {
             saved.limit = Self.historyLimit
             visits = saved
+        }
+        if crossesTabs, isLater, let tab = restored.first(where: { $0.item == saved })?.id {
+            visits.noteVisit(from: WindowVisit(tab: tab, item: saved), to: WindowVisit(tab: nil, item: .home))
         }
         publishedSessionID = nil
         publishedSessionID = focusedSessionID
@@ -1015,6 +1019,15 @@ final class SplitStore {
         for split in splits {
             mutateSplit(split.id) { $0.retainSessions(known) }
         }
+        let kept: (WindowItem) -> WindowItem? = { [splits] item in
+            switch item {
+            case let .session(id): known.contains(id) ? item : nil
+            case let .split(id): splits.contains { $0.id == id } ? item : nil
+            default: item
+            }
+        }
+        visits.rewrite(kept)
+        lastShown = lastShown.compactMapValues(kept)
         switch selection {
         case let .session(id) where !known.contains(id):
             selection = .home
@@ -1054,11 +1067,34 @@ final class SplitStore {
 
     func showSection(_ section: ShellSection, opening item: WindowItem? = nil, fallback: WindowItem) {
         if selection.section != section, let recent = recentTab(in: section) { selectTab(recent) }
-        if let item {
-            activate(item)
-        } else if selection.section != section {
-            activate(lastItem(in: section) ?? fallback)
+        guard let target = item ?? (selection.section == section ? nil : lastItem(in: section) ?? fallback) else { return }
+        if target == .home, slots.count == 1, let index = activeSlotIndex, !slots[index].isPinned {
+            return closeTab(slots[index].item)
         }
+        activate(target)
+    }
+
+    func replace(_ old: WindowItem, with new: WindowItem?) {
+        guard old != new else { return }
+        let swap: (WindowItem) -> WindowItem? = { $0 == old ? new : $0 }
+        visits.rewrite(swap)
+        lastShown = lastShown.compactMapValues(swap)
+        closedTabs.removeAll { $0.slot.item == old }
+        guard let index = slots.firstIndex(where: { $0.item == old }) else { return schedulePersist() }
+        if let new {
+            slots[index].item = new
+            if selection == old { selection = new }
+        } else if selection == old {
+            leaveActiveSlot()
+        } else {
+            slots.remove(at: index)
+        }
+        reconcileTabs()
+        visitedSelection = selection
+        visitedSlotID = activeSlotID
+        noteShown()
+        schedulePersist()
+        publishFocusedSession()
     }
 
     private func resolved(_ item: WindowItem) -> WindowItem? {
@@ -1075,7 +1111,7 @@ final class SplitStore {
         case let .remoteTask(remote):
             return removedRemoteHostIDs.contains(remote.hostID) || removedRemoteTasks.contains(remote) ? nil : self.item(showing: remote)
         case .bot, .mail, .calendar, .notes:
-            return item
+            return crossesTabs ? item : .home
         }
     }
 

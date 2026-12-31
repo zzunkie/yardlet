@@ -176,4 +176,94 @@ final class UnifiedWindowTabsTests: XCTestCase {
         XCTAssertTrue(windows.front === one)
         XCTAssertTrue(windows.claim() !== one, "a new window gets tabs of its own")
     }
+
+    func testARenamedOrDeletedPlaceChangesEveryTabAndVisitShowingIt() {
+        NewDesign.isOn = true
+        let windows = SplitWindows(repository: InMemorySplitRepository())
+        windows.adopt(selection: nil, knownSessionIDs: [], isFinal: true)
+        let one = windows.claim(), two = windows.claim()
+        let task = UUID()
+        one.activate(.session(task))
+        one.openInNewTab(.notes("Untitled.md"))
+        one.openInNewTab(.bot("haru"))
+        two.activate(.bot("haru"))
+        two.openInNewTab(.notes("Untitled.md"))
+
+        windows.replace(.notes("Untitled.md"), with: .notes("Login.md"))
+        XCTAssertEqual(one.tabs, [.session(task), .notes("Login.md"), .bot("haru")])
+        XCTAssertEqual(two.selection, .notes("Login.md"), "the shown tab follows the new name")
+        windows.replace(.bot("haru"), with: nil)
+        XCTAssertEqual(one.tabs, [.session(task), .notes("Login.md")], "a deleted bot leaves every window")
+        XCTAssertEqual(two.tabs, [.notes("Login.md")])
+        XCTAssertEqual(one.selection, .notes("Login.md"))
+        one.goBack()
+        XCTAssertEqual(one.selection, .session(task))
+        one.goForward()
+        XCTAssertEqual(one.selection, .notes("Login.md"), "history finds the note by its new name")
+        windows.replace(.notes("Login.md"), with: .notes(nil))
+        XCTAssertEqual(two.selection, .notes(nil), "a deleted note leaves its tab on the notes")
+    }
+
+    func testHistoryForgetsTasksThatAreGoneAndALateRelaunchCanGoBackToTheLastTab() {
+        let repository = InMemorySplitRepository()
+        let kept = UUID(), deleted = UUID()
+        var clock = Date()
+        do {
+            let store = SplitStore(repository: repository, now: { clock }, crossesTabs: true)
+            store.adopt(selection: nil, knownSessionIDs: [kept, deleted], isFinal: true)
+            store.activate(.session(deleted))
+            store.activate(.session(kept))
+            store.persistNow()
+        }
+        let soon = SplitStore(repository: repository, now: { clock }, crossesTabs: true)
+        soon.restore(knownSessionIDs: [kept], fallbackSessionID: nil)
+        soon.goBack()
+        XCTAssertEqual(soon.selection, .home, "a deleted task does not come back through Back")
+
+        clock = clock.addingTimeInterval(SplitStore.relaunchWindow + 60)
+        let later = SplitStore(repository: repository, now: { clock }, crossesTabs: true)
+        later.restore(knownSessionIDs: [kept], fallbackSessionID: nil)
+        XCTAssertEqual(later.selection, .home)
+        later.goBack()
+        XCTAssertEqual(later.selection, .session(kept), "Back returns to the tab shown before quitting")
+    }
+
+    func testASectionSwitchFromALoneTabNeitherShowsABarOfOneNorAddsTabs() {
+        let store = readyStore()
+        store.activate(.mail(first))
+        store.showSection(.tasks, fallback: .home)
+        XCTAssertEqual(store.selection, .home)
+        XCTAssertEqual(store.tabs, [], "Home takes the place of the lone tab")
+        store.showSection(.calendar, fallback: .calendar)
+        store.showSection(.notes, fallback: .notes(nil))
+        XCTAssertEqual(store.tabs, [.notes(nil)], "each section opens in the one tab")
+        store.goBack()
+        XCTAssertEqual(store.selection, .calendar)
+    }
+
+    func testTheOldDesignStartsOnHomeOverAPlaceItCannotShow() {
+        let repository = InMemorySplitRepository()
+        do {
+            let store = readyStore(repository)
+            store.activate(.session(UUID()))
+            store.openInNewTab(.mail(first))
+            store.persistNow()
+        }
+        let old = SplitStore(repository: repository, crossesTabs: false)
+        old.adopt(selection: nil, knownSessionIDs: [], isFinal: true)
+        XCTAssertEqual(old.selection, .home)
+        XCTAssertFalse(old.tabs.contains(.mail(first)))
+    }
+
+    func testEveryWindowReportsItsOwnHome() {
+        let repository = InMemorySplitRepository()
+        let windows = SplitWindows(repository: repository)
+        windows.adopt(selection: nil, knownSessionIDs: [], isFinal: true)
+        let one = windows.stores[0]
+        windows.reportsHome(in: one.id) { true }
+        XCTAssertTrue(windows.isShowingHome(one.id))
+        XCTAssertFalse(windows.isShowingHome(UUID()))
+        windows.release(one)
+        XCTAssertFalse(windows.isShowingHome(one.id), "a closed window stops reporting Home")
+    }
 }

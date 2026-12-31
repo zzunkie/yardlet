@@ -255,7 +255,7 @@ struct MainWindow: View {
         guard isShowingActivity else { return nil }
         return SidebarActivity(
             sessions: activitySessions,
-            selectedSessionID: splits.selection == .home ? nil : model.store.selectedSessionID,
+            selectedSessionID: splits.selection == .home ? nil : shownSessionID,
             subtitle: model.taskPlaceNames(),
             onMarkAllRead: markActivityRead
         )
@@ -435,7 +435,7 @@ struct MainWindow: View {
 
     private func restoreTaskModalFocus() {
         if shellFocusBookmark != nil { finishShellModal(); return }
-        guard let id = model.store.selectedSessionID else { return }
+        guard let id = shownSessionID else { return }
         model.taskWorkspaces.state(for: id).keyboardFocus.returnFromModal()
     }
 
@@ -564,7 +564,10 @@ struct MainWindow: View {
         guard NewDesign.isOn else { return legacySection = .tasks }
         guard sidebarSection != .tasks else { return }
         closeArchivedTasks()
+        let open = splits.tabs
+        let keeping = WindowTabClosing(closing: open, tabs: open, pinned: splits.pinnedTabs, shown: splits.selection)
         splits.showSection(.tasks, fallback: .home)
+        if splits.tabs.isEmpty, !open.isEmpty { keepUnsavedWork(keeping) }
     }
 
     private func openSection(_ section: ShellSection, opening item: WindowItem? = nil) {
@@ -578,13 +581,17 @@ struct MainWindow: View {
         }
         let fallback: WindowItem = switch section {
         case .tasks: .home
-        case .mail: .mail(mailWindow.selection ?? SidebarTabMemory.stored().mailThread)
+        case .mail: .mail(mailWindow.selection ?? SidebarTabMemory.stored(in: model.preferences).mailThread)
         case .calendar: .calendar
         case .notes: .notes(noteBook.selection)
         }
         withAnimation(ParityMotion.easeInOut(reduceMotion: reduceMotion)) {
             revealSidebar()
-            splits.showSection(section, opening: item, fallback: fallback)
+            if item == nil, RemoteHostView.isCommandClick(NSApp.currentEvent) {
+                splits.openInNewTab(splits.lastItem(in: section) ?? fallback)
+            } else {
+                splits.showSection(section, opening: item, fallback: fallback)
+            }
         }
     }
 
@@ -745,7 +752,7 @@ struct MainWindow: View {
     private func showSchedules() {
         enterTasks()
         withAnimation(ParityMotion.easeInOut(reduceMotion: reduceMotion)) {
-            botCenter?.close()
+            botCenter?.close(in: ownSplits?.id)
             closeArchivedTasks()
             isShowingActivity = false
             activityPlaces = [:]
@@ -779,7 +786,7 @@ struct MainWindow: View {
     }
 
     private func closeStandIns() {
-        botCenter?.close()
+        botCenter?.close(in: ownSplits?.id)
         archivedReading = nil
         guard schedulesWindow.isShowing else { return }
         schedulesWindow.isShowing = false
@@ -799,7 +806,7 @@ struct MainWindow: View {
 
     private func focusComposer() {
         guard sidebarSection == .tasks, !hasPresentedModal, !hasStandIn else { return }
-        if let id = model.store.selectedSessionID {
+        if let id = shownSessionID {
             model.taskWorkspaces.state(for: id, initialSurface: model.initialTaskSurface).keyboardFocus.move(to: .chat)
         } else {
             homeKeyboardFocus.move(to: .chat)
@@ -808,7 +815,7 @@ struct MainWindow: View {
 
     private func focusCurrentContent() {
         if NewDesign.isOn, sidebarSection != .tasks { return }
-        if let id = model.store.selectedSessionID {
+        if let id = shownSessionID {
             let workspace = model.taskWorkspaces.state(for: id, initialSurface: model.initialTaskSurface)
             workspace.keyboardFocus.move(to: .visibleContent(in: workspace.panels))
         } else {
@@ -936,12 +943,14 @@ struct MainWindow: View {
             onCloseOthers: { item in
                 if NewDesign.isOn { keepUnsavedWork(closing: splits.tabs.filter { $0 != item }) }
                 splits.closeOtherTabs(than: item)
+                resumeMailAfterClosing()
             },
             onNewTab: newTab,
             onOpenTask: openInOwnTab,
             onCloseToRight: { item in
                 if NewDesign.isOn { keepUnsavedWork(closing: Array(splits.tabs.drop { $0 != item }.dropFirst())) }
                 splits.closeTabs(toTheRightOf: item)
+                resumeMailAfterClosing()
             },
             onTogglePin: { splits.togglePinTab($0) },
             onReopenClosed: reopenClosedTab,
@@ -978,7 +987,7 @@ struct MainWindow: View {
         let mailbox = model.mailbox, shownThread = mailWindow.thread
         return WindowTabPlaceTitles(
             mail: { key in shownThread?.summary.id == key ? shownThread?.summary.subject : mailbox.subject(of: key) },
-            calendar: CalendarText.month(calendarWindow.anchor, calendar: calendarWindow.calendar),
+            calendar: CalendarText.month(calendarWindow.range.start, calendar: calendarWindow.calendar),
             note: { [noteBook] name in noteBook.notes.first { $0.name == name }?.title },
             bot: { [botCenter] id in botCenter?.bot(id)?.name },
             unreadBots: Set(botCenter?.replies.filter { $0.value > 0 }.map(\.key) ?? []))
@@ -1201,7 +1210,7 @@ struct MainWindow: View {
 
     private var hasStandIn: Bool { showsScreenStandIn || archivedReading != nil }
 
-    private var showsBot: Bool { NewDesign.isOn && botCenter?.screen != nil }
+    private var showsBot: Bool { NewDesign.isOn && botCenter?.showsScreen(in: ownSplits?.id) == true }
 
     private var showsScreenStandIn: Bool { schedulesWindow.isShowing || showsBot }
 
@@ -1311,6 +1320,7 @@ struct MainWindow: View {
         shellFocusBookmark = nil
         if NewDesign.isOn { keepUnsavedWork(closing: [item ?? splits.selection]) }
         splits.closeTab(item)
+        resumeMailAfterClosing()
         if isShowingTab { focusCurrentContent() }
     }
 
@@ -1327,9 +1337,17 @@ struct MainWindow: View {
     }
 
     private func keepUnsavedWork(closing items: [WindowItem]) {
-        let keeping = WindowTabClosing(closing: items, tabs: splits.tabs, pinned: splits.pinnedTabs, shown: splits.selection)
+        keepUnsavedWork(WindowTabClosing(closing: items, tabs: splits.tabs, pinned: splits.pinnedTabs, shown: splits.selection))
+    }
+
+    private func keepUnsavedWork(_ keeping: WindowTabClosing) {
         if keeping.putsMailAside { mailWindow.leave(model.mailbox) }
         if keeping.savesNotes { noteBook.flush() }
+    }
+
+    private func resumeMailAfterClosing() {
+        guard NewDesign.isOn, splits.selection.section == .mail else { return }
+        mailWindow.resume(in: model.mailbox)
     }
 
     private var windowTabs: [WindowTab] {
@@ -1470,7 +1488,7 @@ struct MainWindow: View {
             sessionID,
             beside: paneID,
             direction: direction,
-            pinned: sessionRecord(model.store.selectedSessionID)?.isPinned ?? false
+            pinned: sessionRecord(shownSessionID)?.isPinned ?? false
         )
     }
 
@@ -1481,14 +1499,14 @@ struct MainWindow: View {
         guard isShown || canSplit(.right) else { return NSSound.beep() }
         shellFocusBookmark = nil
         closeStandIns()
-        guard splits.openInSplitView(id, pinned: sessionRecord(model.store.selectedSessionID)?.isPinned ?? false)
+        guard splits.openInSplitView(id, pinned: sessionRecord(shownSessionID)?.isPinned ?? false)
         else { return NSSound.beep() }
         focusCurrentContent()
     }
 
     private func splitFocusedPane(_ direction: SplitDirection) {
         shellFocusBookmark = nil
-        splits.split(direction, pinned: sessionRecord(model.store.selectedSessionID)?.isPinned ?? false)
+        splits.split(direction, pinned: sessionRecord(shownSessionID)?.isPinned ?? false)
         homeKeyboardFocus.move(to: .chat)
     }
 
@@ -1514,7 +1532,7 @@ struct MainWindow: View {
     private func moveTask(_ session: SessionRecord, to project: Project?) {
         Task {
             guard await model.moveTask(session, to: project) != nil, let project,
-                  model.store.selectedSessionID == session.id else { return }
+                  shownSessionID == session.id else { return }
             sidebarDisclosure.expand(SidebarProjection.disclosureKey(
                 for: WorkspaceGroup(workspaceURL: project.primaryRoot, sessions: [], project: project)))
         }
@@ -1528,7 +1546,7 @@ struct MainWindow: View {
     private func createProject(from session: SessionRecord, name: String, additionalRoots: [URL]) {
         Task {
             guard let project = await model.makeProject(from: session, name: name, additionalRoots: additionalRoots),
-                  model.store.selectedSessionID == session.id else { return }
+                  shownSessionID == session.id else { return }
             sidebarDisclosure.expand(SidebarProjection.disclosureKey(
                 for: WorkspaceGroup(workspaceURL: project.primaryRoot, sessions: [], project: project)))
         }
@@ -1804,7 +1822,7 @@ struct MainWindow: View {
                 sessionRecord(id) == nil ? nil : { if let session = sessionRecord(id) { presentTaskRename(session) } }
             }
             commands.openModelMenu = sidebarSection == .tasks ? {
-                let focus = model.store.selectedSessionID.map {
+                let focus = shownSessionID.map {
                     model.taskWorkspaces.state(for: $0, initialSurface: model.initialTaskSurface).keyboardFocus
                 } ?? homeKeyboardFocus
                 focus.move(to: .modelMenu)
@@ -2365,8 +2383,12 @@ struct MainWindow: View {
         )
     }
 
+    private var shownSessionID: UUID? {
+        NewDesign.isOn ? splits.focusedSessionID : model.store.selectedSessionID
+    }
+
     private var commandTaskID: UUID? {
-        showsScreenStandIn || sidebarSection != .tasks ? nil : model.store.selectedSessionID
+        showsScreenStandIn || sidebarSection != .tasks ? nil : shownSessionID
     }
 
     private var stopShownTask: (() -> Void)? {
@@ -2587,7 +2609,8 @@ struct MainWindow: View {
                                 guard archived?.contains(where: { $0.id == archivedReading.record.id }) == false else { return }
                                 self.archivedReading = nil
                             }
-                        } else if NewDesign.isOn, sidebarSection == .tasks, let botCenter, let screen = botCenter.screen {
+                        } else if NewDesign.isOn, sidebarSection == .tasks, let botCenter, botCenter.showsScreen(in: ownSplits?.id),
+                                  let screen = botCenter.screen {
                             BotScreenHost(center: botCenter, screen: screen) { AnyView(titleBar(for: nil, accessory: $0)) }
                         } else if schedulesWindow.isShowing {
                             VStack(spacing: 0) {
@@ -2648,8 +2671,9 @@ struct MainWindow: View {
         .keepsSidebarTabs(section: sidebarSection, mail: mailWindow, calendar: calendarWindow, mailbox: model.mailbox,
                           hide: { section in if sidebarSection == section, section != .tasks { selectSection(.tasks) } })
         .syncsWindowPlaces(own: $ownSplits, windows: model.splitWindows, mail: mailWindow, mailbox: model.mailbox,
-                           notes: noteBook, bots: botCenter)
+                           notes: noteBook, bots: botCenter, leaving: { model.setShowsTasks(false, inWindow: $0.id) })
         .environment(\.botTabFace, botCenter.map { center in BotTabFace { center.bot($0)?.face } })
+        .environment(\.botWindowID, ownSplits?.id)
         .onChange(of: sidebarSection, initial: true) { _, section in
             model.mailbox.setVisible(section == .mail, window: windowID)
         }
@@ -2721,9 +2745,14 @@ struct MainWindow: View {
     }
 
     private func reportTaskSurface() {
-        model.splitWindows.showsHome = { _ in model.taskWindowIDs.contains(windowID) && showsHomeWorkspace }
-        model.setShowsTasks(sidebarSection == .tasks, inWindow: windowID)
-        if sidebarSection == .tasks, let current = model.store.selectedSessionID {
+        if let own = ownSplits {
+            model.splitWindows.reportsHome(in: own.id) { model.taskWindowIDs.contains(own.id) && showsHomeWorkspace }
+            model.setShowsTasks(sidebarSection == .tasks, inWindow: own.id)
+        } else {
+            model.splitWindows.showsHome = { _ in model.taskWindowIDs.contains(windowID) && showsHomeWorkspace }
+            model.setShowsTasks(sidebarSection == .tasks, inWindow: windowID)
+        }
+        if sidebarSection == .tasks, let current = shownSessionID {
             Task { await model.store.markRead(id: current) }
         }
     }
@@ -2739,7 +2768,7 @@ struct MainWindow: View {
             isSidebarVisible: showsSidebar,
             isAttached: session.map { model.isAttached($0.id) } ?? false,
             showsSessionRail: false,
-            onToggleSessionRail: { sessionRail.toggle(for: session?.id ?? model.store.selectedSessionID) },
+            onToggleSessionRail: { sessionRail.toggle(for: session?.id ?? shownSessionID) },
             sessionRail: sessionRail,
             panelState: taskPanelState,
             focusedSurface: focusedSurface ?? $focusedTaskSurface,
@@ -2830,7 +2859,7 @@ struct MainWindow: View {
     }
 
     private func toggleSessionRail() {
-        sessionRail.toggle(for: model.store.selectedSessionID)
+        sessionRail.toggle(for: shownSessionID)
     }
 
     private var simulatorPanelServices: SimulatorPanelServices {
@@ -2957,7 +2986,7 @@ struct MainWindow: View {
 
     private func shellPresentedContent(_ lists: SidebarLists) -> some View {
         draftManagedContent(lists)
-        .environment(\.taskKeyboardFocus, model.store.selectedSessionID.map { panelWorkspace($0).keyboardFocus }
+        .environment(\.taskKeyboardFocus, shownSessionID.map { panelWorkspace($0).keyboardFocus }
             ?? homeKeyboardFocus)
         .frame(minWidth: 760, minHeight: 560)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { windowSize = $0 }
@@ -3059,7 +3088,7 @@ struct MainWindow: View {
             personalAgents.windowCameForward()
             Task { await model.refreshVisibleProviderTitles() }
         }
-        .onChange(of: model.store.selectedSessionID) { previous, current in
+        .onChange(of: shownSessionID) { previous, current in
             sessionRail.dismissRaised()
             if let previous { model.taskWorkspaces.state(for: previous).keyboardFocus.cancel() }
             else { homeKeyboardFocus.cancel() }
@@ -3082,7 +3111,12 @@ struct MainWindow: View {
         }
         .onDisappear {
             model.setShowsTasks(false, inWindow: windowID)
+            if NewDesign.isOn { return }
             model.splitWindows.showsHome = { _ in false }
+        }
+        .onChange(of: ownSplits?.id) { old, _ in
+            if let old { model.setShowsTasks(false, inWindow: old) }
+            reportTaskSurface()
         }
         .onChange(of: model.archivedTasksRevealRequest) { _, _ in showArchivedTasks() }
         .onChange(of: model.isSettingsRequested, initial: true) { _, requested in
@@ -3423,7 +3457,7 @@ struct MainWindow: View {
 
     private var commandPaletteTasks: [CommandPaletteItem] {
         let local = model.sidebarSessions
-            .filter { $0.id != model.store.selectedSessionID }
+            .filter { $0.id != shownSessionID }
             .map { session in
                 (session.updatedAt, CommandPaletteItem(
                     id: "task-\(session.id)",
@@ -3616,7 +3650,7 @@ struct MainWindow: View {
             if commandTaskID != nil {
                 panelItems.insert(CommandPaletteItem(
                     id: "toggle-session-rail",
-                    title: sessionRail.toggleTitle(for: model.store.selectedSessionID),
+                    title: sessionRail.toggleTitle(for: shownSessionID),
                     subtitle: L10n.string("The task's environment, settings, context, changes and progress beside the conversation."),
                     systemName: TaskPanelSymbol.sessionRail,
                     shortcut: MacShortcut.toggleSessionRail.binding,

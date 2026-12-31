@@ -95,6 +95,40 @@ final class BotCenterTests: XCTestCase {
         XCTAssertFalse(BotText.reason(.connectorsStayOn).isEmpty)
     }
 
+    func testAShownBotTabTakesNoUnreadMarkAndEachWindowKeepsItsOwnScreens() throws {
+        let center = try fixture().center
+        let id = try makeBot(center)
+        center.close()
+        var shown: Set<String> = []
+        center.isShowing = { shown.contains($0) }
+        center.noteReply(id)
+        XCTAssertEqual(center.replies[id], 1)
+        center.markRead(id)
+        XCTAssertNil(center.replies[id], "opening the tab again clears the mark")
+        shown = [id]
+        center.noteReply(id)
+        XCTAssertNil(center.replies[id], "a reply to the bot a tab shows is already read")
+
+        var forgotten: [String] = []
+        center.onForget = { forgotten.append($0) }
+        let one = UUID(), two = UUID()
+        center.activeWindow = two
+        center.start()
+        XCTAssertTrue(center.showsScreen(in: two))
+        XCTAssertFalse(center.showsScreen(in: one), "a new bot started in one window stays there")
+        center.close(in: one)
+        XCTAssertNotNil(center.screen, "another window leaves it open")
+        center.activeWindow = one
+        center.aboutBotID = id
+        XCTAssertTrue(center.showsAbout(id, in: one))
+        XCTAssertFalse(center.showsAbout(id, in: two))
+        center.close(in: two)
+        XCTAssertNil(center.screen)
+        XCTAssertEqual(center.aboutBotID, id)
+        center.forget(id)
+        XCTAssertEqual(forgotten, [id], "deleting a bot closes its tabs")
+    }
+
     func testCreateOpensTheChatAndListsTheBot() throws {
         let center = try fixture().center
         let id = try makeBot(center)

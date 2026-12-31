@@ -59,6 +59,22 @@ final class UnifiedWindowTabsRenderingTests: XCTestCase {
         await place.host.settle(until: { model.splits.selection.section == .notes })
         XCTAssertFalse(model.splits.tabs.contains(.mail(quote)), "without a notes tab the notes open in the current tab")
         XCTAssertEqual(model.splits.tabs.count, 4)
+
+        await place.host.settle(until: { place.book.selection == "Plan.md" })
+        place.book.create()
+        await place.host.settle(until: { model.splits.selection == .notes(NoteTitle.untitled + ".md") })
+        place.book.apply(NSRange(location: 0, length: 0), replacement: "# Trip\n\npassport")
+        await place.host.settle(until: { place.book.text.hasPrefix("# Trip") })
+        place.book.flush()
+        await place.host.settle(until: { model.splits.selection == .notes("Trip.md") })
+        XCTAssertEqual(model.splits.tabs.count, 4, "the renamed note keeps its tab")
+        place.book.moveToTrash("Trip.md")
+        await place.host.settle(until: { model.splits.selection == .notes(nil) })
+        model.splits.goBack()
+        await place.host.settle(until: { place.book.selection == "Plan.md" })
+        model.splits.goForward()
+        await place.host.settle(until: { place.book.selection == nil })
+        XCTAssertEqual(model.splits.selection, .notes(nil), "going forward to the notes closes the open note")
     }
 
     private struct Place {
