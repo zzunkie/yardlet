@@ -295,6 +295,8 @@ nothing the harness left in its folder can point Yardlet's writes elsewhere. The
 folders, and the folders in the working folder where the harness reads settings (`.agents`, `_agents`, `.gemini`),
 read-only to the harness (`HarnessBotProcessPlan.locked`). Temporary files and the proxy's socket go in a new
 private folder in the system's temporary folder for each process, outside the home, removed when the process stops.
+A session without tools or without the harness's memory, such as the nightly cleanup, gets a home of its own in
+that private folder instead, so it never changes the options or memory of the bot's chat session beside it.
 
 The person's own settings folders are not changed and sign-ins are reused, never copied: Antigravity keeps its
 sign-in in the system keychain, so a new settings folder stays signed in. The one file read from the person's

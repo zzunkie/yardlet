@@ -12,7 +12,7 @@ final class HarnessBotProcessFence: @unchecked Sendable {
 
     let kind: HarnessKind
     let policy: HarnessBotSessionPolicy
-    let home: URL
+    private let keptHome: URL
     private let fencing: any BotProcessFencing
     private let startProxy: ProxyStart
     private let personalHome: URL
@@ -30,13 +30,20 @@ final class HarnessBotProcessFence: @unchecked Sendable {
         }
         self.kind = kind
         self.policy = policy
-        self.home = home
+        keptHome = home
         self.fencing = fencing
         self.personalHome = personalHome
         self.startProxy = startProxy
     }
 
     var isAvailable: Bool { fencing.availability == .available }
+
+    var usesOwnHome: Bool { policy.withoutTools || policy.turnsOffMemory }
+
+    var home: URL {
+        guard usesOwnHome else { return keptHome }
+        return lock.withLock { scratch }?.appending(path: "home", directoryHint: .isDirectory) ?? keptHome
+    }
 
     var conversationRoot: URL? {
         plan.conversationFolder.map { home.appending(path: $0, directoryHint: .isDirectory) }
@@ -55,18 +62,22 @@ final class HarnessBotProcessFence: @unchecked Sendable {
     }
 
     func wrap(_ launch: BotProcessLaunch) throws -> BotFencedLaunch {
-        let plan = plan
-        let workspace = URL(filePath: launch.workspace, directoryHint: .isDirectory)
-        try prepare(plan, workspace: workspace)
-        let (proxy, temporary) = try lock.withLock { () -> (any BotEgressProxying, URL) in
+        let temporary = try lock.withLock { () -> URL in
             let temporary = try scratch ?? Self.makeScratch()
             scratch = temporary
-            if let proxy = self.proxy { return (proxy, temporary) }
+            return temporary
+        }
+        let home = home
+        let plan = plan
+        let workspace = URL(filePath: launch.workspace, directoryHint: .isDirectory)
+        try prepare(plan, home: home, workspace: workspace)
+        let proxy = try lock.withLock { () -> any BotEgressProxying in
+            if let proxy = self.proxy { return proxy }
             let socket = fencing.needsProxySocket
                 ? temporary.appending(path: "p.sock").path(percentEncoded: false) : nil
             let started = try startProxy(BotEgressPolicy(rules: plan.egress), socket)
             self.proxy = started
-            return (started, temporary)
+            return started
         }
         var environment = launch.environment
         for (key, value) in plan.environment { environment[key] = value }
@@ -97,7 +108,7 @@ final class HarnessBotProcessFence: @unchecked Sendable {
         return folder
     }
 
-    private func prepare(_ plan: HarnessBotProcessPlan, workspace: URL) throws {
+    private func prepare(_ plan: HarnessBotProcessPlan, home: URL, workspace: URL) throws {
         for folder in [home.deletingLastPathComponent(), home] where BotFiles.isLink(folder) {
             throw BotFilesError.linked(folder.lastPathComponent)
         }

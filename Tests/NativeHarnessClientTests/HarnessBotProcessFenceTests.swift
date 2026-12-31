@@ -88,6 +88,39 @@ final class HarnessBotProcessFenceTests: XCTestCase {
         XCTAssertFalse(BotFiles.exists(temporary))
     }
 
+    func testASessionWithoutToolsRunsInAHomeOfItsOwnAndLeavesTheBotsHomeAlone() throws {
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory.appending(path: "hbpf-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? manager.removeItem(at: root) }
+        let home = root.appending(path: "bot-harness/bot/antigravity-cli", directoryHint: .isDirectory)
+        let workspace = root.appending(path: "work", directoryHint: .isDirectory)
+        try manager.createDirectory(at: workspace, withIntermediateDirectories: true)
+        func fence(_ policy: HarnessBotSessionPolicy) throws -> HarnessBotProcessFence {
+            var policy = policy
+            policy.home = home
+            let fence = try XCTUnwrap(HarnessBotProcessFence(kind: .antigravityCLI, policy: policy, fencing: RecordingFence(),
+                                                             personalHome: root) { _, _ in StoppingProxy() })
+            fence.attach(toolServer: "yardlet_1a2b", socket: nil)
+            _ = try fence.wrap(BotProcessLaunch(executable: "/bin/agy", arguments: ["acp"], environment: [:],
+                                                workspace: workspace.path(percentEncoded: false)))
+            return fence
+        }
+        let chat = try fence(Self.restricted)
+        let files = ["config/hooks.json", "antigravity-cli/settings.json"]
+        let before = try files.map { try String(contentsOf: home.appending(path: $0), encoding: .utf8) }
+
+        let tidy = try fence(.toolFree)
+        let own = tidy.home
+        XCTAssertFalse(BotFiles.isInside(own, home))
+        XCTAssertTrue(try String(contentsOf: own.appending(path: "config/hooks.json"), encoding: .utf8)
+            .contains("\"matcher\":\"*\""))
+        XCTAssertEqual(try files.map { try String(contentsOf: home.appending(path: $0), encoding: .utf8) }, before)
+        XCTAssertEqual(chat.home, home)
+        tidy.stop()
+        XCTAssertFalse(BotFiles.exists(own))
+        chat.stop()
+    }
+
     func testABotRunsOnAntigravityWithMailOnlyWhereItsFenceCanStart() throws {
         let homes: HarnessBotRunner.HarnessHome = { _, _ in URL(filePath: "/bots/home") }
         func capabilities(_ fencing: any BotProcessFencing, home: HarnessBotRunner.HarnessHome?) throws

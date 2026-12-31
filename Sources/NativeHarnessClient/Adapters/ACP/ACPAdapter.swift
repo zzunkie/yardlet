@@ -164,7 +164,7 @@ actor ACPAdapter:
     }
 
     func setBotSessionPolicy(_ policy: HarnessBotSessionPolicy, for localSessionID: UUID) -> Bool {
-        guard handles[localSessionID] == nil else { return false }
+        guard handles[localSessionID] == nil, openingLaneByLocalSessionID[localSessionID] == nil else { return false }
         botFenceByLocalSessionID.removeValue(forKey: localSessionID)?.stop()
         guard policy.restricts else { return true }
         guard let fence = HarnessBotProcessFence(kind: kind, policy: policy, fencing: botFencing), fence.isAvailable
@@ -1249,10 +1249,10 @@ actor ACPAdapter:
         var previous = agentTurnFollowers.removeValue(forKey: localSessionID)
         if let previous, !previous.followsPrompt { redeliveries[localSessionID] = previous.redelivery }
         emitAgentTurnPayloads(previous?.compactions() ?? [], for: localSessionID)
-        guard let conversationStore, let handle = handles[localSessionID] else { return }
-        let store = botFenceByLocalSessionID[localSessionID]?.conversationRoot.map { AntigravityConversationStore(root: $0) }
+        let fenced = botFenceByLocalSessionID[localSessionID]?.conversationRoot.map { AntigravityConversationStore(root: $0) }
+        guard let store = fenced ?? conversationStore, let handle = handles[localSessionID] else { return }
         agentTurnFollowers[localSessionID] = AntigravityAgentTurnFollower(
-            store: store ?? conversationStore,
+            store: store,
             conversationID: handle.providerSessionID,
             redelivery: duringPrompt ? AntigravityRedelivery()
                 : redeliveries.removeValue(forKey: localSessionID) ?? AntigravityRedelivery(),
