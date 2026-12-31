@@ -50,10 +50,13 @@ final class WindowsWalletTests: XCTestCase {
             draft.month = month
             draft.year = year
             XCTAssertNil(draft.card, "\(month)/\(year)")
+            let isBeingTyped = ["0/31", "/31", "4/", "4/203"].contains("\(month)/\(year)")
+            XCTAssertEqual(draft.isExpiryWrong, !isBeingTyped, "\(month)/\(year)")
         }
         draft.month = " 04 "
         draft.year = " 2031 "
         XCTAssertNotNil(draft.card)
+        XCTAssertFalse(draft.isExpiryWrong)
     }
 
     func testEditingACardNeverShowsItsNumberAndKeepsItWhenNothingIsTyped() async throws {

@@ -83,6 +83,10 @@ final class MailboxCenter {
         writers.append(Writer(window: window))
     }
 
+    func isWritten(_ draft: MailComposition, besides window: MailWindowState) -> Bool {
+        writers.contains { $0.window !== window && $0.window?.isWriting(draft) == true }
+    }
+
     func noteReading(in window: MailWindowState) {
         readers.removeAll { $0.window == nil || $0.window === window }
         readers.append(Writer(window: window))
@@ -863,6 +867,11 @@ final class MailWindowState {
         composition.map { $0.draftID != nil || isChanged($0) } ?? false
     }
 
+    func isWriting(_ draft: MailComposition) -> Bool {
+        guard let composition, MailWritingStore.isSame(composition, draft) else { return false }
+        return isLeaving || unsentNote != nil || isChanged(composition)
+    }
+
     func isChanged(_ composition: MailComposition) -> Bool {
         drafts[composition.accountID]?[composition.id]?.openedContent.map { $0 != composition.content } ?? true
     }
@@ -1136,9 +1145,11 @@ final class MailWindowState {
         isTakingDraftToSend = true
         withDraft(message, in: thread, center: center) { [self] draft in
             guard composition == nil else { return }
-            if center.writing.holds(draft: draft) {
-                throw MailFailure(kind: .unavailable,
-                                  message: L10n.string("This message has not been sent yet. Check it and send it again."))
+            let isOpen = center.writing.isOpen(draft: draft) || center.isWritten(draft, besides: self)
+            if isOpen || center.writing.holds(draft: draft) {
+                throw MailFailure(kind: .unavailable, message: isOpen
+                    ? L10n.string("Another window has unsaved changes to this draft. Send it there.")
+                    : L10n.string("This message has not been sent yet. Check it and send it again."))
             }
             open(draft, in: center)
             isTakingDraftToSend = false

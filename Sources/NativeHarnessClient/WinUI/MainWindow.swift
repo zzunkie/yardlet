@@ -29,8 +29,14 @@ final class MainWindow {
     private var tabsGeneration = 0
     private var showsTabs = false
     private var shownItem: WindowItem? {
-        didSet { if shownItem != nil { shownContent = splitContent } }
+        didSet {
+            guard let shownItem else { return }
+            shownContent = splitContent
+            if let lastItem, lastItem != shownItem { notices.leftPage() }
+            lastItem = shownItem
+        }
     }
+    private var lastItem: WindowItem?
     private var shownContent: WindowItem?
     private var isByItself = false
     private var bodyHasKeyboard = false

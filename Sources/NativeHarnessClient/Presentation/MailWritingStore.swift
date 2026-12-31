@@ -72,7 +72,11 @@ final class MailWritingStore {
         kept.contains { Self.isSame($0.composition, draft) }
     }
 
-    private static func isSame(_ writing: MailComposition, _ draft: MailComposition) -> Bool {
+    func isOpen(draft: MailComposition) -> Bool {
+        kept.contains { Self.isSame($0.composition, draft) && holds[$0.composition.id] == .open }
+    }
+
+    static func isSame(_ writing: MailComposition, _ draft: MailComposition) -> Bool {
         writing.draftID == draft.draftID && writing.accountID == draft.accountID
     }
 

@@ -46,12 +46,26 @@ struct VaultCardDraft {
 
     var isNumberWrong: Bool { !number.isEmpty && !VaultCard.isCardNumber(number) }
 
+    var isExpiryWrong: Bool {
+        let month = month.trimmingCharacters(in: .whitespaces), year = year.trimmingCharacters(in: .whitespaces)
+        let isMonth = month.isEmpty || month == "0" || Self.month(month) != nil
+        let isYear = year.isEmpty || year.count == 3 && Int(year) != nil || Self.year(year) != nil
+        return !isMonth || !isYear
+    }
+
+    private static func month(_ words: String) -> Int? {
+        Int(words).flatMap { (1...12).contains($0) ? $0 : nil }
+    }
+
+    private static func year(_ words: String) -> Int? {
+        Int(words).flatMap { (0...99).contains($0) || (2000...2099).contains($0) ? $0 : nil }
+    }
+
     var card: VaultCard? {
         let digits = number.isEmpty ? original?.number ?? "" : VaultCard.digits(number)
         guard VaultCard.isCardNumber(digits),
-              let month = Int(month.trimmingCharacters(in: .whitespaces)), (1...12).contains(month),
-              let year = Int(year.trimmingCharacters(in: .whitespaces)),
-              (0...99).contains(year) || (2000...2099).contains(year) else { return nil }
+              let month = Self.month(month.trimmingCharacters(in: .whitespaces)),
+              let year = Self.year(year.trimmingCharacters(in: .whitespaces)) else { return nil }
         var card = VaultCard(name: name.trimmingCharacters(in: .whitespaces), number: digits, expiryMonth: month,
                              expiryYear: year, nickname: nickname.trimmingCharacters(in: .whitespaces))
         card.id = original?.id ?? card.id

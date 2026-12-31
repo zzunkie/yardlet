@@ -44,8 +44,9 @@ final class LocalRefusals {
         return told
     }
 
-    func clear(_ subject: Subject? = nil) {
-        guard let notice, subject == nil || notice.subject == subject else { return }
+    func clear(_ subject: Subject? = nil, in window: UInt64? = nil) {
+        guard let notice, subject == nil || notice.subject == subject,
+              window == nil || notice.window == window else { return }
         self.notice = nil
     }
 }

@@ -220,6 +220,7 @@ final class WalletCardDialog {
     private let vault: VaultCenter
     private let frame = WalletDialogFrame()
     private let numberProblem = ConnectorSetupParts.problem(L10n.string("This isn't a card number."))
+    private let expiryProblem = ConnectorSetupParts.problem(L10n.string("Enter the month as 01 to 12 and the year as in 2030."))
     private var number: PasswordEntry?
     private var draft: VaultCardDraft
 
@@ -238,11 +239,18 @@ final class WalletCardDialog {
         ConnectorSetupParts.show(numberProblem, when: false)
         let numberLines = ConnectorSetupParts.column(spacing: 3, [number.view, numberProblem])
         frame.form.children.append(PasswordItemDialog.line(title, numberLines))
-        let month = expiry(L10n.string("Month"), "MM", width: 64, draft.month) { [weak self] in self?.draft.month = $0 }
-        let year = expiry(L10n.string("Year"), "YYYY", width: 84, draft.year) { [weak self] in self?.draft.year = $0 }
-        frame.form.children.append(PasswordItemDialog.line(L10n.string("Expires"), ConnectorSetupParts.line(spacing: 6, [
-            month, SettingsGroup.text("/"), year
-        ])))
+        let month = expiry(L10n.string("Month"), "MM", width: 64, draft.month) { [weak self] in
+            self?.draft.month = $0
+            self?.showExpiryProblem()
+        }
+        let year = expiry(L10n.string("Year"), "YYYY", width: 84, draft.year) { [weak self] in
+            self?.draft.year = $0
+            self?.showExpiryProblem()
+        }
+        ConnectorSetupParts.show(expiryProblem, when: false)
+        let dates = ConnectorSetupParts.line(spacing: 6, [month, SettingsGroup.text("/"), year])
+        frame.form.children.append(PasswordItemDialog.line(
+            L10n.string("Expires"), ConnectorSetupParts.column(spacing: 3, [dates, expiryProblem])))
         frame.text(L10n.string("Nickname"), draft.nickname) { [weak self] in self?.draft.nickname = $0 }
     }
 
@@ -250,6 +258,10 @@ final class WalletCardDialog {
         draft.number = number
         ConnectorSetupParts.show(numberProblem, when: draft.isNumberWrong)
         frame.changed()
+    }
+
+    private func showExpiryProblem() {
+        ConnectorSetupParts.show(expiryProblem, when: draft.isExpiryWrong)
     }
 
     private func expiry(_ title: String, _ placeholder: String, width: Double, _ value: String,

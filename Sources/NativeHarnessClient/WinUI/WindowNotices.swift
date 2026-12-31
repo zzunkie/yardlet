@@ -67,6 +67,10 @@ final class WindowNotices {
         if link.show(words.link), words.link != nil { log.write("window notice, link request") }
     }
 
+    func leftPage() {
+        if let window = TaskKeys.window(of: view) { LocalRefusals.shared.clear(.opening, in: window) }
+    }
+
     func windowCameForward() {
         for line in [error, refusal, drafts, worktree, cliUpdate, link] { line.say() }
     }

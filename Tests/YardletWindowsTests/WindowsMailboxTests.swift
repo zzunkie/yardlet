@@ -1034,6 +1034,31 @@ final class WindowsMailboxTests: XCTestCase {
         XCTAssertEqual(window.composition?.body, "Hello Jun")
     }
 
+    func testADraftBeingWrittenInAnotherWindowIsNotSentFromThisOne() async throws {
+        let transport = DraftsFolder(account: first.id, subjects: ["Offer", "Lunch"])
+        let (center, window) = try await openDraft("uid-1", in: transport)
+        let beside = MailWindowState()
+        beside.select(MailThreadKey(accountID: first.id, threadID: "uid-1"), in: center)
+        try await settle { beside.thread != nil && !beside.isOpening }
+        _ = try await write("Hello Jun", in: beside, center)
+        let shown = try XCTUnwrap(window.thread)
+        window.sendDraft(shown.messages[0], in: shown, center: center)
+        try await settle { window.failure != nil && window.draftInHand == nil }
+        XCTAssertEqual(window.failure?.message,
+                       L10n.string("Another window has unsaved changes to this draft. Send it there."))
+        XCTAssertNil(window.composition)
+        XCTAssertEqual(beside.composition?.body, "Hello Jun")
+        beside.composition?.body = "Hello"
+        beside.undoWindow = .seconds(600)
+        beside.send(in: center)
+        window.sendDraft(shown.messages[0], in: shown, center: center)
+        try await settle { window.failure != nil && window.draftInHand == nil }
+        XCTAssertNil(window.composition)
+        beside.undoSend()
+        let sent = await transport.sent
+        XCTAssertEqual(sent, [])
+    }
+
     func testADraftWhoseWordsWereNotSavedIsOpenedWithThem() async throws {
         let transport = DraftsFolder(account: first.id, subjects: ["Offer", "Lunch"])
         let (center, window) = try await openDraft("uid-1", in: transport)
