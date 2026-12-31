@@ -121,6 +121,25 @@ final class WindowsAttachmentCheckTests: XCTestCase {
     }
 
     @MainActor
+    func testAFailedRequestIsEditedOnlyInAnEmptyMessageBox() throws {
+        let request = CodexComposerDraft(inputs: [.text("Build it")])
+        let draft = TaskComposerDraft()
+        XCTAssertTrue(draft.hasRoom(forRequest: request))
+        XCTAssertNil(draft.notice)
+        draft.text = "Build it"
+        XCTAssertFalse(draft.hasRoom(forRequest: request))
+        XCTAssertNil(draft.notice, "the request is there already")
+        let picture = CodexUserInput.localImage(URL(filePath: "C:/work/screen.png"), detail: .auto)
+        XCTAssertFalse(draft.hasRoom(forRequest: CodexComposerDraft(inputs: request.inputs + [picture])))
+        XCTAssertNotNil(draft.notice, "its picture is missing")
+        draft.notice = nil
+        draft.text = "Not sent yet"
+        XCTAssertFalse(draft.hasRoom(forRequest: request))
+        XCTAssertEqual(draft.text, "Not sent yet")
+        XCTAssertEqual(draft.notice, L10n.string("Send or clear the current draft before editing this message."))
+    }
+
+    @MainActor
     func testADraftKeepsEverythingWhenAFileCannotBeSent() async throws {
         let folder = try folder()
         let draft = TaskComposerDraft()

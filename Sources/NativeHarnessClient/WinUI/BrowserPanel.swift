@@ -1087,6 +1087,9 @@ extension BrowserPanel {
     private func popupMenu() -> MenuFlyout {
         let menu = MenuFlyout()
         guard let tab else { return menu }
+        if !tab.blockedPopupRequests.isEmpty {
+            menu.items.append(TaskActions.item(L10n.string("Pop-ups blocked"), isEnabled: false) {})
+        }
         for popup in tab.blockedPopupRequests {
             menu.items.append(TaskActions.item(popup.url.isEmpty ? "about:blank" : popup.url) { [weak self] in
                 guard let self, let tab = self.tab else { return }

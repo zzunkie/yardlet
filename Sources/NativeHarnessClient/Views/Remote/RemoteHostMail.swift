@@ -37,7 +37,7 @@ extension RemoteHostView {
 
     func writeNewMail() {
         let mailbox = model.mailbox
-        guard let account = shell.mailWindow.mailbox.accountID.flatMap(mailbox.account) ?? mailbox.accounts.first else { return }
+        guard let account = mailbox.accountForNewMail(in: shell.mailWindow.mailbox) else { return }
         shell.mailWindow.write(.new, account: account, center: mailbox)
     }
 

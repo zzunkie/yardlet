@@ -18,7 +18,7 @@ What each feature does is in the document [FEATURES](FEATURES.md) names for it. 
   passphrase of a key; add the key to Windows' OpenSSH Authentication Agent with `ssh-add` first.
 - **Tasks** open in tabs, split panes and more than one window, with the session rail, find, and a side panel of tabs
   for review, files, browser pages, side chat, other tasks and the terminal.
-- **The terminal** runs PowerShell 7, or Windows PowerShell without it. In a task with bash mode, a command typed
+- **The terminal** runs PowerShell 7, or Windows PowerShell without it. In a task with shell mode, a command typed
   after `!` runs in PowerShell too.
 - **The browser** runs on Microsoft's WebView2 Runtime. Without the runtime Yardlet has no browser and no Settings ›
   Passwords, and Settings › Browser offers to get it ([WINDOWS_BROWSER_HOST](design/WINDOWS_BROWSER_HOST.md)).

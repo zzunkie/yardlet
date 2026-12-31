@@ -371,9 +371,8 @@ final class TaskConversationPane {
         guard let session = session else { return }
         composer.keepTyped()
         let current = model.composerDrafts.tasks.draft(for: session.id)
-        guard current.editState == nil, current.isMessageEmpty else {
-            guard current.editState != nil || current.text != draft.text else { return composer.focus() }
-            current.notice = L10n.string("Send or clear the current draft before editing this message.")
+        guard current.hasRoom(forRequest: draft) else {
+            if current.editState == nil, current.submission == draft { composer.focus() }
             return
         }
         log.write("edit request")

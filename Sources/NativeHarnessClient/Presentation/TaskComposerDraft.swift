@@ -217,6 +217,14 @@ final class TaskComposerDraft {
         notice = nil
     }
 
+    func hasRoom(forRequest draft: CodexComposerDraft) -> Bool {
+        guard editState != nil || !isMessageEmpty else { return true }
+        if editState != nil || submission != draft {
+            notice = L10n.string("Send or clear the current draft before editing this message.")
+        }
+        return false
+    }
+
     func restoreUnsent(_ draft: CodexComposerDraft) {
         guard let index = draft.inputs.firstIndex(where: { if case .text = $0 { true } else { false } }),
               case let .text(value, _) = draft.inputs[index],

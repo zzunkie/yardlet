@@ -350,7 +350,7 @@ struct TaskDetail: View {
 
     private var chatActions: ConversationActions {
         var actions = conversationActions
-        actions.restoreDraft = { restoreDraft($0) }
+        actions.restoreDraft = { if composerDraft.hasRoom(forRequest: $0) { restoreDraft($0) } }
         actions.subtaskControls = activityActions
         actions.answersFromComposer = composerActions.answerApproval != nil
         actions.runInTerminal = conversationOnly ? nil : { runInTerminal($0) }
