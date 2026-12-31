@@ -1,8 +1,8 @@
 import { env, exports } from "cloudflare:workers";
 import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from "cloudflare:test";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { hostChallengeMessage } from "../src/keys";
-import { roomLocation, roomObjectName } from "../src/placement";
+import { moveRoomsUntil, roomLocation, roomObjectName } from "../src/placement";
 import { Peer, RELAY, connect, macFrame, macKey, openMac, openPhone, upgrade } from "./helpers";
 
 const bytes = (...values: number[]) => new Uint8Array(values);
@@ -114,8 +114,10 @@ describe("the Mac's socket", () => {
     const { nonce } = await stale.json();
     stale.ws.send(JSON.stringify({ t: "auth", key: key.publicKey, sig: await key.sign(hostChallengeMessage(key.room, nonce as string)) }));
     expect(await stale.json()).toEqual({ t: "ready" });
+    const clock = vi.spyOn(Date, "now").mockReturnValue(moveRoomsUntil - 1);
     expect((await upgrade(`/v1/rooms/${key.room}/connect`)).status).toBe(404);
     expect(await stale.closeCode()).toBe(1012);
+    clock.mockRestore();
     const { mac } = await openMac(key);
     const { phone: again } = await openPhone(key.room, mac);
     again.ws.close(1000, "done");
