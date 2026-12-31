@@ -227,8 +227,14 @@ extension BrowserPanelVault {
             if isEditable, focusedPasswordPage != nil { offer(L10n.string("Use Strong Password")) { $0.useStrongPassword() } }
             let saved = vault.pickerItems(for: VaultSite.origin(of: address), matching: "", kind: .signIn).here
             if !saved.isEmpty {
-                let fills = saved.prefix(10).map { item in
-                    WebPageMenu.Offer(place: .last, title: item.menuTitle) { [weak self] in self?.fillFromMenu(item, on: address) }
+                let fills = saved.prefix(10).flatMap { item in
+                    let fill = WebPageMenu.Offer(place: .last, title: item.menuTitle) { [weak self] in
+                        self?.fillFromMenu(item, on: address)
+                    }
+                    guard item.hasPasskeyBesidePassword else { return [fill] }
+                    return [fill, WebPageMenu.Offer(place: .last, title: item.passkeyTitle) { [weak self] in
+                        self?.usePasskeyForPerson(item)
+                    }]
                 }
                 offers.append(WebPageMenu.Offer(place: .last, title: L10n.string("Fill Saved Sign-In"), children: fills))
             }

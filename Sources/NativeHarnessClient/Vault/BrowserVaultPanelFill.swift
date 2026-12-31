@@ -198,12 +198,21 @@ extension BrowserVaultPanel {
     func fillForPerson(_ item: VaultItem, on origin: String? = nil) {
         let item = vault.items.first { $0.id == item.id } ?? item
         let codes = vaultPickerKind == .code
-        vaultPickerKind = nil
-        isVaultPickerShown = false
-        vaultPickerQuery = ""
+        leavePicker()
         if codes { vaultCodeOffer = nil }
         if !codes, !item.hasPassword, item.hasPasskey { return signInWithPasskey(item) }
         fill(item, codeOnly: codes || !item.hasPassword && item.hasOneTimeCode, on: origin)
+    }
+
+    func usePasskeyForPerson(_ item: VaultItem) {
+        leavePicker()
+        signInWithPasskey(vault.items.first { $0.id == item.id } ?? item)
+    }
+
+    private func leavePicker() {
+        vaultPickerKind = nil
+        isVaultPickerShown = false
+        vaultPickerQuery = ""
     }
 
     func copyPasswordForPerson(_ item: VaultItem) {

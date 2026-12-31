@@ -154,8 +154,7 @@ final class PasswordItemDialog {
         policy.horizontalAlignment = .left
         form.children.append(Self.line(L10n.string("Agent use"), policy))
         if let original, original.hasPasskey {
-            form.children.append(Self.line("", PasswordParts.small(L10n.format(
-                "Passkey · made %@", original.createdAt.formatted(date: .abbreviated, time: .omitted)))))
+            form.children.append(Self.line("", PasswordParts.small(original.passkeyLine)))
         }
         if let original { deleting.child = question(deleting: original) }
         for part in [previousHolder, codeHolder] { part.visibility = .collapsed }

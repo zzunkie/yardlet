@@ -3246,6 +3246,7 @@
 "Site for “%@”" = "“%@”的网站";
 "No two-factor QR code is in the picture." = "图片中没有双重认证二维码。";
 "Copy password for %@" = "拷贝 %@ 的密码";
+"Sign in with the passkey of %@" = "使用 %@ 的通行密钥登录";
 "copy the saved password" = "拷贝已保存的密码";
 "Password copied. It will be cleared from the clipboard in 90 seconds." = "密码已拷贝。90 秒后将从剪贴板清除。";
 "Password was not copied." = "未拷贝密码。";
@@ -3877,6 +3878,7 @@
 "Update the saved card %@?" = "更新已保存的银行卡 %@？";
 "Save the card %@?" = "保存银行卡 %@？";
 "Save the address %@?" = "保存地址 %@？";
+"Update the saved address %@?" = "更新已保存的地址 %@？";
 "Fill the card %@?" = "填写银行卡 %@？";
 "Fill the address %@?" = "填写地址 %@？";
 "Fill a saved card?" = "填写已保存的银行卡？";

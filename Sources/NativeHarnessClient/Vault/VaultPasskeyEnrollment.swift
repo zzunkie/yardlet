@@ -42,20 +42,12 @@ enum VaultPasskeyEnrollment {
         await vault.beginChange()
         defer { vault.endChange() }
         guard !Task.isCancelled else { return .timedOut }
-        let matching = vault.items(for: origin)
-        var item: VaultItem
-        var secret = VaultSecret()
-        if matching.count == 1, let only = matching.first {
-            item = only
-            guard let saved = try? await vault.trustedSecret(of: only) else {
-                return .failed(HostWords.passwordUnreadable)
-            }
-            secret = saved
-        } else {
-            item = VaultItem(name: VaultSite.host(of: origin), sites: [site],
-                             username: credential["userName"]?.stringValue ?? "", policy: .always)
-        }
+        let userName = credential["userName"]?.stringValue ?? ""
+        let owner = await owner(of: passkey, userName: userName, among: vault.items(for: origin), in: vault)
+        var item = owner?.item ?? VaultItem(name: VaultSite.host(of: origin), sites: [site], username: userName, policy: .always)
+        var secret = owner?.secret ?? VaultSecret()
         secret.passkey = passkey
+        item.passkeyMadeAt = Date()
         do {
             guard !Task.isCancelled else { return .timedOut }
             try await vault.saveItem(item, secret: secret)
@@ -63,5 +55,26 @@ enum VaultPasskeyEnrollment {
             return .failed(error.localizedDescription)
         }
         return .saved(itemName: item.name)
+    }
+
+    private static func owner(of passkey: VaultPasskey, userName: String, among items: [VaultItem],
+                              in vault: VaultCenter) async -> (item: VaultItem, secret: VaultSecret)? {
+        let name = userName.trimmingCharacters(in: .whitespaces)
+        func isNamed(_ item: VaultItem) -> Bool {
+            !name.isEmpty && item.username.compare(name, options: .caseInsensitive) == .orderedSame
+        }
+        let isNamedAnywhere = items.contains(where: isNamed)
+        var free: (item: VaultItem, secret: VaultSecret)?
+        for item in items {
+            let mayTake = isNamed(item) || items.count == 1 && !isNamedAnywhere && (name.isEmpty || item.username.isEmpty)
+            guard mayTake || item.hasPasskey, let secret = try? await vault.trustedSecret(of: item) else { continue }
+            guard let earlier = secret.passkey else {
+                if mayTake, free == nil { free = (item, secret) }
+                continue
+            }
+            if !passkey.userHandle.isEmpty, earlier.userHandle == passkey.userHandle,
+               earlier.relyingPartyID == passkey.relyingPartyID { return (item, secret) }
+        }
+        return free
     }
 }

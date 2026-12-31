@@ -3373,6 +3373,7 @@
 "Site for “%@”" = "Site for “%@”";
 "No two-factor QR code is in the picture." = "No two-factor QR code is in the picture.";
 "Copy password for %@" = "Copy password for %@";
+"Sign in with the passkey of %@" = "Sign in with the passkey of %@";
 "copy the saved password" = "copy the saved password";
 "Password copied. It will be cleared from the clipboard in 90 seconds." = "Password copied. It will be cleared from the clipboard in 90 seconds.";
 "Password was not copied." = "Password was not copied.";
@@ -4039,6 +4040,7 @@
 "Update the saved card %@?" = "Update the saved card %@?";
 "Save the card %@?" = "Save the card %@?";
 "Save the address %@?" = "Save the address %@?";
+"Update the saved address %@?" = "Update the saved address %@?";
 "Fill the card %@?" = "Fill the card %@?";
 "Fill the address %@?" = "Fill the address %@?";
 "Fill a saved card?" = "Fill a saved card?";

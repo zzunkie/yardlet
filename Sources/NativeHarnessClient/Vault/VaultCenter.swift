@@ -232,6 +232,8 @@ extension VaultItem {
         case nil: true
         }
     }
+
+    var hasPasskeyBesidePassword: Bool { hasPassword && hasPasskey }
 }
 
 private extension VaultItem {
@@ -1228,6 +1230,7 @@ final class VaultCenter: ObservableObject {
         item.hasPassword = !(secret.password ?? "").isEmpty
         item.hasOneTimeCode = secret.oneTimeCode != nil
         item.hasPasskey = secret.passkey != nil
+        if !item.hasPasskey { item.passkeyMadeAt = nil }
         try await store { [id = item.id, secret] in try $0.save(secret, for: id) }
         let hadItems = !items.isEmpty
         if let index = items.firstIndex(where: { $0.id == item.id }) {

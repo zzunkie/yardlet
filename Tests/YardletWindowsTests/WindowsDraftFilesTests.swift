@@ -11,6 +11,7 @@ private final class DraftGraph: ConnectorHTTPTransport, @unchecked Sendable {
     private var held: [(id: String, name: String)]
     private var calls: [String] = []
     private var isStuck = false
+    private var refusesFiles = false
 
     init(_ names: [String]) {
         held = names.enumerated().map { ("held-\($0.offset)", $0.element) }
@@ -19,6 +20,7 @@ private final class DraftGraph: ConnectorHTTPTransport, @unchecked Sendable {
     var names: [String] { lock.withLock { held.map(\.name) } }
     var writes: [String] { lock.withLock { calls } }
     func refuseDeleting(_ refuses: Bool) { lock.withLock { isStuck = refuses } }
+    func refuseFiles(_ refuses: Bool) { lock.withLock { refusesFiles = refuses } }
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let url = try XCTUnwrap(request.url)
@@ -33,6 +35,7 @@ private final class DraftGraph: ConnectorHTTPTransport, @unchecked Sendable {
                 answer = .object(["value": .array(held.map {
                     .object(["id": .string($0.id), "name": .string($0.name), "size": .integer(3), "isInline": .bool(false)])
                 })])
+            case ("POST", "attachments") where refusesFiles: status = 503
             case ("POST", "attachments"):
                 held.append(("held-\(calls.count)-\(held.count)", body?["name"]?.stringValue ?? ""))
             case ("DELETE", let id):
@@ -104,6 +107,34 @@ final class WindowsDraftFilesTests: XCTestCase {
         window.send(in: center)
         try await settle { graph.writes.last == "POST send" }
         XCTAssertEqual(graph.names, [])
+    }
+
+    func testANewOutlookDraftWhoseFilesAreRefusedDoesNotStay() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "yardlet-draft-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let urls = try files(["plan.pdf"], in: folder)
+        let graph = DraftGraph([]), mail = await outlook(graph)
+        var composition = MailComposition(accountID: account.id, kind: .new, attachments: urls)
+        graph.refuseFiles(true)
+        do {
+            _ = try await mail.saveDraft(composition)
+            XCTFail("saved without its file")
+        } catch {}
+        XCTAssertEqual(graph.writes, ["POST messages", "POST attachments", "DELETE draft-1"])
+
+        composition.draftID = "draft-1"
+        do {
+            _ = try await mail.saveDraft(composition)
+            XCTFail("saved without its file")
+        } catch {}
+        XCTAssertEqual(graph.writes.filter { $0 == "DELETE draft-1" }.count, 1)
+
+        composition.draftID = nil
+        composition.attachments = [folder.appending(path: "gone.pdf")]
+        graph.refuseFiles(false)
+        let gone = try? await mail.saveDraft(composition)
+        XCTAssertNil(gone)
+        XCTAssertEqual(graph.writes.last, "DELETE draft-1")
     }
 
     func testFilesThatCameWithAMessageStayInItsOutlookDraft() {

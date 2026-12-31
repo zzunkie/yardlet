@@ -21,8 +21,8 @@ struct VaultAddress: Codable, Identifiable, Equatable, Hashable, Sendable {
 
     var values: [String: String] {
         let lines = street.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
-        let names = name.split(separator: " ", maxSplits: 1).map(String.init)
-        return ["name": name, "given-name": names.first ?? "", "family-name": names.count > 1 ? names[1] : "",
+        let names = Self.names(in: name)
+        return ["name": name, "given-name": names.given, "family-name": names.family,
                 "organization": organization, "street-address": lines.joined(separator: "\n"),
                 "address-line1": lines.first ?? "", "address-line2": lines.dropFirst().joined(separator: " "),
                 "address-level2": city, "address-level1": region, "postal-code": postalCode, "country": country,
@@ -33,8 +33,7 @@ struct VaultAddress: Codable, Identifiable, Equatable, Hashable, Sendable {
         func value(_ key: String) -> String { (values[key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines) }
         let lines = [value("street-address")] + ["address-line1", "address-line2", "address-line3"].map(value)
         street = lines.filter { !$0.isEmpty }.joined(separator: "\n")
-        name = value("name").isEmpty ? [value("given-name"), value("family-name")].filter { !$0.isEmpty }.joined(separator: " ")
-            : value("name")
+        name = value("name").isEmpty ? Self.name(given: value("given-name"), family: value("family-name")) : value("name")
         organization = value("organization")
         city = value("address-level2")
         region = value("address-level1")
@@ -58,6 +57,32 @@ struct VaultAddress: Codable, Identifiable, Equatable, Hashable, Sendable {
         self.email = email
     }
 
+    static func names(in name: String) -> (given: String, family: String) {
+        let parts = name.split(separator: " ", maxSplits: 1).map(String.init)
+        if parts.count == 2, parts.allSatisfy(isHangul), parts[1].count > 1,
+           parts[0].count == 1 || longFamilyNames.contains(parts[0]) {
+            return (parts[1], parts[0])
+        }
+        guard parts.count == 1, isHangul(name), (2...5).contains(name.count) else {
+            return (parts.first ?? "", parts.count > 1 ? parts[1] : "")
+        }
+        let family = name.count > 2 && longFamilyNames.contains(String(name.prefix(2))) ? 2 : 1
+        return (String(name.dropFirst(family)), String(name.prefix(family)))
+    }
+
+    static func name(given: String, family: String) -> String {
+        let joined = family + given
+        if isHangul(joined), names(in: joined) == (given, family) { return joined }
+        return [given, family].filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    private static let longFamilyNames: Set<String> = ["남궁", "황보", "제갈", "사공", "선우", "서문", "독고", "동방"]
+
+    private static func isHangul(_ text: String) -> Bool {
+        let letters = text.precomposedStringWithCanonicalMapping.unicodeScalars
+        return !letters.isEmpty && letters.allSatisfy { (0xAC00...0xD7A3).contains($0.value) }
+    }
+
     var summary: String {
         [name, place].filter { !$0.isEmpty }.joined(separator: ", ")
     }
@@ -70,7 +95,7 @@ struct VaultAddress: Codable, Identifiable, Equatable, Hashable, Sendable {
     func isSame(as other: VaultAddress) -> Bool {
         func plain(_ text: String) -> String { text.lowercased().filter { !$0.isWhitespace && $0 != "," } }
         return plain(street) == plain(other.street) && plain(postalCode) == plain(other.postalCode)
-            && plain(name) == plain(other.name)
+            && (plain(name) == plain(other.name) || Self.names(in: name) == Self.names(in: other.name))
     }
 }
 

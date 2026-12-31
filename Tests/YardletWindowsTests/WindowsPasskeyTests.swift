@@ -31,12 +31,13 @@ private final class PasskeyPage: BrowserAgentCDP {
         }
     }
 
-    func tell(_ method: String, key: String, count: Int64, by authenticator: String = "made-1") {
+    func tell(_ method: String, key: String, count: Int64, by authenticator: String = "made-1",
+              userName: String = "ada", userHandle: String = "dXNlcg==") {
         eventLog.append((method, .object([
             "authenticatorId": .string(authenticator),
             "credential": .object([
-                "credentialId": .string("Y3JlZA=="), "rpId": .string("localhost"), "userHandle": .string("dXNlcg=="),
-                "userName": .string("ada"), "privateKey": .string(key), "signCount": .integer(count)
+                "credentialId": .string("Y3JlZA=="), "rpId": .string("localhost"), "userHandle": .string(userHandle),
+                "userName": .string(userName), "privateKey": .string(key), "signCount": .integer(count)
             ])
         ])))
     }
@@ -107,6 +108,84 @@ final class WindowsPasskeyTests: XCTestCase {
         let kept = await vault.secret(of: item.id)?.passkey?.privateKey
         XCTAssertEqual(kept, key)
         XCTAssertEqual(page.methods.last, "WebAuthn.disable")
+    }
+
+    private func make(_ newKey: String, userName: String, userHandle: String,
+                      in vault: VaultCenter) async -> VaultPasskeyEnrollment.Outcome {
+        let page = PasskeyPage()
+        page.onSend["WebAuthn.addVirtualAuthenticator"] = { [page] in
+            Task { @MainActor in
+                page.tell("WebAuthn.credentialAdded", key: newKey, count: 1, userName: userName, userHandle: userHandle)
+            }
+        }
+        return await VaultPasskeyEnrollment.enroll(on: page, pageAddress: address, vault: vault)
+    }
+
+    private func keys(in vault: VaultCenter) async -> [String] {
+        var found: [String] = []
+        for item in vault.items {
+            let key = await vault.secret(of: item.id)?.passkey?.privateKey ?? "none"
+            found.append("\(item.username) \(key)")
+        }
+        return found.sorted()
+    }
+
+    func testAnotherAccountsPasskeyLeavesTheSavedOneAlone() async throws {
+        let vault = center()
+        _ = try await saved(in: vault)
+        let second = await make("c2Vjb25k", userName: "grace", userHandle: "Z3JhY2U=", in: vault)
+        XCTAssertEqual(second, .saved(itemName: "localhost"))
+        var now = await keys(in: vault)
+        XCTAssertEqual(now, ["ada \(key)", "grace c2Vjb25k"])
+
+        _ = await make("c2FtZSBuYW1l", userName: "ada", userHandle: "b3RoZXI=", in: vault)
+        now = await keys(in: vault)
+        XCTAssertEqual(now, ["ada \(key)", "ada c2FtZSBuYW1l", "grace c2Vjb25k"])
+
+        let again = await make("YWdhaW4=", userName: "ada@example.com", userHandle: "dXNlcg==", in: vault)
+        XCTAssertEqual(again, .saved(itemName: "Example"))
+        now = await keys(in: vault)
+        XCTAssertEqual(now, ["ada YWdhaW4=", "ada c2FtZSBuYW1l", "grace c2Vjb25k"])
+    }
+
+    func testANewPasskeyJoinsThePasswordOfItsOwnAccount() async throws {
+        let vault = center()
+        let site = "http://localhost:4173"
+        try await vault.save(VaultItem(name: "First", sites: [site], username: "Ada"), secret: VaultSecret(password: "one"))
+        let other = await make("Z3JhY2U=", userName: "grace", userHandle: "Zw==", in: vault)
+        XCTAssertEqual(other, .saved(itemName: "localhost"))
+        XCTAssertFalse(try XCTUnwrap(vault.items.first).hasPasskey)
+        let own = await make("YWRh", userName: "ada", userHandle: "YQ==", in: vault)
+        XCTAssertEqual(own, .saved(itemName: "First"))
+        let first = try XCTUnwrap(vault.items.first)
+        XCTAssertTrue(first.hasPasskeyBesidePassword)
+        XCTAssertNotNil(first.passkeyMadeAt)
+        let password = await vault.secret(of: first.id)?.password
+        XCTAssertEqual(password, "one")
+        XCTAssertEqual(vault.items.count, 2)
+    }
+
+    func testANewPasskeyJoinsTheOnlySignInThatNamesNoAccount() async throws {
+        let vault = center()
+        let site = "http://localhost:4173"
+        try await vault.save(VaultItem(name: "Nameless", sites: [site], username: ""), secret: VaultSecret(password: "one"))
+        let made = await make("YWRh", userName: "ada", userHandle: "YQ==", in: vault)
+        XCTAssertEqual(made, .saved(itemName: "Nameless"))
+        XCTAssertEqual(vault.items.count, 1)
+    }
+
+    func testAPasskeysLineTellsTheDayItWasMade() {
+        let day = Date(timeIntervalSince1970: 1_700_000_000), later = Date(timeIntervalSince1970: 1_760_000_000)
+        func line(_ date: Date) -> String {
+            let style = Date.FormatStyle(date: .abbreviated, time: .omitted, locale: WindowsLocale.current)
+            return L10n.format("Passkey · made %@", style.format(date))
+        }
+        var item = VaultItem(name: "Example", sites: [], username: "ada", hasPasskey: true, createdAt: day)
+        XCTAssertEqual(item.passkeyLine, line(day))
+        item.hasPassword = true
+        XCTAssertEqual(item.passkeyLine, L10n.string("Passkey"))
+        item.passkeyMadeAt = later
+        XCTAssertEqual(item.passkeyLine, line(later))
     }
 
     func testAPasskeyMadeRightBeforeThePageLeftIsStillSaved() async {

@@ -18,6 +18,7 @@ struct VaultItem: Codable, Identifiable, Equatable, Sendable {
     var createdAt: Date
     var lastUsedAt: Date?
     var fields: [VaultFormField]?
+    var passkeyMadeAt: Date?
 
     init(id: UUID = UUID(), name: String, sites: [String], username: String, hasPassword: Bool = false,
          hasOneTimeCode: Bool = false, hasPasskey: Bool = false, policy: Policy = .always,
@@ -40,6 +41,11 @@ struct VaultItem: Codable, Identifiable, Equatable, Sendable {
     }
 
     var accountTitle: String { username.isEmpty ? name : username }
+
+    var passkeyLine: String {
+        guard let made = passkeyMadeAt ?? (hasPassword || hasOneTimeCode ? nil : createdAt) else { return L10n.string("Passkey") }
+        return L10n.format("Passkey · made %@", made.formatted(date: .abbreviated, time: .omitted))
+    }
 
     func matches(_ query: String) -> Bool {
         let fields = [name, username] + (self.fields ?? []).map(\.value) + sites

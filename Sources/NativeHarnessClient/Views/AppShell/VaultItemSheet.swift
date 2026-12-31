@@ -207,7 +207,7 @@ struct VaultItemSheet: View {
             if let original, original.hasPasskey {
                 GridRow {
                     Text(verbatim: "")
-                    Text(L10n.format("Passkey · made %@", original.createdAt.formatted(date: .abbreviated, time: .omitted)))
+                    Text(original.passkeyLine)
                         .font(.callout)
                         .foregroundStyle(.secondaryText)
                 }

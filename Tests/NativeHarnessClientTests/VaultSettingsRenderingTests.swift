@@ -380,12 +380,13 @@ final class VaultSettingsRenderingTests: XCTestCase {
         let lists: [(name: String, query: String, kind: VaultPickerKind?, shown: [String], hidden: [String])] = [
             ("vault-picker-aws-passwords", "", .signIn,
              [L10n.format("Passwords for %@", "signin.aws.amazon.com"), "notebook \(L10n.string("Password")), 111122223333",
-              "notebook \(L10n.string("Password")), 444455556666", L10n.string("No username")],
+              "notebook \(L10n.string("Password")), 444455556666", L10n.string("No username"),
+              L10n.format("Sign in with the passkey of %@", "ops@example.test")],
              ["root-account-mfa-device", L10n.string("Verification code")]),
             ("vault-picker-aws-codes", "", .code,
              [L10n.format("Two-factor codes for %@", "signin.aws.amazon.com"),
               "notebook@111122223333 \(L10n.string("Verification code")), Amazon Web Services"],
-             ["notebook \(L10n.string("Password"))", "ops@example.test"]),
+             ["notebook \(L10n.string("Password"))", "ops@example.test", L10n.format("Sign in with the passkey of %@", "")]),
             ("vault-picker-aws-any", "", nil, [L10n.format("Saved for %@", "signin.aws.amazon.com"), "root-account-mfa-device"], []),
             ("vault-picker-aws-search", "amazon", .signIn,
              [L10n.string("Other passwords"), L10n.format("%@ and %lld more", "amazon.de", Int64(2))], [])

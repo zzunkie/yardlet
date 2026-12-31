@@ -401,6 +401,8 @@ final class ComposerCard {
         try? field.select(Int32(range.location), Int32(range.length))
     }
 
+    func forgetSteps() { try? field.clearUndoRedoHistory() }
+
     func rememberSelection(in draft: some ComposerDraftEditing) {
         draft.rememberSelection(NSRange(location: Int(field.selectionStart), length: Int(field.selectionLength)), in: text)
     }

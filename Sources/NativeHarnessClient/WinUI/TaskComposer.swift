@@ -341,6 +341,7 @@ final class TaskComposer {
             let returns = textInDraft == nil
             textInDraft = text
             if returns || card.text != text { card.put(text, selecting: returns ? draft.selection : nil, isSameDraft: !returns) }
+            if returns { card.forgetSteps() }
         }
         if let session, let action = draft.blockedAction, let limit, !draft.submission.isEmpty, state?.isShellMode != true {
             var switchAccount: (@MainActor () -> Void)?

@@ -10,6 +10,7 @@ struct VaultPickerView: View {
     @Binding var query: String
     let onPick: (VaultItem) -> Void
     let onCopyPassword: (VaultItem) -> Void
+    var onUsePasskey: (VaultItem) -> Void = { _ in }
     @State private var selected: UUID?
     @State private var keyed: UUID?
     @State private var listHeight: CGFloat = 0
@@ -110,6 +111,12 @@ struct VaultPickerView: View {
     private func row(_ item: VaultItem, here: Bool) -> some View {
         HStack(spacing: 2) {
             fillButton(item, here: here)
+            if here, item.hasPasskeyBesidePassword, kind != .code {
+                ParityIconButton(systemName: "person.badge.key",
+                                 help: L10n.format("Sign in with the passkey of %@", item.accountTitle)) {
+                    onUsePasskey(item)
+                }
+            }
             if item.hasPassword, kind != .code {
                 ParityIconButton(systemName: "doc.on.doc", help: L10n.format("Copy password for %@", item.accountTitle)) {
                     onCopyPassword(item)

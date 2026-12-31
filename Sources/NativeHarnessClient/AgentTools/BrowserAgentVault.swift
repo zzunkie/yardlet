@@ -306,7 +306,7 @@ enum VaultPageScripts {
           'address-level1', 'address-level2', 'postal-code', 'country', 'country-name', 'tel', 'email'];
         const walletGuesses = [
           ['cc-csc', /cvc|cvv|csc|card.?(security|verification)|security.?code|보안\s?코드|cvc\s?번호/],
-          ['cc-number', /card.?(number|no\b|num)|cc.?num|cardnum|credit.?card|카드\s?번호/],
+          ['cc-number', /card.?(number|no(?!t|n)|num)|cc.?num|cardnum|credit.?card|카드\s?번호/],
           ['cc-name', /card.?holder|name.?on.?card|cc.?name|카드\s?(소유자|명의)/],
           ['cc-exp', /mm\s?\/?\s?yy|exp.?date|valid.?thru/],
           ['cc-exp-month', /(exp|expir|유효).*(month|\bmm\b|월)|cc.?month/],
@@ -345,6 +345,84 @@ enum VaultPageScripts {
         const isAddressForm = fields => fields.some(x => x.kind === 'street-address' || x.kind === 'address-line1')
           && new Set(fields.filter(x => !x.kind.startsWith('cc-')).map(x => x.kind)).size >= 3;
         const walletScope = e => (e && (e.form || e.closest('form'))) || null;
+        const walletNumberBoxes = (first, scope) => {
+          const isPart = e => e.maxLength >= 3 && e.maxLength <= 6;
+          if (!first || !isPart(first)) return first ? [first] : [];
+          const inputs = Array.from((scope || document).querySelectorAll('input')).filter(f => !f.disabled && walletShown(f));
+          const boxes = [first];
+          for (const f of inputs.slice(inputs.indexOf(first) + 1)) {
+            if (boxes.length === 4 || !isPart(f) || !['text', 'tel', 'password', 'number', ''].includes(f.type)
+                || !['cc-number', null].includes(walletKind(f))) break;
+            boxes.push(f);
+          }
+          return boxes;
+        };
+        const walletSaid = field => {
+          const value = field.value.trim();
+          if (!(field instanceof HTMLSelectElement) || /[^\d\s._:-]/.test(value)) return value;
+          const option = field.selectedOptions && field.selectedOptions[0];
+          if (!option || (field.selectedIndex === 0 && !/[1-9]/.test(value))) return '';
+          return option.text.trim();
+        };
+        const walletLeads = text => Number((/^\s*(\d+)/.exec(text) || [0, 0])[1]);
+        const walletCountsFromZero = values => values.includes('0') && !values.includes('12');
+        const walletMonth = field => {
+          const value = field.value.trim();
+          if (!(field instanceof HTMLSelectElement) || !/^\d+$/.test(value)) return value;
+          const option = field.selectedOptions && field.selectedOptions[0], told = option ? walletLeads(option.text) : 0;
+          if (told) return String(told);
+          return walletCountsFromZero(Array.from(field.options, o => o.value.trim())) ? String(Number(value) + 1) : value;
+        };
+        """#
+
+    static let walletChoices = #"""
+        const walletOption = (kind, value, options, languages) => {
+          const lower = v => String(v).trim().toLowerCase();
+          const wanted = lower(value), digits = /^\d+$/.test(wanted), isASCII = /^[\x00-\x7f]*$/.test(wanted);
+          const at = test => options.findIndex(o => test(lower(o.value), lower(o.text)));
+          if (!wanted || (digits && ['country', 'address-level1'].includes(kind))) return -1;
+          if (kind === 'cc-exp-month' && digits) {
+            const told = options.findIndex(o => walletLeads(o.text) === Number(wanted));
+            if (told >= 0) return told;
+            const counted = Number(wanted) - (walletCountsFromZero(options.map(o => o.value.trim())) ? 1 : 0);
+            return at(v => /^\d+$/.test(v) && Number(v) === counted);
+          }
+          const same = at((v, text) => v === wanted || text === wanted);
+          if (same >= 0) return same;
+          if (digits) {
+            const asked = [Number(wanted)].concat(kind === 'cc-exp-year' ? Number(wanted) % 100 : []);
+            return at((v, text) => asked.includes(walletLeads(text) || -1) || (/^\d+$/.test(v) && asked.includes(Number(v))));
+          }
+          if (kind === 'country') {
+            const speakers = ['en'].concat(languages || []).map(language => {
+              try { return new Intl.DisplayNames([language], { type: 'region' }); } catch { return null; }
+            }).filter(Boolean);
+            const isCode = v => /^[a-z]{2}$/.test(v);
+            const names = code => speakers.map(speaker => lower(speaker.of(code.toUpperCase())));
+            const said = isCode(wanted) ? names(wanted) : [];
+            const country = isCode(wanted) ? at((v, text) => said.includes(text) || said.includes(v))
+              : at(v => isCode(v) && names(v).includes(wanted));
+            if (country >= 0) return country;
+          }
+          if (isASCII ? wanted.length < 4 : wanted.length < 2) return -1;
+          if (kind === 'country' && ['korea', 'congo', 'china'].includes(wanted)) return -1;
+          const goesOn = kind === 'country' ? /^\s*(\(|of (america|great britain))/ : isASCII ? /^[\s,(-]/ : /^/;
+          const begins = options.filter(o => lower(o.text).startsWith(wanted) && goesOn.test(lower(o.text).slice(wanted.length)));
+          return begins.length === 1 ? options.indexOf(begins[0]) : -1;
+        };
+        const walletExpiry = (short, long, maxLength, placeholder) => {
+          const [month, year] = short.split('/');
+          const asked = /mm(\s*[\/.-]?\s*)(y{4}|j{4}|a{4}|y{2}|j{2}|a{2})/i.exec(placeholder || '');
+          const told = asked ? month + asked[1] + (asked[2].length === 4 ? long : year) : '';
+          if (told && (!(maxLength > 0) || told.length <= maxLength)) return told;
+          if (maxLength === 4) return month + year;
+          return maxLength >= 7 ? month + '/' + long : short;
+        };
+        const walletParts = (number, sizes) => {
+          if (sizes.reduce((sum, size) => sum + size, 0) < number.length) return null;
+          let rest = number;
+          return sizes.map(size => { const part = rest.slice(0, size); rest = rest.slice(size); return part; });
+        };
         """#
 
     static let passwordFieldTests = codeFieldTests + "\n" + walletFieldTests + "\n" + #"""
@@ -568,15 +646,20 @@ enum VaultPageScripts {
           const walletSent = scope => {
             const fields = walletFields(scope);
             const value = kind => { const x = fields.find(f => f.kind === kind && f.field.value); return x ? x.field.value.trim() : ''; };
-            const number = value('cc-number').replace(/[\\s-]/g, '');
+            const numbered = fields.find(f => f.kind === 'cc-number');
+            const number = walletNumberBoxes(numbered && numbered.field, scope).map(f => f.value).join('').replace(/[\\s-]/g, '');
             if (isCardForm(fields) && number && !(window.__yardletVaultSecrets || []).includes(number)) {
+              const sentMonth = fields.find(f => f.kind === 'cc-exp-month' && f.field.value);
               const exp = value('cc-exp').match(/(\\d{1,2})\\s*[\\/-]?\\s*(\\d{2,4})$/);
-              tell({ kind: 'card', name: value('cc-name'), number, month: exp ? exp[1] : value('cc-exp-month'),
+              tell({ kind: 'card', name: value('cc-name'), number,
+                     month: exp ? exp[1] : sentMonth ? walletMonth(sentMonth.field) : '',
                      year: exp ? exp[2] : value('cc-exp-year') });
             }
             if (isAddressForm(fields)) {
               const values = {};
-              for (const x of fields) if (!x.kind.startsWith('cc-') && x.field.value && !values[x.kind]) values[x.kind] = x.field.value.trim();
+              for (const x of fields) {
+                if (!x.kind.startsWith('cc-') && x.field.value && !values[x.kind]) values[x.kind] = walletSaid(x.field);
+              }
               tell({ kind: 'address', values: JSON.stringify(values) });
             }
           };
@@ -1015,21 +1098,19 @@ enum VaultPageScripts {
     static let walletFillFunction = """
         function(values, secret, origin) {
           \(walletFieldTests)
+          \(walletChoices)
           if (location.origin !== origin) return { error: 'moved' };
           const card = Object.keys(values).some(k => k.startsWith('cc-'));
           const focused = document.activeElement;
-          const fields = walletFields(walletKind(focused) ? walletScope(focused) : null)
-            .filter(x => x.kind.startsWith('cc-') === card && x.kind !== 'cc-csc');
-          const lower = v => String(v).trim().toLowerCase();
-          const put = (e, v) => {
+          const scope = walletKind(focused) ? walletScope(focused) : null;
+          const fields = walletFields(scope).filter(x => x.kind.startsWith('cc-') === card && x.kind !== 'cc-csc');
+          const languages = [document.documentElement.lang, navigator.language].filter(Boolean);
+          const put = (e, kind, v) => {
             e.focus();
             if (e instanceof HTMLSelectElement) {
-              const wanted = lower(v), bare = wanted.replace(/^0/, '');
-              const options = Array.from(e.options);
-              const option = options.find(o => lower(o.value) === wanted || lower(o.text) === wanted)
-                || options.find(o => lower(o.value).replace(/^0/, '') === bare || lower(o.value) === wanted.slice(-2)
-                  || (wanted.length > 1 && lower(o.text).startsWith(wanted)));
-              if (!option) return false;
+              const options = Array.from(e.options, o => ({ value: o.value, text: o.text }));
+              const option = e.options[walletOption(kind, v, options, languages)];
+              if (!option || option.disabled) return false;
               Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(e, option.value);
             } else {
               if (e.value) return false;
@@ -1042,10 +1123,7 @@ enum VaultPageScripts {
           };
           const shaped = (e, kind, v) => {
             if (kind === 'cc-exp') {
-              const [month, year] = v.split('/'), long = values['cc-exp-year'] || '';
-              if (e.maxLength === 4 || /mmyy/i.test(e.placeholder || '')) return month + year;
-              if (e.maxLength >= 7 || /yyyy/i.test(e.placeholder || '')) return month + '/' + long;
-              return v;
+              return walletExpiry(v, values['cc-exp-year'] || '', e.maxLength, e.placeholder);
             }
             if (kind === 'cc-exp-year' && e instanceof HTMLInputElement && e.maxLength === 2) return v.slice(-2);
             if (kind === 'street-address' && !(e instanceof HTMLTextAreaElement)) return v.split('\\n').join(' ');
@@ -1055,7 +1133,16 @@ enum VaultPageScripts {
           for (const x of fields) {
             const v = values[x.kind];
             if (typeof v !== 'string' || !v || kinds.includes(x.kind)) continue;
-            if (!put(x.field, shaped(x.field, x.kind, v))) continue;
+            const boxes = x.kind === 'cc-number' ? walletNumberBoxes(x.field, scope) : [x.field];
+            if (boxes.length > 1 || (x.kind === 'cc-number' && x.field.maxLength > 0 && x.field.maxLength <= 6)) {
+              const parts = walletParts(v, boxes.map(box => box.maxLength));
+              if (!parts || boxes.some(box => box.value)) continue;
+              boxes.forEach((box, i) => { if (parts[i]) put(box, x.kind, parts[i]); });
+              kinds.push(x.kind);
+              if (secret) secrets.push(...boxes);
+              continue;
+            }
+            if (!put(x.field, x.kind, shaped(x.field, x.kind, v))) continue;
             kinds.push(x.kind);
             if (secret && x.kind !== 'cc-name') secrets.push(x.field);
           }

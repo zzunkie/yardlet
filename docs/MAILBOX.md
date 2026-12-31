@@ -80,7 +80,9 @@ the service does not have yet is kept on disk (see "What is kept").
   out of the Trash move the conversation's messages in the inbox, Junk Email or Deleted Items.
 - A reply, reply to all or forward starts from Graph's own (`createReply`, `createReplyAll`,
   `createForward`), which threads it and carries a forward's files; what was written then replaces its
-  fields, as text. Chosen files are added once each, a file from 3 MB through an upload session.
+  fields, as text. Chosen files are added once each, a file from 3 MB through an upload session. A new draft
+  whose words or files Graph then refuses is deleted again, so tries don't pile up in Drafts. When the line itself is
+  gone, so is the way to delete it, and that one stays.
 - New mail: the inbox's delta query, begun over the last day's mail and followed to its `deltaLink`,
   every minute. Unread mail that came after the link was taken, not a draft and not in the Other inbox,
   is told. A link Graph no longer knows (410) starts again.

@@ -42,6 +42,8 @@ extension VaultItem {
 
     var menuTitle: String { [accountTitle, accountDetail].filter { !$0.isEmpty }.joined(separator: " · ") }
 
+    var passkeyTitle: String { menuTitle + " · " + L10n.string("Passkey") }
+
     func kindTitle(for kind: VaultPickerKind?) -> String {
         switch kind {
         case .code: L10n.string("Verification code")

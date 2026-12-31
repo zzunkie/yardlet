@@ -93,6 +93,7 @@ final class AgentComposer {
             typed()
             textInDraft = ""
             card.field.text = ""
+            card.forgetSteps()
         }
         self.agent = agent
         self.conversation = conversation

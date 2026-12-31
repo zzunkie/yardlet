@@ -157,8 +157,10 @@ extension BrowserHostPaneController {
             }
             let saved = vault.pickerItems(for: VaultSite.origin(of: address), matching: "", kind: .signIn).here
             if !saved.isEmpty {
-                items.append(BrowserPanelMenuItem(L10n.string("Fill Saved Sign-In"), children: saved.prefix(10).map { item in
-                    BrowserPanelMenuItem(item.accountTitle) { [weak self] in self?.fillFromMenu(item, on: address) }
+                items.append(BrowserPanelMenuItem(L10n.string("Fill Saved Sign-In"), children: saved.prefix(10).flatMap { item in
+                    let fill = BrowserPanelMenuItem(item.accountTitle) { [weak self] in self?.fillFromMenu(item, on: address) }
+                    guard item.hasPasskeyBesidePassword else { return [fill] }
+                    return [fill, BrowserPanelMenuItem(item.passkeyTitle) { [weak self] in self?.usePasskeyForPerson(item) }]
                 }))
             }
             items.append(BrowserPanelMenuItem(L10n.string("Add to Password Manager…")) { [weak self] in self?.startVaultDraft() })

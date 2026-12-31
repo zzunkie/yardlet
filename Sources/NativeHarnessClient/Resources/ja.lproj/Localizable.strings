@@ -3246,6 +3246,7 @@
 "Site for “%@”" = "「%@」のサイト";
 "No two-factor QR code is in the picture." = "画像に2要素認証の QR コードが含まれていません。";
 "Copy password for %@" = "%@ のパスワードをコピー";
+"Sign in with the passkey of %@" = "%@ のパスキーでサインイン";
 "copy the saved password" = "保存済みのパスワードをコピー";
 "Password copied. It will be cleared from the clipboard in 90 seconds." = "パスワードをコピーしました。90秒後にクリップボードから消去されます。";
 "Password was not copied." = "パスワードはコピーされませんでした。";
@@ -3877,6 +3878,7 @@
 "Update the saved card %@?" = "保存済みのカード %@ を更新しますか？";
 "Save the card %@?" = "カード %@ を保存しますか？";
 "Save the address %@?" = "住所 %@ を保存しますか？";
+"Update the saved address %@?" = "保存済みの住所 %@ を更新しますか？";
 "Fill the card %@?" = "カード %@ を入力しますか？";
 "Fill the address %@?" = "住所 %@ を入力しますか？";
 "Fill a saved card?" = "保存済みのカードを入力しますか？";

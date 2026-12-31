@@ -935,6 +935,47 @@ final class VaultTests: XCTestCase {
         XCTAssertEqual(cdp.methods.last, "WebAuthn.disable")
     }
 
+    func testAnAddressChoosesOnlyTheCountryItNames() throws {
+        let context = try XCTUnwrap(JSContext())
+        context.exceptionHandler = { _, error in XCTFail(error?.toString() ?? "JS exception") }
+        context.evaluateScript(VaultPageScripts.walletFieldTests + "\n" + VaultPageScripts.walletChoices + """
+
+            function pick(kind, wanted, pairs, languages) {
+              const options = pairs.map(p => ({ value: p[0], text: p[1] }));
+              const option = options[walletOption(kind, wanted, options, languages || ['en-US'])];
+              return option ? option.value : 'none';
+            }
+            const world = [['', 'Select'], ['ES', 'Spain'], ['OM', 'Oman'], ['NA', 'Namibia'], ['CN', 'China'],
+              ['GB', 'United Kingdom of Great Britain'], ['US', 'United States of America'],
+              ['UM', 'United States Minor Outlying Islands'], ['KR', 'Korea, Republic of']];
+            """)
+        for (script, expected) in [
+            ("pick('country', 'United States', world)", "US"), ("pick('country', 'United Kingdom', world)", "GB"),
+            ("pick('country', 'Ghana', [['NA', '나미비아'], ['GH', '가나']], ['ko'])", "GH"),
+            ("pick('country', 'KR', [['1', 'Spain'], ['2', 'South Korea']])", "2"),
+            ("pick('country', 'Niger', [['1', 'Nigeria']])", "none"),
+            ("pick('country', '223', [['223', 'Uruguay']])", "none"),
+            ("pick('country', 'Korea', [['1', 'Korea (North)'], ['2', 'South Korea']])", "none"),
+            ("pick('country', 'United States', [['1', 'United States (US)'], ['2', 'United Kingdom']])", "1"),
+            ("pick('address-level1', 'Gyeonggi', [['1', 'Gangwon-do'], ['2', 'Gyeonggi-do']])", "2"),
+            ("pick('address-level1', 'California', [['IA', 'IA'], ['CA', 'CA']])", "none"),
+            ("pick('address-level1', 'MO', [['1', 'Montana'], ['2', 'Missouri']])", "none"),
+            ("pick('address-level1', '서울', [['11', '서울특별시'], ['26', '부산광역시']])", "11"),
+            ("pick('cc-exp-month', '07', [['6', '6월'], ['7', '7월']])", "7"),
+            ("pick('cc-exp-month', '07', [['0', 'January'], ['6', 'July'], ['7', 'August']])", "6"),
+            ("pick('cc-exp-month', '07', [['0', 'Month'], ['6', 'June'], ['7', 'July'], ['12', 'December']])", "7"),
+            ("pick('cc-exp-year', '2031', [['30', '30'], ['31', '31']])", "31"),
+            ("walletExpiry('12/34', '2034', 7, 'MM / YY')", "12 / 34"),
+            ("walletExpiry('12/34', '2034', 7, 'MM/YYYY')", "12/2034"),
+            ("walletExpiry('12/34', '2034', 7, '')", "12/2034"), ("walletExpiry('12/34', '2034', 4, 'MM / YY')", "1234"),
+            ("walletExpiry('12/34', '2034', 5, '')", "12/34"),
+            ("walletParts('378282246310005', [4, 4, 4, 4]).join('-')", "3782-8224-6310-005"),
+            ("String(walletParts('4242424242424242', [4]))", "null")
+        ] {
+            XCTAssertEqual(context.evaluateScript(script)?.toString(), expected, script)
+        }
+    }
+
     func testBestUsernameFieldExtraction() async throws {
         let context = try XCTUnwrap(JSContext())
         context.exceptionHandler = { _, ex in XCTFail(ex?.toString() ?? "JS exception") }

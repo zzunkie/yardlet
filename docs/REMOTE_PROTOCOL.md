@@ -1623,7 +1623,9 @@ in parts first, then a message or a new task names it.
   its `size`, at most 500 MiB; a part takes the bytes at `offset` and the answer says how many the Mac holds. A part
   at another offset than `received` adds nothing and gets the same answer, so after a dropped connection the phone
   sends from `received` again. The Mac keeps an unfinished upload for 30 minutes after its last part, and a finished
-  one until a message takes it or 30 minutes pass (a mail draft's files stay for its next save, §15.38); when Yardlet starts again it removes whatever no message took.
+  one until a message takes it or 30 minutes pass without a part of any file from that phone, so a message's first file
+  waits while the rest go, for at most 6 hours (a mail draft's files stay for its next save, §15.38); when Yardlet starts
+  again it removes whatever no message took.
   An `uploadId` is used once: a first part under an ID used before is refused. A part the Mac fails to write ends
   the upload, and the phone starts the file again under a new ID. Not a command. At most 4 uploads are open per device
   and 40 finished files wait for a message: a phone does not say when it gives up on a file, so a first part past

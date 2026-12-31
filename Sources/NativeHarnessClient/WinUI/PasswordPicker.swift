@@ -172,8 +172,21 @@ final class PasswordPicker {
         }
         KeptKeyboard.name(button, "fill " + item.id.uuidString)
         let holder = Grid()
-        SidebarStyle.columns(holder, [SidebarStyle.star, SidebarStyle.auto])
+        SidebarStyle.columns(holder, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
         holder.children.append(button)
+        if isHere, item.hasPasskeyBesidePassword, kind != .code {
+            let name = L10n.format("Sign in with the passkey of %@", item.accountTitle)
+            let passkey = MailParts.iconButton(PasswordParts.passkey, name: name) { [weak self] in
+                guard self?.orderPlace.takesPress == true, let panel = self?.panel else { return }
+                self?.close()
+                panel.usePasskeyForPerson(item)
+                panel.focusPage()
+            }
+            KeptKeyboard.name(passkey, "passkey " + item.id.uuidString)
+            passkey.verticalAlignment = .center
+            try? Grid.setColumn(passkey, 1)
+            holder.children.append(passkey)
+        }
         if item.hasPassword, kind != .code {
             let name = L10n.format("Copy password for %@", item.accountTitle)
             let copy = MailParts.iconButton(ConversationStyle.Glyph.copy, name: name) { [weak self] in
@@ -183,7 +196,7 @@ final class PasswordPicker {
             }
             KeptKeyboard.name(copy, "copy " + item.id.uuidString)
             copy.verticalAlignment = .center
-            try? Grid.setColumn(copy, 1)
+            try? Grid.setColumn(copy, 2)
             holder.children.append(copy)
         }
         let frame = Border()

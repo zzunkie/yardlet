@@ -18,12 +18,14 @@ struct RemoteUploadStore {
     }
 
     static let idleLimit: TimeInterval = 30 * 60
+    static let longestWait: TimeInterval = 6 * 60 * 60
     static let openPerDevice = 4
     static let finishedPerDevice = 2 * RemoteProtocol.maxFiles
     static let diskFloor: Int64 = 2_000_000_000
 
     let directory: URL
     private(set) var uploads: [String: Upload] = [:]
+    private var heardAt: [String: Date] = [:]
     var freeSpace: (URL) -> Int64? = { KeptFile.freeSpace(at: $0) }
 
     init(directory: URL) {
@@ -45,6 +47,7 @@ struct RemoteUploadStore {
         if var upload = uploads[part.uploadID] {
             guard upload.deviceID == deviceID else { return .failure(RemoteError(.notFound)) }
             upload.lastPartAt = now
+            heardAt[deviceID] = now
             defer { uploads[part.uploadID] = upload }
             guard part.offset == upload.received, !upload.isFinished else { return .success(upload.received) }
             guard upload.received + part.data.count <= upload.size else {
@@ -98,6 +101,7 @@ struct RemoteUploadStore {
             return .failure(RemoteError(.internal, "The file could not be written"))
         }
         uploads[part.uploadID] = upload
+        heardAt[deviceID] = now
         return .success(upload.received)
     }
 
@@ -140,9 +144,17 @@ struct RemoteUploadStore {
     }
 
     mutating func sweep(now: Date) {
-        for (id, upload) in uploads where !upload.isClaimed && now.timeIntervalSince(upload.lastPartAt) >= Self.idleLimit {
-            drop(id)
+        for (id, upload) in uploads where !upload.isClaimed && isStale(upload, now: now) { drop(id) }
+        let devices = Set(uploads.values.map(\.deviceID))
+        heardAt = heardAt.filter { devices.contains($0.key) }
+    }
+
+    private func isStale(_ upload: Upload, now: Date) -> Bool {
+        let wait = now.timeIntervalSince(upload.lastPartAt)
+        guard upload.isFinished, wait < Self.longestWait, let heard = heardAt[upload.deviceID] else {
+            return wait >= Self.idleLimit
         }
+        return now.timeIntervalSince(max(heard, upload.lastPartAt)) >= Self.idleLimit
     }
 
     static func safeName(_ name: String) -> String {

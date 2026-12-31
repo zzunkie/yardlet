@@ -3246,6 +3246,7 @@
 "Site for “%@”" = "“%@” 사이트";
 "No two-factor QR code is in the picture." = "그림에서 2단계 인증 QR 코드를 찾지 못했습니다.";
 "Copy password for %@" = "%@ 계정의 비밀번호 복사";
+"Sign in with the passkey of %@" = "%@ 계정의 패스키로 로그인";
 "copy the saved password" = "저장한 비밀번호 복사";
 "Password copied. It will be cleared from the clipboard in 90 seconds." = "비밀번호를 복사했습니다. 90초 후 클립보드에서 지워집니다.";
 "Password was not copied." = "비밀번호를 복사하지 않았습니다.";
@@ -3877,6 +3878,7 @@
 "Update the saved card %@?" = "저장한 %@ 카드를 바꿀까요?";
 "Save the card %@?" = "%@ 카드를 저장할까요?";
 "Save the address %@?" = "이 주소를 저장할까요? %@";
+"Update the saved address %@?" = "저장한 주소를 바꿀까요? %@";
 "Fill the card %@?" = "%@ 카드로 채울까요?";
 "Fill the address %@?" = "이 주소로 채울까요? %@";
 "Fill a saved card?" = "저장한 카드로 채울까요?";

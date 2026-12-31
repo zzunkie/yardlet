@@ -270,6 +270,7 @@ final class RemoteComposer {
             let returns = textInDraft == nil
             textInDraft = text
             if returns || card.text != text { card.put(text, selecting: returns ? draft.selection : nil, isSameDraft: !returns) }
+            if returns { card.forgetSteps() }
         }
         let standing = tasks.notice(fromHost: fromHost, for: taskID, over: notice)
         if standing != notice { draft.notice = standing }

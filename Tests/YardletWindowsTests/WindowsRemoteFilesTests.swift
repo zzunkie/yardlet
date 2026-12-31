@@ -615,6 +615,34 @@ final class WindowsRemoteFilesTests: XCTestCase {
                        L10n.format("%@ no longer lists this task.", "Studio"))
     }
 
+    func testAFinishedFileWaitsWhileTheSameDeviceSendsTheRest() throws {
+        var store = RemoteUploadStore(directory: workspace.appending(path: "uploads", directoryHint: .isDirectory))
+        store.freeSpace = { _ in nil }
+        let start = Date(timeIntervalSince1970: 1_000_000)
+        let first = Foundation.UUID().uuidString, second = Foundation.UUID().uuidString, other = Foundation.UUID().uuidString
+        func send(_ id: String, _ offset: Int, of size: Int, from device: String, at minutes: Double) {
+            let part = RemoteUploadPart(uploadID: id, name: "a.txt", size: size, offset: offset, data: Data("x".utf8))
+            let now = start.addingTimeInterval(minutes * 60)
+            XCTAssertEqual(try? store.receive(part, from: device, now: now).get(), offset + 1)
+            store.sweep(now: now)
+        }
+        send(first, 0, of: 1, from: "phone", at: 0)
+        send(other, 0, of: 1, from: "tablet", at: 0)
+        for step in 0..<20 { send(second, step, of: 40, from: "phone", at: Double(step) * 10 + 1) }
+        XCTAssertNotNil(store.uploads[first])
+        XCTAssertNil(store.uploads[other])
+        store.sweep(now: start.addingTimeInterval(191 * 60 + 29 * 60))
+        XCTAssertNotNil(store.uploads[first])
+        store.sweep(now: start.addingTimeInterval(191 * 60 + 30 * 60))
+        XCTAssertTrue(store.uploads.isEmpty)
+
+        let kept = Foundation.UUID().uuidString, long = Foundation.UUID().uuidString
+        send(kept, 0, of: 1, from: "phone", at: 1000)
+        for step in 0..<38 { send(long, step, of: 40, from: "phone", at: 1000 + Double(step) * 10) }
+        XCTAssertNil(store.uploads[kept])
+        XCTAssertNotNil(store.uploads[long])
+    }
+
     func testAFileSentFromADeviceIsMarkedAsDownloadedUnderANameWindowsKeeps() throws {
         var store = RemoteUploadStore(directory: workspace.appending(path: "uploads", directoryHint: .isDirectory))
         store.freeSpace = { _ in nil }

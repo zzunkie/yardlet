@@ -406,7 +406,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   only when what they show changes, not for every event a turn streams. A new token count changes only the usage ring
   (`ContextUsageRing.show`). As in the Mac's composer and the harnesses'
   own apps, Enter sends and Shift+Enter starts a new line, unless Send shortcut in Settings asks for Ctrl+Enter, always
-  or for a text of more than one line (`WinUI/ComposerKeys.swift`). The Mac's Markdown keys work in every message box
+  or for a text of more than one line (`WinUI/ComposerKeys.swift`). Each task starts with its own undo steps
+  (`ComposerCard.forgetSteps`): Ctrl+Z never brings back what was typed for another task. The Mac's Markdown keys work in every message box
   (`WinUI/ComposerMarkdownKeys.swift` over the shared `ComposerMarkdown`): Ctrl+B, Ctrl+I and Ctrl+E mark bold, italic
   and code, a new line goes on with a list, Backspace after a marker removes it, and Tab and Shift+Tab indent a list and
   leave the box anywhere else; each is one step to undo, and none runs while a word is being composed or in shell mode.

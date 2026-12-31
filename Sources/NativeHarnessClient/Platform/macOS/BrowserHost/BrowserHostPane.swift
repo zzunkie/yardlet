@@ -1470,7 +1470,7 @@ struct BrowserHostPane: View {
                             kind: controller.vaultPickerKind,
                             first: controller.vaultItemFromEarlierStep(on: controller.tab?.currentURL),
                             query: $controller.vaultPickerQuery, onPick: controller.fillFromPicker,
-                            onCopyPassword: controller.copyPasswordForPerson)
+                            onCopyPassword: controller.copyPasswordForPerson, onUsePasskey: controller.usePasskeyForPerson)
         }
     }
 

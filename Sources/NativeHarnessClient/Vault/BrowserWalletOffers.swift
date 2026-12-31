@@ -40,8 +40,18 @@ extension BrowserWalletSaveOffer {
     }
 
     init?(saving address: VaultAddress, in wallet: VaultWallet) {
-        guard !wallet.addresses.contains(where: { $0.isSame(as: address) }) else { return nil }
-        self.init(address: address)
+        guard var saved = wallet.addresses.first(where: { $0.isSame(as: address) }) else {
+            self.init(address: address)
+            return
+        }
+        func isBetter(_ sent: String, than kept: String) -> Bool {
+            !kept.isEmpty && kept.allSatisfy(\.isNumber) && !sent.isEmpty && !sent.allSatisfy(\.isNumber)
+        }
+        let hasRegion = isBetter(address.region, than: saved.region), hasCountry = isBetter(address.country, than: saved.country)
+        guard hasRegion || hasCountry else { return nil }
+        if hasRegion { saved.region = address.region }
+        if hasCountry { saved.country = address.country }
+        self.init(address: saved, updates: true)
     }
 
     func compared(with wallet: VaultWallet) -> BrowserWalletSaveOffer? {
@@ -51,7 +61,7 @@ extension BrowserWalletSaveOffer {
 
     var question: String {
         if let card { return L10n.format(updates ? "Update the saved card %@?" : "Save the card %@?", card.label) }
-        return L10n.format("Save the address %@?", address?.summary ?? "")
+        return L10n.format(updates ? "Update the saved address %@?" : "Save the address %@?", address?.summary ?? "")
     }
 
     @MainActor

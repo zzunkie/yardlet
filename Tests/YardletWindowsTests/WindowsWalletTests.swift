@@ -30,6 +30,50 @@ final class WindowsWalletTests: XCTestCase {
         XCTFail("timed out: \(words)", file: file, line: line)
     }
 
+    func testAKoreanNameWithoutASpaceIsSplitIntoItsTwoParts() {
+        for (name, given, family) in [("홍길동", "길동", "홍"), ("남궁민수", "민수", "남궁"), ("남궁", "궁", "남"), ("김 민준", "민준", "김"),
+                                      ("길동 홍", "길동", "홍"), ("황보 관", "황보", "관"),
+                                      ("Dana Example", "Dana", "Example"), ("Dana", "Dana", ""), ("王小明", "王小明", ""),
+                                      ("홍", "홍", "")] {
+            let values = VaultAddress(name: name, street: "12 Example Street", city: "Springfield").values
+            XCTAssertEqual(values["given-name"] ?? "", given, name)
+            XCTAssertEqual(values["family-name"] ?? "", family, name)
+        }
+        func saved(_ given: String, _ family: String) -> String? {
+            VaultAddress(values: ["given-name": given, "family-name": family, "street-address": "1 Example Street",
+                                  "address-level2": "Seoul"])?.name
+        }
+        XCTAssertEqual(saved("길동", "홍"), "홍길동")
+        XCTAssertEqual(saved("민수", "남궁"), "남궁민수")
+        XCTAssertEqual(saved("Dana", "Example"), "Dana Example")
+        XCTAssertEqual(saved("小明", "王"), "小明 王")
+        XCTAssertEqual(saved("길동", ""), "길동")
+        let earlier = VaultAddress(name: "길동 홍", street: "1 Example Street", postalCode: "01234")
+        XCTAssertTrue(earlier.isSame(as: VaultAddress(name: "홍길동", street: "1 Example Street", postalCode: "01234")))
+        XCTAssertFalse(earlier.isSame(as: VaultAddress(name: "김길동", street: "1 Example Street", postalCode: "01234")))
+    }
+
+    func testAnAddressSavedWithAPagesNumbersIsOfferedItsWords() throws {
+        var saved = address
+        saved.region = "13"
+        saved.country = "KR"
+        var sent = address
+        sent.region = "Tokyo"
+        sent.country = "Japan"
+        let offer = try XCTUnwrap(BrowserWalletSaveOffer(saving: sent, in: VaultWallet(addresses: [saved])))
+        XCTAssertTrue(offer.updates)
+        XCTAssertEqual(offer.address?.id, saved.id)
+        XCTAssertEqual([offer.address?.region, offer.address?.country], ["Tokyo", "KR"])
+        XCTAssertEqual(offer.question, L10n.format("Update the saved address %@?", saved.summary))
+        sent.region = "27"
+        XCTAssertNil(BrowserWalletSaveOffer(saving: sent, in: VaultWallet(addresses: [saved])))
+        sent.region = ""
+        XCTAssertNil(BrowserWalletSaveOffer(saving: sent, in: VaultWallet(addresses: [saved])))
+        saved.region = "Osaka"
+        sent.region = "Tokyo"
+        XCTAssertNil(BrowserWalletSaveOffer(saving: sent, in: VaultWallet(addresses: [saved])))
+    }
+
     func testACardIsSavedOnlyWithANumberAndADateThatCanBe() async throws {
         var draft = VaultCardDraft(nil)
         XCTAssertEqual(draft.title, L10n.string("New card"))

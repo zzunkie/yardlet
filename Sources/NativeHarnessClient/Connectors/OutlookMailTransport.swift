@@ -294,7 +294,9 @@ struct OutlookMailTransport: MailAccountTransport {
             let created = try await api.post(["me", "messages", try GraphAPI.segment(answered), action], .object([:]))
             guard let id = created["id"]?.stringValue else { throw GraphAPI.Failure.unreadableAnswer }
             draftID = id
-            _ = try await api.patch(["me", "messages", try GraphAPI.segment(id)], .object(fields))
+            try await finishing(draftID) { [fields] in
+                _ = try await api.patch(["me", "messages", try GraphAPI.segment(id)], .object(fields))
+            }
         } else {
             fields["isDraft"] = .bool(true)
             let created = try await api.post(["me", "messages"], .object(fields))
@@ -305,8 +307,21 @@ struct OutlookMailTransport: MailAccountTransport {
         for id in changes.remove {
             try await api.delete(["me", "messages", try GraphAPI.segment(draftID), "attachments", try GraphAPI.segment(id)])
         }
-        try await Self.attach(changes.add, to: draftID, api: api)
+        guard isNew else {
+            try await Self.attach(changes.add, to: draftID, api: api)
+            return draftID
+        }
+        try await finishing(draftID) { try await Self.attach(changes.add, to: draftID, api: api) }
         return draftID
+    }
+
+    private func finishing(_ newDraft: String, _ step: () async throws -> Void) async throws {
+        do {
+            try await step()
+        } catch {
+            _ = await Task { try? await discardDraft(newDraft) }.value
+            throw error
+        }
     }
 
     static func fileChanges(_ composition: MailComposition, held: [MailAttachment]) -> (remove: [String], add: [URL]) {

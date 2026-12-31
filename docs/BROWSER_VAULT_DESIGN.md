@@ -252,8 +252,11 @@ the keychain. While it is attached, that tab's Touch ID and phone passkeys canno
 briefly. **Registration** happens while the person is present: after right-click "Make a Yardlet Passkey" (an empty
 virtual authenticator on this tab for 2 minutes, https sites only, no Touch ID since the person clicked the menu), when
 the person clicks the site's "Add a passkey", the credential received through `WebAuthn.credentialAdded` (with the
-private key from `getCredentials`) goes into the keychain and the authenticator is removed. If the site has one item,
-the passkey is added to it; with none or several, a new item named after the site is made. The virtual authenticator's attestation is "none", so enterprise sites that require an
+private key from `getCredentials`) goes into the keychain and the authenticator is removed. It joins the site's item
+whose username is the account name the site gave with it (apart from case), or the site's only item when that has no
+username, and never takes the place of another account's passkey: it replaces a saved one only when that is for the same
+relying party and user handle, as an authenticator does. Otherwise a new item named after the site is made
+(`VaultPasskeyEnrollment.owner`). The virtual authenticator's attestation is "none", so enterprise sites that require an
 attestation certificate do not accept it. The backup eligible (BE) flag is off.
 
 Agent tools do not expose raw CDP, so the private key from `WebAuthn.getCredentials` has no path into a tool result.
@@ -531,7 +534,8 @@ two-factor setup key (`otpauth://` or the key), current code (seconds left and c
 steps), the form's other fields kept with the sign-in (section 17), recent use and delete. An item with only a two-factor
 key is saved without a site or password (an authenticator app's entry, section 14). The password is a hidden field, and
 "Show" works only after Touch ID (the same convention as the Chrome and Safari password screens). A passkey, if there is
-one, shows only as "Passkey · made <date>", and it is not created here (section 8.3).
+one, shows only as "Passkey · made <date>" (the day the passkey was made, not the item; "Passkey" alone for one saved
+beside a password before that day was kept), and it is not created here (section 8.3).
 
 ### 8.3 On a site
 
@@ -556,9 +560,11 @@ one, shows only as "Passkey · made <date>", and it is not created here (section
   are refused before anything is asked. The page's origin is read again after Touch ID, and nothing goes in if it
   moved; the passkey comes off when the page leaves that origin, the tab closes, the vault turns off or the panel lets
   the tab go. One sign-in at a time: a new one attaches only after the previous authenticator is gone.
+  An item with both fills its password when its row is chosen; a second button beside it ("Sign in with the passkey of
+  …") uses the passkey, on a page of the item's own sites.
 - **Page right-click menu** (the existing CEF menu → `NSMenu`): "Use Strong Password" on a password field (the one
   the menu is on, or the one the watch saw take the focus), "Fill Saved Sign-In" (the site's sign-ins, filled as the
-  key button's list fills them), "Add to Password Manager…" (an item sheet with the current site and the typed username
+  key button's list fills them, and a second entry ending in "Passkey" for one that holds a password and a passkey), "Add to Password Manager…" (an item sheet with the current site and the typed username
   filled in) and "Make a Yardlet Passkey" (for 2 minutes, the next passkey registration on this tab goes into the vault,
   section 5.2; the person clicked the menu, so Touch ID is not asked).
 - There is no autocomplete list attached under the field (the suggestion card of Chrome and other managers): it would
@@ -1131,8 +1137,18 @@ filled-document rules of section 5.3.
 - **Filling:** when an empty field of a card or address form takes the focus, a bar offers the saved one ("Fill the
   card Visa •••• 4242?") or, with several, a Fill menu; "Not Now" ends it for the page. A card fills only after Touch ID
   or the login password (Safari's way; Chrome's step is off by default on macOS); an address fills without asking, as
-  in Chrome. A fill puts each value into the empty field of its kind in the focused field's form (a select takes the
-  option of that value or text; an expiry takes `MM/YY`, `MMYY` or `MM/YYYY` as the field asks).
+  in Chrome. A fill puts each value into the empty field of its kind in the focused field's form. An expiry takes the
+  shape its placeholder shows (`MM / YY`, `MMYY`, `MM/YYYY`), else the one its length allows. A card number split over
+  up to four short fields is dealt out over them, and read back from them when the form is sent.
+- **Choosing from a list** (`walletOption`): the option of that value or text; for a month or a year the option of that
+  number; for a country the option whose code or name, in English or the page's language, is the saved one's
+  (`Intl.DisplayNames`); else the one option that begins with the saved word. When none or more than one fits, the
+  list stays as it was: a wrong country sends a parcel astray, an empty choice is asked for by the page. A choice whose
+  value is only a number is saved by its text, since the number means something on that page alone, and an address
+  saved with such a number is offered for updating once its words are sent. A list of month names whose values count
+  from 0 is read and filled as such.
+- **Korean names:** a name written without a space fills a family name field with its first letter (two for family
+  names such as 남궁) and a given name field with the rest; saved from two such fields it is joined the same way.
 - **Telling fields:** the field's `autocomplete` token (past `section-*`, `shipping`, `billing` and the like; `off`
   is not read, as Chrome does not), else its name, id, labels and placeholder against English and Korean patterns, as
   Chrome's and Bitwarden's are. Card and address fields inside a frame (a payment provider's) are not filled: the vault
