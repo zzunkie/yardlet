@@ -31,7 +31,7 @@ enum BrowserStartPageView {
             let list = section(L10n.string("Pages in this task"))
             for page in pages {
                 let row = SidePanelLauncherPane.row(page, help: page.id) { actions.open(page.id) }
-                row.contextFlyout = menu(L10n.string("Remove from list")) { actions.removePage(page.id) }
+                row.contextFlyout = SidePanelLauncherPane.removal(L10n.string("Remove from list")) { actions.removePage(page.id) }
                 list.children.append(row)
             }
             stack.children.append(list)
@@ -114,15 +114,12 @@ enum BrowserStartPageView {
         button.horizontalContentAlignment = .stretch
         button.padding = Thickness(left: 6, top: 10, right: 6, bottom: 10)
         try? AutomationProperties.setName(button, site.title)
+        KeptKeyboard.name(button, "site " + site.address)
         HoverHint.show(site.address, on: button)
         button.click.addHandler { _, _ in actions.open(site.address) }
-        button.contextFlyout = menu(L10n.string("Remove from history")) { actions.removeSite(site.address) }
+        button.contextFlyout = SidePanelLauncherPane.removal(L10n.string("Remove from history")) {
+            actions.removeSite(site.address)
+        }
         return button
-    }
-
-    private static func menu(_ title: String, _ remove: @escaping @MainActor () -> Void) -> MenuFlyout {
-        let menu = MenuFlyout()
-        menu.items.append(TaskActions.item(title, action: remove))
-        return menu
     }
 }

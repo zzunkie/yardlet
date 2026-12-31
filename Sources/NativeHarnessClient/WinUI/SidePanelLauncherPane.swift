@@ -4,6 +4,21 @@ import UWP
 import WinUI
 
 @MainActor
+private final class MenuChoice {
+    var isMade = false { didSet { act() } }
+    var isOpen = false { didSet { act() } }
+    private let make: @MainActor () -> Void
+
+    init(_ make: @escaping @MainActor () -> Void) { self.make = make }
+
+    private func act() {
+        guard isMade, !isOpen else { return }
+        isMade = false
+        Task { @MainActor [make] in make() }
+    }
+}
+
+@MainActor
 final class SidePanelLauncherPane {
     struct Reading: Equatable {
         var choices: [WorkSurfaceTab] = []
@@ -17,6 +32,7 @@ final class SidePanelLauncherPane {
     private let openPage: @MainActor (String) -> Void
     private let removePage: @MainActor (String) -> Void
     private let search = TextBox()
+    private let stack = StackPanel()
     private let choices = StackPanel()
     private let pages = StackPanel()
     private let tasks = StackPanel()
@@ -24,6 +40,7 @@ final class SidePanelLauncherPane {
     private var shown: Reading?
     private var listed: [WorkSurfaceTab]?
     private var reads = 0
+    private var orderPlace = NewPlace()
 
     init(read: @escaping @MainActor () -> Reading, open: @escaping @MainActor (String) -> Void,
          openPage: @escaping @MainActor (String) -> Void, removePage: @escaping @MainActor (String) -> Void) {
@@ -31,7 +48,6 @@ final class SidePanelLauncherPane {
         self.open = open
         self.openPage = openPage
         self.removePage = removePage
-        let stack = StackPanel()
         stack.spacing = 22
         stack.maxWidth = 552
         stack.padding = Thickness(left: 16, top: 28, right: 16, bottom: 28)
@@ -48,7 +64,7 @@ final class SidePanelLauncherPane {
             self.list()
             guard let first = self.listed?.first else { return }
             args.handled = true
-            self.open(first.id)
+            self.openTask(first.id)
         }
         found.spacing = 1
         for part in [Self.heading(L10n.string("Tasks")), searchRow, found] as [FrameworkElement] { tasks.children.append(part) }
@@ -88,6 +104,7 @@ final class SidePanelLauncherPane {
     private func draw(_ next: Reading) {
         let before = shown
         guard next != before else { return }
+        let held = search.focusState == .unfocused ? KeptKeyboard(in: stack) : nil
         shown = next
         if next.choices != before?.choices {
             choices.children.clear()
@@ -99,14 +116,19 @@ final class SidePanelLauncherPane {
             pages.children.append(Self.heading(L10n.string("Pages in this task")))
             for page in next.pages {
                 let button = Self.row(page, help: page.id) { [weak self] in self?.openPage(page.id) }
-                let menu = MenuFlyout()
-                menu.items.append(TaskActions.item(L10n.string("Remove from list")) { [weak self] in self?.removePage(page.id) })
-                button.contextFlyout = menu
+                button.contextFlyout = Self.removal(L10n.string("Remove from list")) { [weak self] in self?.removePage(page.id) }
                 pages.children.append(button)
             }
         }
         tasks.visibility = next.tasks.isEmpty ? .collapsed : .visible
+        let order = listed?.map(\.id)
         list()
+        if let order, order != listed?.map(\.id) { orderPlace.appear() }
+        held?.restore(in: stack)
+    }
+
+    private func openTask(_ id: String) {
+        if orderPlace.takesPress { open(id) }
     }
 
     private func list() {
@@ -119,7 +141,15 @@ final class SidePanelLauncherPane {
             empty.margin = Thickness(left: 10, top: 8, right: 10, bottom: 8)
             found.children.append(empty)
         }
-        for task in next { found.children.append(Self.row(task) { [weak self] in self?.open(task.id) }) }
+        for task in next { found.children.append(Self.row(task) { [weak self] in self?.openTask(task.id) }) }
+    }
+
+    static func removal(_ title: String, _ remove: @escaping @MainActor () -> Void) -> MenuFlyout {
+        let menu = MenuFlyout(), choice = MenuChoice(remove)
+        menu.items.append(TaskActions.item(title) { choice.isMade = true })
+        menu.opening.addHandler { _, _ in choice.isOpen = true }
+        menu.closed.addHandler { _, _ in choice.isOpen = false }
+        return menu
     }
 
     static func heading(_ title: String) -> TextBlock {
@@ -155,6 +185,7 @@ final class SidePanelLauncherPane {
         button.horizontalContentAlignment = .stretch
         button.isEnabled = tab.isAvailable
         try? AutomationProperties.setName(button, tab.title)
+        KeptKeyboard.name(button, tab.id)
         try? AutomationProperties.setItemStatus(button, tab.detail ?? "")
         if let help {
             HoverHint.show(help, on: button)

@@ -124,6 +124,7 @@ final class BrowserPanelVault: BrowserVaultPanel {
 
     func drawKey() {
         let isShown = showsVaultKey(for: tab?.currentURL, in: vault)
+        if !isShown, tab != nil, key.focusState != .unfocused { focusPage() }
         key.visibility = isShown ? .visible : .collapsed
         if !isShown { isVaultPickerShown = false }
     }

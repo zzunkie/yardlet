@@ -80,6 +80,15 @@ struct EditableFileText: Equatable, Sendable {
         return (before..<(old.count - after), String(decoding: new[before..<(new.count - after)], as: UTF16.self))
     }
 
+    static func moved(_ selected: Range<Int>, from old: String, to new: String) -> Range<Int> {
+        let (range, words) = change(from: old, to: new)
+        func place(_ place: Int) -> Int {
+            if place <= range.lowerBound { return place }
+            return place < range.upperBound ? range.lowerBound : place - range.count + words.utf16.count
+        }
+        return place(selected.lowerBound)..<place(selected.upperBound)
+    }
+
     static func joined(_ own: String, _ other: String, from base: String) -> String {
         guard own != other else { return own }
         let mine = change(from: base, to: own), theirs = change(from: base, to: other)

@@ -109,6 +109,17 @@ final class WindowsFileEditorTests: XCTestCase {
         }
     }
 
+    func testTheCaretStaysAtItsWordsWhenTheFileIsReadAgain() {
+        let places: [(old: String, new: String, selected: Range<Int>, moved: Range<Int>)] = [
+            ("one\rtwo\r", "zero\rone\rtwo\r", 5..<5, 10..<10), ("one\rtwo\rthree", "two\rthree", 5..<6, 1..<2),
+            ("one\rtwo", "one\rtwo\rthree", 7..<7, 7..<7), ("one\rtwo\rsix", "one\rsix", 5..<5, 4..<4),
+            ("one\rtwo", "one\rtwo", 2..<6, 2..<6), ("one\rtwo", "", 3..<7, 0..<0), ("", "one", 0..<0, 0..<0)
+        ]
+        for (old, new, selected, moved) in places {
+            XCTAssertEqual(EditableFileText.moved(selected, from: old, to: new), moved, new)
+        }
+    }
+
     func testAnotherWindowsEditIsTakenWhereItWasMade() {
         let edits: [(old: String, new: String, range: Range<Int>, words: String)] = [
             ("one\rtwo\r", "one\rtoo\r", 5..<6, "o"), ("aa", "aaa", 2..<2, "a"), ("one\rtwo", "one", 3..<7, ""),

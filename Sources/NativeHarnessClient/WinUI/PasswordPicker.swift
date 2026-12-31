@@ -83,7 +83,7 @@ final class PasswordPicker {
         case VK_DOWN: move(by: 1)
         case VK_UP: move(by: -1)
         case VK_RETURN:
-            guard let row = rows.first(where: { $0.item.id == selected }) else { return true }
+            guard orderPlace.takesPress, let row = rows.first(where: { $0.item.id == selected }) else { return true }
             choose(row.item)
         case VK_ESCAPE:
             if search.text.isEmpty { close() } else { search.text = "" }
@@ -121,6 +121,7 @@ final class PasswordPicker {
         let kind = panel.vaultPickerKind, query = panel.vaultPickerQuery
         let found = panel.vault.pickerItems(for: origin, matching: query, kind: kind,
                                             first: panel.vaultItemFromEarlierStep(on: address))
+        let held = search.focusState == .unfocused ? KeptKeyboard(in: list) : nil
         let isSearching = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         list.children.clear()
         rows = []
@@ -135,6 +136,7 @@ final class PasswordPicker {
         }
         if isSearching, found.here.isEmpty, found.elsewhere.isEmpty { add(note: VaultPickerWords.nothingFound(kind)) }
         select(rows.contains { $0.item.id == selected } ? selected : rows.first?.item.id)
+        held?.restore(in: list, or: search)
         panel.log.write("browser password picker: \(found.here.count) here, \(found.elsewhere.count) elsewhere")
     }
 
@@ -168,6 +170,7 @@ final class PasswordPicker {
         let button = SidePanelParts.row(line, name: name, isSelected: false) { [weak self] in
             if self?.orderPlace.takesPress == true { self?.choose(item) }
         }
+        KeptKeyboard.name(button, "fill " + item.id.uuidString)
         let holder = Grid()
         SidebarStyle.columns(holder, [SidebarStyle.star, SidebarStyle.auto])
         holder.children.append(button)
@@ -178,6 +181,7 @@ final class PasswordPicker {
                 self?.close()
                 self?.panel?.copyPasswordForPerson(item)
             }
+            KeptKeyboard.name(copy, "copy " + item.id.uuidString)
             copy.verticalAlignment = .center
             try? Grid.setColumn(copy, 1)
             holder.children.append(copy)
@@ -186,6 +190,7 @@ final class PasswordPicker {
         frame.cornerRadius = ComposerParts.corners(6)
         frame.child = holder
         frame.pointerEntered.addHandler { [weak self] _, _ in self?.select(item.id) }
+        frame.gotFocus.addHandler { [weak self] _, _ in self?.select(item.id) }
         rows.append(Row(item: item, frame: frame))
         list.children.append(frame)
     }

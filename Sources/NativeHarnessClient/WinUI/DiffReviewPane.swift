@@ -674,7 +674,11 @@ final class DiffReviewPane {
         headerState = (L10n.string("Unavailable"), true)
         let state = SidePanelParts.emptyState(title: L10n.string("Diff unavailable"), detail: error.localizedDescription,
                                               glyph: ConversationStyle.Glyph.warning)
-        let retry = ConversationStyle.grayButton(L10n.string("Refresh")) { [weak self] in self?.load() }
+        let retry = ConversationStyle.grayButton(L10n.string("Refresh")) { [weak self] in
+            guard let self else { return }
+            if KeptKeyboard(in: self.message) != nil { _ = self.takeKeyboard() }
+            self.load()
+        }
         retry.horizontalAlignment = .center
         state.children.append(retry)
         showMessage(state)

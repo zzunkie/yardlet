@@ -19,6 +19,7 @@ final class WorkspaceFileBar {
     let refresh = WorkspaceFileBar.button(ConversationStyle.Glyph.sync, "Refresh")
     var choose: @MainActor (WorkspaceFileView) -> Void = { _ in }
     private(set) var file: File?
+    var isChoosing: Bool { KeptKeyboard(in: segments.content as? UIElement) != nil || other.focusState != .unfocused }
     private let name = Border()
     private let segments = ContentControl()
     private let other = ConversationStyle.grayButton("") {}
