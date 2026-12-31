@@ -370,6 +370,7 @@ struct RailCards {
         let words = Self.stack([Self.words(row.name), Self.words(
             row.statusText, color: row.state == .failed ? SidebarStyle.red
                 : row.needsAttention ? ComposerParts.orange : WindowsTheme.secondaryText)], spacing: 1)
+        if let failure = row.failure { HoverHint.show(failure, on: words) }
         let named = ConnectorIcon.leading(ConnectorIcon.element(row.name, presetID: row.presetID, sources: row.icons, size: 20),
                                           words, spacing: 8)
         var trailing: [FrameworkElement] = []

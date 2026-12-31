@@ -130,6 +130,7 @@ struct ComposerConnectorRow: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel(row.name)
         .accessibilityValue(row.statusText)
+        .help(row.failure ?? "")
     }
 
     private var statusStyle: AnyShapeStyle {

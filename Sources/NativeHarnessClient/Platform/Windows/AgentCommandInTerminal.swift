@@ -74,6 +74,35 @@ enum WindowsGitBash {
 
     @MainActor static var installed: String? { search.program() }
 
+    struct Need: Equatable {
+        var words: String
+        var isUrgent: Bool
+    }
+
+    @MainActor static func need(of harness: HarnessKind) -> Need? {
+        installed == nil ? need(of: harness, environment: RuntimeProcessEnvironment.app) : nil
+    }
+
+    static func need(of harness: HarnessKind, environment: [String: String], lookup: ExecutableLookup = .current) -> Need? {
+        switch harness {
+        case .kimiCode where lookup.value(of: "KIMI_SHELL_PATH", in: environment)?.isEmpty == false: return nil
+        case .pi where hasOwnBash(environment, lookup): return nil
+        case .kimiCode, .pi:
+            return Need(words: L10n.format("%@ runs its commands in Git Bash, which isn't on this PC. Install Git for Windows from git-scm.com first.",
+                                           harness.displayName), isUrgent: true)
+        case .claudeCode:
+            return Need(words: L10n.string("Without Git for Windows, Claude Code runs its commands in PowerShell, and hooks written for bash can fail."),
+                        isUrgent: false)
+        default: return nil
+        }
+    }
+
+    private static func hasOwnBash(_ environment: [String: String], _ lookup: ExecutableLookup) -> Bool {
+        guard let bash = lookup.find("bash", inSearchPath: lookup.searchPath(in: environment)) else { return false }
+        let windows = lookup.value(of: "SystemRoot", in: environment) ?? "C:\\Windows"
+        return !PathRules.windows.isInside(lookup.nativePath(bash), folder: windows)
+    }
+
     static func program(environment: [String: String] = RuntimeProcessEnvironment.app,
                         lookup: ExecutableLookup = .current) -> String? {
         var candidates: [URL] = []

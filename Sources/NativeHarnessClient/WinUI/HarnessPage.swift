@@ -61,6 +61,7 @@ final class HarnessPage {
         var row: HarnessSettings.Row
         var path: String?
         var version: Version?
+        var bash: WindowsGitBash.Need?
         var reading: [String]
         var choices: [RemoteHarnessRuntime.Choice] = []
         var canChoose = true
@@ -259,6 +260,11 @@ final class HarnessPage {
         if let version = state.version {
             let words = SettingsGroup.text(version.text)
             if !version.isVerified { words.foreground = ComposerParts.orange.brush }
+            content.children.append(words)
+        }
+        if let bash = state.bash {
+            let words = SettingsGroup.text(bash.words)
+            if bash.isUrgent { words.foreground = ComposerParts.orange.brush }
             content.children.append(words)
         }
         if state.row.phase == .failed, !state.row.isInstalled, let failure = state.row.failure {

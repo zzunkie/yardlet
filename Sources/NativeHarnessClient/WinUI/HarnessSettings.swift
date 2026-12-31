@@ -288,9 +288,12 @@ final class HarnessSettings {
             state.choices = runtime?.choices ?? []
             state.canChoose = host.canEditHostSettings && !state.choices.isEmpty
             state.isOnHost = true
-        } else if let url = runtimeSelections.knownURL(for: harness) {
-            state.path = ExecutableLookup.current.nativePath(url)
-            state.version = versions[url].map { .init(text: $0.text, isVerified: $0.standing == .verified) }
+        } else {
+            if let url = runtimeSelections.knownURL(for: harness) {
+                state.path = ExecutableLookup.current.nativePath(url)
+                state.version = versions[url].map { .init(text: $0.text, isVerified: $0.standing == .verified) }
+            }
+            state.bash = WindowsGitBash.need(of: harness)
         }
         return state
     }

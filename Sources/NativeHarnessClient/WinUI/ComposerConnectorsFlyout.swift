@@ -308,6 +308,7 @@ final class ComposerConnectorFlyoutRow {
         try? AutomationProperties.setName(button, "\(next.name), \(next.reconnectTitle)")
         try? AutomationProperties.setHelpText(button, next.statusText)
         try? AutomationProperties.setName(view, "\(next.name), \(next.statusText)")
+        HoverHint.show(next.failure, on: view)
         for (part, name) in [(toggle, "switch"), (button, "sign in"), (view, "row")] as [(WinUI.Control, String)] {
             KeptKeyboard.name(part, "\(name) \(id)")
         }

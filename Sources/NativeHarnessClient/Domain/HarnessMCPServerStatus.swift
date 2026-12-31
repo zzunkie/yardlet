@@ -12,13 +12,22 @@ struct HarnessMCPServerStatus: Equatable, Sendable, Identifiable {
     var name: String
     var state: State
     var toolCount: Int?
+    var failure: String?
 
     var id: String { name }
 
-    init(name: String, state: State, toolCount: Int? = nil) {
+    init(name: String, state: State, toolCount: Int? = nil, failure: String? = nil) {
         self.name = name
         self.state = state
         self.toolCount = toolCount
+        self.failure = state == .failed ? Self.words(failure) : nil
+    }
+
+    private static let longestFailure = 300
+
+    private static func words(_ failure: String?) -> String? {
+        let words = failure?.split(whereSeparator: \.isWhitespace).joined(separator: " ") ?? ""
+        return words.isEmpty ? nil : words.count > longestFailure ? words.prefix(longestFailure) + "…" : words
     }
 
     var needsAttention: Bool { state == .failed || state == .needsAuthentication }
@@ -58,7 +67,8 @@ enum ClaudeMCPServers {
             default: .pending
             }
             let tools = row["tools"]?.arrayValue?.count
-            return HarnessMCPServerStatus(name: name, state: state, toolCount: state == .connected ? tools : nil)
+            return HarnessMCPServerStatus(name: name, state: state, toolCount: state == .connected ? tools : nil,
+                                          failure: row["error"]?.stringValue)
         }
     }
 }
@@ -90,7 +100,8 @@ enum CodexMCPServers {
                 else if hasError { state = .failed }
                 else { state = .connected }
             }
-            return HarnessMCPServerStatus(name: name, state: state, toolCount: state == .connected ? tools : nil)
+            return HarnessMCPServerStatus(name: name, state: state, toolCount: state == .connected ? tools : nil,
+                                          failure: row["toolsError"]?.stringValue)
         }
         return (servers, result["nextCursor"]?.stringValue)
     }

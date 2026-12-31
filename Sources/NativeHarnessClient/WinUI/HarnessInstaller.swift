@@ -95,6 +95,7 @@ enum HarnessInstallDialog {
         content.children.append(AccountDialogs.words(options.isEmpty
             ? L10n.format("Install %@ by following its official guide.", descriptor.displayName)
             : L10n.string("Yardlet runs this official command in a terminal window. You can answer its questions there, and closing the window stops it.")))
+        if let bash = WindowsGitBash.need(of: descriptor.id), bash.isUrgent { content.children.append(AccountDialogs.words(bash.words)) }
         var chosen = options.first
         if let first = options.first {
             let (box, command) = commandBox(first)

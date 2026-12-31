@@ -3146,6 +3146,8 @@
 "Background terminal" = "Background terminal";
 "Changes need a Git repository" = "Changes need a Git repository";
 "Git isn't installed on this PC. Install Git for Windows from git-scm.com, then try again." = "Git isn't installed on this PC. Install Git for Windows from git-scm.com, then try again.";
+"%@ runs its commands in Git Bash, which isn't on this PC. Install Git for Windows from git-scm.com first." = "%@ runs its commands in Git Bash, which isn't on this PC. Install Git for Windows from git-scm.com first.";
+"Without Git for Windows, Claude Code runs its commands in PowerShell, and hooks written for bash can fail." = "Without Git for Windows, Claude Code runs its commands in PowerShell, and hooks written for bash can fail.";
 "The terminal couldn't start." = "The terminal couldn't start.";
 "Another Git command is working in this repository, or one that stopped left “%@” behind. If no Git command is running, delete that file, then try again." = "Another Git command is working in this repository, or one that stopped left “%@” behind. If no Git command is running, delete that file, then try again.";
 "Git isn't installed on this computer. Install it, then try again." = "Git isn't installed on this computer. Install it, then try again.";

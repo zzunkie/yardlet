@@ -35,6 +35,7 @@ struct ComposerConnectorList: Equatable, Sendable {
         var presetID: String? = nil
         var icons: ConnectorIconSources = .none
         var isOffEverywhere = false
+        var failure: String?
 
         var needsAttention: Bool { state == .failed || state == .needsAuthentication }
 
@@ -173,7 +174,8 @@ struct ComposerConnectorList: Equatable, Sendable {
             }
             let preset = ConnectorPreset.preset(forServerNamed: server.name)
             return Row(id: "session-\(server.name)", name: server.name, state: state, toolCount: server.toolCount,
-                       source: .session, presetID: preset?.id, icons: .preset(preset?.id))
+                       source: .session, presetID: preset?.id, icons: .preset(preset?.id),
+                       failure: state == .failed ? server.failure : nil)
         }
         let ordered = rows.filter(\.needsAttention) + rows.filter { !$0.needsAttention }
         return ComposerConnectorList(
