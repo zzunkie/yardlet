@@ -637,6 +637,10 @@ final class MainWindow {
         history.goBack = { [weak self] in self?.goBack() }
         history.goForward = { [weak self] in self?.goForward() }
         history.isCovered = { [weak self] in self?.palette.isShown == true }
+        history.onLeave = { [weak self] in
+            guard let self, !self.isEnded, !self.palette.isShown, WindowKeyboard.mayMove(in: self.root) else { return }
+            if self.shown == .remote { self.shownDetail?.takeKeyboard() } else { self.focusShownPane() }
+        }
         history.takeMouseButtons(on: root)
     }
 
@@ -705,10 +709,10 @@ final class MainWindow {
             }
             log.write("pane guest: \(QAEventLog.masked(hostModel.name))")
             let detail = makeHostDetail(hostModel)
-            detail.openElsewhere = { [weak self] next in
+            detail.openElsewhere = { [weak self] next, projectID in
                 switch next {
                 case let .task(taskID): self?.show(.remoteTask(ref.hostID, RemoteSidebarMirror.sessionID(for: taskID)))
-                case .newTask: self?.showRemoteNewTask(ref.hostID)
+                case .newTask: self?.showRemoteNewTask(ref.hostID, projectID: projectID)
                 default: break
                 }
             }
@@ -1422,11 +1426,11 @@ final class MainWindow {
         }
     }
 
-    private func showRemoteNewTask(_ hostID: String, folder: URL? = nil) {
+    private func showRemoteNewTask(_ hostID: String, folder: URL? = nil, projectID: String? = nil) {
         guard let detail = hostDetail(hostID) else { return }
         log.write("new task host: \(QAEventLog.masked(detail.model.name))")
         follow(.home)
-        detail.showNewTask(projectID: folder.flatMap { detail.model.sidebar.projectIDs[$0.standardizedFileURL] })
+        detail.showNewTask(projectID: projectID ?? folder.flatMap { detail.model.sidebar.projectIDs[$0.standardizedFileURL] })
         presentRemote(hostID, detail: detail)
         sidebar?.choose(nil)
         detail.focus()

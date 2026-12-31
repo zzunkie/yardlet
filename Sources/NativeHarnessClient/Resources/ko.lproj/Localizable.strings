@@ -3198,6 +3198,7 @@
 "This page has no sign-in field to fill." = "이 페이지에는 채울 로그인 칸이 없습니다.";
 "This page's certificate isn't trusted, so the password manager doesn't work on it." = "이 페이지의 인증서를 신뢰할 수 없어 비밀번호 관리자가 작동하지 않습니다.";
 "The page changed or didn't answer, so nothing was filled." = "페이지가 바뀌었거나 응답하지 않아 아무것도 채우지 않았습니다.";
+"The page changed or didn't answer, so its QR code wasn't read." = "페이지가 바뀌었거나 응답하지 않아 QR 코드를 읽지 못했습니다.";
 "Add to Password Manager…" = "비밀번호 관리자에 추가…";
 "Make a Yardlet Passkey" = "Yardlet 패스키 만들기";
 "The next passkey this site makes is saved in the password manager." = "이 사이트에서 다음에 만드는 패스키를 비밀번호 관리자에 저장합니다.";

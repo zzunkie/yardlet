@@ -55,6 +55,8 @@ extension BrowserVaultPanel {
 
     func vaultSays(_ text: String) { showVaultNotice(text, for: .seconds(6)) }
 
+    static var unansweredWords: String { L10n.string("The page changed or didn't answer, so nothing was filled.") }
+
     static var untrustedWords: String {
         L10n.string("This page's certificate isn't trusted, so the password manager doesn't work on it.")
     }

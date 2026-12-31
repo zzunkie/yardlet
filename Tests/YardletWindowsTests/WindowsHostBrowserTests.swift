@@ -154,6 +154,36 @@ final class WindowsHostBrowserTests: XCTestCase {
         XCTAssertNil(browser.standIn, "no tab is left")
     }
 
+    func testATabThatCannotBeClosedFromAnotherPageIsTold() {
+        let browser = RemoteBrowserModel()
+        (browser.hostName, browser.canControlTabs) = ("Mac", true)
+        var told: [String] = [], refusals: [String: RemoteError] = [:], asked: [String] = []
+        browser.send = { request, answer in
+            let name = switch request {
+            case .watchTab: "watch"
+            case let .closeTab(_, tab): tab
+            default: "other"
+            }
+            asked.append(name)
+            answer?(refusals[name].map { .failure(name, $0) } ?? RemoteResponse(re: name))
+        }
+        browser.closeTabs(["one"], in: "task") { told.append($0) }
+        XCTAssertEqual(told, [])
+        refusals["one"] = RemoteError(.notFound)
+        browser.closeTabs(["one"], in: "task") { told.append($0) }
+        XCTAssertEqual(told, [], "the tab is gone, as asked")
+        refusals["one"] = RemoteError(.internal)
+        browser.closeTabs(["one", "two"], in: "task") { told.append($0) }
+        XCTAssertEqual(told, [L10n.format("%@ couldn't do that.", "Mac")])
+        refusals["watch"] = RemoteError(.unavailable)
+        asked = []
+        browser.closeTabs(["one", "two"], in: "task") { told.append($0) }
+        XCTAssertEqual(told.last, L10n.format("Can't reach %@ right now.", "Mac"))
+        XCTAssertEqual(told.count, 2)
+        XCTAssertFalse(asked.contains("one"))
+        XCTAssertNil(browser.refusal, "another page's bar doesn't tell it later")
+    }
+
     private final class Line {
         var inputs: [RemoteTabInput] = []
         var answers: [((RemoteResponse) -> Void)?] = []

@@ -557,10 +557,14 @@ final class RemoteBrowserModel {
         }
     }
 
-    func closeTabs(_ tabIDs: [String], in taskID: String) {
+    func closeTabs(_ tabIDs: [String], in taskID: String, refused: (@MainActor (String) -> Void)? = nil) {
         guard canControlTabs, !tabIDs.isEmpty else { return }
         if self.taskID == taskID { for tabID in tabIDs { closeTab(tabID) }; return }
         let revision = selectionRevision
+        let refuse: @MainActor (RemoteBrowserModel, RemoteError?) -> Void = { browser, error in
+            guard let refused else { return browser.refusal = Self.refusal(error, host: browser.hostName) }
+            refused(RemoteHostModel.message(for: error, host: browser.hostName))
+        }
         let restoreWatch: @MainActor (RemoteBrowserModel) -> Void = { browser in
             if browser.taskID == nil { browser.followList(ending: taskID) }
             else { browser.rewatch() }
@@ -571,7 +575,7 @@ final class RemoteBrowserModel {
             guard let self else { return }
             guard self.selectionRevision == revision else { restoreWatch(self); return }
             guard response.ok else {
-                self.refusal = Self.refusal(response.error, host: self.hostName)
+                refuse(self, response.error)
                 restoreWatch(self)
                 return
             }
@@ -580,7 +584,7 @@ final class RemoteBrowserModel {
             for tabID in tabIDs {
                 self.send(.closeTab(taskID: taskID, tabID: tabID)) { [weak self] response in
                     guard let self else { return }
-                    if !response.ok { self.refusal = Self.refusal(response.error, host: self.hostName) }
+                    if !response.ok, refused == nil || response.error?.code != .notFound { refuse(self, response.error) }
                     remaining -= 1
                     if remaining == 0 { restoreWatch(self) }
                 }

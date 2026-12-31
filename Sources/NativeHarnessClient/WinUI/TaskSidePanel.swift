@@ -639,7 +639,9 @@ final class TaskSidePanel {
         guard target != nil else { return }
         DraftTyping.keepAll()
         let isHost = hostTaskID != nil
-        if let taskID = hostTaskID { host?.browser.closeSurfaceTabs(ids, taskID: taskID) }
+        if let host, let taskID = hostTaskID {
+            host.browser.closeSurfaceTabs(ids, taskID: taskID) { [weak host] in host?.commandError = $0 }
+        }
         let tabs = ids.filter { $0 != TaskPanelDetail.surfaceID && !(isHost && Navigation.browserKey(inTab: $0) != nil) }
         if !tabs.isEmpty {
             if tabs.contains(Mode.sideChatTab) { log.write("side chat: closed") }

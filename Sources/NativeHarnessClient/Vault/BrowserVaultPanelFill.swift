@@ -251,7 +251,7 @@ extension BrowserVaultPanel {
             guard let frame = answered,
                   origin.map({ VaultSite.origin(of: $0) == VaultSite.origin(of: frame.origin) }) ?? true else {
                 guard self.tab === tab else { return }
-                self.vaultSays(L10n.string("The page changed or didn't answer, so nothing was filled."))
+                self.vaultSays(Self.unansweredWords)
                 return await refused()
             }
             do {

@@ -56,8 +56,13 @@ extension BrowserVaultPanel {
                 if asked, self.tab === tab { vaultSays(Self.untrustedWords) }
                 return
             }
-            guard let frame, self.tab === tab, await VaultPageScripts.shows(page, tab.devTools),
-                  tab.vaultSetupAsk.map({ $0.answer != nil }) ?? true else { return }
+            guard let frame, self.tab === tab, await VaultPageScripts.shows(page, tab.devTools) else {
+                if asked, self.tab === tab {
+                    vaultSays(L10n.string("The page changed or didn't answer, so its QR code wasn't read."))
+                }
+                return
+            }
+            guard tab.vaultSetupAsk.map({ $0.answer != nil }) ?? true else { return }
             let site = new.count == 1 ? VaultSite.suggestion(for: frame.origin, suffixes: self.vault.suffixes) : nil
             self.vaultCodeOffer = nil
             self.vaultSetupOffer = BrowserVaultSetupOffer(

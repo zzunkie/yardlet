@@ -3321,6 +3321,7 @@
 "This page has no sign-in field to fill." = "This page has no sign-in field to fill.";
 "This page's certificate isn't trusted, so the password manager doesn't work on it." = "This page's certificate isn't trusted, so the password manager doesn't work on it.";
 "The page changed or didn't answer, so nothing was filled." = "The page changed or didn't answer, so nothing was filled.";
+"The page changed or didn't answer, so its QR code wasn't read." = "The page changed or didn't answer, so its QR code wasn't read.";
 "Add to Password Manager…" = "Add to Password Manager…";
 "Make a Yardlet Passkey" = "Make a Yardlet Passkey";
 "The next passkey this site makes is saved in the password manager." = "The next passkey this site makes is saved in the password manager.";

@@ -14,8 +14,13 @@ extension BrowserVaultPanel {
         making?.cancel()
         passkeySignInTask = Task { @MainActor [weak self] in
             await making?.value
-            guard !Task.isCancelled, let self,
-                  let frame = try? await VaultPageScripts.mainFrame(tab.devTools, timeout: .seconds(10)) else { return }
+            guard !Task.isCancelled else { return }
+            let answered = try? await VaultPageScripts.mainFrame(tab.devTools, timeout: .seconds(10))
+            guard !Task.isCancelled, let self else { return }
+            guard let frame = answered else {
+                if self.tab === tab, self.tellsPasskey(of: tab) { self.vaultSays(Self.unansweredWords) }
+                return
+            }
             if VaultSite.isUntrusted(frame.origin) {
                 if self.tellsPasskey(of: tab) { self.vaultSays(Self.untrustedWords) }
                 return

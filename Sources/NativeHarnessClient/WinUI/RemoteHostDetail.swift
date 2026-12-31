@@ -11,7 +11,7 @@ final class RemoteHostDetail {
     var onUnpaired: () -> Void = {}
     var onUpdate: (Shown) -> Void = { _ in }
     var openInNewTab: @MainActor (UUID) -> Void = { _ in }
-    var openElsewhere: (@MainActor (RemoteHostModel.Selection) -> Void)?
+    var openElsewhere: (@MainActor (RemoteHostModel.Selection, _ projectID: String?) -> Void)?
     var openHostWindow: (@MainActor () -> RemoteHostWindow?)?
     weak var column: SidebarColumn?
     private let directory: RemoteHostDirectory
@@ -284,8 +284,10 @@ final class RemoteHostDetail {
         choose(.task(model.tasks.first { RemoteSidebarMirror.sessionID(for: $0.id) == id }?.id ?? id.uuidString))
     }
 
-    private func go(to next: RemoteHostModel.Selection) {
-        if let openElsewhere, next != selection { openElsewhere(next) } else { choose(next) }
+    private func go(to next: RemoteHostModel.Selection, projectID: String? = nil) {
+        if let openElsewhere, next != selection { return openElsewhere(next, projectID) }
+        if let projectID { pendingProjectID = projectID }
+        choose(next)
     }
 
     func returnToConversation() {
@@ -312,6 +314,11 @@ final class RemoteHostDetail {
         promiseKeyboard()
         if showing == .task { pane.focus() }
         if showing == .newTask { newTask.focus() }
+    }
+
+    func takeKeyboard() {
+        focus()
+        if showing != .task, showing != .newTask { KeyboardRest.take(in: body) }
     }
 
     func show(_ place: Place) {
@@ -687,13 +694,12 @@ final class RemoteHostDetail {
     }
 
     private func ask(_ reference: String) {
-        pendingProjectID = RemoteTaskProjection.chatsProjectID
         let draft = drafts.newTask
         if !draft.text.contains(reference) {
             let kept = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
             draft.text = kept.isEmpty ? reference : kept + "\n\n" + reference
         }
-        go(to: .newTask)
+        go(to: .newTask, projectID: RemoteTaskProjection.chatsProjectID)
     }
 
     private func makePlaceholders() {

@@ -220,6 +220,9 @@ final class RemoteHostWindow {
             self?.header?.isBelowTabs = row != nil
         }
         tabs.history.isCovered = { [weak self] in self?.palette.isShown == true }
+        tabs.history.onLeave = { [weak self] in
+            if let self, !self.palette.isShown, WindowKeyboard.mayMove(in: self.root) { self.detail?.takeKeyboard() }
+        }
         tabs.history.takeMouseButtons(on: root)
     }
 

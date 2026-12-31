@@ -3198,6 +3198,7 @@
 "This page has no sign-in field to fill." = "このページには入力できるサインイン欄がありません。";
 "This page's certificate isn't trusted, so the password manager doesn't work on it." = "このページの証明書は信頼されていないため、パスワードマネージャは動作しません。";
 "The page changed or didn't answer, so nothing was filled." = "ページが変わったか応答しなかったため、何も入力しませんでした。";
+"The page changed or didn't answer, so its QR code wasn't read." = "ページが変わったか応答しなかったため、QR コードを読み取れませんでした。";
 "Add to Password Manager…" = "パスワードマネージャに追加…";
 "Make a Yardlet Passkey" = "Yardlet パスキーを作成";
 "The next passkey this site makes is saved in the password manager." = "このサイトで次に作成されるパスキーはパスワードマネージャに保存されます。";

@@ -62,8 +62,8 @@ extension RemoteBrowserModel {
         closeSurfaceTabs([id], taskID: taskID)
     }
 
-    func closeSurfaceTabs(_ ids: [String], taskID: String) {
-        closeTabs(ids.filter(Self.isSurface).map { String($0.dropFirst(Self.surfacePrefix.count)) }, in: taskID)
+    func closeSurfaceTabs(_ ids: [String], taskID: String, refused: (@MainActor (String) -> Void)? = nil) {
+        closeTabs(ids.filter(Self.isSurface).map { String($0.dropFirst(Self.surfacePrefix.count)) }, in: taskID, refused: refused)
     }
 
     func newSurfaceTab(taskID: String) {
