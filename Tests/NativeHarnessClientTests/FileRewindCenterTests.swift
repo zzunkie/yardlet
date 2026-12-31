@@ -105,6 +105,72 @@ final class FileRewindCenterTests: XCTestCase {
         center.cancelTurn(taskID: task)
     }
 
+    func testARewindOrReapplyReviewedBeforeTheTaskWasBusyChangesNothing() async throws {
+        let center = FileRewindCenter(storageRoot: folder)
+        let workspace = folder.appending(path: "repo", directoryHint: .isDirectory).resolvingSymlinksInPath()
+        try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
+        let file = workspace.appending(path: "a.txt")
+        try "one\n".write(to: file, atomically: true, encoding: .utf8)
+        for arguments in [["init", "-q"], ["config", "maintenance.auto", "false"], ["config", "gc.auto", "0"],
+                          ["add", "-A"], ["commit", "-q", "-m", "start"]] {
+            try git(arguments, in: workspace)
+        }
+        let model = try makeModel(center)
+        let session = try await model.store.createSession(
+            harness: .codex, workspaceURL: workspace, runtimeExecutableURL: URL(filePath: "/bin/echo"), title: "Rewind",
+            titleOrigin: .provisional, providerSessionID: nil, selectsSession: false)
+        let turnID = center.turnStarted(taskID: session.id, workspace: workspace)
+        try await waitUntil { await center.engine.isCaptureReady(turnID: turnID) }
+        try "two\n".write(to: file, atomically: true, encoding: .utf8)
+        _ = await center.turnEnded(taskID: session.id)?.value
+
+        func refuses(_ review: FileRewindReview, _ reason: String) async {
+            do {
+                _ = try await model.applyFileRewind(review, selecting: review.defaultSelection)
+                XCTFail(reason)
+            } catch {
+                XCTAssertEqual(error as? FileRewindError, .unavailable, reason)
+            }
+        }
+
+        let review = try await model.reviewFileRewind(in: session)
+        center.turnStarted(taskID: session.id, workspace: workspace)
+        await refuses(review, "A turn is running")
+        center.cancelTurn(taskID: session.id)
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "two\n")
+        let outcome = try await model.applyFileRewind(review, selecting: review.defaultSelection)
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "one\n")
+
+        let reapply = try await model.reviewFileReapply(try XCTUnwrap(outcome.reapplyRecordID), in: session)
+        center.turnStarted(taskID: session.id, workspace: workspace)
+        await refuses(reapply, "A turn is running")
+        center.cancelTurn(taskID: session.id)
+        XCTAssertTrue(model.beginConversationChange(of: session.id))
+        await refuses(reapply, "The conversation is changing")
+        model.endConversationChange(of: session.id)
+        try await model.discardSession(id: session.id)
+        await refuses(reapply, "The task is gone")
+        XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "one\n")
+    }
+
+    private func git(_ arguments: [String], in directory: URL) throws {
+        let process = Process()
+        process.executableURL = GitExecutableLocator.preferredURL()
+        process.arguments = ["-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null"] + arguments
+        process.currentDirectoryURL = directory
+        process.environment = ProcessInfo.processInfo.environment.merging([
+            "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
+            "GIT_AUTHOR_NAME": "Fixture", "GIT_AUTHOR_EMAIL": "fixture@example.test",
+            "GIT_COMMITTER_NAME": "Fixture", "GIT_COMMITTER_EMAIL": "fixture@example.test"
+        ]) { _, new in new }
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+        XCTAssertEqual(process.terminationStatus, 0, "git \(arguments.joined(separator: " "))")
+    }
+
     private func makeModel(_ center: FileRewindCenter) throws -> AppModel {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("FileRewindCenter")))
         let model = AppModel(store: SessionStore(repository: InMemorySessionRepository()),

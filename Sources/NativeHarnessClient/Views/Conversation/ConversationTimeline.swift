@@ -207,6 +207,11 @@ struct ConversationTimeline: View {
                     .padding(.bottom, ParitySpace.s4)
                     .clearOfFloatingPanel()
             }
+            if NewDesign.isOn, placement == .task, plan == nil, dockedRequests.isEmpty, let fileRewind = actions.fileRewind {
+                FileRewindDock(actions: fileRewind)
+                    .conversationColumn()
+                    .clearOfFloatingPanel()
+            }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { conversationHeight = $0 }
         .background {
@@ -381,14 +386,14 @@ struct ConversationTimeline: View {
             }
             handlers.fork = actions.forkCodexTurn.map { fork in { fork(turnID) } }
         case .presented:
-            if actions.rewind != nil { handlers.restoreFiles = { showsFileRewind = true } }
+            if actions.rewind != nil, actions.fileRewind == nil { handlers.restoreFiles = { showsFileRewind = true } }
             if let edit = actions.editTurnMessage { handlers.editMessage = { target in edit(turnID, target.text) } }
             if turn.actions.canFork, let branch = actions.branch { handlers.fork = { branch(.turn(turnID)) } }
         case .transcript:
             handlers.edit = actions.restoreDraft
             if let rewind = actions.rewind {
                 handlers.editMessage = { target in rewind.beginClaudeEdit(target.text) }
-                handlers.restoreFiles = { showsFileRewind = true }
+                if actions.fileRewind == nil { handlers.restoreFiles = { showsFileRewind = true } }
             }
             if turn.actions.canFork, let branch = actions.branch {
                 handlers.fork = { branch(.latest) }

@@ -43,6 +43,7 @@ struct ConversationActions {
     var planProceed: ConversationPlanProceed? = nil
     var proceedPlan: ((String, String) -> Void)? = nil
     var takesDenialReasons = false
+    var fileRewind: TaskFileRewindActions? = nil
 
     var readOnlyChild: ConversationActions {
         ConversationActions(providerNotices: providerNotices)

@@ -133,9 +133,30 @@ final class UnifiedWindowTabsTests: XCTestCase {
         let unread = WindowTabProjection.tabs([.mail(first)], sessions: [], splits: [])
         XCTAssertEqual(unread.first?.title, L10n.string("Mail"), "before the mail is read the tab only says Mail")
         let read = WindowTabProjection.tabs([.mail(first), .calendar], sessions: [], splits: [], places: WindowTabPlaceTitles(
-            mail: { $0 == self.first ? "Quarterly numbers" : nil }, calendar: "December 2026"))
-        XCTAssertEqual(read.map(\.title), ["Quarterly numbers", "December 2026"])
+            mail: { $0 == self.first ? "Quarterly numbers" : nil }))
+        XCTAssertEqual(read.map(\.title), ["Quarterly numbers", L10n.string("Calendar")], "the calendar tab keeps its name")
         XCTAssertEqual(read.map(\.kind), [.mail, .calendar])
+    }
+
+    func testHomeAndCalendarOpenOncePerWindowAndANewTabGoesToTheOneThere() {
+        let store = readyStore()
+        let task = UUID()
+        store.activate(.session(task))
+        store.openInNewTab(.calendar)
+        store.selectTab(.session(task))
+        store.openInNewTab(.calendar)
+        XCTAssertEqual(store.tabs, [.session(task), .calendar])
+        XCTAssertEqual(store.selection, .calendar)
+        store.openInNewTab(.home)
+        store.openInNewTab(.home)
+        XCTAssertEqual(store.tabs, [.session(task), .calendar])
+        XCTAssertEqual(store.selection, .home)
+        store.selectTab(.session(task))
+        store.activate(.calendar)
+        XCTAssertEqual(store.tabs, [.session(task), .calendar])
+        XCTAssertEqual(store.selection, .calendar)
+        XCTAssertEqual([WindowItem.home, .calendar, .mail(nil), .notes(nil), .session(task)].map(\.isSingletonInWindow),
+                       [true, true, false, false, false])
     }
 
     func testClosingAMailOrNoteTabKeepsItsUnsavedWork() {

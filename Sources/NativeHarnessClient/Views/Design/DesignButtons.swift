@@ -201,6 +201,56 @@ struct DesignGlassTool: View {
     }
 }
 
+struct DesignSidebarToolStyle: ButtonStyle {
+    var isOn = false
+    nonisolated static let size = CGSize(width: 30, height: 28)
+
+    func makeBody(configuration: Configuration) -> some View {
+        Face(isOn: isOn, configuration: configuration)
+    }
+
+    private struct Face: View {
+        let isOn: Bool
+        let configuration: ButtonStyleConfiguration
+        @State private var isHovering = false
+        @Environment(\.isEnabled) private var isEnabled
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @Environment(\.yardletInterfaceScale) private var interfaceScale
+
+        private var isOver: Bool { isHovering && isEnabled }
+
+        var body: some View {
+            let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+            configuration.label
+                .font(.system(size: 14 * interfaceScale, weight: .medium))
+                .foregroundStyle(ParityTheme.text)
+                .frame(width: DesignSidebarToolStyle.size.width * interfaceScale,
+                       height: DesignSidebarToolStyle.size.height * interfaceScale)
+                .background(isOn ? ParityTheme.selectedFill : isOver ? ParityTheme.hoverFill : .clear, in: shape)
+                .opacity(isEnabled ? configuration.isPressed ? 0.72 : 1 : 0.32)
+                .contentShape(shape)
+                .parityPointer()
+                .onHover { isHovering = $0 }
+                .animation(ParityMotion.quick(reduceMotion: reduceMotion), value: isOver)
+        }
+    }
+}
+
+struct DesignSidebarTool: View {
+    let systemName: String
+    let help: String
+    var shortcut: KeyboardShortcut?
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) { Image(systemName: systemName) }
+            .buttonStyle(DesignSidebarToolStyle())
+            .designFocusRing(in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .accessibilityLabel(help)
+            .help(ShortcutHelp.text(help, shortcut))
+    }
+}
+
 struct DesignGlassToolStyle: ButtonStyle {
     var isOn = false
 

@@ -762,6 +762,7 @@ struct TaskDetail: View {
                 codexChanges: codexChanges(in: readCodexState()),
                 lastTurn: presentationPolicy.usesCodexTimeline ? .offered(codexLastTurn) : transcriptLastTurn,
                 comments: Binding(get: { composerDraft.diffComments }, set: { composerDraft.diffComments = $0 }),
+                fileRewind: conversationActions.fileRewind,
                 onClose: { closeSidePanelTab(TaskSurface.diff.rawValue) }
             )
             .id(session.id)

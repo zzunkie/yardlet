@@ -181,8 +181,7 @@ final class ActivityButton {
         self.sidebar = sidebar
         self.splitter = splitter
         self.needsAttention = needsAttention
-        view = ComposerParts.iconButton("\u{EA8F}", name: ActivityViewToggle.title(isShown: false), size: 14,
-                                        foreground: WindowsTheme.text, fill: nil, radius: 15, side: 30)
+        view = SidebarTitleButtons.button("\u{EA8F}", ActivityViewToggle.title(isShown: false))
         try? AutomationProperties.setHelpText(view, L10n.string("See chats that are unread, active, or awaiting a response"))
         let mark = Grid(), bell = view.content as? FrameworkElement
         view.content = nil

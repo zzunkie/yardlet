@@ -117,7 +117,7 @@ final class NewSidebarRenderTests: XCTestCase {
                 XCTAssertGreaterThanOrEqual(lead.minX, inset + NewTitleBarMetrics.trafficLights - DesignMetrics.sidebarInset - 0.5,
                                             "The tools clear the window buttons, \(named)")
                 let last = try XCTUnwrap(host.frames(labelled: L10n.string("Hide sidebar")).first, named)
-                XCTAssertGreaterThanOrEqual(plate.maxX - last.maxX, NewTitleBarMetrics.plateTrailing - 0.5, named)
+                XCTAssertGreaterThanOrEqual(plate.maxX - last.maxX, NewTitleBarMetrics.insideToolTrailing - 0.5, named)
                 for label in [activity.accessibilityLabel, L10n.string("New task"), L10n.string("Hide sidebar")] {
                     let frame = try XCTUnwrap(host.frames(labelled: label).first, "\(label), \(named)")
                     for step in 0..<24 {

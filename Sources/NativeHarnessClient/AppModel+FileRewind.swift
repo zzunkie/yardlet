@@ -41,3 +41,81 @@ extension AppModel {
         if touches { rewind.fileActivity(taskID: id) }
     }
 }
+
+extension AppModel {
+    func fileRewindRoute(for session: SessionRecord) -> FileRewindRoute {
+        FileRewindCenter.route(harnessRewindsFiles: session.harness == .claudeCode && session.providerSessionID != nil)
+    }
+
+    func taskFileRewindActions(for session: SessionRecord) -> TaskFileRewindActions? {
+        guard NewDesign.isOn, let rewind = fileRewind else { return nil }
+        return TaskFileRewindActions(
+            taskID: session.id, center: rewind,
+            isIdle: idleSession(session.id) != nil,
+            review: { try await self.reviewFileRewind(in: session) },
+            reviewReapply: { try await self.reviewFileReapply($0, in: session) },
+            apply: { try await self.applyFileRewind($0, selecting: $1) })
+    }
+
+    func reviewFileRewind(in source: SessionRecord) async throws -> FileRewindReview {
+        guard let rewind = fileRewind, let session = idleSession(source.id) else { throw FileRewindError.unavailable }
+        await rewind.refresh(session.id)
+        guard let turn = rewind.state(of: session.id).turn, !turn.changes.isEmpty else { throw FileRewindError.unavailable }
+        switch fileRewindRoute(for: session) {
+        case .snapshot:
+            return FileRewindReview(try await rewind.previewRewind(taskID: session.id, from: turn.id))
+        case .harness:
+            guard let point = try await loadClaudeFilePoints(in: session).last else { throw FileRewindError.unavailable }
+            let preview = try await previewClaudeFiles(pointID: point.id, in: session)
+            guard preview.result.canRewind else {
+                throw HarnessAdapterError.capabilityUnavailable(preview.result.error ?? L10n.string("File restore is unavailable."))
+            }
+            return FileRewindReview(harness: preview, taskID: session.id, turn: turn, workspace: session.workspaceURL)
+        }
+    }
+
+    func reviewFileReapply(_ recordID: UUID, in source: SessionRecord) async throws -> FileRewindReview {
+        guard let rewind = fileRewind, let session = idleSession(source.id) else { throw FileRewindError.unavailable }
+        return FileRewindReview(try await rewind.previewReapply(taskID: session.id, recordID: recordID))
+    }
+
+    func applyFileRewind(_ review: FileRewindReview, selecting selection: Set<String>) async throws -> FileRewindOutcome {
+        guard let rewind = fileRewind, let session = idleSession(review.taskID) else { throw FileRewindError.unavailable }
+        switch review.source {
+        case let .snapshot(preview):
+            guard beginConversationChange(of: session.id) else { throw FileRewindError.unavailable }
+            defer { endConversationChange(of: session.id) }
+            return try await rewind.apply(preview, selecting: selection)
+        case let .harness(preview, turnIDs, root, paths):
+            try await requireUnchangedClaudeFiles(preview, in: session, root: root)
+            let before = try await rewind.currentStates(of: paths, root: root)
+            let result = try await restoreClaudeFiles(preview)
+            guard result.canRewind else {
+                throw HarnessAdapterError.capabilityUnavailable(result.error ?? L10n.string("File restore is unavailable."))
+            }
+            return try await rewind.recordHarnessRewind(taskID: review.taskID, turnIDs: turnIDs, root: root, before: before)
+        }
+    }
+
+    private func requireUnchangedClaudeFiles(_ preview: FileRewindPreview, in session: SessionRecord, root: String) async throws {
+        let files = preview.result.filesChanged ?? []
+        let current = try await Task.detached(priority: .userInitiated) {
+            try ClaudeSubagentTranscriptReader.fileFingerprints(files, in: session)
+        }.value
+        let changed = files.filter { current[$0] != preview.fileFingerprints[$0] }
+        guard !changed.isEmpty else { return }
+        forgetFileRewindReview(preview.id)
+        let rootURL = URL(filePath: root, directoryHint: .isDirectory)
+        throw FileRewindError.changedSincePreview(changed.map {
+            FileRewindCenter.relativePath(of: $0, workspace: session.workspaceURL, root: rootURL) ?? $0
+        })
+    }
+
+    private func idleSession(_ id: UUID) -> SessionRecord? {
+        guard let session = store.sessions.first(where: { $0.id == id }),
+              session.status != .running, session.status != .waitingForApproval,
+              fileRewind?.isRunningTurn(of: id) != true,
+              !isHeld(session, by: TaskBlocker.holdingOffConversationUse) else { return nil }
+        return session
+    }
+}

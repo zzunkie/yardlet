@@ -146,7 +146,7 @@ extension TurnSnapshotEngine {
         }
     }
 
-    private func takeChanges(of paths: Set<String>, from turnIDs: [UUID], in taskID: UUID) -> [RewindTurnChange] {
+    func takeChanges(of paths: Set<String>, from turnIDs: [UUID], in taskID: UUID) -> [RewindTurnChange] {
         var taken: [RewindTurnChange] = []
         for var turn in store.turns(of: taskID) where turnIDs.contains(turn.id) {
             let moved = turn.changes.filter { paths.contains($0.path) }

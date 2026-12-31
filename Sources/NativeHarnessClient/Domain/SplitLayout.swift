@@ -551,6 +551,13 @@ enum WindowItem: Codable, Hashable, Sendable {
         }
     }
 
+    var isSingletonInWindow: Bool {
+        switch self {
+        case .home, .calendar: true
+        case .session, .split, .personalAgent, .remoteTask, .bot, .mail, .notes: false
+        }
+    }
+
     var isTaskContent: Bool {
         switch self {
         case .session, .split, .personalAgent, .remoteTask: true

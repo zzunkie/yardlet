@@ -6,7 +6,8 @@ struct SidebarTitlePlace: Equatable {
     static let buttonSize: Double = 30
     static let leading: Double = 8
     static let trailing: Double = 7
-    static let spacing: Double = 6
+    static var spacing: Double { NewDesign.isOn ? 2 : 6 }
+    static var buttonHeight: Double { NewDesign.isOn ? 28 : buttonSize }
     static let hiddenWidth: Double = 154
 
     var sidebarWidth = DesktopSidebarWidth.standard
@@ -89,9 +90,15 @@ final class SidebarTitleButtons {
         try? ToolTipService.setToolTip(newTask, WindowsShortcut.newTask.named(L10n.string("New task")))
     }
 
-    private static func button(_ glyph: String, _ name: String) -> Button {
+    static func button(_ glyph: String, _ name: String) -> Button {
         let button = ComposerParts.iconButton(glyph, name: name, size: 14, foreground: WindowsTheme.text, fill: nil,
-                                              radius: SidebarTitlePlace.buttonSize / 2, side: SidebarTitlePlace.buttonSize)
+                                              radius: NewDesign.isOn ? 9 : SidebarTitlePlace.buttonSize / 2,
+                                              side: SidebarTitlePlace.buttonSize)
+        if NewDesign.isOn {
+            button.minHeight = SidebarTitlePlace.buttonHeight
+            button.width = SidebarTitlePlace.buttonSize
+            button.height = SidebarTitlePlace.buttonHeight
+        }
         return button
     }
 }

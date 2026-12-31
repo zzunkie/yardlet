@@ -223,6 +223,10 @@ actor TurnSnapshotEngine {
     func reapplyRecord(_ id: UUID, of taskID: UUID) -> RewindReapplyRecord? {
         store.reapplyRecord(id, of: taskID)
     }
+
+    func reapplyRecords(of taskID: UUID) -> [RewindReapplyRecord] {
+        store.reapplyRecords(of: taskID)
+    }
 }
 
 extension TurnSnapshotEngine {

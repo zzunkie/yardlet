@@ -991,7 +991,6 @@ struct MainWindow: View {
         let mailbox = model.mailbox, shownThread = mailWindow.thread
         return WindowTabPlaceTitles(
             mail: { key in shownThread?.summary.id == key ? shownThread?.summary.subject : mailbox.subject(of: key) },
-            calendar: CalendarText.month(calendarWindow.range.start, calendar: calendarWindow.calendar),
             note: { [noteBook] name in noteBook.notes.first { $0.name == name }?.title },
             bot: { [botCenter] id in botCenter?.bot(id)?.name },
             unreadBots: Set(botCenter?.replies.filter { $0.value > 0 }.map(\.key) ?? []))
@@ -2147,7 +2146,8 @@ struct MainWindow: View {
             connectorViews: model.connectorViewHost(for: session.id),
             planProceed: .offered(by: session.harness),
             proceedPlan: { requestID, mode in Task { await model.proceedWithPlan(requestID, mode: mode, in: session) } },
-            takesDenialReasons: ConversationRequestControls.takesDenialReasons(session.harness)
+            takesDenialReasons: ConversationRequestControls.takesDenialReasons(session.harness),
+            fileRewind: model.taskFileRewindActions(for: session)
         )
     }
 

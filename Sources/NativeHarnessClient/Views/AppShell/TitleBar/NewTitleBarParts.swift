@@ -5,7 +5,8 @@ enum NewTitleBarMetrics {
     static let trafficLights: CGFloat = 78
     static let historyLead: CGFloat = ParitySpace.s12
     static func historyWidth(scale: CGFloat) -> CGFloat { 3 + 30 * scale + 2 + 30 * scale + 3 }
-    static let plateTrailing: CGFloat = 10
+    static let insideToolSpacing: CGFloat = 2
+    static let insideToolTrailing: CGFloat = SidebarMetrics.rowInset
     static func plateRowHeight(_ height: CGFloat, scale: CGFloat) -> CGFloat {
         max(height - DesignMetrics.sidebarInset * 2, DesignMetrics.button * scale + 6)
     }
@@ -14,8 +15,8 @@ enum NewTitleBarMetrics {
     }
     static func plateToolScale(width: CGFloat, tools: Int, scale: CGFloat) -> CGFloat {
         let count = CGFloat(tools)
-        let fixed = trafficLights - DesignMetrics.sidebarInset + ParitySpace.s8 * (count + 1) + 4 + plateTrailing
-        return min(scale, max(1, (width - fixed) / (DesignMetrics.button * count)))
+        let fixed = trafficLights - DesignMetrics.sidebarInset + insideToolSpacing * (count + 1) + 4 + insideToolTrailing
+        return min(scale, max(1, (width - fixed) / (DesignSidebarToolStyle.size.width * count)))
     }
     static func sidebarCollapsedWidth(scale: CGFloat) -> CGFloat {
         trafficLights + ParitySpace.s8 * 3 + DesignMetrics.button * 2 * scale
@@ -51,24 +52,24 @@ struct NewTitleBarSidebarPart: View {
             if part.isSidebarVisible {
                 let extra = activityToggle != nil || top?.search != nil
                 let toolScale = NewTitleBarMetrics.plateToolScale(width: part.width, tools: extra ? 3 : 2, scale: interfaceScale)
-                HStack(spacing: ParitySpace.s8) {
+                HStack(spacing: NewTitleBarMetrics.insideToolSpacing) {
                     Color.clear.frame(width: NewTitleBarMetrics.trafficLights - DesignMetrics.sidebarInset)
                     WindowDragRegion().frame(minWidth: 4, maxWidth: .infinity)
-                    if let activityToggle { NewActivityViewButton(toggle: activityToggle) }
+                    if let activityToggle { NewActivityViewButton(toggle: activityToggle, isInside: true) }
                     if let search = top?.search { searchTool(search) }
-                    newTaskTool
-                    sidebarTool
+                    newTaskTool(isInside: true)
+                    sidebarTool(isInside: true)
                 }
                 .environment(\.yardletInterfaceScale, toolScale)
-                .padding(.trailing, NewTitleBarMetrics.plateTrailing)
+                .padding(.trailing, NewTitleBarMetrics.insideToolTrailing)
                 .frame(width: part.width, height: NewTitleBarMetrics.plateRowHeight(part.height, scale: toolScale))
                 .frame(height: NewTitleBarMetrics.plateHeaderHeight(part.height, scale: toolScale), alignment: .top)
             } else {
                 HStack(spacing: 0) {
                     HStack(spacing: ParitySpace.s8) {
                         Color.clear.frame(width: NewTitleBarMetrics.trafficLights)
-                        sidebarTool
-                        newTaskTool
+                        sidebarTool(isInside: false)
+                        newTaskTool(isInside: false)
                     }
                     WindowDragRegion().frame(minWidth: ParitySpace.s8, maxWidth: .infinity)
                 }
@@ -81,40 +82,65 @@ struct NewTitleBarSidebarPart: View {
         .focusSection()
     }
 
-    private var newTaskTool: some View {
+    @ViewBuilder
+    private func newTaskTool(isInside: Bool) -> some View {
         let new = top?.new ?? .task
-        return DesignGlassBar(standsAlone: true) {
-            DesignGlassTool(systemName: "square.and.pencil", help: new.title,
-                            shortcut: new == .task ? MacShortcut.newTask.binding : nil) {
-                if let top { top.perform(new) } else { part.onNewTask() }
+        let shortcut = new == .task ? MacShortcut.newTask.binding : nil
+        let action = { if let top { top.perform(new) } else { part.onNewTask() } }
+        if isInside {
+            DesignSidebarTool(systemName: "square.and.pencil", help: new.title, shortcut: shortcut, action: action)
+        } else {
+            DesignGlassBar(standsAlone: true) {
+                DesignGlassTool(systemName: "square.and.pencil", help: new.title, shortcut: shortcut, action: action)
             }
         }
     }
 
     private func searchTool(_ search: @escaping () -> Void) -> some View {
-        DesignGlassBar(standsAlone: true) {
-            DesignGlassTool(systemName: "magnifyingglass", help: L10n.string("Search"),
-                            shortcut: MacShortcut.palette.binding, action: search)
-        }
+        DesignSidebarTool(systemName: "magnifyingglass", help: L10n.string("Search"),
+                          shortcut: MacShortcut.palette.binding, action: search)
     }
 
-    private var sidebarTool: some View {
-        DesignGlassBar(standsAlone: true) {
-            DesignGlassTool(systemName: "sidebar.left",
-                            help: TaskCommandTitle.sidebar(isVisible: part.isSidebarVisible),
-                            shortcut: MacShortcut.toggleSidebar.binding, action: part.onToggleSidebar)
+    @ViewBuilder
+    private func sidebarTool(isInside: Bool) -> some View {
+        let help = TaskCommandTitle.sidebar(isVisible: part.isSidebarVisible)
+        if isInside {
+            DesignSidebarTool(systemName: "sidebar.left", help: help,
+                              shortcut: MacShortcut.toggleSidebar.binding, action: part.onToggleSidebar)
+        } else {
+            DesignGlassBar(standsAlone: true) {
+                DesignGlassTool(systemName: "sidebar.left", help: help,
+                                shortcut: MacShortcut.toggleSidebar.binding, action: part.onToggleSidebar)
+            }
         }
     }
 }
 
 private struct NewActivityViewButton: View {
     let toggle: ActivityViewToggle
+    var isInside = false
 
     var body: some View {
-        DesignGlassBar(standsAlone: true) {
+        if isInside {
             Button(action: toggle.toggle) { icon }
-                .buttonStyle(DesignGlassToolStyle(isOn: toggle.isOn))
-                .designFocusRing(in: Capsule())
+                .buttonStyle(DesignSidebarToolStyle(isOn: toggle.isOn))
+                .designFocusRing(in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .modifier(Described(toggle: toggle))
+        } else {
+            DesignGlassBar(standsAlone: true) {
+                Button(action: toggle.toggle) { icon }
+                    .buttonStyle(DesignGlassToolStyle(isOn: toggle.isOn))
+                    .designFocusRing(in: Capsule())
+                    .modifier(Described(toggle: toggle))
+            }
+        }
+    }
+
+    private struct Described: ViewModifier {
+        let toggle: ActivityViewToggle
+
+        func body(content: Content) -> some View {
+            content
                 .help(ShortcutHelp.text(toggle.help, MacShortcut.toggleActivityView.binding))
                 .accessibilityLabel(toggle.accessibilityLabel)
                 .accessibilityHint(L10n.string("See chats that are unread, active, or awaiting a response"))
