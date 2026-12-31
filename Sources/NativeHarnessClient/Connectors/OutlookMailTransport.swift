@@ -279,12 +279,18 @@ struct OutlookMailTransport: MailAccountTransport {
             "ccRecipients": Self.recipients(composition.cc),
             "bccRecipients": Self.recipients(composition.bcc),
         ]
+        var held = composition.draftID
+        if let id = held {
+            do {
+                _ = try await api.patch(["me", "messages", try GraphAPI.segment(id)], .object(fields))
+            } catch GraphAPI.Failure.http(status: 404, message: _) where !composition.keepsDraftFiles {
+                held = nil
+            }
+        }
+        let isNew = held == nil
         let draftID: String
-        var isNew = true
-        if let id = composition.draftID {
-            isNew = false
-            draftID = id
-            _ = try await api.patch(["me", "messages", try GraphAPI.segment(id)], .object(fields))
+        if let held {
+            draftID = held
         } else if composition.kind != .new, let answered = composition.replyToMessageID {
             let action = switch composition.kind {
             case .replyAll: "createReplyAll"
@@ -387,7 +393,11 @@ struct OutlookMailTransport: MailAccountTransport {
     }
 
     func sendDraft(_ draftID: String) async throws -> MailSentDraft {
-        _ = try await api.post(["me", "messages", try GraphAPI.segment(draftID), "send"], .object([:]))
+        do {
+            _ = try await api.post(["me", "messages", try GraphAPI.segment(draftID), "send"], .object([:]))
+        } catch GraphAPI.Failure.http(status: 404, message: _) {
+            throw MailFailure.gone
+        }
         return MailSentDraft(draftKept: false)
     }
 

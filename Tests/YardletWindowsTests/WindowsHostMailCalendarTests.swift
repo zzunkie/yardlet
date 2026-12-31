@@ -14,6 +14,7 @@ final class WindowsHostMailCalendarTests: XCTestCase {
         var gone: Set<String> = []
         var refusal = RemoteError(.notFound, "An upload is not finished or has expired")
         var answersMail = true
+        var sendRefusal: RemoteError?
         var runs = 0
         var offersCalendar = false
         var asked: [String] = []
@@ -33,6 +34,7 @@ final class WindowsHostMailCalendarTests: XCTestCase {
                 mailed.append(files)
                 guard answersMail else { return true }
                 if !gone.isDisjoint(with: files) { response = .failure(id, refusal) }
+                if let sendRefusal { response = .failure(id, sendRefusal) }
             case .snapshot where offersCalendar:
                 response.hostCalendar = true
                 response.scheduledTasks = true
@@ -127,6 +129,20 @@ final class WindowsHostMailCalendarTests: XCTestCase {
         host.lose()
         let lost = await sending.value
         XCTAssertEqual(lost, MailFailure.perhapsSent)
+    }
+
+    func testADraftThatIsGoneOnTheHostIsKnownAsGone() async throws {
+        let host = MadeUpHost()
+        host.connect()
+        for (code, kind) in [(RemoteErrorCode.notFound, MailFailure.Kind.gone), (.unavailable, .unavailable)] {
+            host.sendRefusal = RemoteError(code, "This message is no longer there.", reason: .failed)
+            do {
+                _ = try await host.model.mailCall("sendDraft", nil)
+                XCTFail("sent")
+            } catch {
+                XCTAssertEqual(error as? MailFailure, MailFailure(kind: kind, message: "This message is no longer there."))
+            }
+        }
     }
 
     func testARunWhoseAnswerWasLostMayHaveStarted() async throws {

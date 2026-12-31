@@ -4043,7 +4043,8 @@
 "What you wrote is deleted, also from Drafts." = "書いた内容は下書きからも削除されます。";
 "Close and keep as draft" = "閉じて下書きとして保存";
 "This message has not been sent yet. Check it and send it again." = "このメールはまだ送信されていません。内容を確認して、もう一度送信してください。";
-"Another window has unsaved changes to this draft. Send it there." = "別のウインドウに、この下書きの保存していない変更があります。そのウインドウから送信してください。";
+"This draft is open in another window. Go on there, or close it there first." = "この下書きは別のウインドウで開いています。そのウインドウで続けるか、先にそこで閉じてください。";
+"This draft is no longer in the account. It was sent or deleted somewhere else. To send it as a new message, press Send again." = "この下書きはすでにアカウントにありません。別の場所で送信または削除されました。新しいメッセージとして送るには、もう一度「送信」を押してください。";
 "This message may already have been sent. Check your sent mail before you send it again." = "このメールはすでに送信されている可能性があります。もう一度送信する前に送信済みメールを確認してください。";
 "From" = "差出人";
 "Sending…" = "送信中…";

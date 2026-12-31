@@ -63,7 +63,7 @@ extension RemoteHostModel {
             throw MailFailure(kind: .signInRequired,
                               message: L10n.format("Sign in to this account again in %@'s Settings › Connectors.", name))
         case .failed?:
-            throw MailFailure(kind: .unavailable, message: answer.error?.message ?? "")
+            throw MailFailure(kind: answer.error?.code == .notFound ? .gone : .unavailable, message: answer.error?.message ?? "")
         default:
             throw MailFailure(kind: .unavailable, message: Self.message(for: answer.error, host: name))
         }

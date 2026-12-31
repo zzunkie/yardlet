@@ -83,8 +83,8 @@ final class MailboxCenter {
         writers.append(Writer(window: window))
     }
 
-    func isWritten(_ draft: MailComposition, besides window: MailWindowState) -> Bool {
-        writers.contains { $0.window !== window && $0.window?.isWriting(draft) == true }
+    func isOpen(_ draft: MailComposition, besides window: MailWindowState) -> Bool {
+        writers.contains { $0.window !== window && $0.window?.keeps(draft) == true }
     }
 
     func noteReading(in window: MailWindowState) {
@@ -780,6 +780,7 @@ final class MailWindowState {
 
     @ObservationIgnored private var drafts: [UUID: [UUID: DraftState]] = [:]
     @ObservationIgnored private var movedDrafts: [UUID: String] = [:]
+    @ObservationIgnored private var toldOfLoss: [UUID: Bool] = [:]
 
     @ObservationIgnored var undoWindow: Duration = .seconds(5)
 
@@ -867,9 +868,12 @@ final class MailWindowState {
         composition.map { $0.draftID != nil || isChanged($0) } ?? false
     }
 
-    func isWriting(_ draft: MailComposition) -> Bool {
+    func keeps(_ draft: MailComposition) -> Bool {
         guard let composition, MailWritingStore.isSame(composition, draft) else { return false }
-        return isLeaving || unsentNote != nil || isChanged(composition)
+        guard isAway || isResting, !isLeaving, saves.isEmpty, unsentNote == nil, !isChanged(composition) else { return true }
+        self.composition = nil
+        writingFailure = nil
+        return false
     }
 
     func isChanged(_ composition: MailComposition) -> Bool {
@@ -919,10 +923,12 @@ final class MailWindowState {
         let chosen = selection
         withDraft(message, in: thread, center: center) { [self] draft in
             guard composition == nil, isStill(chosen) else { return }
+            guard !center.isOpen(draft, besides: self) else { throw MailFailure.openElsewhere }
             if center.writing.holds(draft: draft) {
                 guard !isAway, !isResting else { return }
                 resume(in: center, draft: draft)
                 guard composition == nil else { return }
+                guard !center.writing.holds(draft: draft) else { throw MailFailure.openElsewhere }
             }
             open(draft, in: center)
         }
@@ -952,6 +958,7 @@ final class MailWindowState {
                 center.writing.saved(saved)
                 guard !Task.isCancelled else { return }
                 self.noteSaved(saved)
+                self.noteLoss(of: snapshot, savedAs: saved, in: center)
                 if self.composition?.id == snapshot.id, self.isResting || self.unsentNote != nil { self.keepOpen(in: center) }
                 if self.composition?.id == snapshot.id, self.unsentNote == nil { self.writingFailure = nil }
                 self.follow(saved, to: await center.afterWriting(saved, keeping: saved.draftID), in: center)
@@ -1034,6 +1041,18 @@ final class MailWindowState {
         composition?.savedFiles = saved.savedFiles
     }
 
+    private func noteLoss(of written: MailComposition, savedAs saved: MailComposition, in center: MailboxCenter) {
+        guard let earlier = written.draftID, earlier != saved.draftID,
+              let account = center.account(written.accountID), account.provider != .imap else { return }
+        toldOfLoss[written.id] = toldOfLoss[written.id] == true ? nil : false
+    }
+
+    private func takesLoss(of written: MailComposition) -> Bool {
+        guard toldOfLoss[written.id] == false else { return false }
+        toldOfLoss[written.id] = nil
+        return true
+    }
+
     private func noteUnsaved(_ written: MailComposition) -> MailComposition {
         guard written.draftID != nil else { return written }
         var written = written
@@ -1110,15 +1129,25 @@ final class MailWindowState {
                         center.writing.saved(saved)
                         guard !Task.isCancelled else { return }
                         self.noteSaved(saved)
+                        self.noteLoss(of: current, savedAs: saved, in: center)
                         current = saved
                     } catch {
                         if !Task.isCancelled { current = self.noteUnsaved(current) }
                         throw error
                     }
                 }
+                if self.takesLoss(of: current) { throw MailFailure.draftGone }
                 guard let draftID = current.draftID else { return }
                 let before = self.rows(in: center)
-                let place = try await center.sendDraft(draftID, of: current)
+                let place: MailThreadKey?
+                do {
+                    place = try await center.sendDraft(draftID, of: current)
+                } catch let failure as MailFailure where failure.kind == .gone && !current.keepsDraftFiles {
+                    guard !Task.isCancelled else { return }
+                    current = self.noteUnsaved(current)
+                    self.toldOfLoss[current.id] = true
+                    throw MailFailure.draftGone
+                }
                 center.writing.forget(current.id)
                 guard !Task.isCancelled else { return }
                 if self.composition?.id == current.id { self.composition = nil }
@@ -1145,11 +1174,10 @@ final class MailWindowState {
         isTakingDraftToSend = true
         withDraft(message, in: thread, center: center) { [self] draft in
             guard composition == nil else { return }
-            let isOpen = center.writing.isOpen(draft: draft) || center.isWritten(draft, besides: self)
-            if isOpen || center.writing.holds(draft: draft) {
-                throw MailFailure(kind: .unavailable, message: isOpen
-                    ? L10n.string("Another window has unsaved changes to this draft. Send it there.")
-                    : L10n.string("This message has not been sent yet. Check it and send it again."))
+            guard !center.isOpen(draft, besides: self), !center.writing.isOpen(draft: draft) else { throw MailFailure.openElsewhere }
+            guard !center.writing.holds(draft: draft) else {
+                throw MailFailure(kind: .unavailable,
+                                  message: L10n.string("This message has not been sent yet. Check it and send it again."))
             }
             open(draft, in: center)
             isTakingDraftToSend = false
@@ -1160,6 +1188,7 @@ final class MailWindowState {
     func discardDraft(_ message: MailMessage, in thread: MailThread, center: MailboxCenter) {
         guard draftInHand == nil else { return }
         withDraft(message, in: thread, center: center) { [self] draft in
+            guard !center.isOpen(draft, besides: self) else { throw MailFailure.openElsewhere }
             let before = rows(in: center)
             follow(draft, to: try await center.discard(draft), in: center, before: before)
         }

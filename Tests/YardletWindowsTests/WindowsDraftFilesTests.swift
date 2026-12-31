@@ -12,6 +12,7 @@ private final class DraftGraph: ConnectorHTTPTransport, @unchecked Sendable {
     private var calls: [String] = []
     private var isStuck = false
     private var refusesFiles = false
+    private var isGone = false
 
     init(_ names: [String]) {
         held = names.enumerated().map { ("held-\($0.offset)", $0.element) }
@@ -21,6 +22,7 @@ private final class DraftGraph: ConnectorHTTPTransport, @unchecked Sendable {
     var writes: [String] { lock.withLock { calls } }
     func refuseDeleting(_ refuses: Bool) { lock.withLock { isStuck = refuses } }
     func refuseFiles(_ refuses: Bool) { lock.withLock { refusesFiles = refuses } }
+    func loseDraft() { lock.withLock { isGone = true } }
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         let url = try XCTUnwrap(request.url)
@@ -35,6 +37,12 @@ private final class DraftGraph: ConnectorHTTPTransport, @unchecked Sendable {
                 answer = .object(["value": .array(held.map {
                     .object(["id": .string($0.id), "name": .string($0.name), "size": .integer(3), "isInline": .bool(false)])
                 })])
+            case ("PATCH", "draft-1") where isGone, ("PUT", "draft-1") where isGone, ("POST", "send") where isGone: status = 404
+            case ("POST", "drafts") where isGone && body?["message"]?["threadId"] != nil,
+                 ("PUT", "draft-2") where body?["message"]?["threadId"] != nil: status = 404
+            case ("PUT", "draft-2"): answer = .object(["id": .string("draft-2")])
+            case ("POST", "messages") where isGone, ("POST", "drafts") where isGone:
+                answer = .object(["id": .string("draft-2")])
             case ("POST", "attachments") where refusesFiles: status = 503
             case ("POST", "attachments"):
                 held.append(("held-\(calls.count)-\(held.count)", body?["name"]?.stringValue ?? ""))
@@ -56,6 +64,45 @@ final class WindowsDraftFilesTests: XCTestCase {
         let session = OAuthAPISession(id: account.id, credentials: InMemoryConnectorCredentialStore(), http: graph, now: { Date() })
         await session.use(ConnectorCredential(kind: .oauth, accessToken: "token", expiresAt: .distantFuture))
         return OutlookMailTransport(api: GraphAPI(base: URL(string: "https://graph.example.com/v1.0/")!, session: session), account: account)
+    }
+
+    private func gmail(_ graph: DraftGraph) async -> GmailMailTransport {
+        let session = OAuthAPISession(id: account.id, credentials: InMemoryConnectorCredentialStore(), http: graph, now: { Date() })
+        await session.use(ConnectorCredential(kind: .oauth, accessToken: "token", expiresAt: .distantFuture))
+        return GmailMailTransport(api: GmailAPI(base: URL(string: "https://gmail.example.com/v1/")!, session: session), account: account)
+    }
+
+    func testADraftThatWasDeletedElsewhereIsSavedAnew() async throws {
+        for service in ["Outlook", "Gmail"] {
+            let graph = DraftGraph([])
+            let mail: any MailAccountTransport = if service == "Gmail" { await gmail(graph) } else { await outlook(graph) }
+            var message = MailComposition(accountID: account.id, threadID: "thread-1", draftID: "draft-1", to: "jun@example.org",
+                                          subject: "Offer", body: "Hello Jun")
+            var saved = try await mail.saveDraft(message)
+            XCTAssertEqual(saved, "draft-1", service)
+            graph.loseDraft()
+            do {
+                _ = try await mail.sendDraft("draft-1")
+                XCTFail("sent")
+            } catch {
+                XCTAssertEqual(error as? MailFailure, MailFailure.gone, service)
+            }
+            saved = try await mail.saveDraft(message)
+            XCTAssertEqual(saved, "draft-2", service)
+            message.draftID = saved
+            let made = graph.writes.filter { $0.hasPrefix("POST") }.count
+            saved = try await mail.saveDraft(message)
+            XCTAssertEqual(saved, "draft-2", service)
+            let madeAfter = graph.writes.filter { $0.hasPrefix("POST") }.count
+            XCTAssertEqual(madeAfter, made, "\(service): one new draft, not one for each save")
+
+            message.draftID = "draft-1"
+            message.keepsDraftFiles = true
+            do {
+                _ = try await mail.saveDraft(message)
+                XCTFail("saved without the files that only the lost draft held")
+            } catch {}
+        }
     }
 
     private func files(_ names: [String], in folder: URL) throws -> [URL] {

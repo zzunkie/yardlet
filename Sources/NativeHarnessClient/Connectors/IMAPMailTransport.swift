@@ -472,7 +472,7 @@ actor IMAPMailSession {
             guard let validity = selection.uidValidity else { throw IMAPFailure.unexpected("The folder has no UIDVALIDITY.") }
             var uid = appended
             if uid == nil { uid = try await self.recent(client, selection, messageID: messageID) }
-            guard let uid else { throw Self.gone }
+            guard let uid else { throw MailFailure(kind: .unavailable, message: Self.gone.message) }
             return IMAPMessageRef(validity: validity, uid: uid, folder: drafts).id
         }
         if let earlier, earlier.id != saved { try? await run { client in try await self.remove(client, earlier) } }
@@ -688,7 +688,7 @@ actor IMAPMailSession {
         return "\(status.uidValidity ?? 0):\(status.uidNext ?? 0):\(status.messages):\(status.unseen)"
     }
 
-    private static let gone = MailFailure(kind: .unavailable, message: L10n.string("This message is no longer in the account."))
+    private static var gone: MailFailure { .gone }
     private static let noSearch = MailFailure(kind: .unavailable,
                                               message: L10n.string("This mail server does not answer searches, so its mail cannot be searched here."))
 

@@ -142,10 +142,25 @@ struct MailFailure: Error, Hashable, Sendable {
     enum Kind: Hashable, Sendable {
         case signInRequired
         case unavailable
+        case gone
     }
 
     var kind: Kind
     var message: String
+
+    static var gone: MailFailure {
+        MailFailure(kind: .gone, message: L10n.string("This message is no longer in the account."))
+    }
+
+    static var draftGone: MailFailure {
+        MailFailure(kind: .gone, message: L10n.string(
+            "This draft is no longer in the account. It was sent or deleted somewhere else. To send it as a new message, press Send again."))
+    }
+
+    static var openElsewhere: MailFailure {
+        MailFailure(kind: .unavailable,
+                    message: L10n.string("This draft is open in another window. Go on there, or close it there first."))
+    }
 
     static var perhapsSent: String {
         L10n.string("This message may already have been sent. Check your sent mail before you send it again.")

@@ -149,7 +149,8 @@ extension AppModelRemoteBridge {
             return .failure(error)
         } catch {
             if MailboxCenter.isSignInRefusal(error) { return .failure(RemoteError(.unavailable, "Sign in again", reason: .signIn)) }
-            return .failure(RemoteError(.unavailable, MailboxCenter.failure(error).message, reason: .failed))
+            let failure = MailboxCenter.failure(error)
+            return .failure(RemoteError(failure.kind == .gone ? .notFound : .unavailable, failure.message, reason: .failed))
         }
     }
 }

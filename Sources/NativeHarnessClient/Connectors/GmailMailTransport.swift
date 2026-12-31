@@ -119,6 +119,26 @@ struct GmailMailTransport: MailAccountTransport {
     }
 
     func saveDraft(_ composition: MailComposition) async throws -> String {
+        do {
+            return try await writeInThread(composition)
+        } catch GmailAPI.Failure.http(status: 404, message: _) where composition.draftID != nil && !composition.keepsDraftFiles {
+            var anew = composition
+            anew.draftID = nil
+            return try await writeInThread(anew)
+        }
+    }
+
+    private func writeInThread(_ composition: MailComposition) async throws -> String {
+        do {
+            return try await write(composition)
+        } catch GmailAPI.Failure.http(status: 404, message: _) where composition.threadID != nil {
+            var alone = composition
+            alone.threadID = nil
+            return try await write(alone)
+        }
+    }
+
+    private func write(_ composition: MailComposition) async throws -> String {
         var message = GmailOutgoingMessage()
         message.to = try GmailOutgoingMessage.validated(MailComposition.recipients(composition.to))
         message.cc = try GmailOutgoingMessage.validated(MailComposition.recipients(composition.cc))
@@ -159,7 +179,11 @@ struct GmailMailTransport: MailAccountTransport {
     }
 
     func sendDraft(_ draftID: String) async throws -> MailSentDraft {
-        _ = try await api.post("users/me/drafts/send", .object(["id": .string(try GmailAPI.segment(draftID))]))
+        do {
+            _ = try await api.post("users/me/drafts/send", .object(["id": .string(try GmailAPI.segment(draftID))]))
+        } catch GmailAPI.Failure.http(status: 404, message: _) {
+            throw MailFailure.gone
+        }
         return MailSentDraft(draftKept: false)
     }
 

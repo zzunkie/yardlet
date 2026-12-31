@@ -135,15 +135,19 @@ private actor DraftsFolder: MailAccountTransport {
     private(set) var sent: [String] = []
     private var last = 0
     private var isHeld = false
+    private var holdsThreads = false
     private var holdsSaves = false
     private var failsSaves = false
     private let keepsThread: Bool
+    private let keepsID: Bool
     private let keepsDiscarded: Bool
     private let unread: String?
 
-    init(account: UUID, subjects: [String], unread: String? = nil, keepsThread: Bool = false, keepsDiscarded: Bool = false) {
+    init(account: UUID, subjects: [String], unread: String? = nil, keepsThread: Bool = false, keepsID: Bool = false,
+         keepsDiscarded: Bool = false) {
         self.account = account
         self.keepsThread = keepsThread
+        self.keepsID = keepsID
         self.unread = unread
         self.keepsDiscarded = keepsDiscarded
         for subject in subjects {
@@ -162,12 +166,11 @@ private actor DraftsFolder: MailAccountTransport {
     }
 
     func holdLists(_ holds: Bool) { isHeld = holds }
+    func holdThreads(_ holds: Bool) { holdsThreads = holds }
     func holdSaves(_ holds: Bool, thenFail fails: Bool = false) { (holdsSaves, failsSaves) = (holds, fails) }
 
     private func index(_ id: String) throws -> Int {
-        guard let index = drafts.firstIndex(where: { $0.draftID == id }) else {
-            throw MailFailure(kind: .unavailable, message: "This message is gone.")
-        }
+        guard let index = drafts.firstIndex(where: { $0.draftID == id }) else { throw MailFailure.gone }
         return index
     }
 
@@ -181,6 +184,7 @@ private actor DraftsFolder: MailAccountTransport {
     }
     func search(_ query: String, pageToken: String?) async throws -> MailPage { MailPage(threads: [], nextPageToken: nil) }
     func thread(_ threadID: String) async throws -> MailThread {
+        while holdsThreads { try await Task.sleep(for: .milliseconds(5)) }
         guard let draft = drafts.first(where: { place($0) == threadID }) else {
             throw MailFailure(kind: .unavailable, message: "This message is gone.")
         }
@@ -196,6 +200,10 @@ private actor DraftsFolder: MailAccountTransport {
     func saveDraft(_ composition: MailComposition) async throws -> String {
         while holdsSaves { try await Task.sleep(for: .milliseconds(5)) }
         if failsSaves { throw MailFailure(kind: .unavailable, message: "The line is gone.") }
+        if keepsID, let id = composition.draftID, let index = try? index(id) {
+            drafts[index] = composition
+            return id
+        }
         var written = composition
         last += 1
         written.draftID = "uid-\(last)"
@@ -832,12 +840,14 @@ final class WindowsMailboxTests: XCTestCase {
         XCTAssertEqual(reads, 1)
     }
 
-    private func openDraft(_ id: String, in transport: DraftsFolder) async throws -> (MailboxCenter, MailWindowState) {
-        let center = await center([(first, transport)]), window = MailWindowState()
+    private func openDraft(_ id: String, in transport: DraftsFolder, of account: MailAccount? = nil) async throws
+        -> (MailboxCenter, MailWindowState) {
+        let account = account ?? first
+        let center = await center([(account, transport)]), window = MailWindowState()
         window.undoWindow = .zero
-        window.show(.folder(accountID: first.id, folderID: "Drafts"), in: center)
+        window.show(.folder(accountID: account.id, folderID: "Drafts"), in: center)
         try await settle { !window.rows(in: center).isEmpty }
-        window.select(MailThreadKey(accountID: first.id, threadID: id), in: center)
+        window.select(MailThreadKey(accountID: account.id, threadID: id), in: center)
         try await settle { window.thread != nil && !window.isOpening }
         return (center, window)
     }
@@ -1044,8 +1054,7 @@ final class WindowsMailboxTests: XCTestCase {
         let shown = try XCTUnwrap(window.thread)
         window.sendDraft(shown.messages[0], in: shown, center: center)
         try await settle { window.failure != nil && window.draftInHand == nil }
-        XCTAssertEqual(window.failure?.message,
-                       L10n.string("Another window has unsaved changes to this draft. Send it there."))
+        XCTAssertEqual(window.failure, MailFailure.openElsewhere)
         XCTAssertNil(window.composition)
         XCTAssertEqual(beside.composition?.body, "Hello Jun")
         beside.composition?.body = "Hello"
@@ -1057,6 +1066,132 @@ final class WindowsMailboxTests: XCTestCase {
         beside.undoSend()
         let sent = await transport.sent
         XCTAssertEqual(sent, [])
+    }
+
+    func testADraftThatIsOpenInAnotherWindowIsLeftToThatWindow() async throws {
+        let transport = DraftsFolder(account: first.id, subjects: ["Offer", "Lunch"])
+        let (center, window) = try await openDraft("uid-1", in: transport)
+        let beside = MailWindowState()
+        beside.select(MailThreadKey(accountID: first.id, threadID: "uid-1"), in: center)
+        try await settle { beside.thread != nil && !beside.isOpening }
+        let shown = try XCTUnwrap(window.thread)
+        beside.edit(shown.messages[0], in: shown, center: center)
+        try await settle { beside.composition != nil && beside.draftInHand == nil }
+        for press in [window.edit, window.sendDraft, window.discardDraft] {
+            press(shown.messages[0], shown, center)
+            try await settle { window.failure != nil && window.draftInHand == nil }
+            XCTAssertEqual(window.failure, MailFailure.openElsewhere)
+            XCTAssertNil(window.composition)
+        }
+        let left = await transport.drafts.map(\.subject)
+        XCTAssertEqual(left, ["Offer", "Lunch"])
+
+        beside.rest(in: center)
+        window.edit(shown.messages[0], in: shown, center: center)
+        try await settle { window.composition != nil && window.draftInHand == nil }
+        XCTAssertNil(beside.composition, "nothing was written there, and its page was left")
+        XCTAssertNil(window.failure)
+    }
+
+    func testADraftThatWasSentOnAPhoneIsSentAnewOnlyByASecondPress() async throws {
+        let transport = DraftsFolder(account: first.id, subjects: ["Offer", "Lunch"])
+        let (center, window) = try await openDraft("uid-1", in: transport)
+        let shown = try XCTUnwrap(window.thread)
+        window.edit(shown.messages[0], in: shown, center: center)
+        try await settle { window.composition != nil && window.draftInHand == nil }
+        try await transport.discardDraft("uid-1")
+        window.send(in: center)
+        try await settle { window.writingFailure != nil && !window.isSending }
+        XCTAssertEqual(window.writingFailure, MailFailure.draftGone.message)
+        XCTAssertEqual(window.composition?.body, "Hello")
+        var sent = await transport.sent
+        XCTAssertEqual(sent, [])
+        window.send(in: center)
+        try await settle { window.composition == nil && !window.isSending }
+        sent = await transport.sent
+        XCTAssertEqual(sent, ["Hello"])
+    }
+
+    func testAChangedDraftThatWasSentOnAPhoneIsSentAnewOnlyByASecondPress() async throws {
+        enum Save: CaseIterable { case none, ended, underWay }
+        for save in Save.allCases {
+            let transport = DraftsFolder(account: second.id, subjects: ["Offer"], keepsID: true)
+            let (center, window) = try await openDraft("uid-1", in: transport, of: second)
+            _ = try await write("Hello Jun", in: window, center)
+            try await transport.discardDraft("uid-1")
+            if save == .ended { await window.save(in: center) }
+            if save == .underWay {
+                await transport.holdSaves(true)
+                Task { await window.save(in: center) }
+                try await settle { window.isSaving }
+            }
+            window.send(in: center)
+            window.send(in: center)
+            await transport.holdSaves(false)
+            try await settle { window.writingFailure != nil && !window.isLeaving }
+            XCTAssertEqual(window.writingFailure, MailFailure.draftGone.message)
+            XCTAssertEqual(window.composition?.body, "Hello Jun")
+            var sent = await transport.sent
+            XCTAssertEqual(sent, [])
+            window.send(in: center)
+            try await settle { window.composition == nil && !window.isLeaving }
+            sent = await transport.sent
+            XCTAssertEqual(sent, ["Hello Jun"])
+            let left = await transport.drafts.count
+            XCTAssertEqual(left, 0)
+        }
+    }
+
+    func testADraftThatIsLostASecondTimeIsToldOfAgain() async throws {
+        let transport = DraftsFolder(account: second.id, subjects: ["Offer"], keepsID: true)
+        let (center, window) = try await openDraft("uid-1", in: transport, of: second)
+        _ = try await write("Hello Jun", in: window, center)
+        for words in ["Hello Jun, today", "Hello Jun, tomorrow"] {
+            try await transport.discardDraft(try XCTUnwrap(window.composition?.draftID))
+            window.composition?.body = words
+            window.send(in: center)
+            try await settle { window.writingFailure != nil && !window.isLeaving }
+            XCTAssertEqual(window.writingFailure, MailFailure.draftGone.message)
+        }
+        var sent = await transport.sent
+        XCTAssertEqual(sent, [])
+        window.send(in: center)
+        try await settle { window.composition == nil && !window.isLeaving }
+        sent = await transport.sent
+        XCTAssertEqual(sent, ["Hello Jun, tomorrow"])
+    }
+
+    func testADraftIsLeftToAWindowWhoseSaveIsUnderWay() async throws {
+        for closes in [false, true] {
+            let transport = DraftsFolder(account: second.id, subjects: ["Offer"], keepsID: true)
+            let (center, window) = try await openDraft("uid-1", in: transport, of: second)
+            let beside = MailWindowState()
+            beside.select(MailThreadKey(accountID: second.id, threadID: "uid-1"), in: center)
+            try await settle { beside.thread != nil && !beside.isOpening }
+            let shown = try await write("Hello Jun", in: beside, center)
+            if closes {
+                await transport.holdSaves(true)
+                beside.close(in: center)
+            } else {
+                await transport.holdThreads(true)
+                Task { await beside.save(in: center) }
+                try await settle { beside.composition.map { beside.isChanged($0) } == false }
+                beside.rest(in: center)
+            }
+            window.edit(shown.messages[0], in: shown, center: center)
+            try await settle { window.failure != nil && window.draftInHand == nil }
+            XCTAssertEqual(window.failure, MailFailure.openElsewhere)
+            XCTAssertNil(window.composition)
+            await transport.holdSaves(false)
+            await transport.holdThreads(false)
+            try await settle { !beside.isSaving && window.thread?.messages.first?.text == "Hello Jun" }
+            let saved = try XCTUnwrap(window.thread)
+            try await settle {
+                window.edit(saved.messages[0], in: saved, center: center)
+                return window.composition != nil
+            }
+            XCTAssertEqual(window.composition?.body, "Hello Jun")
+        }
     }
 
     func testADraftWhoseWordsWereNotSavedIsOpenedWithThem() async throws {

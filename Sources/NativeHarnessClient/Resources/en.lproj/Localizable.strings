@@ -4205,7 +4205,8 @@
 "What you wrote is deleted, also from Drafts." = "What you wrote is deleted, also from Drafts.";
 "Close and keep as draft" = "Close and keep as draft";
 "This message has not been sent yet. Check it and send it again." = "This message has not been sent yet. Check it and send it again.";
-"Another window has unsaved changes to this draft. Send it there." = "Another window has unsaved changes to this draft. Send it there.";
+"This draft is open in another window. Go on there, or close it there first." = "This draft is open in another window. Go on there, or close it there first.";
+"This draft is no longer in the account. It was sent or deleted somewhere else. To send it as a new message, press Send again." = "This draft is no longer in the account. It was sent or deleted somewhere else. To send it as a new message, press Send again.";
 "This message may already have been sent. Check your sent mail before you send it again." = "This message may already have been sent. Check your sent mail before you send it again.";
 "From" = "From";
 "Sending…" = "Sending…";

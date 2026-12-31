@@ -242,6 +242,15 @@ connector › **Mail (IMAP)**, as Apple Mail and Thunderbird add them.
   draft shows it with Undo and sends it as it was saved, without saving it over, so a draft an agent
   wrote in HTML goes as it is. Edit continues it as text with its recipients, blind copies and files; a
   draft with files is replaced in place through the upload endpoint, its files read from it again.
+- One draft is written in one window. While another window has it open, Send, Edit and Discard on it say so and do
+  nothing, since Gmail and Outlook write over the draft and the window that saves last would replace the other's words.
+  A window that left its mailbox (on the Mac: whose Mail tab was closed) without a change to the draft lets it go,
+  once its last save has ended.
+- A draft that was sent or deleted elsewhere while it is open here is saved as a new one at the next save (Gmail and
+  Outlook answer 404 for the old one). When only the draft holds its files, the save fails and says why instead. Send
+  then says once that the draft is gone, and sends the new one only when Send is pressed again, so a message that was
+  sent elsewhere doesn't go out a second time by one press. Over IMAP every save makes a new message, so a draft that
+  was changed here after it was lost goes at the first press there.
 
 ## New mail
 

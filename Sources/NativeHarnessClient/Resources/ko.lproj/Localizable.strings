@@ -4043,7 +4043,8 @@
 "What you wrote is deleted, also from Drafts." = "작성한 내용이 임시보관함에서도 삭제됩니다.";
 "Close and keep as draft" = "닫고 임시보관함에 두기";
 "This message has not been sent yet. Check it and send it again." = "이 메일은 아직 보내지 않았습니다. 확인한 뒤 다시 보내세요.";
-"Another window has unsaved changes to this draft. Send it there." = "다른 창에 이 임시보관 메일의 저장하지 않은 변경 사항이 있습니다. 그 창에서 보내세요.";
+"This draft is open in another window. Go on there, or close it there first." = "이 임시보관 메일은 다른 창에 열려 있습니다. 그 창에서 계속하거나 먼저 그 창에서 닫으세요.";
+"This draft is no longer in the account. It was sent or deleted somewhere else. To send it as a new message, press Send again." = "이 임시보관 메일은 더 이상 계정에 없습니다. 다른 곳에서 보냈거나 지웠습니다. 새 메일로 보내려면 ‘보내기’를 다시 누르세요.";
 "This message may already have been sent. Check your sent mail before you send it again." = "이 메일은 이미 보내졌을 수 있습니다. 다시 보내기 전에 보낸 메일함을 확인하세요.";
 "From" = "보내는 사람";
 "Sending…" = "보내는 중…";

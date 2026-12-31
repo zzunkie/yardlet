@@ -4043,7 +4043,8 @@
 "What you wrote is deleted, also from Drafts." = "你撰写的内容将被删除，草稿中的也会一并删除。";
 "Close and keep as draft" = "关闭并保留为草稿";
 "This message has not been sent yet. Check it and send it again." = "这封邮件尚未发送。请检查后重新发送。";
-"Another window has unsaved changes to this draft. Send it there." = "另一个窗口中有此草稿的未保存更改。请在那里发送。";
+"This draft is open in another window. Go on there, or close it there first." = "此草稿已在另一个窗口中打开。请在那里继续，或先在那里将其关闭。";
+"This draft is no longer in the account. It was sent or deleted somewhere else. To send it as a new message, press Send again." = "此草稿已不在该账户中。它已在别处发送或删除。要作为新邮件发送，请再次点按“发送”。";
 "This message may already have been sent. Check your sent mail before you send it again." = "这封邮件可能已经发送。再次发送前，请先查看已发送邮件。";
 "From" = "发件人";
 "Sending…" = "正在发送…";
