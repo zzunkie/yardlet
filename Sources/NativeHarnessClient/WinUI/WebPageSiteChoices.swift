@@ -92,6 +92,20 @@ final class WebPageSiteChoices {
         change(profile) { $0.permissions[origin, default: [:]][name] = allowed }
     }
 
+    func keepsAnswers(of address: String, profile: BrowserTabProfile?) -> Bool {
+        guard let origin = Self.origin(of: address) else { return false }
+        let kept = choices(of: profile)
+        return kept.permissions[origin] != nil || kept.apps[origin] != nil
+    }
+
+    func forgetAnswers(of address: String, profile: BrowserTabProfile?) {
+        guard let origin = Self.origin(of: address) else { return }
+        change(profile) { choices in
+            choices.permissions[origin] = nil
+            choices.apps[origin] = nil
+        }
+    }
+
     func forget(profile: String) {
         temporary[profile] = nil
         guard saved.removeValue(forKey: profile) != nil else { return }

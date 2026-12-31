@@ -86,6 +86,7 @@ final class WebPage {
         }
     }
     private var permissions: [AskedPermission] = []
+    private var askingSites: Set<String> = []
     private var signIns: [(question: WebPageSignIn, place: String, args: CoreWebView2BasicAuthenticationRequestedEventArgs,
                            deferral: Deferral)] = [] {
         didSet { if signIns.first?.question.id != oldValue.first?.question.id { signInWords = WebPageSignInWords() } }
@@ -663,6 +664,7 @@ extension WebPage {
     private func showDocument(keepingSignIns: Bool = false) {
         forgetQuestions(exceptSignIns: keepingSignIns)
         signals = WebPageSignals(isPosted: startsWithPost)
+        askingSites = []
         blockedPopups = [:]
         filledValues = WebPageFilledValues()
         hiddenText = WebPageHiddenText()
@@ -857,6 +859,7 @@ extension WebPage {
         guard let owner, let name = WebPageRules.permission(args.permissionKind) else { return }
         args.handled = true
         args.savesInProfile = false
+        askingSites.insert(args.uri)
         let kept = owner.choices.permission(name, of: args.uri, profile: profile)
         if let kept, !kept || !isDrivenByAgent {
             args.state = kept ? .allow : .deny
@@ -1013,6 +1016,14 @@ extension WebPage {
     private func refuseRelease(_ reason: String) {
         releaseQuestion = nil
         tell(.discardRefused(tab: tab, reason: reason))
+    }
+
+    var keepsAnswers: Bool {
+        askingSites.union([address]).contains { owner?.choices.keepsAnswers(of: $0, profile: profile) == true }
+    }
+
+    func forgetAnswers() {
+        for site in askingSites.union([address]) { owner?.choices.forgetAnswers(of: site, profile: profile) }
     }
 
     private func signalsNow(_ core: CoreWebView2) -> WebPageSignals {

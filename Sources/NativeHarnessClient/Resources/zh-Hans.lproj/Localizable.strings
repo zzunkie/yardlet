@@ -5260,3 +5260,5 @@
 "Its client ID and secret are deleted from this computer." = "其客户端 ID 和密钥将从此电脑中删除。";
 "Archive task?" = "要归档任务吗？";
 "A command or agent that “%@” started is still running. Archiving the task stops it." = "“%@”启动的命令或代理仍在运行。归档任务后，它会停止。";
+"Reset This Site's Permissions" = "重置此网站的权限";
+"This site asks again when it needs a permission. What it uses now stops when you reload the page." = "此网站需要权限时会再次询问。正在使用的权限会在重新加载页面后停止。";

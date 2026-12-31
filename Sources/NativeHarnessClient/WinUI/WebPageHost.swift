@@ -65,6 +65,10 @@ final class WebPageHost: BrowserHostConnection {
         pages[tab]?.show(in: panel, use: use)
     }
 
+    func keepsAnswers(in tab: BrowserTabID) -> Bool { pages[tab]?.keepsAnswers == true }
+
+    func forgetAnswers(in tab: BrowserTabID) { pages[tab]?.forgetAnswers() }
+
     func unsafeSite(of tab: BrowserTabID) -> String? { pages[tab]?.unsafeSite }
 
     func openUnsafeSite(in tab: BrowserTabID) { pages[tab]?.openUnsafeSite() }

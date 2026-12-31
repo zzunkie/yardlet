@@ -1044,6 +1044,16 @@ extension BrowserPanel {
             profileItems().forEach { choices.items.append($0) }
             menu.items.append(choices)
         }
+        if let tab, AppBrowser.shared.host?.keepsAnswers(in: tab.id) == true {
+            let site = WebPageSiteChoices.origin(of: tab.currentURL ?? "")
+            add("Reset This Site's Permissions") { [weak self, weak tab] in
+                guard let self, let tab, self.tab === tab,
+                      WebPageSiteChoices.origin(of: tab.currentURL ?? "") == site else { return }
+                AppBrowser.shared.host?.forgetAnswers(in: tab.id)
+                self.showNotice(L10n.string(
+                    "This site asks again when it needs a permission. What it uses now stops when you reload the page."))
+            }
+        }
         add("Import from Another Browser…", enabled: isOpen || client.profileSummary?(session).kind != .ephemeral) { [weak self] in
             self?.startLoginImport()
         }

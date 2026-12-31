@@ -645,6 +645,16 @@ final class WindowsBrowserTests: XCTestCase {
         XCTAssertEqual(read.permission("camera", of: "https://example.com", profile: nil), true)
         XCTAssertEqual(read.permission("geolocation", of: "https://example.com", profile: nil), false)
         XCTAssertNil(read.permission("camera", of: "https://other.example", profile: nil))
+        read.allowApp(scheme: "zoommtg", from: "https://meet.example", profile: nil)
+        XCTAssertFalse(read.keepsAnswers(of: "https://other.example", profile: nil))
+        for site in ["https://example.com/room?a=1", "https://meet.example/"] {
+            XCTAssertTrue(read.keepsAnswers(of: site, profile: nil))
+            read.forgetAnswers(of: site, profile: nil)
+            XCTAssertFalse(read.keepsAnswers(of: site, profile: nil))
+        }
+        XCTAssertNil(read.permission("geolocation", of: "https://example.com", profile: nil))
+        XCTAssertFalse(read.opensApp(for: "zoommtg://join", from: "https://meet.example", profile: nil))
+        XCTAssertTrue(read.allowsPopups(from: "https://example.com", profile: nil), "pop-ups have their own switch")
     }
 
     func testAnotherAppIsNamedAsWindowsNamesIt() {

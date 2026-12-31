@@ -5260,3 +5260,5 @@
 "Its client ID and secret are deleted from this computer." = "クライアント ID とクライアントシークレットがこのコンピュータから削除されます。";
 "Archive task?" = "タスクをアーカイブしますか？";
 "A command or agent that “%@” started is still running. Archiving the task stops it." = "「%@」が開始したコマンドまたはエージェントがまだ実行中です。タスクをアーカイブすると停止します。";
+"Reset This Site's Permissions" = "このサイトの権限をリセット";
+"This site asks again when it needs a permission. What it uses now stops when you reload the page." = "このサイトは、権限が必要になると再び確認を求めます。現在使用中のものは、ページを再読み込みすると止まります。";

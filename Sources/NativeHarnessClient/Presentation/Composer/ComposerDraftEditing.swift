@@ -53,7 +53,7 @@ extension ComposerDraftEditing {
             return
         }
         dropAttachmentNotice()
-        attachments.append(contentsOf: inputs)
+        for input in inputs where !attachments.contains(input) { attachments.append(input) }
     }
 
     func replaceAttachment(at index: Int, withMarkedUp copy: URL) {

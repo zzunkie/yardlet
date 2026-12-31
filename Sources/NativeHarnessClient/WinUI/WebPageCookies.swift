@@ -34,15 +34,22 @@ enum WebPageCookies {
     static func replace(_ sites: [String], with cookies: [BrowserImportedCookie],
                         in manager: CoreWebView2CookieManager) async throws -> Int {
         let before = try await stored(for: sites, in: manager)
-        for (cookie, _) in before { try manager.deleteCookie(cookie) }
-        for cookie in cookies {
-            guard let made = try? manager.createCookie(cookie.name, cookie.value, cookie.domain, cookie.path),
-                  (try? WebViewCalls.fill(made, from: cookie)) != nil else { continue }
-            try? manager.addOrUpdateCookie(made)
+        do {
+            for (cookie, _) in before { try manager.deleteCookie(cookie) }
+            for cookie in cookies {
+                guard let made = try? manager.createCookie(cookie.name, cookie.value, cookie.domain, cookie.path),
+                      (try? WebViewCalls.fill(made, from: cookie)) != nil else { continue }
+                try? manager.addOrUpdateCookie(made)
+            }
+            let after = try await stored(for: sites, in: manager), names = Set(cookies.map(\.name))
+            guard names.isEmpty || after.contains(where: { names.contains($0.place.name) }) else {
+                throw BrowserLoginImport.Failure.hostDidNotAnswer
+            }
+            return count(after.map(\.place), replacing: before.map(\.place), with: cookies)
+        } catch {
+            for (cookie, _) in before { try? manager.addOrUpdateCookie(cookie) }
+            throw error
         }
-        let after = try await stored(for: sites, in: manager)
-        guard !after.isEmpty || cookies.isEmpty else { throw BrowserLoginImport.Failure.hostDidNotAnswer }
-        return count(after.map(\.place), replacing: before.map(\.place), with: cookies)
     }
 
     @MainActor

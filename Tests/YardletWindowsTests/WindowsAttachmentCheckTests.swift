@@ -95,6 +95,7 @@ final class WindowsAttachmentCheckTests: XCTestCase {
             XCTAssertNotNil(draft.notice)
             draft.add(chosen: ComposerAttachmentIntake.chosenInputs([note], policy: Self.claude))
             XCTAssertNil(draft.notice)
+            XCTAssertEqual(draft.attachments.count, 1, "a file chosen twice is attached once")
             draft.refuseAttachment("large.png is too large")
             draft.notice = "Something else"
             draft.attachFiles([note], policy: Self.claude)

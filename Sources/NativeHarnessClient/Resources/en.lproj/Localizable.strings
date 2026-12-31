@@ -5664,3 +5664,5 @@
 "Its client ID and secret are deleted from this computer." = "Its client ID and secret are deleted from this computer.";
 "Archive task?" = "Archive task?";
 "A command or agent that “%@” started is still running. Archiving the task stops it." = "A command or agent that “%@” started is still running. Archiving the task stops it.";
+"Reset This Site's Permissions" = "Reset This Site's Permissions";
+"This site asks again when it needs a permission. What it uses now stops when you reload the page." = "This site asks again when it needs a permission. What it uses now stops when you reload the page.";
