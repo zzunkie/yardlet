@@ -48,6 +48,7 @@ final class WindowsAgentMemoryTests: XCTestCase {
                                                                    roomID: "alpha", provider: .hermes),
                                          name: "Alpha", rootThreadID: nil, isPaused: false, isPrimary: true)
         private(set) var file = PersonalAgentMemoryFile(kind: .soul, text: "One", revision: "r1")
+        private(set) var sent: [String] = []
         private var isAway = false
 
         func leave(_ isAway: Bool) { self.isAway = isAway }
@@ -69,6 +70,7 @@ final class WindowsAgentMemoryTests: XCTestCase {
         }
         func updates(for agent: PersonalAgent) async -> AsyncStream<PersonalAgentUpdate> { AsyncStream { $0.finish() } }
         func send(_ submission: PersonalAgentSubmission, to agent: PersonalAgent) async throws -> PersonalAgentMessage {
+            sent.append(submission.text)
             throw PersonalAgentFailure.unavailable
         }
         func upload(_ file: PersonalAgentPreparedFile, to agent: PersonalAgent) async throws -> PersonalAgentUploadedFile {
@@ -96,6 +98,38 @@ final class WindowsAgentMemoryTests: XCTestCase {
         func activityItems(_ threadID: String, turnID: String, cursor: String?,
                            for agent: PersonalAgent) async throws -> CodexItemPage { throw PersonalAgentFailure.unavailable }
         func stop() async {}
+    }
+
+    @MainActor
+    func testAMessageGoesWithTheWordsOfItsPress() async throws {
+        let agents = MemoryAgent(), center = PersonalAgentCenter()
+        await center.connect(sourceKey: "pc", providers: [.hermes { agents }])
+        await center.select(MemoryAgent.agent.id)
+        let draft = try XCTUnwrap(center.conversation?.draft)
+        draft.editor.text = "Here is the plan. And ano"
+        await center.send(saying: "Here is the plan.")
+        let sent = await agents.sent
+        XCTAssertEqual(sent, ["Here is the plan."])
+        XCTAssertEqual(draft.editor.text, "Here is the plan. And ano")
+        XCTAssertNotNil(draft.failure)
+        let pending = try XCTUnwrap(draft.pending)
+        draft.editor.text = "Here is the plan. And another"
+        draft.accepted(pending.requestID)
+        XCTAssertEqual(draft.editor.text, "And another", "only what was sent leaves the box")
+    }
+
+    @MainActor
+    func testAMessagePendingOverARestartLeavesTheBoxWhenItArrives() throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "agent-\(Foundation.UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let before = PersonalAgentDraft(file: file)
+        before.editor.text = "Here is the plan."
+        let sent = try XCTUnwrap(before.prepare())
+        before.editor.text = "Here is the plan. And another"
+        let after = PersonalAgentDraft(file: file)
+        XCTAssertEqual(after.pending, sent)
+        after.accepted(sent.requestID)
+        XCTAssertEqual(after.editor.text, "And another")
     }
 
     @MainActor

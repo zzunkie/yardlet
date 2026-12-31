@@ -4,16 +4,35 @@ import Observation
 @MainActor
 @Observable
 final class WorkUnderWay {
-    private(set) var isUnderWay = false
+    @MainActor
+    final class Stretch {
+        private var outcome: Bool?
+        private var waiting: [CheckedContinuation<Bool, Never>] = []
+
+        func settled() async -> Bool {
+            if let outcome { return outcome }
+            return await withCheckedContinuation { waiting.append($0) }
+        }
+
+        fileprivate func settle(_ succeeded: Bool) {
+            outcome = succeeded
+            let waited = waiting
+            waiting = []
+            for wait in waited { wait.resume(returning: succeeded) }
+        }
+    }
+
+    private(set) var current: Stretch?
     @ObservationIgnored private var works: Set<Int> = []
     @ObservationIgnored private var last = 0
     @ObservationIgnored private var hasFailed = false
-    @ObservationIgnored private var waiting: [CheckedContinuation<Bool, Never>] = []
+
+    var isUnderWay: Bool { current != nil }
 
     func begin() -> Int {
         last += 1
         works.insert(last)
-        if !isUnderWay { isUnderWay = true }
+        if current == nil { current = Stretch() }
         return last
     }
 
@@ -33,15 +52,13 @@ final class WorkUnderWay {
 
     @discardableResult
     func settled() async -> Bool {
-        guard isUnderWay else { return true }
-        return await withCheckedContinuation { waiting.append($0) }
+        await current?.settled() ?? true
     }
 
     private func settle() {
-        let succeeded = !hasFailed, waited = waiting
+        let succeeded = !hasFailed, ended = current
         hasFailed = false
-        waiting = []
-        isUnderWay = false
-        for wait in waited { wait.resume(returning: succeeded) }
+        current = nil
+        ended?.settle(succeeded)
     }
 }

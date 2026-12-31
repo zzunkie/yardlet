@@ -283,18 +283,19 @@ final class AgentComposer {
         if keyboardPlace.takesPress { send() }
     }
 
-    private func send() {
+    private func send(_ pressed: String? = nil) {
         typed()
-        if let draft, draft.editor.attaching.isUnderWay {
+        let words = pressed ?? card.text
+        if let draft, let arriving = draft.editor.attaching.current {
             Task { [weak self] in
-                if await draft.editor.attaching.settled(), self?.draft === draft { self?.send() }
+                if await arriving.settled(), self?.draft === draft { self?.send(words) }
             }
             return
         }
         guard let draft, !draft.isSending, !draft.isAddingFiles, !draft.storageFailed,
-              hasMessage() || draft.pending != nil else { return }
+              hasMessage(words) || draft.pending != nil else { return }
         log.write("agent message: sending")
-        Task { await center.send() }
+        Task { await center.send(saying: words) }
     }
 
     private func stopTurn() {

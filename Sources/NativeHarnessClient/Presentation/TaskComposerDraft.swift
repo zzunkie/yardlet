@@ -8,7 +8,7 @@ final class TaskComposerDraft {
         didSet {
             if savedSelection != nil, !text.utf16.elementsEqual(oldValue.utf16) { savedSelection = nil }
             guard text != oldValue else { return }
-            if let leaving, !text.drop(while: \.isWhitespace).hasPrefix(leaving) { self.leaving = nil }
+            leaving.textChanged(to: text)
             unansweredMessageID = nil
             if !text.isEmpty { nextMessageSuggestion = nil }
             onChange?()
@@ -39,7 +39,7 @@ final class TaskComposerDraft {
     @ObservationIgnored var onChange: (() -> Void)?
     @ObservationIgnored private var commentEdits: [UUID: String] = [:]
     @ObservationIgnored private var savedSelection: NSRange?
-    @ObservationIgnored private var leaving: String?
+    @ObservationIgnored private var leaving = SentWords()
     @ObservationIgnored private var unansweredMessageID: String?
     @ObservationIgnored private var unansweredChoices: [String] = []
 
@@ -50,13 +50,9 @@ final class TaskComposerDraft {
         return id
     }
 
-    func startSending(_ words: String) { leaving = words }
+    func startSending(_ words: String) { leaving.begin(words, in: text) }
 
-    func unsentText() -> String {
-        guard let words = leaving else { return text }
-        leaving = nil
-        return String(text.drop(while: \.isWhitespace).dropFirst(words.count).drop(while: \.isWhitespace))
-    }
+    func unsentText() -> String { leaving.rest(of: text) }
 
     func awaitsAnswer(to messageID: String) -> Bool { unansweredMessageID == messageID }
 
@@ -157,19 +153,20 @@ final class TaskComposerDraft {
         guard !isCheckingFiles else { return nil }
         isCheckingFiles = true
         saveCommentEdits()
-        let submitted = snapshot, inputs = submission.inputs
+        let submitted = snapshot, inputs = submission.inputs, arriving = attaching.current
         startSending(submitted.text.trimmingCharacters(in: .whitespacesAndNewlines))
         return Task {
             defer { isCheckingFiles = false }
-            return await message(of: submitted, inputs, for: policy, take)
+            return await message(of: submitted, inputs, after: arriving, for: policy, take)
         }
     }
 
-    private func message(of draft: TaskDraftSnapshot, _ held: [CodexUserInput], for policy: HarnessComposerInputPolicy,
+    private func message(of draft: TaskDraftSnapshot, _ held: [CodexUserInput], after arriving: WorkUnderWay.Stretch?,
+                         for policy: HarnessComposerInputPolicy,
                          _ take: @MainActor () -> ComposerSend?) async -> ComposerSend? {
         var submitted = draft, inputs = held
-        if attaching.isUnderWay {
-            guard await attaching.settled() else { return nil }
+        if let arriving {
+            guard await arriving.settled() else { return nil }
             submitted.attachments = attachments
             inputs = submission.inputs
         }

@@ -1082,14 +1082,14 @@ final class PersonalAgentCenter {
         return true
     }
 
-    func send() async {
+    func send(saying words: String? = nil) async {
         guard let agent = selected, let reader = client, let state = conversation else { return }
         let current = generation
         let draft = state.draft
         var intended: PersonalAgentDraft.Intended?
         if draft.pending == nil {
             guard !draft.isSending, !draft.isAddingFiles else { return }
-            let pressed = draft.intended(replyingTo: state.replies.focus?.target)
+            let pressed = draft.intended(replyingTo: state.replies.focus?.target, saying: words)
             intended = pressed
             if pressed.reply != nil, !state.allowsReplies || !agent.capabilities.contains(.replies) {
                 draft.failure = .repliesNotAllowed
@@ -1099,6 +1099,7 @@ final class PersonalAgentCenter {
                 draft.failure = .attachmentsNotAllowed
                 return
             }
+            draft.editor.startSending(pressed.text.trimmingCharacters(in: .whitespacesAndNewlines))
             if pressed.files.contains(where: { draft.file($0)?.isInProgress == true }) {
                 draft.isSending = true
                 draft.waitsForUploads = true

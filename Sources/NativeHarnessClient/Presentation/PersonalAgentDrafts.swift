@@ -80,7 +80,10 @@ final class PersonalAgentDraft {
                           copy: filesDirectory.appending(path: saved.id.uuidString).appending(path: copyName),
                           state: saved.uploaded.map { .uploaded($0) } ?? .failed(.uploadInterrupted))
                 }
-                if pending != nil { failure = .deliveryUnknown }
+                if let pending {
+                    failure = .deliveryUnknown
+                    editor.startSending(pending.text.trimmingCharacters(in: .whitespacesAndNewlines))
+                }
             } catch { unreadable = true; storageFailed = true; readable = false }
             if readable { reconcileCopies() }
         }
@@ -296,8 +299,8 @@ final class PersonalAgentDraft {
 
     var intended: Intended { intended(replyingTo: nil) }
 
-    func intended(replyingTo reply: PersonalAgentReplyTarget?) -> Intended {
-        .init(text: editor.text, files: files.map(\.id), reply: reply)
+    func intended(replyingTo reply: PersonalAgentReplyTarget?, saying words: String? = nil) -> Intended {
+        .init(text: words ?? editor.text, files: files.map(\.id), reply: reply)
     }
 
     func accepted(_ requestID: String) {
@@ -305,7 +308,8 @@ final class PersonalAgentDraft {
         pending = nil
         failure = nil
         holdsSaves = true
-        if editor.text == submission.text { editor.text = "" }
+        let unsent = editor.unsentText()
+        editor.text = editor.text == submission.text ? "" : unsent
         editor.notice = nil
         holdsSaves = false
         let sent = Set(submission.attachments.map(\.fileID))

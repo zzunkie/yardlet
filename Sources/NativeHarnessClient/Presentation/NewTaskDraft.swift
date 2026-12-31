@@ -8,7 +8,7 @@ final class NewTaskDraft {
         didSet {
             if savedSelection != nil, !text.utf16.elementsEqual(oldValue.utf16) { savedSelection = nil }
             if suggestion != nil, !text.hasWords { suggestion = nil }
-            if text != oldValue { wasRestored = false; onChange?() }
+            if text != oldValue { leaving.textChanged(to: text); wasRestored = false; onChange?() }
         }
     }
     var suggestion: NewTaskSuggestionOrigin? { didSet { if suggestion != oldValue { onChange?() } } }
@@ -23,6 +23,7 @@ final class NewTaskDraft {
     var notice: String?
     @ObservationIgnored var attachmentNotice: String?
     @ObservationIgnored private var projectNotice: String?
+    @ObservationIgnored private var leaving = SentWords()
     let attaching = WorkUnderWay()
     var workspaceURL: URL? { didSet { if workspaceURL != oldValue { onChange?() } } }
     var projectID: UUID? { didSet { if projectID != oldValue { onChange?() } } }
@@ -266,19 +267,20 @@ final class NewTaskDraft {
         if harness == nil { harness = availableHarnesses.first }
     }
 
-    func canCreate(runtimeURL: URL?) -> Bool {
+    func canCreate(runtimeURL: URL?, saying words: String? = nil) -> Bool {
         (workspaceURL != nil || startsChat) && harness != nil && runtimeURL != nil
-            && text.hasWords && !isCreating
+            && (words ?? text).hasWords && !isCreating
     }
 
     func beginSubmission(
         runtimeURL: URL?,
         connection: ProviderConnection? = nil,
-        startsInNewWorktree: Bool = false
+        startsInNewWorktree: Bool = false,
+        saying words: String? = nil
     ) -> Submission? {
-        guard canCreate(runtimeURL: runtimeURL), let harness, let runtimeURL else { return nil }
+        guard canCreate(runtimeURL: runtimeURL, saying: words), let harness, let runtimeURL else { return nil }
         let submission = Submission(
-            originalText: text, attachments: attachments, harness: harness, workspaceURL: workspaceURL,
+            originalText: words ?? text, attachments: attachments, harness: harness, workspaceURL: workspaceURL,
             projectID: workspaceURL == nil ? nil : projectID, runtimeURL: runtimeURL, connection: connection,
             startsInNewWorktree: workspaceURL != nil && startsInNewWorktree,
             providerOptions: modelChoices[harness]?.providerOptions(for: harness) ?? [:],
@@ -288,6 +290,7 @@ final class NewTaskDraft {
         blockedLimit = nil
         notice = nil
         pendingSubmission = submission
+        leaving.begin(submission.prompt, in: text)
         clearFailure()
         return submission
     }
@@ -312,13 +315,11 @@ final class NewTaskDraft {
         creationError = succeeded ? nil : error
         if succeeded, suggestion != nil, suggestion == submission.suggestion { suggestion = nil }
         if succeeded, parentTask != nil, parentTask?.id == submission.parentTaskID { parentTask = nil }
-        if succeeded, text == submission.originalText, attachments == submission.attachments,
-           harness == submission.harness,
-           workspaceURL?.standardizedFileURL == submission.workspaceURL?.standardizedFileURL {
-            text = ""
-            attachments = []
-            notice = nil
-        }
+        guard succeeded, harness == submission.harness,
+              workspaceURL?.standardizedFileURL == submission.workspaceURL?.standardizedFileURL else { return }
+        text = leaving.rest(of: text)
+        attachments.removeAll { submission.attachments.contains($0) }
+        if text.isEmpty, attachments.isEmpty { notice = nil }
     }
 }
 

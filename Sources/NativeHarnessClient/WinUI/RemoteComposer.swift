@@ -617,7 +617,7 @@ final class RemoteComposer {
         let draft = drafts.draft(for: taskID)
         settle(draft)
         let text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard draft.attaching.isUnderWay else {
+        guard let arriving = draft.attaching.current else {
             guard canSend() else { return }
             return send(text, mode, from: draft, to: shown)
         }
@@ -626,7 +626,7 @@ final class RemoteComposer {
         draft.startSending(text)
         tasks.begin(taskID)
         Task { [weak self] in
-            let isAttached = await draft.attaching.settled()
+            let isAttached = await arriving.settled()
             guard let self else { return }
             tasks.end(taskID)
             guard isAttached, drafts.edits[taskID] == editing, drafts.queuedEdits[taskID] == editingQueued,
@@ -684,7 +684,7 @@ final class RemoteComposer {
         }
         let attachments = draft.attachments
         let hostMentions = draft.hostMentions
-        let messageID = draft.messageID()
+        let messageID = draft.messageID(with: [text])
         let message = RemoteComposerMentionIndex.message(text, mentions: hostMentions)
         let followUp = mode.flatMap { RemoteFollowUpMode(rawValue: $0.rawValue) }
         let acceptsImages = shown.acceptsImages, acceptsFiles = shown.acceptsFiles
@@ -707,7 +707,8 @@ final class RemoteComposer {
                 clientMessageID: messageID), press: sending.press) { sending.goesOnAfterLoss }
             defer { self?.tasks.end(taskID) }
             guard sent else {
-                if !attachments.isEmpty, sending.tellUnanswered(by: model) { return }
+                if !attachments.isEmpty, draft.text.trimmingCharacters(in: .whitespacesAndNewlines) == text,
+                   sending.tellUnanswered(by: model) { return }
                 Self.keepRefusal(of: model, in: draft, isShown: self?.taskID == taskID)
                 return
             }

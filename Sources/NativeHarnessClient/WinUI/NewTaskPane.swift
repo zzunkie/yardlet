@@ -988,12 +988,12 @@ final class NewTaskPane {
                                       workspaceURL: draft.workspaceURL)
     }
 
-    private func startTask(allowing approval: PlanLimit? = nil) {
+    private func startTask(allowing approval: PlanLimit? = nil, saying pressed: String? = nil) {
         let text = card.settle(draft.text, after: textInDraft)
         textInDraft = text
         if draft.text != text { draft.text = text }
-        if draft.attaching.isUnderWay {
-            Task { if await draft.attaching.settled() { startTask(allowing: approval) } }
+        if let arriving = draft.attaching.current {
+            Task { if await arriving.settled() { startTask(allowing: approval, saying: pressed ?? text) } }
             return
         }
         guard let harness = chosenHarness, !draft.refusesAttachments(options: optionsNow()) else { return }
@@ -1005,7 +1005,7 @@ final class NewTaskPane {
         guard !leaveUnofferedModel() else { return showControls() }
         guard let begun = draft.beginSubmission(runtimeURL: runtime,
                                                 connection: model.connections.selected(for: harness),
-                                                startsInNewWorktree: worktreeChoice == true) else { return }
+                                                startsInNewWorktree: worktreeChoice == true, saying: pressed) else { return }
         log.write("new task: \(harness.displayName)"
             + (begun.workspaceURL.map { " in \(QAEventLog.masked($0.lastPathComponent))" } ?? "")
             + (begun.startsInNewWorktree ? ", in a new worktree" : ""))

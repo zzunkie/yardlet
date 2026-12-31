@@ -547,6 +547,51 @@ final class WindowsHostSendingTests: XCTestCase {
         XCTAssertNil(host.model.commandError)
     }
 
+    func testAStartThatWaitedGoesWithTheWordsOfItsPress() async throws {
+        let host = Host(), draft = TaskComposerDraft()
+        try await settle { host.model.isListCurrent }
+        draft.text = "Run the tests and th"
+        let form = RemoteNewTaskForm(model: host.model, draft: draft, startLimit: .milliseconds(100))
+        form.openTask = { _ in }
+        form.start(saying: "Run the tests")
+        try await settle { host.starts.count == 1 && !form.isStarting }
+        XCTAssertEqual(host.starts[0].start.text, "Run the tests")
+        XCTAssertEqual(draft.text, "Run the tests and th")
+        XCTAssertEqual(host.model.commandError, perhapsStarted, "pressing again would start another one")
+        form.start()
+        try await settle { host.starts.count == 2 }
+        XCTAssertEqual(host.starts[1].start.text, "Run the tests and th")
+        XCTAssertNotEqual(host.starts[0].start.clientMessageID, host.starts[1].start.clientMessageID, "other words, another task")
+    }
+
+    func testAStartWhoseBoxWasEmptiedMeanwhileStillGoes() async throws {
+        let host = Host(), draft = TaskComposerDraft()
+        try await settle { host.model.isListCurrent }
+        let form = RemoteNewTaskForm(model: host.model, draft: draft)
+        XCTAssertFalse(form.canStart)
+        form.start(saying: "")
+        XCTAssertFalse(form.isStarting)
+        form.start(saying: "Run the tests")
+        try await settle { host.starts.count == 1 }
+        XCTAssertEqual(host.starts[0].start.text, "Run the tests")
+    }
+
+    func testOnlyTheWordsOfAStartLeaveTheBox() async throws {
+        let host = Host(), draft = TaskComposerDraft()
+        try await settle { host.model.isListCurrent }
+        draft.text = "Run the tests and th"
+        let form = RemoteNewTaskForm(model: host.model, draft: draft)
+        form.openTask = { _ in }
+        form.start(saying: "Run the tests")
+        try await settle { host.starts.count == 1 }
+        draft.text = "Run the tests and then"
+        var response = RemoteResponse(re: host.starts[0].id)
+        response.taskId = "new"
+        host.model.handle(.response(response))
+        try await settle { !form.isStarting }
+        XCTAssertEqual(draft.text, "and then")
+    }
+
     func testAStartIsNotRepeatedOnAnOlderHostNorAfterAChangeNorOnceThePageIsLeft() async throws {
         for step in 0..<3 {
             let host = Host(knowsStarts: step != 0), draft = TaskComposerDraft()

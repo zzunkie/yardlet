@@ -252,6 +252,40 @@ final class WindowsNewTaskAccountTests: XCTestCase {
         XCTAssertNil(draft.notice)
     }
 
+    func testATaskStartsWithTheWordsOfItsPressAndOnlyTheyLeaveTheBox() throws {
+        let runtime = URL(filePath: "C:\\Tools\\claude.exe")
+        let sent = CodexUserInput.mention(name: "a.txt", path: URL(filePath: "C:\\a.txt"))
+        let later = CodexUserInput.mention(name: "b.txt", path: URL(filePath: "C:\\b.txt"))
+        func draft(_ text: String) -> NewTaskDraft {
+            let draft = NewTaskDraft()
+            draft.chooseChat()
+            draft.harness = .claudeCode
+            draft.text = text
+            draft.attachments = [sent]
+            return draft
+        }
+        for (typed, left) in [("Build it", ""), ("Build it and te", "and te"), ("Something else", "Something else"), ("", "")] {
+            let draft = draft(typed)
+            let submission = try XCTUnwrap(draft.beginSubmission(runtimeURL: runtime, saying: "Build it"), typed)
+            XCTAssertEqual(submission.prompt, "Build it")
+            draft.attachments.append(later)
+            draft.complete(submission, succeeded: true)
+            XCTAssertEqual(draft.text, left)
+            XCTAssertEqual(draft.attachments, [later], typed)
+        }
+        let anew = draft("Build it")
+        let first = try XCTUnwrap(anew.beginSubmission(runtimeURL: runtime))
+        anew.text = ""
+        anew.text = "Build it again"
+        anew.complete(first, succeeded: true)
+        XCTAssertEqual(anew.text, "Build it again", "these words were never sent")
+        let failing = draft("Build it and te")
+        failing.complete(try XCTUnwrap(failing.beginSubmission(runtimeURL: runtime, saying: "Build it")), succeeded: false)
+        XCTAssertEqual(failing.text, "Build it and te")
+        XCTAssertEqual(failing.attachments, [sent])
+        XCTAssertNil(draft("typed later").beginSubmission(runtimeURL: runtime, saying: ""))
+    }
+
     func testARefusedAttachmentLeavesTheFailureOnceItIsTakenOff() throws {
         let draft = NewTaskDraft(), runtime = URL(filePath: "C:\\Tools\\claude.exe")
         draft.chooseChat()

@@ -310,18 +310,17 @@ final class WindowsAttachmentCheckTests: XCTestCase {
     @MainActor
     func testAMessageWaitsForWhatIsStillBeingAttached() async throws {
         let folder = try folder(), picture = try file("a.png", Data(Self.png), in: folder)
-        for ending in ["attached", "refused", "given up"] {
+        for (ending, isAtOnce) in ["attached", "refused", "given up"].flatMap({ [($0, true), ($0, false)] }) {
             let draft = TaskComposerDraft()
             draft.text = "look"
             let work = draft.attaching.begin()
-            let sending = Task { @MainActor in
-                await draft.takeWhenReady(for: Self.claude) {
-                    let sent = draft.submission
-                    draft.clear()
-                    return .codexDraft(sent, .automatic)
-                }?.value
-            }
-            while !draft.isCheckingFiles { await Task.yield() }
+            let sending = try XCTUnwrap(draft.takeWhenReady(for: Self.claude) {
+                let sent = draft.submission
+                draft.clear()
+                return .codexDraft(sent, .automatic)
+            })
+            XCTAssertTrue(draft.isCheckingFiles)
+            if !isAtOnce { for _ in 0..<20 { await Task.yield() } }
             draft.text = "look next"
             switch ending {
             case "attached":
@@ -347,6 +346,25 @@ final class WindowsAttachmentCheckTests: XCTestCase {
             XCTAssertEqual(draft.text, "next", ending)
             XCTAssertTrue(draft.attachments.isEmpty, ending)
         }
+    }
+
+    @MainActor
+    func testWhatIsWaitedForAnswersTheSameBeforeAndAfterItHasEnded() async {
+        let works = WorkUnderWay()
+        XCTAssertNil(works.current)
+        let first = works.begin(), second = works.begin(), held = works.current
+        works.end(first, succeeded: false)
+        XCTAssertTrue(works.isUnderWay)
+        let early = Task { await held?.settled() }
+        works.end(second)
+        XCTAssertFalse(works.isUnderWay)
+        let late = await held?.settled(), waited = await early.value, none = await works.settled()
+        XCTAssertEqual([late, waited, none], [false, false, true])
+        let third = works.begin()
+        XCTAssertFalse(works.current === held)
+        works.end(third)
+        let again = await held?.settled()
+        XCTAssertEqual(again, false)
     }
 
     @MainActor
