@@ -161,8 +161,8 @@ until the person says it again and asks to keep it.
 Every bot row carries a workspace ID, so memories can later be split by workspace without a new schema.
 The numbers the bot features share (the memory budget, failures before a pause, the cleanup limits, the
 undo window for sending, exchanges without the person, the quiet hours before cleanup, how long a regular post may
-stay unread, the quota thresholds and the usage window) are in `BotLimits`, in one place, so they can be tuned
-after use.
+stay unread, the quota thresholds, the usage window, and the rounds and calls of a written tool request) are in
+`BotLimits`, in one place, so they can be tuned after use.
 
 ## Working folders and deletion
 
@@ -186,7 +186,7 @@ fake. Bot conversations do not go through the task list, so they never show up a
 
 ### What each harness can do
 
-Each harness descriptor states eight bot capabilities. A capability is on only where Yardlet has checked
+Each harness descriptor states seven bot capabilities. A capability is on only where Yardlet has checked
 it; everything else is off and the runtime uses the fallback.
 
 | Capability | When it is off |
@@ -196,11 +196,12 @@ it; everything else is off and the runtime uses the fallback.
 | Built-in memory off per session | "About this bot" notes that the harness may keep its own memory |
 | Connectors off | The harness cannot run a bot with mail, calendar or web access |
 | Shell and web blocked | The harness cannot run a bot with mail, calendar or web access |
-| Runs without tools | The bot's memory is not cleaned up at night ("Nightly memory cleanup") |
 | Unattended runs confirmed | Schedules and events run only when `enabled: true` is written for them, and cleanup only when `memory_cleanup: daily` is written ("Speaking first") |
 | Draws images | The harness is not offered for drawing a bot's look ("Looks") |
 
-Only Claude Code runs without tools (`--tools ""`). No harness has unattended runs confirmed yet.
+No harness has unattended runs confirmed yet. Work that runs with no tools (the nightly cleanup and filling in a
+new bot from one sentence) needs no capability of its own: it runs on any harness with "Connectors off" and "Shell
+and web blocked" (`HarnessBotCapabilities.closesEveryWayOut`), as described in "Keeping a bot in".
 
 `BotAgentFit.reasons` names which of "Connectors off" and "Shell and web blocked" a harness lacks (`connectorsStayOn`, `shellAndWebStayOpen`), so a
 screen can say why a harness cannot be chosen for a bot that reads mail, calendars or the web.
@@ -233,6 +234,63 @@ instead of passing silently.
 Codex reads its settings before a bot thread starts so it can name the servers to turn off; if it cannot,
 the bot session does not start. A bot session has no one to answer a question or a form, so Codex's
 requests for one are refused at once. The runner denies every approval request.
+
+### Keeping a bot in
+
+A bot gets the same tools and the same limits on every harness. Yardlet keeps it in with three layers, and uses a
+later one only where an earlier one does not reach.
+
+1. **The harness's own options**, as in the tables above. They apply only to the bot's sessions; the person's
+   settings files are never changed.
+2. **A fence around the process.** The harness and every process it starts run inside an operating-system fence:
+   they write only to the bot's folder, a temporary folder and the harness's own state folders, and they connect
+   only to Yardlet's proxy (and to sockets Yardlet names, such as its tool endpoint). On macOS the fence is
+   `sandbox-exec` (`MacBotFence`), which also denies DNS lookups and the services that open URLs or download on a
+   process's behalf. On Linux it is `bubblewrap` with its own network namespace, joined to the proxy by `socat`
+   through a Unix socket (`BotBubblewrapFence`); without either tool the fence reports what to install. Windows has
+   no such fence without administrator rights (`BotFenceWithoutAdmin`), so there a harness relies on its own options.
+   The fence cannot stop features that run on the provider's servers, such as server-side web search or connectors;
+   those have to be turned off with the harness's options.
+3. **Yardlet stands in.** Instructions and memory travel with each turn where the harness cannot hold them ("What
+   each turn carries"), and a harness that cannot take Yardlet's tool server asks for tools in writing (below).
+
+No harness in the tables above uses the fence yet: Claude Code and Codex keep a bot in with their own options.
+
+#### The proxy
+
+`BotEgressProxies.start` listens on `127.0.0.1` on a free port, and on Linux also on a Unix socket for the fence. The
+fence sets `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY` (and their lower-case forms) to it and empties `NO_PROXY`. It
+takes `CONNECT` tunnels and plain `http://` requests, and lets through only the host names and ports on its list
+(`BotEgressPolicy`): a harness's model and sign-in addresses, so that refreshing a sign-in is never cut off. It
+answers `403` without connecting for any other host, for an address written as a number (IPv4 in any form, IPv6),
+and for a listed name that resolves to a loopback, private, link-local, carrier-grade, multicast or unspecified
+address, IPv4-mapped and 6to4 forms included. It connects to the address it checked rather than resolving again,
+so a name cannot be rebound in between. `stop` closes every connection, waits for them to end and removes the
+socket.
+
+#### Tools in writing
+
+When a harness cannot take Yardlet's tool server (`AgentToolInjectionRoute` has no route for it, or its adapter
+does not take one), `HarnessBotRunner` asks `AgentToolBroker.botTextTools` for the bot's tools instead. The broker
+registers the session exactly as it does for the tool server, and every call goes through `AgentToolBroker.handle`
+with the session's token, so access, vault values, draft approval and every other check are the same code.
+
+The first message of a session, and the first after a compaction, starts with a guide listing the tools and the
+format (`BotTextToolCodec`). To use tools the bot ends its reply with one block:
+
+```
+<yardlet-tool-request key="…">
+{"tool": "bot_memory", "arguments": {"action": "list"}}
+</yardlet-tool-request>
+```
+
+The key is random for each session, and the block may hold an array of up to four calls. `BotTextToolLoop` runs it
+and sends the results in the next message, as data, with any request or result tags inside them defused. Only a
+block at the very end of the bot's own reply counts; a block anywhere else, one with another key, and anything in
+mail, pages or tool results is never run. The person sees the reply without the block. A reply gets at most six
+rounds (`BotLimits.textToolRounds`); a block that cannot be read gets one request to write it again, and a second
+bad block, or a seventh round, ends the turn as failed rather than pretending a tool ran. The usage of every round
+counts toward the turn.
 
 ### The person's instruction files
 
@@ -495,9 +553,11 @@ hours since their last message (`BotMemoryTidy`). It reads the turns since the l
 characters, with each turn's kind and whether it read outside content, and the bot's current lines, and asks for
 edits as JSON.
 
-- **No tools.** The cleanup runs in a session of its own on the bot's harness and account, with no tools at all
-  and no saved history (`HarnessBotSessionPolicy.toolFree`), and only on a harness that can run that way ("What each
-  harness can do"). It does not use or change the bot's conversation session.
+- **No way out and nothing to edit.** The cleanup runs in a session of its own on the bot's harness and account,
+  in a new empty folder that is removed afterwards, with connectors off, shell and web blocked, no saved history and
+  none of Yardlet's tools (`HarnessBotSessionPolicy.toolFree`); Claude Code also drops its own tools there
+  (`--tools ""`). It runs on any harness that can be kept in that way ("What each harness can do"), and answers only
+  in text, which Yardlet checks before applying. It does not use or change the bot's conversation session.
 - **The same rules as the bot.** Every edit goes through `BotMemoryEditor`, so the budget, similar lines, forgotten
   lines and secrets are checked as they are for `bot_memory`. Removals and changes go first, then additions; at most
   six lines are added a day. An `aboutMe` line is added as the person's only when the turn it names is the person's.

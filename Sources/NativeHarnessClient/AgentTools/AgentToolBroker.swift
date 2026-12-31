@@ -261,13 +261,8 @@ final class AgentToolBroker: AgentToolLaunchProviding {
         } catch {
             return nil
         }
-        let token = tokens[localSessionID] ?? Self.newToken()
-        tokens[localSessionID] = token
-        botSessions[localSessionID] = botID
-        BrowserTaskProfiles.alwaysTemporary.insert(localSessionID)
-        connectorScopes[localSessionID] = ConnectorTaskScope(harness: harness)
-        let allowed = await botAllowedToolNames(botID: botID, sessionID: localSessionID)
-        guard botSessions[localSessionID] == botID else { return nil }
+        guard let (token, allowed) = await registerBotSession(botID, localSessionID: localSessionID, harness: harness)
+        else { return nil }
         return AgentToolServerLaunch(
             command: executable.nativePath,
             environment: [
@@ -279,6 +274,29 @@ final class AgentToolBroker: AgentToolLaunchProviding {
             privateDirectory: environment.privateDirectory,
             additionalClaudeAllowedToolNames: allowed
         )
+    }
+
+    func botTextTools(forBot botID: String, localSessionID: UUID, harness: HarnessKind) async -> BotTextTools? {
+        guard bots != nil, let (token, _) = await registerBotSession(botID, localSessionID: localSessionID,
+                                                                       harness: harness) else { return nil }
+        let tools = await botTools(for: localSessionID, botID: botID)
+        let session = localSessionID.uuidString
+        return BotTextTools(tools: tools) { [weak self] tool, arguments in
+            await self?.handle(AgentToolCall(token: token, session: session, tool: tool, arguments: arguments))
+                ?? .failure("Yardlet's tools are not running.", .unreachable, retry: .later)
+        }
+    }
+
+    private func registerBotSession(_ botID: String, localSessionID: UUID,
+                                    harness: HarnessKind) async -> (token: String, allowed: [String])? {
+        let token = tokens[localSessionID] ?? Self.newToken()
+        tokens[localSessionID] = token
+        botSessions[localSessionID] = botID
+        BrowserTaskProfiles.alwaysTemporary.insert(localSessionID)
+        connectorScopes[localSessionID] = ConnectorTaskScope(harness: harness)
+        let allowed = await botAllowedToolNames(botID: botID, sessionID: localSessionID)
+        guard botSessions[localSessionID] == botID else { return nil }
+        return (token, allowed)
     }
 
     func noteVaultValues(_ values: [String?]) {

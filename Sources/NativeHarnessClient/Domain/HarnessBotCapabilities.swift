@@ -6,7 +6,6 @@ struct HarnessBotCapabilities: Codable, Hashable, Sendable {
     var turnsOffMemoryPerSession: Bool
     var turnsOffConnectors: Bool
     var blocksShellAndWebExfiltration: Bool
-    var runsWithoutTools = false
     var unattendedRunsConfirmed = false
     var drawsImages = false
 
@@ -14,7 +13,9 @@ struct HarnessBotCapabilities: Codable, Hashable, Sendable {
                                              turnsOffMemoryPerSession: false, turnsOffConnectors: false,
                                              blocksShellAndWebExfiltration: false)
 
-    var canReadMailAndCalendar: Bool { turnsOffConnectors && blocksShellAndWebExfiltration }
+    var closesEveryWayOut: Bool { turnsOffConnectors && blocksShellAndWebExfiltration }
+
+    var canReadMailAndCalendar: Bool { closesEveryWayOut }
 }
 
 struct HarnessBotSessionPolicy: Equatable, Hashable, Sendable {

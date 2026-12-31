@@ -2,6 +2,8 @@ import Foundation
 
 enum BotLimits {
     static let exchangesWithoutPerson = 6
+    static let textToolRounds = 6
+    static let textToolCallsPerRequest = 4
     static let sendUndoSeconds: TimeInterval = 5
     static let memoryTokenBudget = 3_000
     static let cleanupReadCharacters = 40_000
