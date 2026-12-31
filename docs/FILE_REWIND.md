@@ -1,0 +1,121 @@
+# File rewind
+
+Rewinding a turn puts the files it changed back the way they were when the turn started. It changes files only: the
+conversation keeps every turn. Editing the last message and sending it again stays a separate action.
+
+The engine lives in `Sources/NativeHarnessClient/Rewind/` and builds on macOS, Windows and Linux. It records turns only
+while the new design is on (`NewDesign.isOn`), and no screen offers a rewind yet; with the new design off nothing is
+recorded and nothing is written.
+
+## Which rewind a task uses
+
+- A harness that rewinds files itself and lets Yardlet ask for it uses its own rewind. Today that is Claude Code, through
+  `HarnessFileRewinding`. Its rewind has no per-file choice (`FileRewindRoute.harness`, `supportsFileSelection` false).
+  Files the harness cannot rewind, such as files changed only by a shell command, are found by comparing its list with
+  the turn's own record (`FileRewindCenter.harnessUnsupportedFiles`) and listed as skipped.
+- Every other harness uses Yardlet's snapshots (`FileRewindRoute.snapshot`), where the person can leave files out.
+
+Yardlet records every turn the same way whichever route the harness takes, so the changed files of a turn include
+files a shell command or a harness that sends no diffs (Cursor, Muse) changed.
+
+## What a turn records
+
+When a turn's message is submitted, or the harness starts a turn of its own, `FileRewindCenter.turnStarted` notes the
+time and returns at once; the capture runs in the background and never holds the message back. A submission that never
+reaches the harness (the message is held, the task cannot attach, the plan limit or sign-in stops it, a continuation
+does not start, the runtime is let go while idle) cancels the turn without a record, and a new submission replaces a turn
+left open by an earlier one. `TurnSnapshotEngine` then:
+
+1. Asks Git for the repository root and the file list (`git --no-optional-locks ls-files --cached --others
+   --exclude-standard`, with the file system monitor off), reading only. Files Git ignores are never listed. A folder
+   outside Git gets no rewind point.
+2. Copies each listed regular file into the snapshot store, keyed by its SHA-256, unless the file's size and
+   modification time match what an earlier capture of the same repository saw. On APFS the copy is a clone.
+3. Leaves out symbolic links and Windows junctions, anything under a linked folder, new (untracked) files over 2 MiB and
+   tracked files over 16 MiB. When such a file changes during the turn it is listed as skipped rather than rewound.
+
+The turn is marked ineligible and gets no rewind point when any listed file was modified after the turn started before
+the capture read it, an untracked file disappeared before it was read, a tracked file is missing from a folder changed
+after the turn started, the harness reported a tool, command or file change before the capture finished, or the capture
+ran past its budget. For Codex, only items of the running turn count: the center remembers the last finished Codex
+turn when the turn starts, so that turn's completed commands are not read as activity of the new one. A rewind point is offered only for a turn when it and every later turn of the task are eligible.
+
+When the turn ends, the engine captures the same files again and keeps only the differences: for each changed path,
+its state before and after the turn. Turns of other tasks that ran at the same time in the same folder or repository,
+including a sibling folder of the same repository, are noted on both records.
+
+## Preview, rewind and reapply
+
+`previewRewind(taskID:from:)` covers the chosen turn and every later turn of the task, like a harness's own rewind
+to a message. Each file entry says whether the file is restored, recreated or removed, carries a fingerprint
+(existence, size, content hash and executable bit) taken at preview time, and says whether it is selected by default:
+
+- A file whose current content differs from what the task's last turn left, or that someone changed between two of
+  these turns, is unselected with `changedAfterward`.
+- A file a turn changed while another task worked in the same folder is unselected with `anotherTaskRanAlongside`,
+  since the engine cannot tell which task changed it.
+
+Skipped entries (links, paths outside the workspace, oversized files, files the harness cannot rewind) are listed
+separately and never touched.
+
+`apply(_:selecting:)` first checks every selected path against its preview fingerprint and against the link and
+containment rules, then copies the files' current content into the store. If any path changed since the preview, it
+writes nothing and throws `FileRewindError.changedSincePreview` with the paths; the preview cannot be used again. Only
+then does it write: restored files are replaced atomically with their executable bit, removed files are deleted along
+with folders that become empty inside the workspace (never the workspace itself or a link). A failed write puts back
+the files already written.
+
+The state taken just before a rewind is kept as a reapply record. The rewound files' changes move from the turn
+records into it, so a later preview of an earlier turn compares against what is on disk now; `previewReapply(taskID:recordID:)`
+and `apply` put the rewound files back with the same checks and return the changes to their turns.
+
+Paths are checked with `PathRules`: a path may not name `.git` or a Windows alias of it (`.git.`, `.git `, `GIT~1`) or a
+device name, and the deepest folder that exists on the way to it must resolve inside the workspace, compared the way the
+platform compares paths.
+
+## Telling the conversation and the agent
+
+`FileRewindNotice` gives the one-line conversation record ("Reverted 3 files", "Reapplied 1 file"). The center keeps
+the notices of a task until a message carrying them reaches the agent. `nextTurnContext(for:)` gives them as a
+`<yardlet-context source="file-rewind" sections="files">` envelope without removing them, and the send, steer and
+queue paths attach it alongside unread task calls only when the message goes to the harness; after a successful send
+`noteNextTurnContextDelivered` drops the notices it carried. A failed or held send keeps them, and the envelope never
+appears in the composer or the person's message: the Codex message and the transcript drop a leading
+`file-rewind` envelope the same way they drop a `calls` one.
+
+## Storage and limits
+
+Snapshots live in `rewind-snapshots/` inside Yardlet's data folder (`~/.yardlet/` on the Mac): content files under
+`blobs/`, turn and reapply records under `tasks/<task ID>/`, and one file per repository under `workspaces/` with the
+size, time and hash of each file last seen. Nothing is written inside the project, its `.git` folder or its index.
+Deleting a task deletes its records, the repository files no other task still uses, and, as soon as no capture is
+running, the content nothing names any more; removing Yardlet's data folder removes everything.
+
+`FileRewindLimits` holds the limits in one place:
+
+| Limit | Default |
+| --- | --- |
+| New untracked file | 2 MiB |
+| Tracked file | 16 MiB |
+| Files in a repository | 60,000 |
+| Total captured bytes | 2 GiB |
+| Capture budget | 20 seconds |
+| Retention since last use | 7 days |
+| Store size | 4 GiB, oldest-used records first |
+
+Clean-up runs when no capture is in progress, at most once an hour. It drops records and repository files unused for
+the retention period, then the oldest-used ones until the store fits, and removes content no record, running capture
+or open preview still names. Dropping a turn also drops the task's earlier turns, so what remains of a task is always
+its latest turns in an unbroken run.
+
+These defaults come from capturing copies of the Yardlet repository on an Apple silicon Mac, in a debug build while
+other builds were running:
+
+| Repository | First capture | Next captures | End of turn | Store |
+| --- | --- | --- | --- | --- |
+| 4,015 files, 60 MiB | 2.6 s | 0.16–0.39 s | 0.40–0.46 s | 60 MiB |
+| 40,150 files, 600 MiB | 26 s | 1.7–2.8 s | 1.6–1.7 s | 61 MiB |
+
+The larger repository repeats the smaller one ten times, so its store shows the content deduplicated; a repository of
+distinct files stores about its own size. A first capture that runs past the budget leaves the turn without a rewind
+point but keeps what it copied, so the next turn's capture is incremental.

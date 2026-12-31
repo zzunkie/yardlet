@@ -858,6 +858,7 @@ final class AppModel {
             try await attach(session, resumesExistingSession: false)
         } catch {
             if let kept, !followUps.isStopping { followUps.doneSending(kept.id, in: session.id) }
+            if startsTurn { fileRewindTurnDidNotStart(session.id) }
             throw error
         }
         if let kept {
@@ -1463,7 +1464,10 @@ final class AppModel {
             outgoing.text = try contextualDraft(CodexComposerDraft(calls?.envelope.attached(to: input.text) ?? input.text),
                                                 for: session.id).text
             try checkPlanLimit(session, allowing: approval)
-            guard await followUps.handOver(message, in: session.id) else { return true }
+            guard await followUps.handOver(message, in: session.id) else {
+                fileRewindTurnDidNotStart(session.id)
+                return true
+            }
             try await adapter.send(outgoing, to: handle)
             reachedAgent = true
             callsWereRead(calls)
@@ -1629,6 +1633,7 @@ final class AppModel {
                 if let runningTurn {
                     guard followUpMode == .steer else {
                         followUps.doneSending(message.id, in: session.id)
+                        if !followsRunningTurn { fileRewindTurnDidNotStart(session.id) }
                         queueCodexDraft(draft, for: session)
                         return true
                     }
@@ -1640,7 +1645,10 @@ final class AppModel {
                     if followsRunningTurn { before = store.sessions.first { $0.id == session.id } }
                     await markSubmissionStarted(for: session.id)
                     try checkPlanLimit(session, allowing: approval)
-                    guard await followUps.handOver(message, in: session.id) else { return true }
+                    guard await followUps.handOver(message, in: session.id) else {
+                        fileRewindTurnDidNotStart(session.id)
+                        return true
+                    }
                     try await delivery.start(draft) { try contextualDraft(calls?.attached(to: $0) ?? $0, for: session.id) }
                 }
             case .steer:
@@ -2082,7 +2090,10 @@ final class AppModel {
             followUps.startSending(item, in: session.id)
             await markSubmissionStarted(for: session.id, isPersonTurn: isPersonTurn, priorTurnID: priorTurnID)
             try checkPlanLimit(session)
-            guard await followUps.handOver(item, in: session.id) else { return }
+            guard await followUps.handOver(item, in: session.id) else {
+                fileRewindTurnDidNotStart(session.id)
+                return
+            }
             let calls = unreadCalls(for: session.id, before: item.draft.text)
             try await delivery.start(item.draft) { try contextualDraft(calls?.attached(to: $0) ?? $0, for: session.id) }
             callsWereRead(calls)
@@ -2869,6 +2880,7 @@ final class AppModel {
         idleCompactionTurnStarted(sessionID)
         endBrowserHandoffsAfterTurn(in: sessionID)
         submissionStartedAt[sessionID] = Date()
+        fileRewindTurnStarted(sessionID, replacesStaleTurn: !isRunning(sessionID))
         errorBySessionID.removeValue(forKey: sessionID)
         composerDrafts.tasks.existingDraft(for: sessionID)?.nextMessageSuggestion = nil
         try? await store.updateSession(
@@ -3738,6 +3750,7 @@ final class AppModel {
         try await store.discardSession(id: id)
         taskWorkspaces.remove(for: id)
         conversationArchive.deleteTask(id)
+        fileRewind?.deleteTask(id)
     }
 
     private func leaveStartQueue(_ id: UUID) {
@@ -6451,6 +6464,7 @@ final class AppModel {
     func detachRuntime(of id: UUID, reason: RuntimeDetachReason,
                        finalCodexState: CodexTaskState? = nil) -> Task<Void, Never>? {
         withdrawApprovalNotifications(for: id)
+        if reason != .streamEnded, !isRunning(id) { fileRewindTurnDidNotStart(id) }
         let events = eventTasksBySessionID.removeValue(forKey: id)
         if reason != .streamEnded { events?.cancel() }
         codexPresentationTasks.removeValue(forKey: id)?.cancel()
@@ -7481,6 +7495,7 @@ final class AppModel {
                     guard let session = self.store.sessions.first(where: { $0.id == handle.localSessionID }) else {
                         return
                     }
+                    self.noteFileActivity(state, in: handle.localSessionID)
                     var merged = state
                     if !self.isHeld(session, by: TaskBlocker.holdingOffConversationUse) {
                         self.mergePersistedCodexServerRequests(into: &merged, for: handle.localSessionID)
@@ -7530,6 +7545,7 @@ final class AppModel {
         publicationCounts.events += 1
         eventsBySessionID[event.localSessionID, default: []].appendKeepingLast(event.withoutProviderData, limit: 100)
         if Self.changesTranscript(event.payload) { noteProviderActivity(event.localSessionID, at: event.timestamp) }
+        noteFileActivity(event.payload, in: event.localSessionID)
         switch event.payload {
         case let .assistantDelta(delta):
             enqueueTranscriptDelta(.answer(delta), for: event.localSessionID)
@@ -7585,6 +7601,9 @@ final class AppModel {
             idleCompactionTurnStarted(event.localSessionID)
             endBrowserHandoffsAfterTurn(in: event.localSessionID)
             if !isRunning(event.localSessionID) {
+                if status == .running, idleCompactionRuns[event.localSessionID] == nil {
+                    fileRewindTurnStarted(event.localSessionID, replacesStaleTurn: false)
+                }
                 liftStop(of: event.localSessionID)
                 continuations.stoppedTurns.remove(event.localSessionID)
                 if status == .running, !sessionTools.activePersonTurnSessionIDs.contains(event.localSessionID) {
@@ -7707,6 +7726,13 @@ final class AppModel {
     func turnEnded(_ id: UUID, as status: SessionStatus, cause: TurnEndCause, at timestamp: Date = Date(),
                    notificationDetail: String? = nil, isMessageUnsent: Bool = false) async {
         let follows = cause.followUps
+        if status != .running, status != .waitingForApproval {
+            if [.notStarted, .continuationEnded].contains(cause) {
+                fileRewindTurnDidNotStart(id)
+            } else {
+                fileRewind?.turnEnded(taskID: id)
+            }
+        }
         let isIdleCompaction = idleCompactionRuns[id] != nil
         if isIdleCompaction, status != .running, status != .waitingForApproval { idleCompactionRuns[id]?.ended = true }
         if follows.contains(.browserPreview) {

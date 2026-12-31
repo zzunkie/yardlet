@@ -93,11 +93,21 @@ extension AppModel: BotCallTasks {
     }
 
     func unreadCalls(for sessionID: UUID, before text: String) -> TaskCallContext? {
-        QueuedFollowUp.isNotFromPerson(text) ? nil : agentTools?.unreadCallContext(for: sessionID)
+        guard !QueuedFollowUp.isNotFromPerson(text) else { return nil }
+        let calls = agentTools?.unreadCallContext(for: sessionID)
+        guard let rewind = fileRewind?.nextTurnContext(for: sessionID) else { return calls }
+        var context = calls ?? TaskCallContext(taskID: sessionID.uuidString, envelope: rewind.envelope, ids: [])
+        if calls != nil { context.envelope.sections += rewind.envelope.sections }
+        context.fileRewindNotices = rewind.count
+        return context
     }
 
     func callsWereRead(_ calls: TaskCallContext?) {
-        if let calls { agentTools?.callsWereRead(calls) }
+        guard let calls else { return }
+        if !calls.ids.isEmpty || calls.fileRewindNotices == 0 { agentTools?.callsWereRead(calls) }
+        if let taskID = UUID(uuidString: calls.taskID) {
+            fileRewind?.noteNextTurnContextDelivered(calls.fileRewindNotices, for: taskID)
+        }
     }
 
     private func botCallSession(_ id: String) -> SessionRecord? {
@@ -109,6 +119,7 @@ struct TaskCallContext: Equatable, Sendable {
     var taskID: String
     var envelope: YardletContextEnvelope
     var ids: [String]
+    var fileRewindNotices = 0
 
     func attached(to draft: CodexComposerDraft) -> CodexComposerDraft {
         CodexComposerDraft(inputs: [.text(envelope.text)] + draft.inputs)

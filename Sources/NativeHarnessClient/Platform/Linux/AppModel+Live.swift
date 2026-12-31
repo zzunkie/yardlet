@@ -55,6 +55,7 @@ extension AppModel {
                 legacyProjectFolderPreferences: LegacyProjectFolderPreferences.stored(in: defaults),
                 applicationAttention: nil
             )
+            model.transcriptSnapshots.fileRewind = FileRewindCenter(storageRoot: storageRootURL)
             model.accountAssignments = AccountAssignmentLog(
                 fileURL: storageRootURL.appending(path: AccountAssignmentLog.fileName))
             model.followRuntimeChoices()

@@ -5,7 +5,6 @@ extension AppModel {
     var conversationArchive: ConversationArchiveCoordinator {
         transcriptSnapshots.conversationArchive
     }
-
     func noteConversationStarted(_ session: SessionRecord) {
         guard !isVisualFixture, !store.isTemporary(session.id) else { return }
         conversationArchive.enroll(ConversationArchiveTaskIdentity(

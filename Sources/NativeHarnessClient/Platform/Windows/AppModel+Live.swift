@@ -71,6 +71,7 @@ extension AppModel {
             }
             #endif
             model.coordinationLog.fileURL = logs.appending(path: "task-coordination.log")
+            model.transcriptSnapshots.fileRewind = FileRewindCenter(storageRoot: storageRootURL)
             model.accountAssignments = AccountAssignmentLog(
                 fileURL: storageRootURL.appending(path: AccountAssignmentLog.fileName))
             model.routingEvaluation = RoutingEvaluationStore(

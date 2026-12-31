@@ -1634,6 +1634,10 @@
 "Cancel edit" = "Cancel edit";
 "Conversation changed. Send the edited message to continue." = "Conversation changed. Send the edited message to continue.";
 "Restore files" = "Restore files";
+"Reverted %d file" = "Reverted %d file";
+"Reverted %d files" = "Reverted %d files";
+"Reapplied %d file" = "Reapplied %d file";
+"Reapplied %d files" = "Reapplied %d files";
 "Restore files…" = "Restore files…";
 "Edit message" = "Edit message";
 "No saved conversation checkpoints are available." = "No saved conversation checkpoints are available.";

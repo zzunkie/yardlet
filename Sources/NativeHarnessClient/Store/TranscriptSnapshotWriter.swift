@@ -8,6 +8,7 @@ final class TranscriptSnapshotWriter {
 
     private let repository: Repository
     let conversationArchive: ConversationArchiveCoordinator
+    var fileRewind: FileRewindCenter?
     private let queue = DispatchQueue(label: "Yardlet.TranscriptSnapshots", qos: .utility)
     private let delay: Duration
     private let retryDelay: Duration
