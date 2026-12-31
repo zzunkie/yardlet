@@ -249,6 +249,7 @@ actor TaskWorktreeService {
             if !status.text.isEmpty {
                 guard await settlesLineEnds(of: status, in: worktreeURL) else { return .keptUncommittedChanges }
             }
+            guard try await !filledSubmodules(in: worktreeURL).hasChanges else { return .keptUncommittedChanges }
 
             let headBranch = try await self.headBranch(of: worktreeURL)
             var ownBranches: [String] = []
@@ -271,14 +272,147 @@ actor TaskWorktreeService {
             if let kept = await Self.undeletable(in: worktreeURL) {
                 return .failed(L10n.format("“%@” can't be deleted. A program may still be using it.", kept))
             }
-            let removed = try await run(["--git-dir=" + Self.argument(commonDirectory), "-c", "core.longpaths=true",
-                                         "worktree", "remove", path], in: commonDirectory, timeout: checkoutTimeout)
+            let remove = ["--git-dir=" + Self.argument(commonDirectory), "-c", "core.longpaths=true", "worktree", "remove"]
+            var removed = try await run(remove + [path], in: commonDirectory, timeout: checkoutTimeout)
+            if removed.status != 0, !Self.isEmptyFolder(path) {
+                let filled = try await filledSubmodules(in: worktreeURL)
+                guard !filled.hasChanges else { return .keptUncommittedChanges }
+                let submodules = try await storedSubmodules(of: worktreeURL) + filled.repositories
+                for submodule in submodules {
+                    if try await holdsOwnWork(submodule) { return .keptSubmoduleCommits(submodule.name) }
+                }
+                if !submodules.isEmpty {
+                    let left = try await run(Self.everyChange, in: worktreeURL)
+                    try check(left)
+                    guard left.text.isEmpty else { return .keptUncommittedChanges }
+                    removed = try await run(remove + ["--force", path], in: commonDirectory, timeout: checkoutTimeout)
+                }
+            }
             guard removed.status == 0 || Self.isEmptyFolder(path) else { return .failed(message(of: removed)) }
             if removed.status != 0 { try? FileManager.default.removeItem(at: worktreeURL) }
             removeEmptyRepositoryFolder(of: worktreeURL)
             return .removed
         } catch {
             return .failed(error.localizedDescription)
+        }
+    }
+
+    private struct FilledSubmodules {
+        var repositories: [SubmoduleRepository] = []
+        var hasChanges = false
+    }
+
+    private func storedSubmodules(of worktreeURL: URL) async throws -> [SubmoduleRepository] {
+        try SubmoduleRepository.stored(in: await storeOfSubmodules(of: worktreeURL))
+    }
+
+    private func storeOfSubmodules(of worktreeURL: URL) async throws -> URL {
+        let own = try await run(["rev-parse", "--absolute-git-dir"], in: worktreeURL)
+        try check(own)
+        return URL(filePath: firstLine(own.text), directoryHint: .isDirectory)
+            .appending(path: "modules", directoryHint: .isDirectory)
+    }
+
+    private func filledSubmodules(in folder: URL, named prefix: String = "") async throws -> FilledSubmodules {
+        let limit = 256 * 1024 * 1024
+        let listed = try await run(["ls-files", "--stage", "-z"], in: folder, limit: limit)
+        try check(listed)
+        guard listed.text.utf8.count < limit else { throw TaskWorktreeError.timedOut }
+        var found = FilledSubmodules()
+        for entry in listed.text.utf8.split(separator: 0) where entry.starts(with: "160000 ".utf8) {
+            let path = String(decoding: entry.drop { $0 != UInt8(ascii: "\t") }.dropFirst(), as: UTF8.self)
+            guard !path.isEmpty else { continue }
+            let place = folder.appending(path: path, directoryHint: .isDirectory)
+            let repository = place.appending(path: ".git")
+            guard FileManager.default.fileExists(atPath: repository.nativePath) else {
+                if SubmoduleRepository.holdsFiles(place) { found.hasChanges = true }
+                continue
+            }
+            let status = try await run(Self.everyChange, in: place)
+            try check(status)
+            if !status.text.isEmpty { found.hasChanges = true }
+            if SubmoduleRepository.isFolder(repository) {
+                found.repositories += try SubmoduleRepository.whole(named: prefix + path, in: repository)
+            }
+            let inside = try await filledSubmodules(in: place, named: prefix + path + "/")
+            found.repositories += inside.repositories
+            if inside.hasChanges { found.hasChanges = true }
+        }
+        return found
+    }
+
+    private static let mostCommitsAsked = 400
+    private static let triesToPutBack = 5
+
+    private func holdsOwnWork(_ submodule: SubmoduleRepository) async throws -> Bool {
+        let path = Self.argument(submodule.folder)
+        guard try SubmoduleRepository.stored(in: submodule.folder.appending(path: "worktrees")).isEmpty else { return true }
+        func ask(_ arguments: [String]) async throws -> Output {
+            try await run(["--git-dir=" + path, "--work-tree=" + path] + arguments, in: submodule.folder)
+        }
+        let kept = try await ask(["for-each-ref", "--count=1", "--format=%(refname)", "refs/stash", "refs/notes"])
+        guard kept.status == 0, kept.text.isEmpty else { return true }
+        let steps = try await ask(["-c", "log.showSignature=false", "log", "--walk-reflogs", "--format=%H %gs", "HEAD"])
+        guard steps.status == 0, steps.text.utf8.count < outputLimit else { return true }
+        let isShallow = FileManager.default.fileExists(atPath: submodule.folder.appending(path: "shallow").nativePath)
+        guard let made = SubmoduleRepository.commitsMade(headSteps: steps.text, isShallow: isShallow),
+              made.count <= Self.mostCommitsAsked else { return true }
+        let apart = try await ask(["rev-list", "--max-count=1"] + made + ["--branches", "--not", "--remotes"])
+        return apart.status != 0 || !apart.text.isEmpty
+    }
+
+    private func sharedFolder(of repositoryURL: URL) async throws -> URL {
+        let common = try await run(["rev-parse", "--path-format=absolute", "--git-common-dir"], in: repositoryURL)
+        try check(common)
+        return URL(filePath: firstLine(common.text), directoryHint: .isDirectory)
+    }
+
+    private static func asideForSubmodules(of worktreeURL: URL, in shared: URL) -> URL {
+        shared.appending(path: "yardlet-submodules-" + worktreeURL.lastPathComponent, directoryHint: .isDirectory)
+    }
+
+    private func setAsideSubmodules(ofMissing worktreeURL: URL, in shared: URL) throws -> URL? {
+        let entries = shared.appending(path: "worktrees", directoryHint: .isDirectory)
+        let own = Self.comparablePath(worktreeURL)
+        for name in try FileManager.default.contentsOfDirectory(atPath: entries.nativePath) {
+            let entry = entries.appending(path: name, directoryHint: .isDirectory)
+            guard let text = try? String(contentsOf: entry.appending(path: "gitdir"), encoding: .utf8) else { continue }
+            let mark = PathRules.current.url(for: text.trimmingCharacters(in: .whitespacesAndNewlines), in: entry)
+            guard Self.comparablePath(mark.deletingLastPathComponent()) == own else { continue }
+            let modules = entry.appending(path: "modules", directoryHint: .isDirectory)
+            guard try !SubmoduleRepository.stored(in: modules).isEmpty else { return nil }
+            let aside = Self.asideForSubmodules(of: worktreeURL, in: shared)
+            if SubmoduleRepository.isFolder(aside) {
+                try FileManager.default.moveItem(at: aside, to: shared.appending(path: "\(aside.lastPathComponent)-\(UUID().uuidString)"))
+            }
+            try FileManager.default.moveItem(at: modules, to: aside)
+            return modules
+        }
+        return nil
+    }
+
+    private func addAgain(_ worktreeURL: URL, registered: String, add: [String], after failure: Output,
+                          in repositoryURL: URL) async throws -> Output {
+        let shared = try await sharedFolder(of: repositoryURL)
+        let store = try setAsideSubmodules(ofMissing: worktreeURL, in: shared)
+        do {
+            let removed = try await run(["worktree", "remove", registered], in: repositoryURL)
+            if removed.status == 0 { return try await run(add, in: repositoryURL, timeout: checkoutTimeout) }
+        } catch {
+            await putBackSubmodules(of: worktreeURL, in: shared, to: store)
+            throw error
+        }
+        await putBackSubmodules(of: worktreeURL, in: shared, to: store)
+        return failure
+    }
+
+    private func putBackSubmodules(of worktreeURL: URL, in shared: URL, to store: URL?) async {
+        let aside = Self.asideForSubmodules(of: worktreeURL, in: shared)
+        guard let store, SubmoduleRepository.isFolder(aside), SubmoduleRepository.isFolder(store.deletingLastPathComponent()),
+              !FileManager.default.fileExists(atPath: store.nativePath) else { return }
+        for _ in 0..<Self.triesToPutBack {
+            if (try? FileManager.default.moveItem(at: aside, to: store)) != nil { return }
+            try? await Task.sleep(for: .milliseconds(200))
         }
     }
 
@@ -324,13 +458,16 @@ actor TaskWorktreeService {
             var added = try await run(add, in: repositoryURL, timeout: checkoutTimeout)
             if added.status != 0,
                let registered = try await registeredWorktreePaths(in: repositoryURL)[Self.comparablePath(worktreeURL)] {
-                _ = try await run(["worktree", "remove", registered], in: repositoryURL)
-                added = try await run(add, in: repositoryURL, timeout: checkoutTimeout)
+                added = try await addAgain(worktreeURL, registered: registered, add: add, after: added, in: repositoryURL)
             }
             guard added.status == 0 else {
                 putBack(leftovers, to: worktreeURL)
                 removeEmptyRepositoryFolder(of: worktreeURL)
                 return .failed(message(of: added))
+            }
+            if let shared = try? await sharedFolder(of: repositoryURL),
+               SubmoduleRepository.isFolder(Self.asideForSubmodules(of: worktreeURL, in: shared)) {
+                await putBackSubmodules(of: worktreeURL, in: shared, to: try? await storeOfSubmodules(of: worktreeURL))
             }
             _ = await fillLargeFiles(in: worktreeURL)
             guard let leftovers else { return .recreated }
@@ -532,7 +669,8 @@ actor TaskWorktreeService {
         String(text.prefix { !$0.isNewline })
     }
 
-    private func run(_ arguments: [String], in directory: URL, timeout: Duration? = nil) async throws -> Output {
+    private func run(_ arguments: [String], in directory: URL, timeout: Duration? = nil,
+                     limit: Int? = nil) async throws -> Output {
         let deadline = ContinuousClock.now + (timeout ?? self.timeout)
         let outputURL = FileManager.default.temporaryDirectory
             .appending(path: "nhc-worktree-\(UUID().uuidString).out")
@@ -588,7 +726,7 @@ actor TaskWorktreeService {
         let errorReader = try FileHandle(forReadingFrom: errorURL)
         defer { try? errorReader.close() }
         return Output(
-            text: String(decoding: try outputReader.read(upToCount: outputLimit) ?? Data(), as: UTF8.self),
+            text: String(decoding: try outputReader.read(upToCount: limit ?? outputLimit) ?? Data(), as: UTF8.self),
             errorText: String(decoding: try errorReader.read(upToCount: 64 * 1024) ?? Data(), as: UTF8.self),
             status: exit.status
         )

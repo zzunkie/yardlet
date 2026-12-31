@@ -261,6 +261,8 @@
 "A merge or rebase is still under way in this repository. Finish or cancel it, then try again: %@" = "このリポジトリではマージまたはリベースがまだ完了していません。完了または中止してから、もう一度お試しください: %@";
 "This folder isn't in a Git repository." = "このフォルダは Git リポジトリではありません。";
 "Git may not read or change a file here, or another program has it open: %@" = "Git にファイルを読み書きする権限がないか、別のプログラムがファイルを開いています: %@";
+"This repository keeps large files with Git LFS, and that didn't work here. Install Git LFS, or run “git lfs pull” in a terminal, then try again: %@" = "このリポジトリは大きなファイルを Git LFS で管理していますが、このコンピュータでは Git LFS が動作しませんでした。Git LFS をインストールするか、ターミナルで「git lfs pull」を実行してから、もう一度お試しください: %@";
+"Git needs older files that only the server has, and couldn't get them. Check that “git fetch” works in a terminal, then try again: %@" = "サーバーにしかない古いファイルが必要ですが、Git が取得できませんでした。ターミナルで「git fetch」が動作することを確認してから、もう一度お試しください: %@";
 "A Git hook of this repository stopped this: %@" = "このリポジトリの Git フックが処理を中止しました: %@";
 "Not installed" = "未インストール";
 "Pi JSONL RPC" = "Pi JSONL RPC";
@@ -1755,6 +1757,7 @@
 "Kept the worktree of “%@” because it has uncommitted changes." = "コミットされていない変更があるため、「%@」のワークツリーを保持しました。";
 "Kept the worktree of “%@” because %@ has commits that aren't on another branch." = "「%@」のワークツリーを保持しました（%@ に他のブランチにないコミットがあるため）。";
 "Kept the worktree of “%@” because it has commits that aren't on any branch." = "どのブランチにもないコミットがあるため、「%@」のワークツリーを保持しました。";
+"Kept the worktree of “%@” because its submodule %@ may have commits or stashed changes that weren't pushed." = "サブモジュール %2$@ にプッシュしていないコミットまたはスタッシュがある可能性があるため、「%1$@」のワークツリーを保持しました。";
 "Couldn't remove the worktree of “%@”: %@" = "「%@」のワークツリーを削除できませんでした: %@";
 "“%@” can't be deleted. A program may still be using it." = "「%@」を削除できません。まだ使用中のプログラムがある可能性があります。";
 "Recreated the worktree of “%@” from %@." = "「%@」のワークツリーを %@ から再作成しました。";

@@ -3159,6 +3159,9 @@ final class AppModel {
                         session.title, branch)
         case .keptUnmergedCommits(nil):
             L10n.format("Kept the worktree of “%@” because it has commits that aren't on any branch.", session.title)
+        case let .keptSubmoduleCommits(name):
+            L10n.format("Kept the worktree of “%@” because its submodule %@ may have commits or stashed changes that weren't pushed.",
+                        session.title, name)
         case let .failed(reason):
             L10n.format("Couldn't remove the worktree of “%@”: %@", session.title, reason)
         }

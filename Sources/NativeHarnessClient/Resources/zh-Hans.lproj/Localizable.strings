@@ -261,6 +261,8 @@
 "A merge or rebase is still under way in this repository. Finish or cancel it, then try again: %@" = "此仓库中的合并或变基尚未完成。请完成或取消后重试：%@";
 "This folder isn't in a Git repository." = "此文件夹不在 Git 仓库中。";
 "Git may not read or change a file here, or another program has it open: %@" = "Git 没有读取或更改文件的权限，或者该文件正被其他程序打开：%@";
+"This repository keeps large files with Git LFS, and that didn't work here. Install Git LFS, or run “git lfs pull” in a terminal, then try again: %@" = "此仓库使用 Git LFS 存放大文件，但 Git LFS 在这台电脑上未能正常工作。请安装 Git LFS，或在终端中运行“git lfs pull”，然后重试：%@";
+"Git needs older files that only the server has, and couldn't get them. Check that “git fetch” works in a terminal, then try again: %@" = "Git 需要只有服务器上才有的旧文件，但未能获取。请确认“git fetch”在终端中可以正常运行，然后重试：%@";
 "A Git hook of this repository stopped this: %@" = "此仓库的 Git 钩子阻止了该操作：%@";
 "Not installed" = "未安装";
 "Pi JSONL RPC" = "Pi JSONL RPC";
@@ -1755,6 +1757,7 @@
 "Kept the worktree of “%@” because it has uncommitted changes." = "已保留“%@”的工作树，因为其中包含未提交的更改。";
 "Kept the worktree of “%@” because %@ has commits that aren't on another branch." = "已保留“%@”的工作树，因为 %@ 包含其他分支上没有的提交。";
 "Kept the worktree of “%@” because it has commits that aren't on any branch." = "已保留“%@”的工作树，因为其中包含任何分支上都没有的提交。";
+"Kept the worktree of “%@” because its submodule %@ may have commits or stashed changes that weren't pushed." = "已保留“%1$@”的工作树，因为子模块 %2$@ 可能包含尚未推送的提交或储藏的更改。";
 "Couldn't remove the worktree of “%@”: %@" = "无法移除“%@”的工作树：%@";
 "“%@” can't be deleted. A program may still be using it." = "无法删除“%@”。可能仍有程序正在使用它。";
 "Recreated the worktree of “%@” from %@." = "已基于 %2$@ 重新创建“%1$@”的工作树。";

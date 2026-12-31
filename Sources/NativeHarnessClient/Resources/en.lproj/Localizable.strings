@@ -261,6 +261,8 @@
 "A merge or rebase is still under way in this repository. Finish or cancel it, then try again: %@" = "A merge or rebase is still under way in this repository. Finish or cancel it, then try again: %@";
 "This folder isn't in a Git repository." = "This folder isn't in a Git repository.";
 "Git may not read or change a file here, or another program has it open: %@" = "Git may not read or change a file here, or another program has it open: %@";
+"This repository keeps large files with Git LFS, and that didn't work here. Install Git LFS, or run “git lfs pull” in a terminal, then try again: %@" = "This repository keeps large files with Git LFS, and that didn't work here. Install Git LFS, or run “git lfs pull” in a terminal, then try again: %@";
+"Git needs older files that only the server has, and couldn't get them. Check that “git fetch” works in a terminal, then try again: %@" = "Git needs older files that only the server has, and couldn't get them. Check that “git fetch” works in a terminal, then try again: %@";
 "A Git hook of this repository stopped this: %@" = "A Git hook of this repository stopped this: %@";
 "Not installed" = "Not installed";
 "Pi JSONL RPC" = "Pi JSONL RPC";
@@ -1820,6 +1822,7 @@
 "Kept the worktree of “%@” because it has uncommitted changes." = "Kept the worktree of “%@” because it has uncommitted changes.";
 "Kept the worktree of “%@” because %@ has commits that aren't on another branch." = "Kept the worktree of “%@” because %@ has commits that aren't on another branch.";
 "Kept the worktree of “%@” because it has commits that aren't on any branch." = "Kept the worktree of “%@” because it has commits that aren't on any branch.";
+"Kept the worktree of “%@” because its submodule %@ may have commits or stashed changes that weren't pushed." = "Kept the worktree of “%@” because its submodule %@ may have commits or stashed changes that weren't pushed.";
 "Couldn't remove the worktree of “%@”: %@" = "Couldn't remove the worktree of “%@”: %@";
 "“%@” can't be deleted. A program may still be using it." = "“%@” can't be deleted. A program may still be using it.";
 "Recreated the worktree of “%@” from %@." = "Recreated the worktree of “%@” from %@.";

@@ -691,7 +691,24 @@ final class WindowsReviewTests: XCTestCase {
         let seen = try await read(.unstaged)
         XCTAssertEqual(seen.snapshot.files.map(\.path), ["picture.bin"])
         try await service.mutate(.discard, workspaceURL: root, expected: seen.snapshot)
-        XCTAssertEqual(try text(of: "picture.bin"), "whole 0 never never []\n")
+        XCTAssertEqual(try text(of: "picture.bin"), "whole 0 never force []\n")
+    }
+
+    func testMissingLargeFilesAndOlderFilesOfTheServerNameTheWayOut() {
+        for text in ["error: external filter 'git-lfs filter-process' failed\nfatal: big.bin: smudge filter lfs failed",
+                     "fatal: big.bin: clean filter 'lfs' failed"] {
+            XCTAssertEqual(GitFailureWords.of(text)?.contains("git lfs pull"), true, text)
+        }
+        let missing = "fatal: could not fetch 1ef7ac6f03a535fbec192ed3cd74ca7aa5fb7f60 from promisor remote"
+        XCTAssertEqual(GitFailureWords.of(missing)?.contains("git fetch"), true)
+        XCTAssertNil(GitFailureWords.of("fatal: big.bin: smudge filter kept failed"))
+        let full = "error: big.bin: No space left on device\nfatal: big.bin: smudge filter lfs failed"
+        XCTAssertEqual(GitFailureWords.of(full), L10n.string("There isn't enough space on the disk."))
+    }
+
+    func testARepositoryThatKeepsItsBranchesElsewhereShowsNone() throws {
+        try write("ref: refs/heads/.invalid\n", to: ".git/HEAD")
+        XCTAssertNil(GitWorktreeOriginResolver.resolve(workspaceURL: root).branch)
     }
 
     func testARepositoryOfAnotherUserNamesTheWayIn() {

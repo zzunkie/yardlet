@@ -284,6 +284,224 @@ final class WindowsTaskWorktreeTests: XCTestCase {
         XCTAssertTrue(exists(worktree.worktreeURL.appending(path: "메모.txt")))
     }
 
+    private func worktreeWithSubmodule(filled: [String] = []) async throws -> (TaskWorktree, inside: URL, library: URL) {
+        let library = root.appending(path: "library", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: library, withIntermediateDirectories: true)
+        try git(["init", "-q", "-b", "main"], in: library)
+        for words in ["one\n", "two\n", "three\n"] {
+            try write(words, to: "부품.txt", in: library)
+            try git(["add", "-A"], in: library)
+            try git(["commit", "-q", "-m", "Part"], in: library)
+        }
+        let repository = try repository()
+        let address = "file:///" + library.path
+        try git(Self.fromHere + ["submodule", "--quiet", "add", address, "묶음/부품"], in: repository)
+        try git(["checkout", "-q", "HEAD~1"], in: repository.appending(path: "묶음/부품"))
+        try git(["add", "-A"], in: repository)
+        try git(["commit", "-q", "-m", "Library"], in: repository)
+        let worktree = try await service.create(from: repository, prompt: "Library")
+        try git(Self.fromHere + ["submodule", "--quiet", "update", "--init"] + filled, in: worktree.worktreeURL)
+        return (worktree, worktree.worktreeURL.appending(path: "묶음/부품", directoryHint: .isDirectory), library)
+    }
+
+    private static let fromHere = ["-c", "protocol.file.allow=always"]
+
+    private func cleanUp(_ worktree: TaskWorktree) async -> TaskWorktreeCleanup {
+        await service.cleanUp(workspaceURL: worktree.workspaceURL, recordedBranch: worktree.branch)
+    }
+
+    func testAWorktreeWithFilledSubmodulesIsRemovedWhenNothingWasMadeInThem() async throws {
+        for filled in [[], ["--depth", "1"]] {
+            let (worktree, inside, library) = try await worktreeWithSubmodule(filled: filled)
+            XCTAssertTrue(exists(inside.appending(path: "부품.txt")), "\(filled)")
+            let removed = await cleanUp(worktree)
+            XCTAssertEqual(removed, .removed, "\(filled)")
+            XCTAssertFalse(exists(worktree.worktreeURL), "\(filled)")
+            for folder in [library, worktree.sourceURL] { try FileManager.default.removeItem(at: folder) }
+        }
+    }
+
+    func testACommitOnlyASubmoduleHasKeepsTheWorktreeUntilItIsPushed() async throws {
+        let (worktree, inside, _) = try await worktreeWithSubmodule()
+        try write("mine\n", to: "부품.txt", in: inside)
+        let changed = await cleanUp(worktree)
+        XCTAssertEqual(changed, .keptUncommittedChanges)
+        try git(["commit", "-q", "-am", "Mine"], in: inside)
+        try git(["commit", "-q", "-am", "Use mine"], in: worktree.worktreeURL)
+        try git(["merge", "-q", "--ff-only", worktree.branch], in: worktree.sourceURL)
+        let kept = await cleanUp(worktree)
+        XCTAssertEqual(kept, .keptSubmoduleCommits("묶음/부품"))
+        XCTAssertTrue(exists(inside.appending(path: "부품.txt")))
+        try git(Self.fromHere + ["push", "-q", "origin", "HEAD:refs/heads/mine"], in: inside)
+        let removed = await cleanUp(worktree)
+        XCTAssertEqual(removed, .removed)
+        XCTAssertFalse(exists(worktree.worktreeURL))
+    }
+
+    func testAStashOrABranchLeftInASubmoduleKeepsTheWorktree() async throws {
+        let (worktree, inside, _) = try await worktreeWithSubmodule()
+        try write("later\n", to: "부품.txt", in: inside)
+        try git(["stash", "-q"], in: inside)
+        let stashed = await cleanUp(worktree)
+        XCTAssertEqual(stashed, .keptSubmoduleCommits("묶음/부품"))
+        try git(["stash", "drop", "-q"], in: inside)
+        try git(["checkout", "-q", "-b", "idea"], in: inside)
+        try write("idea\n", to: "부품.txt", in: inside)
+        try git(["commit", "-q", "-am", "Idea"], in: inside)
+        try git(["checkout", "-q", "--detach", "HEAD~1"], in: inside)
+        let branched = await cleanUp(worktree)
+        XCTAssertEqual(branched, .keptSubmoduleCommits("묶음/부품"))
+        XCTAssertTrue(exists(inside))
+    }
+
+    func testACommitTheSubmoduleWasMovedAwayFromKeepsTheWorktree() async throws {
+        let (worktree, inside, _) = try await worktreeWithSubmodule()
+        try write("left\n", to: "부품.txt", in: inside)
+        try git(["commit", "-q", "-am", "Left"], in: inside)
+        try git(Self.fromHere + ["submodule", "--quiet", "update"], in: worktree.worktreeURL)
+        XCTAssertEqual(try String(contentsOf: inside.appending(path: "부품.txt"), encoding: .utf8), "two\n")
+        let kept = await cleanUp(worktree)
+        XCTAssertEqual(kept, .keptSubmoduleCommits("묶음/부품"))
+        try git(Self.fromHere + ["push", "-q", "origin", "HEAD@{1}:refs/heads/left"], in: inside)
+        let removed = await cleanUp(worktree)
+        XCTAssertEqual(removed, .removed)
+    }
+
+    func testANoteInASubmoduleKeepsTheWorktree() async throws {
+        let (worktree, inside, _) = try await worktreeWithSubmodule()
+        try git(["notes", "add", "-m", "Remember"], in: inside)
+        let kept = await cleanUp(worktree)
+        XCTAssertEqual(kept, .keptSubmoduleCommits("묶음/부품"))
+    }
+
+    func testNewFilesInASubmoduleKeepTheWorktreeWhateverItsOwnSettingsHide() async throws {
+        let (worktree, inside, _) = try await worktreeWithSubmodule()
+        try git(["config", "status.showUntrackedFiles", "no"], in: inside)
+        try write("new\n", to: "새 파일.txt", in: inside)
+        let kept = await cleanUp(worktree)
+        XCTAssertEqual(kept, .keptUncommittedChanges)
+        XCTAssertTrue(exists(inside.appending(path: "새 파일.txt")))
+    }
+
+    func testAFileInTheFolderOfASubmoduleThatWasNeverFilledKeepsTheWorktree() async throws {
+        let (worktree, inside, _) = try await worktreeWithSubmodule()
+        try git(["submodule", "--quiet", "deinit", "--all"], in: worktree.worktreeURL)
+        try write("new\n", to: "새 파일.txt", in: inside)
+        let kept = await cleanUp(worktree)
+        XCTAssertEqual(kept, .keptUncommittedChanges)
+        XCTAssertTrue(exists(inside.appending(path: "새 파일.txt")))
+        try FileManager.default.removeItem(at: inside.appending(path: "새 파일.txt"))
+        let removed = await cleanUp(worktree)
+        XCTAssertEqual(removed, .removed)
+    }
+
+    func testAWorktreeMadeAgainKeepsWhatItsSubmodulesHeld() async throws {
+        let (worktree, inside, _) = try await worktreeWithSubmodule()
+        try write("mine\n", to: "부품.txt", in: inside)
+        try git(["commit", "-q", "-am", "Mine"], in: inside)
+        try git(["commit", "-q", "-am", "Use mine"], in: worktree.worktreeURL)
+        try FileManager.default.removeItem(at: worktree.worktreeURL)
+        let made = await service.restore(workspaceURL: worktree.workspaceURL, repositoryURL: worktree.sourceURL, branch: worktree.branch)
+        XCTAssertEqual(made, .recreated)
+        try git(Self.fromHere + ["submodule", "--quiet", "update", "--init"], in: worktree.worktreeURL)
+        XCTAssertEqual(try String(contentsOf: inside.appending(path: "부품.txt"), encoding: .utf8), "mine\n")
+        let folder = worktree.sourceURL.appending(path: ".git")
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.nativePath).filter { $0.hasPrefix("yardlet-") }, [])
+    }
+
+    func testAWorktreeThatCannotBeMadeAgainYetKeepsItsSubmodules() async throws {
+        let (worktree, inside, _) = try await worktreeWithSubmodule()
+        try write("mine\n", to: "부품.txt", in: inside)
+        try git(["commit", "-q", "-am", "Mine"], in: inside)
+        try git(["commit", "-q", "-am", "Use mine"], in: worktree.worktreeURL)
+        try git(["worktree", "lock", worktree.worktreeURL.lastPathComponent], in: worktree.sourceURL)
+        try FileManager.default.removeItem(at: worktree.worktreeURL)
+        func restore() async -> TaskWorktreeRestoration {
+            await service.restore(workspaceURL: worktree.workspaceURL, repositoryURL: worktree.sourceURL, branch: worktree.branch)
+        }
+        guard case .failed = await restore() else { return XCTFail("It was locked") }
+        let folder = worktree.sourceURL.appending(path: ".git")
+        func setAside() throws -> [String] {
+            try FileManager.default.contentsOfDirectory(atPath: folder.nativePath).filter { $0.hasPrefix("yardlet-") }
+        }
+        XCTAssertEqual(try setAside(), [], "The folder may come back by itself")
+        try git(["worktree", "unlock", worktree.worktreeURL.lastPathComponent], in: worktree.sourceURL)
+
+        try git(["checkout", "-q", "--ignore-other-worktrees", worktree.branch], in: worktree.sourceURL)
+        guard case .failed = await restore() else { return XCTFail("Its branch was in use") }
+        XCTAssertEqual(try setAside().count, 1)
+        try git(["checkout", "-q", "main"], in: worktree.sourceURL)
+        let made = await restore()
+        XCTAssertEqual(made, .recreated)
+        XCTAssertEqual(try setAside(), [])
+        try git(Self.fromHere + ["submodule", "--quiet", "update", "--init"], in: worktree.worktreeURL)
+        XCTAssertEqual(try String(contentsOf: inside.appending(path: "부품.txt"), encoding: .utf8), "mine\n")
+    }
+
+    func testAnAmendedCommitOfASubmoduleThatWasPushedDoesNotKeepTheWorktree() async throws {
+        let (worktree, inside, _) = try await worktreeWithSubmodule()
+        try write("mine\n", to: "부품.txt", in: inside)
+        try git(["commit", "-q", "-am", "Mine"], in: inside)
+        try git(["commit", "-q", "--amend", "-m", "Mine, in better words"], in: inside)
+        try git(["push", "-q", "origin", "HEAD:refs/heads/mine"], in: inside)
+        try git(["checkout", "-q", "--", "."], in: worktree.worktreeURL)
+        try git(Self.fromHere + ["submodule", "--quiet", "update"], in: worktree.worktreeURL)
+        let removed = await cleanUp(worktree)
+        XCTAssertEqual(removed, .removed)
+    }
+
+    func testAFileInTheFolderOfARepositoryKnownOnlyByItsCommitKeepsTheWorktree() async throws {
+        let repository = try repository()
+        let part = repository.appending(path: "part", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: part, withIntermediateDirectories: true)
+        try git(["init", "-q", "-b", "main"], in: part)
+        try write("part\n", to: "part.txt", in: part)
+        try git(["add", "-A"], in: part)
+        try git(["commit", "-q", "-m", "Part"], in: part)
+        try git(["-c", "advice.addEmbeddedRepo=false", "add", "part"], in: repository)
+        try git(["commit", "-q", "-m", "Part"], in: repository)
+        let worktree = try await service.create(from: repository, prompt: "Part")
+        let mine = worktree.worktreeURL.appending(path: "part/mine.txt")
+        try FileManager.default.createDirectory(at: mine.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("mine\n".utf8).write(to: mine)
+        let kept = await cleanUp(worktree)
+        XCTAssertEqual(kept, .keptUncommittedChanges)
+        try FileManager.default.removeItem(at: mine)
+        let removed = await cleanUp(worktree)
+        XCTAssertEqual(removed, .removed)
+    }
+
+    func testTheStepsOfASubmodulesHeadTellWhatWasMadeThere() {
+        func made(_ steps: String, isShallow: Bool = false) -> [String]? {
+            SubmoduleRepository.commitsMade(headSteps: steps, isShallow: isShallow)
+        }
+        XCTAssertNil(made(""), "Nothing tells what was made")
+        let moved = "bbb checkout: moving from main to bbb\naaa clone: from file:///library\n"
+        XCTAssertEqual(made(moved), ["HEAD"])
+        XCTAssertEqual(made(moved, isShallow: true), [], "No branch of a shallow clone reaches the commit it was filled with")
+        XCTAssertEqual(made("bbb checkout: moving from main to bbb\n", isShallow: true), ["HEAD"])
+        XCTAssertEqual(made("ddd reset: moving to ddd\nccc commit: Mine\nccc \n" + moved), ["HEAD", "ccc", "ddd"])
+        XCTAssertEqual(made("eee commit (amend): Mine\nddd commit (amend): Mine\nccc commit: Mine\nbbb commit: Earlier\n" + moved),
+                       ["HEAD", "bbb", "eee"], "What was amended is replaced")
+    }
+
+    func testARepositoryCommittedInsideTheWorktreeKeepsIt() async throws {
+        let repository = try repository()
+        let worktree = try await service.create(from: repository, prompt: "Nested")
+        let nested = worktree.worktreeURL.appending(path: "nested", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        try git(["init", "-q", "-b", "main"], in: nested)
+        try write("own\n", to: "own.txt", in: nested)
+        try git(["add", "-A"], in: nested)
+        try git(["commit", "-q", "-m", "Own"], in: nested)
+        try git(["add", "-A"], in: worktree.worktreeURL)
+        try git(["commit", "-q", "-m", "Nested"], in: worktree.worktreeURL)
+        try git(["merge", "-q", "--ff-only", worktree.branch], in: repository)
+        let kept = await cleanUp(worktree)
+        XCTAssertEqual(kept, .keptSubmoduleCommits("nested"))
+        XCTAssertTrue(exists(nested.appending(path: "own.txt")))
+    }
+
     private func worktree(of name: String, attributes: String = "", settings: [[String]] = []) async throws -> TaskWorktree {
         let repository = try repository(named: name)
         for setting in [["core.autocrlf", "true"]] + settings { try git(["config"] + setting, in: repository) }

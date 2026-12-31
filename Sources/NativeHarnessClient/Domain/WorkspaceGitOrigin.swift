@@ -196,7 +196,7 @@ enum GitWorktreeOriginResolver {
         let reference = trimmed.dropFirst("ref:".count).trimmingCharacters(in: .whitespaces)
         guard reference.hasPrefix("refs/heads/") else { return nil }
         let name = String(reference.dropFirst("refs/heads/".count))
-        return name.isEmpty ? nil : name
+        return name.isEmpty || name == ".invalid" ? nil : name
     }
 
     private static func resolved(_ path: String, relativeTo base: String) -> String {

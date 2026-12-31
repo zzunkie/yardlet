@@ -67,10 +67,17 @@ enum GitExecutableLocator {
         #endif
     }
 
-    static let quietVariables = [
-        "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "", "SSH_ASKPASS_REQUIRE": "never",
-        "GCM_INTERACTIVE": "never"
-    ]
+    static let quietVariables: [String: String] = {
+        var quiet = [
+            "GIT_OPTIONAL_LOCKS": "0", "GIT_TERMINAL_PROMPT": "0", "GIT_ASKPASS": "", "SSH_ASKPASS_REQUIRE": "never",
+            "GCM_INTERACTIVE": "never"
+        ]
+        #if os(Windows)
+        quiet["SSH_ASKPASS_REQUIRE"] = "force"
+        quiet["SSH_ASKPASS"] = "yardlet-asks-nothing"
+        #endif
+        return quiet
+    }()
 
     static func environment(for executableURL: URL, overrides: [String: String] = [:]) -> [String: String] {
         withOwnSettings(RuntimeProcessEnvironment.values(executableURL: executableURL,

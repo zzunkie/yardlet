@@ -388,6 +388,31 @@ final class TaskWorktreeTests: XCTestCase {
         XCTAssertTrue(fixture.exists(worktree.worktreeURL))
     }
 
+    func testFilledSubmodulesKeepTheWorktreeOnlyWithCommitsOfTheirOwn() async throws {
+        let library = try fixture.makeRepository(named: "library")
+        let repository = try fixture.makeRepository()
+        let fromHere = ["-c", "protocol.file.allow=always"]
+        try fixture.git(fromHere + ["submodule", "--quiet", "add", library.path(percentEncoded: false), "parts/library"], in: repository)
+        try fixture.commit("Library", in: repository)
+        let service = fixture.service()
+        let worktree = try await service.create(from: repository, prompt: "Library")
+        try fixture.git(fromHere + ["submodule", "--quiet", "update", "--init"], in: worktree.worktreeURL)
+        let inside = worktree.worktreeURL.appending(path: "parts/library", directoryHint: .isDirectory)
+        try fixture.write("mine\n", to: "README.md", in: inside)
+        try fixture.commit("Mine", in: inside)
+        try fixture.commit("Use mine", in: worktree.worktreeURL)
+        try fixture.git(["merge", "-q", "--ff-only", worktree.branch], in: repository)
+
+        let kept = await service.cleanUp(workspaceURL: worktree.workspaceURL, recordedBranch: worktree.branch)
+        XCTAssertEqual(kept, .keptSubmoduleCommits("parts/library"))
+        XCTAssertTrue(fixture.exists(inside.appending(path: "README.md")))
+
+        try fixture.git(["push", "-q", "origin", "HEAD:refs/heads/mine"], in: inside)
+        let removed = await service.cleanUp(workspaceURL: worktree.workspaceURL, recordedBranch: worktree.branch)
+        XCTAssertEqual(removed, .removed)
+        XCTAssertFalse(fixture.exists(worktree.worktreeURL))
+    }
+
     func testWorktreesYardletDidNotMakeAreNeverTouched() async throws {
         let repository = try fixture.makeRepository()
         let service = fixture.service()

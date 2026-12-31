@@ -14,7 +14,8 @@ What each feature does is in the document [FEATURES](FEATURES.md) names for it. 
   ([PROVIDER_CONNECTIONS](PROVIDER_CONNECTIONS.md#installing-on-windows)). They run as you. Codex can hold its commands
   back in a sandbox once that is set up; a Codex task and Settings › Harnesses › Codex offer it until it is.
   Kimi Code and Pi run their commands in the Git Bash of [Git for Windows](https://git-scm.com/downloads/win), which
-  the installer and their pages in Settings say when it is missing.
+  the installer and their pages in Settings say when it is missing. An agent's `git push` over SSH can't ask for the
+  passphrase of a key; add the key to Windows' OpenSSH Authentication Agent with `ssh-add` first.
 - **Tasks** open in tabs, split panes and more than one window, with the session rail, find, and a side panel of tabs
   for review, files, browser pages, side chat, other tasks and the terminal.
 - **The terminal** runs PowerShell 7, or Windows PowerShell without it. In a task with bash mode, a command typed

@@ -112,6 +112,7 @@ enum TaskWorktreeCleanup: Equatable, Sendable {
     case removed
     case keptUncommittedChanges
     case keptUnmergedCommits(branch: String?)
+    case keptSubmoduleCommits(String)
     case failed(String)
     case untouched
 }
