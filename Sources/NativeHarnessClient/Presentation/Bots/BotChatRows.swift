@@ -62,7 +62,7 @@ enum BotChatRows {
                 rows.append(BotChatRow(id: "item-\(item.sequence)", date: item.timestamp, kind: .person(said),
                                        position: item.position))
             case .assistantMessage:
-                guard text != BotProactive.quietReply else { continue }
+                guard !BotProactive.isQuietToken(text) else { continue }
                 rows.append(BotChatRow(id: "item-\(item.sequence)", date: item.timestamp, kind: .bot(text),
                                        position: item.position))
             default:

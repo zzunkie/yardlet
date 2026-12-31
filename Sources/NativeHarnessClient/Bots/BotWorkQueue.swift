@@ -26,6 +26,7 @@ struct BotWork: Equatable, Sendable, Identifiable {
     var scheduleRunID: String?
     var chainID: String?
     var callID: String?
+    var mayStayQuiet = false
 
     var firingIDs: [String] { (promiseFiringID.map { [$0] } ?? []) + bundledFiringIDs }
 

@@ -65,7 +65,7 @@ struct BotGuestReply: View {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     status(L10n.format("Couldn't reply: %@", callee.reply?.isEmpty == false ? callee.reply ?? ""
                         : L10n.string("It didn't answer.")))
-                    if let center, !callee.callID.isEmpty {
+                    if let center, center.mayRetry(callee) {
                         Button(L10n.string("Retry")) { center.retry(callee) }.designButton(.quiet)
                     }
                 }

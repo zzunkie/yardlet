@@ -18,10 +18,7 @@ enum BotGroupCalls {
         return found.contains { !$0.sameParty(owner) } ? found : []
     }
 
-    static func isQuiet(_ reply: String) -> Bool {
-        let trimmed = reply.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(["`", "."]))
-        return trimmed == BotProactive.quietReply
-    }
+    static func isQuiet(_ reply: String) -> Bool { BotProactive.isQuietToken(reply) }
 
     static func shown(_ reply: String) -> String {
         isQuiet(reply) ? "" : reply.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -33,7 +30,11 @@ enum BotGroupCalls {
               !call.callees.contains(where: { $0.status.isOpen || $0.status == .stopped }) else { return [] }
         let answered = first.filter { $0.status == .answered && !($0.reply ?? "").isEmpty }
         guard answered.count > 1 else { return [] }
-        return answered.map { BotCallee(party: $0.party, round: crossReadRound) }
+        return answered.filter { readsAgain($0.party, in: call) }.map { BotCallee(party: $0.party, round: crossReadRound) }
+    }
+
+    static func readsAgain(_ party: BotParty, in call: BotCall) -> Bool {
+        party.kind == .bot || party.kind == .otherAI || party.sameParty(call.conversation)
     }
 
     static func firstRequest(_ call: BotCall, for party: BotParty, context: [BotCallLine]) -> String {
@@ -56,13 +57,18 @@ enum BotGroupCalls {
             + " and nothing is shown."
     }
 
-    static func otherAIRole(_ name: String, conversation: String, readsFolder: Bool) -> String {
+    static func otherAIRole(_ name: String, conversation: String, readsFolder: Bool, owns: Bool) -> String {
         let files = readsFolder
             ? "You may read the files in your working folder, but you cannot change them, run commands that change "
                 + "anything, or reach the web."
             : "You get the conversation only: your working folder is empty, and you cannot change files or reach the web."
-        return "You are \(name), consulted from Yardlet in the person's conversation \"\(BotCallText.clean(conversation))\". "
-            + "Another agent owns that conversation and makes any changes; you only give your view when called. "
+        let place = "the person's conversation \"\(BotCallText.clean(conversation))\". "
+        let who = owns
+            ? "You are a read-only second session of \(name), the agent that owns " + place
+                + "The owning session makes any changes later; here you only give your view when called. "
+            : "You are \(name), consulted from Yardlet in " + place
+                + "Another agent owns that conversation and makes any changes; you only give your view when called. "
+        return who
             + files + " Reply in the person's language, briefly and to the point."
     }
 

@@ -240,7 +240,8 @@ extension BotCenter: BotMessaging {
 
     private func answer(_ callee: BotCallee, of call: BotCall, readsExternalContent: Bool, returnsReply: Bool) async {
         let woken = await wake(callee.party, for: call, text: request(for: callee, in: call),
-                               readsExternalContent: readsExternalContent)
+                               readsExternalContent: readsExternalContent,
+                               mayStayQuiet: callee.round == BotGroupCalls.crossReadRound)
         let text = woken.reply.map(BotGroupCalls.shown) ?? ""
         let settled = try? services.state.settleCallee(
             callID: call.id, party: callee.party, round: callee.round, status: woken.reply == nil ? .failed : .answered,
@@ -269,16 +270,21 @@ extension BotCenter: BotMessaging {
     }
 
     private func wake(_ party: BotParty, for call: BotCall, text: String? = nil, readsExternalContent: Bool,
-                      awaitsReply: Bool = true) async -> (reply: String?, failure: String?) {
+                      awaitsReply: Bool = true, mayStayQuiet: Bool = false) async -> (reply: String?, failure: String?) {
         let sender = call.caller ?? BotParty(kind: call.conversation.kind, id: BotChatRows.callSenderPrefix + call.id,
                                              name: call.conversation.name)
         let text = text ?? call.text
+        if call.isFromPerson, party.sameParty(call.conversation) {
+            let result = await askOtherAI(party, text: text, for: call)
+            return result.succeeded ? (result.reply, nil) : (nil, Self.failure(result.outcome))
+        }
         switch party.kind {
         case .bot:
             guard bot(party.id)?.isOnline == true, let runtime = await runtime(for: party.id) else { return (nil, nil) }
             var work = BotWork.call(text, from: sender.kind == .bot && sender.name.isEmpty ? botParty(sender.id) : sender,
                                     callID: call.id + "-" + UUID().uuidString, chainID: call.chainID)
             work.readsExternalContent = readsExternalContent || outsideMark(from: sender, to: party.id)
+            work.mayStayQuiet = mayStayQuiet
             setWorking(true, party.id)
             await runtime.enqueue(work)
             await runtime.untilIdle()

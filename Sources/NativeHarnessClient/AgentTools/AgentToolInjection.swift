@@ -159,7 +159,8 @@ protocol AgentToolLaunchProviding: AnyObject {
     func allowsAgentDownload(from address: String?, fileName: String, sessionID: UUID) async -> Bool
     func unreadCallContext(for localSessionID: UUID) -> TaskCallContext?
     func callsWereRead(_ context: TaskCallContext)
-    func taskRemoved(_ localSessionID: UUID)
+    func taskRemoved(_ localSessionID: UUID, discarded: Bool)
+    func stopBotsForQuit() async
 }
 
 extension AgentToolLaunchProviding {
@@ -169,7 +170,8 @@ extension AgentToolLaunchProviding {
     func allowsAgentDownload(from address: String?, fileName: String, sessionID: UUID) async -> Bool { true }
     func unreadCallContext(for localSessionID: UUID) -> TaskCallContext? { nil }
     func callsWereRead(_ context: TaskCallContext) {}
-    func taskRemoved(_ localSessionID: UUID) {}
+    func taskRemoved(_ localSessionID: UUID, discarded: Bool) {}
+    func stopBotsForQuit() async {}
 }
 
 enum AgentToolPreference {

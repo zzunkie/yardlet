@@ -19,7 +19,20 @@ extension BotCenter {
            !conversation.name.isEmpty {
             tasks.insert(conversation, at: 0)
         }
-        return others + bots + agents + tasks
+        return (others + bots + agents + tasks).filter { party in
+            guard let conversation, party.sameParty(conversation) else { return true }
+            return consultedHarness(party, in: conversation).map(otherAIs.canCall) ?? false
+        }
+    }
+
+    func consultedHarness(_ party: BotParty, in conversation: BotParty) -> String? {
+        if party.kind == .otherAI { return party.id }
+        guard party.sameParty(conversation) else { return nil }
+        switch party.kind {
+        case .bot: return (try? services.definitions.active(botID: party.id))?.definition.agent
+        case .task: return tasks?.botCallHarness(ofTask: party.id)
+        case .personalAgent, .otherAI: return nil
+        }
     }
 
     @discardableResult
@@ -36,11 +49,11 @@ extension BotCenter {
     func request(for callee: BotCallee, in call: BotCall) -> String {
         guard call.isFromPerson else { return call.text }
         if callee.round == BotGroupCalls.crossReadRound { return BotGroupCalls.crossRead(call, for: callee.party) }
-        guard callee.party.kind == .otherAI else {
+        guard consultedHarness(callee.party, in: call.conversation) != nil else {
             return BotGroupCalls.firstRequest(call, for: callee.party, context: context(for: call))
         }
-        let key = BotOtherAISessions.Key(conversation: call.conversation.key, harnessID: callee.party.id)
-        let lines = otherAIs.isOpen(key) ? otherAIs.unheard(context(for: call), in: key) : []
+        let key = BotOtherAISessions.Key(conversation: call.conversation.key, party: callee.party.key)
+        let lines = otherAIs.isSeeded(key) ? otherAIs.unheard(context(for: call), in: key) : []
         return BotGroupCalls.firstRequest(call, for: callee.party, context: lines)
     }
 
@@ -53,7 +66,7 @@ extension BotCenter {
     }
 
     func retry(_ callee: BotCallee) {
-        guard callee.status == .failed,
+        guard callee.status == .failed, (try? services.state.call(callee.callID))?.isFromPerson == true,
               let call = try? services.state.reopenCallee(callID: callee.callID, party: callee.party, round: callee.round)
         else { return }
         refreshParties(of: call)
@@ -66,33 +79,57 @@ extension BotCenter {
         guard let stopped = try? services.state.stopOpenCallees(callID: id) else { return }
         for callee in open {
             callRuns.removeValue(forKey: Self.runKey(id, callee))?.cancel()
-            if callee.party.kind == .otherAI {
-                Task { await otherAIs.stop(callee.party.id, in: call.conversation) }
+            if consultedHarness(callee.party, in: call.conversation) != nil {
+                Task { await otherAIs.stop(callee.party, in: call.conversation) }
             }
         }
         refreshParties(of: stopped)
     }
 
+    func mayRetry(_ callee: BotCallee) -> Bool {
+        callee.status == .failed && shownCall(of: callee)?.isFromPerson == true
+    }
+
     func leadsWaiting(_ callee: BotCallee) -> Bool {
-        guard callee.status == .waiting, !callee.callID.isEmpty,
-              let call = calls.values.lazy.compactMap({ $0.first { $0.id == callee.callID } }).first,
-              call.isFromPerson else { return false }
+        guard callee.status == .waiting, let call = shownCall(of: callee), call.isFromPerson else { return false }
         return call.callees.first { $0.status == .waiting }.map { $0.party.sameParty(callee.party) && $0.round == callee.round }
             ?? false
     }
 
-    func closeCalls(in conversation: BotParty) {
-        for call in calls(in: conversation) where call.callees.contains(where: { $0.status == .waiting }) {
+    private func shownCall(of callee: BotCallee) -> BotCall? {
+        guard !callee.callID.isEmpty else { return nil }
+        return calls.values.lazy.compactMap { $0.first { $0.id == callee.callID } }.first
+    }
+
+    func closeCalls(in conversation: BotParty, deletes: Bool) {
+        let open = (try? services.state.calls(in: conversation)) ?? calls(in: conversation)
+        for call in open where call.callees.contains(where: { $0.status == .waiting }) {
             stopCall(call.id)
         }
         Task { await otherAIs.close(conversation) }
+        guard deletes else { return }
+        try? services.state.deleteCalls(in: conversation)
+        calls[conversation.key] = nil
+        heldCalls[conversation.key] = nil
+    }
+
+    func shutdown() async {
+        for call in calls.values.joined() where call.callees.contains(where: { $0.status == .waiting }) {
+            stopCall(call.id)
+        }
+        await otherAIs.closeAll()
+        for runtime in runtimes.values { await runtime.stop() }
     }
 
     func askOtherAI(_ party: BotParty, text: String, for call: BotCall) async -> BotTurnResult {
         let conversation = call.conversation
+        guard let harness = consultedHarness(party, in: conversation) else {
+            return BotTurnResult(outcome: .failed("this agent cannot be kept read only."), reply: "")
+        }
         let folder = conversation.kind == .task ? tasks?.botCallFolder(ofTask: conversation.id) : nil
         let lines = call.isFromPerson ? context(for: call) : []
-        let reply = await otherAIs.ask(text, heard: lines, of: party, in: conversation, folder: folder) { [weak self] in
+        let reply = await otherAIs.ask(text, heard: lines, of: party, harnessID: harness, in: conversation,
+                                       folder: folder) { [weak self] in
             await self?.seed(conversation) ?? ""
         }
         return reply.result

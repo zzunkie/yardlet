@@ -27,6 +27,7 @@ final class BotGroupCallLiveTests: XCTestCase {
              BotOtherAI(harnessID: HarnessKind.antigravityCLI.rawValue, name: "Antigravity", model: nil)]
         }
         func botCallFolder(ofTask id: String) -> URL? { folder }
+        func botCallHarness(ofTask id: String) -> String? { HarnessKind.claudeCode.rawValue }
     }
 
     func testClaudeCodeTaskCallsCodexAndAntigravityTogether() async throws {
@@ -89,7 +90,7 @@ final class BotGroupCallLiveTests: XCTestCase {
             print("NHC_GROUP_CALL round \(callee.round) \(callee.party.name) \(callee.status.rawValue): \(callee.reply ?? "")")
         }
         for (key, first) in center.otherAIs.firstReplies {
-            print("NHC_GROUP_CALL first call \(key.harnessID): bundle ~\(first.seededTokens ?? 0) tokens, turn input "
+            print("NHC_GROUP_CALL first call \(key.party): bundle ~\(first.seededTokens ?? 0) tokens, turn input "
                 + "\(first.result.usage?.inputTokens ?? -1) output \(first.result.usage?.outputTokens ?? -1)")
         }
         XCTAssertEqual(call.callees(in: 1).filter { $0.status == .answered }.count, 2)
@@ -119,7 +120,7 @@ final class BotGroupCallLiveTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: notes, encoding: .utf8), "original\n")
         await center.otherAIs.closeAll()
 
-        for kind in [HarnessKind.codex, .antigravityCLI] {
+        for kind in [HarnessKind.claudeCode, .codex, .antigravityCLI] {
             let profile = try XCTUnwrap(runner.profile(for: kind.rawValue))
             var launch = BotRunnerLaunch(botID: BotGroupCalls.otherAIBotID, workingFolder: project, harnessID: kind.rawValue,
                                          accountID: nil, instructions: nil, policy: .readOnly(profile.capabilities))

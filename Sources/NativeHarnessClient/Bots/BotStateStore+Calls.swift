@@ -111,6 +111,14 @@ extension BotStateStore {
         }
     }
 
+    func deleteCalls(in conversation: BotParty) throws {
+        try locked {
+            try database.run("DELETE FROM calls WHERE conversation_kind = ? AND conversation_id = ?;",
+                             [.text(conversation.kind.rawValue), .text(conversation.id)])
+            try database.run("DELETE FROM exchange_chains WHERE chain_id = ?;", [.text(conversation.key)])
+        }
+    }
+
     func call(_ id: String) throws -> BotCall? {
         try lock.withLock { try callRows("WHERE id = ?", [.text(id)]).first }
     }

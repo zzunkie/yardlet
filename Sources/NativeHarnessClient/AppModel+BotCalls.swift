@@ -12,6 +12,7 @@ protocol BotCallTasks: AnyObject {
     func botCallTaskRunsUnasked(_ id: String) -> Bool
     func botCallOtherAIs() -> [BotOtherAI]
     func botCallFolder(ofTask id: String) -> URL?
+    func botCallHarness(ofTask id: String) -> String?
 }
 
 extension AppModel: BotCallTasks {
@@ -40,6 +41,10 @@ extension AppModel: BotCallTasks {
 
     func botCallFolder(ofTask id: String) -> URL? {
         botCallSession(id)?.workspaceURL
+    }
+
+    func botCallHarness(ofTask id: String) -> String? {
+        botCallSession(id)?.harness.rawValue
     }
 
     func botCallTaskRunsUnasked(_ id: String) -> Bool {

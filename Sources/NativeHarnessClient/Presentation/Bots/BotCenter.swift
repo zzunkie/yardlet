@@ -305,9 +305,9 @@ final class BotCenter {
         drafts[botID] = nil
         rules[botID] = nil
         replies[botID] = nil
+        closeCalls(in: .bot(botID, name: ""), deletes: false)
         calls[BotParty.bot(botID, name: "").key] = nil
         heldCalls[BotParty.bot(botID, name: "").key] = nil
-        closeCalls(in: .bot(botID, name: ""))
         outbox.remove(botID: botID)
         if recipient == .bot(botID) { recipient = .newTask }
         if screen == .chat(botID) { screen = nil }

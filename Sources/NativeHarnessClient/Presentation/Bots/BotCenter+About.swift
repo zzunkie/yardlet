@@ -124,6 +124,7 @@ extension BotCenter {
         let botID = preview.botID
         if let runtime = runtimes.removeValue(forKey: botID) { await runtime.stop() }
         gates[botID] = nil
+        closeCalls(in: .bot(botID, name: ""), deletes: false)
         try? services.definitions.deleteBot(preview)
         forget(botID)
         reloadBots()

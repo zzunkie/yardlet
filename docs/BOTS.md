@@ -777,13 +777,20 @@ draft, accept a rule change or answer a permission request for the party it reac
 When the person calls two or three parties in one message, `BotCenter+GroupCalls.swift` gives each the same
 snapshot of the conversation and runs them at the same time; none sees another's first answer
 (`BotGroupCalls.firstRequest`). Once every first answer has settled, each party that answered receives the others'
-answers and is called once more (round 2, `BotGroupCalls.crossRead`). A party with nothing to add replies with the
-quiet marker only; that reply is stored empty and nothing is shown for it. There is never a third round, and a
+answers and is called once more (round 2, `BotGroupCalls.crossRead`). Only bots, other AIs and the owner's
+read-only copy take part in round 2; a task or personal agent answers once, so its live transcript never receives
+the cross-read. A party with nothing to add replies with the quiet marker only (`BotProactive.isQuietToken`
+accepts it in any case, with spaces inside or wrapped in quotes or markdown); that reply is stored empty, nothing
+is shown for it, and a bot's quiet turn is not added to its own conversation. There is never a third round, and a
 single call, or a call a bot or task makes on its own, has no second round. Three parties answering twice is six
 turns, the same as the limit above. The owner stays asleep through both rounds and reads both on its next turn.
 
+- **Calling the owner.** The owner may be one of the parties when its harness can be kept read only; otherwise it
+  is not offered. It answers through its own read-only sub-session, like another AI on the owner's harness, so its
+  live session is never steered and its transcript gets no call turns. The owner then reads both rounds once,
+  with the person's next message.
 - **A failure.** A party that fails or reaches its plan's limit shows the harness's reason and **Retry** under its
-  name; the others go on. Retrying a first answer after the others have settled starts the second round then.
+  name; the others go on. Only a call the person made can be retried. Retrying a first answer after the others have settled starts the second round then.
 - **Stop.** The **Stop** beside the first party still working stops every open party of that call and cancels the
   second round. Another AI's sub-session is closed; a bot or task finishes its turn but its reply is not kept.
 - **Sending meanwhile.** A message the person sends while parties are answering follows the conversation's usual
@@ -794,8 +801,11 @@ turns, the same as the limit above. The owner stays asleep through both rounds a
 first call in a conversation starts a hidden sub-session that belongs to that conversation
 (`BotOtherAISessions`): its first message carries the conversation as a context bundle, later calls send only
 the question and the turns it has not seen, and both rounds use the same sub-session. It keeps no provider
-history, attaches no Yardlet tools, never appears in the sidebar or New Replies, and is closed when the
-conversation's task is removed or its bot deleted.
+history, attaches no Yardlet tools, and never appears in the sidebar or New Replies. A sub-session counts as
+seeded only after a turn succeeds, so a retry after a failed first call carries the context bundle again. It is
+closed when the conversation's task is removed or its bot deleted, when a Stop arrives while it is still starting,
+and when Yardlet quits; leftover empty folders are removed at the next launch. Discarding a task for good also
+deletes its calls.
 
 The sub-session may read the project and change nothing. Yardlet enforces this with the harness's own settings
 and the process fence, not with instructions alone (`HarnessBotSessionPolicy.readOnly`):
