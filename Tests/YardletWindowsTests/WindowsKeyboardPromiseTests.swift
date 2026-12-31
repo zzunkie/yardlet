@@ -36,6 +36,22 @@ final class WindowsKeyboardPromiseTests: XCTestCase {
         XCTAssertTrue(holds(promise()))
     }
 
+    func testItKnowsForAMomentThatAKeyWasThePersonsLastPress() {
+        func justTook(_ after: Int) -> Bool { presses.justTook(VK_RETURN, at: start + .milliseconds(after), within: pause) }
+        XCTAssertFalse(justTook(0))
+        key(VK_RETURN)
+        key(VK_RETURN, isHeld: true, after: 300)
+        key(VK_SHIFT, after: 310)
+        XCTAssertTrue(justTook(499))
+        XCTAssertFalse(justTook(500))
+        key(0x41, after: 320)
+        XCTAssertFalse(justTook(330))
+        key(VK_RETURN, after: 340)
+        XCTAssertTrue(justTook(350))
+        click(300, 300, after: 360)
+        XCTAssertFalse(justTook(370))
+    }
+
     func testADialogTakesItsBeginningBackAFewTimesAtMostAndOnlyAtFirst() {
         var beginning = DialogBeginning()
         XCTAssertFalse(beginning.takesBack(at: start))

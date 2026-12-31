@@ -83,15 +83,21 @@ final class ComposerSendKeys {
 
 struct CarriedKeyPress {
     private var isOn = false
+    private var place = NewPlace()
 
-    mutating func fieldTookKeyboard(whileDown isDown: Bool) { isOn = isDown }
+    mutating func fieldTookKeyboard(whileDown isDown: Bool, afterEnter: Bool = false, at time: ContinuousClock.Instant = .now) {
+        isOn = isDown
+        place = NewPlace(appeared: afterEnter ? time : nil)
+    }
 
     mutating func didAct() { isOn = true }
 
     mutating func wasReleased() { isOn = false }
 
-    mutating func ignores(isHeld: Bool, answers: Bool) -> Bool {
-        if !isHeld { isOn = false }
+    mutating func ignores(isHeld: Bool, answers: Bool, at time: ContinuousClock.Instant = .now,
+                          within pause: Duration = .zero) -> Bool {
+        if !answers { place.wasUsed() }
+        if !isHeld { isOn = !place.takes(at: time, within: pause) }
         return isOn && answers
     }
 }
@@ -128,13 +134,17 @@ enum ComposerKeys {
             }
         }
         var carried = CarriedKeyPress()
-        field.gotFocus.addHandler { _, _ in carried.fieldTookKeyboard(whileDown: isDown(VK_RETURN) || isDown(VK_ESCAPE)) }
+        field.gotFocus.addHandler { _, _ in
+            carried.fieldTookKeyboard(whileDown: isDown(VK_RETURN) || isDown(VK_ESCAPE),
+                                      afterEnter: WindowKeyboard.justTook(VK_RETURN))
+        }
         field.previewKeyUp.addHandler { _, args in
             if args?.key == .enter || args?.key == .escape { carried.wasReleased() }
         }
         field.previewKeyDown.addHandler { sender, args in
             guard let args, let field = sender as? TextBox else { return }
-            if carried.ignores(isHeld: args.keyStatus.wasKeyDown, answers: args.key == .enter || args.key == .escape) {
+            if carried.ignores(isHeld: args.keyStatus.wasKeyDown, answers: args.key == .enter || args.key == .escape,
+                               within: PressOnce.pause) {
                 args.handled = true
                 return
             }

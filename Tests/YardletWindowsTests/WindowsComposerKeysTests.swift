@@ -149,6 +149,24 @@ final class WindowsComposerKeysTests: XCTestCase {
         XCTAssertFalse(carried.ignores(isHeld: true, answers: true))
     }
 
+    func testASecondQuickEnterDoesNotAnswerWhereTheFirstLed() {
+        let start = ContinuousClock.now
+        var carried = CarriedKeyPress()
+        func ignores(_ after: Int, isHeld: Bool = false, answers: Bool = true) -> Bool {
+            carried.ignores(isHeld: isHeld, answers: answers, at: start + .milliseconds(after), within: .milliseconds(500))
+        }
+        carried.fieldTookKeyboard(whileDown: false, afterEnter: true, at: start)
+        XCTAssertTrue(ignores(200))
+        XCTAssertTrue(ignores(700, isHeld: true))
+        carried.wasReleased()
+        XCTAssertFalse(ignores(800))
+        carried.fieldTookKeyboard(whileDown: false, afterEnter: true, at: start)
+        XCTAssertFalse(ignores(100, answers: false))
+        XCTAssertFalse(ignores(200))
+        carried.fieldTookKeyboard(whileDown: false, at: start)
+        XCTAssertFalse(ignores(100))
+    }
+
     func testACodexCommandThatCannotRunNowIsNotSentAsWords() {
         let offered = CodexComposerCommands.catalog(.init(hasThread: true, isRunning: true)).map(\.name)
         XCTAssertFalse(offered.contains("init"))

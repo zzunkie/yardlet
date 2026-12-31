@@ -9,19 +9,26 @@ struct PersonPresses {
     private(set) var count = 0
     private var pointer = SecondPress()
     private var chord: (key: Int32, time: ContinuousClock.Instant)?
+    private var last: (key: Int32, time: ContinuousClock.Instant)?
 
     mutating func took(_ key: Int32, isHeld: Bool, isChord: Bool = false, at time: ContinuousClock.Instant = .now,
                        within pause: Duration) {
         guard !isHeld, !Self.silent.contains(key) else { return }
+        last = (key, time)
         if isChord, let chord, chord.key == key, time - chord.time < pause { return }
         chord = isChord ? (key, time) : nil
         count += 1
     }
 
     mutating func pressed(x: Int32, y: Int32, at time: ContinuousClock.Instant = .now, within pause: Duration) {
+        last = nil
         guard pointer.takes(x: x, y: y, at: time, within: pause) else { return }
         chord = nil
         count += 1
+    }
+
+    func justTook(_ key: Int32, at time: ContinuousClock.Instant = .now, within pause: Duration) -> Bool {
+        last.map { $0.key == key && time - $0.time < pause } ?? false
     }
 }
 

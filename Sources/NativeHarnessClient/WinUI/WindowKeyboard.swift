@@ -33,6 +33,8 @@ enum WindowKeyboard {
 
     static var hasBeenUsed: Bool { presses.count > 0 }
 
+    static func justTook(_ key: Int32) -> Bool { presses.justTook(key, within: PressOnce.pause) }
+
     static func promise() -> KeyboardPromise { KeyboardPromise(after: presses, inPage: WebPageKeys.hasKeyboard) }
 
     static func promise(in window: UInt64) -> KeyboardPromise? { isLeftAlone(window) ? nil : promise() }
