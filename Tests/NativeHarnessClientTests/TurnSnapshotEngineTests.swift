@@ -14,6 +14,8 @@ final class TurnSnapshotEngineTests: XCTestCase {
         try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
         repo = repo.resolvingSymlinksInPath()
         try git(["init", "-q"], in: repo)
+        try git(["config", "maintenance.auto", "false"], in: repo)
+        try git(["config", "gc.auto", "0"], in: repo)
         try write("one\n", "a.txt")
         try write("two\n", "src/b.txt")
         try write("ignored.log\n", ".gitignore")
