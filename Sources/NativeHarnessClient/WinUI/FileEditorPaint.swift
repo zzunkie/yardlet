@@ -7,7 +7,7 @@ import WinUI
 final class FileEditorPaint {
     private static let undoLimit: UInt32 = 1_000
     private static let partsAtFirst = 400
-    private static let partsAtOnce = 50
+    private static let partsAtOnce = 150
     private static let statesKept = 40
 
     private let box: RichEditBox
@@ -24,6 +24,7 @@ final class FileEditorPaint {
     private var next: Task<Void, Never>?
     private var inks: Inks?
     private(set) var isPainting = false
+    var keepingPlace: @MainActor (() -> Void) -> Void = { $0() }
 
     init(_ box: RichEditBox, count: Int, read: @escaping @MainActor () -> String) {
         self.box = box
@@ -90,12 +91,14 @@ final class FileEditorPaint {
         guard let change else { return }
         isPainting = true
         defer { isPainting = false }
-        _ = try? document.batchDisplayUpdates()
-        try? document.beginUndoGroup()
-        color(change.range, inks.text)
-        for token in change.tokens { color(token.range, inks.kinds[token.kind.rawValue]) }
-        try? document.endUndoGroup()
-        _ = try? document.applyDisplayUpdates()
+        keepingPlace {
+            _ = try? document.batchDisplayUpdates()
+            try? document.beginUndoGroup()
+            color(change.range, inks.text)
+            for token in change.tokens { color(token.range, inks.kinds[token.kind.rawValue]) }
+            try? document.endUndoGroup()
+            _ = try? document.applyDisplayUpdates()
+        }
         let spent = Int(Date().timeIntervalSince(started) * 1_000)
         QAEventLog.shared.write("files: colored \(change.tokens.count) parts of \(change.range.length) characters in \(spent) ms")
         guard isWaiting else { return }

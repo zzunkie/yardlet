@@ -104,7 +104,7 @@ final class AgentFileDialog {
         case let (.sourceOnly, document, rows)?:
             let lines = FileLinesView(document, rows: rows ?? FileRows(document), bookmark: nil) { _ in }
             self.lines = lines
-            return Self.page(lines.view, under: document.isPartial ? L10n.string("Large file: only its beginning is shown")
+            return Self.page(lines.element, under: document.isPartial ? L10n.string("Large file: only its beginning is shown")
                                  : FilePreviews.gaps(in: document))
         case nil: return unavailable()
         }

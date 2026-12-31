@@ -7,7 +7,8 @@ import WinUI
 
 @MainActor
 protocol FileTextView: AnyObject {
-    var view: ScrollViewer { get }
+    var element: FrameworkElement { get }
+    var scroller: ScrollViewer? { get }
     var line: Int? { get set }
     var column: Int? { get set }
     var isLoaded: Bool { get }
@@ -20,14 +21,15 @@ protocol FileTextView: AnyObject {
 }
 
 extension FileTextView {
-    func bringIntoView(x: Double, y: Double, rowHeight: Double, atThird: Bool) {
-        let left = Double(view.horizontalOffset), width = Double(view.viewportWidth)
-        let top = Double(view.verticalOffset), height = Double(view.viewportHeight)
+    func bringIntoView(x: Double, y: Double, rowHeight: Double, atThird: Bool, from start: (x: Double, y: Double)? = nil) {
+        guard let scroller else { return }
+        let left = start?.x ?? scroller.horizontalOffset, width = scroller.viewportWidth
+        let top = start?.y ?? scroller.verticalOffset, height = scroller.viewportHeight
         let isAcross = x >= left && x <= left + width - 24, isBelow = y + rowHeight > top + height
-        guard !isAcross || isBelow || y < top else { return }
+        guard start != nil || !isAcross || isBelow || y < top else { return }
         let nextLeft = isAcross ? left : x <= width - 24 ? 0 : x - width / 2
         let nextTop = isBelow ? y - (atThird ? height / 3 : height - rowHeight) : y < top ? y - (atThird ? height / 3 : 0) : top
-        _ = try? view.changeView(nextLeft, max(0, nextTop), nil, true)
+        _ = try? scroller.changeView(nextLeft, max(0, nextTop), nil, true)
     }
 }
 
@@ -68,7 +70,9 @@ final class FileLinesView: FileTextView {
     private static let near = 400.0
     private static let mostMarks = 500
 
-    let view = ScrollViewer()
+    private let view = ScrollViewer()
+    var element: FrameworkElement { view }
+    var scroller: ScrollViewer? { view }
     var line: Int? { didSet { mark.visibility = .collapsed } }
     var column: Int?
     private let document: WorkspaceFileDocument

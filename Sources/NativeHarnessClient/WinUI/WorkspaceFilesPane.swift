@@ -757,7 +757,7 @@ final class WorkspaceFilesPane {
                        notice reason: String?) -> Grid {
         let started = Date()
         let text = FileLinesView(document, rows: rows, bookmark: state.preferences.bookmarks[document.path], keep: keep)
-        text.view.loaded.addHandler { [weak self] _, _ in self?.giveKeyboard() }
+        text.element.loaded.addHandler { [weak self] _, _ in self?.giveKeyboard() }
         let spent = Int(Date().timeIntervalSince(started) * 1_000)
         log.write("files: \(document.lineStarts.count) lines to read, laid out in \(spent) ms")
         let isElsewhere = document.isPartial || document.isLossy || RemoteFileReference.isAbsolute(document.path)
@@ -775,8 +775,8 @@ final class WorkspaceFilesPane {
             page.rowDefinitions.append(row)
         }
         page.children.append(find.view)
-        try? Grid.setRow(text.view, 1)
-        page.children.append(text.view)
+        try? Grid.setRow(text.element, 1)
+        page.children.append(text.element)
         return page
     }
 

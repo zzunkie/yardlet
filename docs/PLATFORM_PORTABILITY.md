@@ -281,7 +281,10 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   window's thread, the old rows stay until the answer is there, and Enter waits for it), and the chosen file's text, with the Mac's notes for a large or not
   UTF-8 file. Unsaved edits whose file is gone or can't be read are shown with the reason; saving them doesn't make the
   file again. Up to 3,000 lines and 400,000 bytes, with no line over 20,000 bytes, it can be edited
-  (`WinUI/FileEditor.swift`); longer files, up to the Mac's 20 MB, are read whole, their lines drawn as they come
+  (`WinUI/FileEditor.swift`), in a box that scrolls by itself, as WinUI draws every coloured part of such a box
+  anew with each letter, and only what is in view when the box scrolls (`WinUI/EditedFileView.swift` moves the line
+  numbers and the find bar's marks along, and keeps the place being read when WinUI would go to the caret); longer
+  files, up to the Mac's 20 MB, are read whole, their lines drawn as they come
   into view (`WinUI/FileLinesView.swift`), but not edited, as typing would grow slow. A picture is drawn, and Markdown and tables (`WorkspaceFilePreview`,
   `WinUI/FilePreviews.swift`) as the Mac reads them, a part at a time, with their source one press away; a PDF's pages
   are drawn by Windows' own reader as they come into view (`WinUI/PDFPages.swift`), its header and menu offering the

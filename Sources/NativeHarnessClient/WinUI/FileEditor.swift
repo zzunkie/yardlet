@@ -13,6 +13,7 @@ final class FileEditor {
     var latest: @MainActor () -> String? = { nil }
     var onSave: @MainActor () -> Void = {}
     var onLines: @MainActor (Int) -> Void = { _ in }
+    var keepingPlace: @MainActor (() -> Void) -> Void = { $0() }
     private let text: EditableFileText
     private(set) var current: String { didSet { knownStarts = nil } }
     private var knownStarts: [Int]?
@@ -38,17 +39,18 @@ final class FileEditor {
         box.isTextPredictionEnabled = false
         box.disabledFormattingAccelerators = .all
         box.clipboardCopyFormat = .plainText
-        box.verticalAlignment = .top
-        try? ScrollViewer.setHorizontalScrollMode(box, .disabled)
-        try? ScrollViewer.setHorizontalScrollBarVisibility(box, .disabled)
-        try? ScrollViewer.setVerticalScrollMode(box, .disabled)
-        try? ScrollViewer.setVerticalScrollBarVisibility(box, .disabled)
+        box.verticalAlignment = .stretch
+        try? ScrollViewer.setHorizontalScrollMode(box, .enabled)
+        try? ScrollViewer.setHorizontalScrollBarVisibility(box, .auto)
+        try? ScrollViewer.setVerticalScrollMode(box, .enabled)
+        try? ScrollViewer.setVerticalScrollBarVisibility(box, .auto)
         try? AutomationProperties.setName(box, document.path)
         applyFont()
         try? box.document.setText(.none, text.shown)
         spaceLines()
         guard read() == text.shown else { return nil }
         paint = FileEditorPaint(box, count: current.utf16.count) { [weak self] in self?.read() ?? "" }
+        paint?.keepingPlace = { [weak self] change in self?.keepingPlace(change) ?? change() }
         color(document)
         box.textChanging.addHandler { [weak self] _, args in
             guard let self, args?.isContentChanging == true, !self.isTaking, self.paint?.isPainting != true else { return }
@@ -103,7 +105,9 @@ final class FileEditor {
         else { return false }
         isTaking = true
         defer { isTaking = false }
-        let isSet = (try? place.setText(.none, change.words)) != nil, shown = read(), lines = lineCount
+        var isSet = false
+        keepingPlace { isSet = (try? place.setText(.none, change.words)) != nil }
+        let shown = read(), lines = lineCount
         paint?.edited(from: current, to: shown)
         current = shown
         if lineCount != lines { onLines(lineCount) }
@@ -185,10 +189,32 @@ final class FileEditor {
         set { try? box.document.selection.setRange(Int32(newValue.lowerBound), Int32(newValue.upperBound)) }
     }
 
-    func frame(of range: Range<Int>) -> WindowsFoundation.Rect? {
+    var caret: Int {
+        guard let selection = box.document.selection else { return 0 }
+        let isAtStart = selection.options.rawValue & SelectionOptions.startActive.rawValue != 0
+        return Int(isAtStart ? selection.startPosition : selection.endPosition)
+    }
+
+    func row(at offset: Int) -> Int {
+        let starts = lineStarts
+        return max(0, FileRows.first(in: starts.indices) { starts[$0] > offset } - 1)
+    }
+
+    var lineHeight: Double? {
+        let starts = lineStarts
+        guard let first = frame(at: 0), first.height > 0 else { return nil }
+        guard starts.count > 1, let last = starts.last, let end = frame(at: last), end.y > first.y else { return Double(first.height) }
+        return Double(end.y - first.y) / Double(starts.count - 1)
+    }
+
+    func frame(of range: Range<Int>) -> WindowsFoundation.Rect? { rect(range).flatMap { $0.width > 0 ? $0 : nil } }
+
+    func frame(at offset: Int) -> WindowsFoundation.Rect? { rect(offset..<offset) }
+
+    private func rect(_ range: Range<Int>) -> WindowsFoundation.Rect? {
         var frame = WindowsFoundation.Rect(x: 0, y: 0, width: 0, height: 0), hit: Int32 = 0
         guard let place = try? box.document.getRange(Int32(range.lowerBound), Int32(range.upperBound)),
-              (try? place.getRect(.none, &frame, &hit)) != nil, frame.width > 0 else { return nil }
+              (try? place.getRect(.none, &frame, &hit)) != nil else { return nil }
         return frame
     }
 
