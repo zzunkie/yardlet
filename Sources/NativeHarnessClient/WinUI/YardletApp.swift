@@ -105,8 +105,10 @@ final class YardletApp: XamlApplication {
             windows.start()
             WindowsAppRuntimeDeployment.closeWaitWindow()
             let executable = Bundle.main.executableURL
-            QAEventLog.shared.write(WindowsLinkProtocol.register(
-                executable: executable, replacing: WindowsUpdater.feed(besides: executable) != nil))
+            if !QABackground.holds("the registration of links") {
+                QAEventLog.shared.write(WindowsLinkProtocol.register(
+                    executable: executable, replacing: executable.map(WindowsBrowserRegistration.isInstalled) == true))
+            }
             QAEventLog.shared.write(WindowsBrowserRegistration.register(executable: executable))
             let links = WindowsLinkReceiver(open: { [weak model] in model?.bringForwardFromMenuBar() },
                                             receive: { [weak windows] link in windows?.receive(link) },

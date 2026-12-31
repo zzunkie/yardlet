@@ -45,6 +45,36 @@ final class WindowsDefaultBrowserTests: XCTestCase {
         XCTAssertFalse(Registration.isInstalled(folder.appending(path: "Yardlet.exe")))
     }
 
+    func testALinkRegistrationKeepsACopyThatIsStillThere() {
+        let key = "Software\\YardletTests-\(UUID().uuidString)", command = key + "\\shell\\open\\command"
+        defer { _ = WindowsRegistry.remove(key) }
+        func program(_ name: String) -> URL { URL(filePath: "C:\\Tools\\\(name)\\current\\NativeHarnessClient.exe") }
+        func register(_ url: URL, replacing: Bool, isThere: Bool) -> String {
+            WindowsLinkProtocol.register(executable: url, replacing: replacing, key: key, exists: { _ in isThere })
+        }
+        func named(_ url: URL) -> String { "\"\(url.nativePath)\" \"%1\"" }
+        let installed = program("Installed"), portable = program("Portable"), moved = program("Moved")
+        XCTAssertEqual(register(portable, replacing: false, isThere: true), "links: registered now", "nothing else is registered")
+        XCTAssertEqual(register(installed, replacing: true, isThere: true), "links: registered now")
+        XCTAssertEqual(register(portable, replacing: false, isThere: true), "links: kept another registration")
+        XCTAssertEqual(WindowsRegistry.text(command), named(installed))
+        XCTAssertEqual(register(moved, replacing: false, isThere: false), "links: registered now", "the other program is gone")
+        XCTAssertEqual(WindowsRegistry.text(command), named(moved))
+        XCTAssertEqual(register(moved, replacing: false, isThere: true), "links: registered")
+
+        func remove(_ url: URL, isThere: Bool) -> String {
+            WindowsLinkProtocol.remove(executableFolder: url.deletingLastPathComponent(), key: key, exists: { _ in isThere })
+        }
+        XCTAssertEqual(remove(installed, isThere: true), "links: left another registration")
+        XCTAssertEqual(remove(installed, isThere: false), "links: removed")
+        XCTAssertNil(WindowsRegistry.text(command))
+        XCTAssertEqual(remove(installed, isThere: false), "links: none")
+        XCTAssertEqual(register(moved, replacing: false, isThere: true), "links: registered now")
+        XCTAssertEqual(remove(moved, isThere: true), "links: removed")
+        XCTAssertFalse(WindowsRegistry.leadsNowhere("\"\\\\nas\\team\\Yardlet.exe\" \"%1\"", exists: { _ in false }),
+                       "a place that may only be away for now")
+    }
+
     func testAnotherAppsLinkOrPageIsTaken() throws {
         func link(_ arguments: String...) -> URL? { WindowsLinkProtocol.link(in: ["Yardlet.exe"] + arguments) }
         XCTAssertEqual(link("--outside-link", "https://example.com/a?b=c#d")?.absoluteString, "https://example.com/a?b=c#d")

@@ -1257,7 +1257,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   shows the number to confirm on the other computer, and opens the computer once linked.
   `Platform/Windows/WindowsLinks.swift` registers the `yardlet-remote` scheme for the current user
   (`HKCU\Software\Classes\yardlet-remote`, the executable with the link as its argument) as the app starts: an
-  installed app always, a build run from elsewhere only when nothing else is registered. Windows starts a second
+  installed app always; a portable copy or a build run from elsewhere only when nothing else is registered, or when the
+  registered program is gone from a fixed drive. Windows starts a second
   process for a link; before the Windows App Runtime starts, it finds the running app's message-only window (class
   `YardletLinkWindow`, titled with the data folder), hands it the link with `WM_COPYDATA`, lets it come forward and
   ends. The running app passes a
@@ -1609,7 +1610,7 @@ platform's record of the app (`Platform/Windows/WindowsNotifications.swift`), it
 its portable folder was moved, puts itself in its place at its start and leaves the switch as it was), and the `yardlet-remote` link
 registration and the registration as a browser when they name the app's folder (`Platform/Windows/WindowsLinks.swift`,
 `Platform/Windows/WindowsBrowserRegistration.swift`), since none of it means anything once the
-app is gone. The Windows App SDK offers notifications only to a process that is not elevated, so an app only ever run
+app is gone. A link registration that names a program gone from a fixed drive goes too. The Windows App SDK offers notifications only to a process that is not elevated, so an app only ever run
 elevated has none to take, and a removal run elevated leaves them. Removing the app leaves `%LOCALAPPDATA%\Yardlet`, its
 keys in Credential Manager and the firewall's permission, as moving the Mac app to the Trash leaves its data, and
 Velopack's log of its installs, updates and removal, `%LOCALAPPDATA%\velopack\velopack_YardletApp.log`. The chats'

@@ -4,8 +4,8 @@ import YardletRemote
 
 enum WindowsLinkProtocol {
     static let scheme = RemoteProtocol.pairingScheme
-    private static let classKey = "Software\\Classes\\\(scheme)"
-    private static let commandKey = classKey + "\\shell\\open\\command"
+    static let classKey = "Software\\Classes\\\(scheme)"
+    private static let commandPath = "\\shell\\open\\command"
 
     static func link(in arguments: [String]) -> URL? {
         guard !WindowsOutsideLink.isStart(arguments) else { return WindowsOutsideLink.link(in: arguments) }
@@ -13,21 +13,26 @@ enum WindowsLinkProtocol {
             .first { $0.scheme?.lowercased() == scheme }
     }
 
-    static func register(executable: URL?, replacing: Bool) -> String {
+    static func register(executable: URL?, replacing: Bool, key classKey: String = classKey,
+                         exists: (URL) -> Bool = { FileManager.default.fileExists(atPath: $0.nativePath) }) -> String {
         guard let executable else { return "links: no executable" }
-        let command = "\"\(executable.nativePath)\" \"%1\""
+        let command = "\"\(executable.nativePath)\" \"%1\"", commandKey = classKey + commandPath
         let current = WindowsRegistry.text(commandKey)
         if current == command { return "links: registered" }
-        if current != nil, !replacing { return "links: kept another registration" }
+        if let current, !replacing, !WindowsRegistry.leadsNowhere(current, exists: exists) {
+            return "links: kept another registration"
+        }
         guard WindowsRegistry.set("URL:\(YardletProduct.name)", of: classKey),
               WindowsRegistry.set("", of: classKey, name: "URL Protocol"),
               WindowsRegistry.set(command, of: commandKey) else { return "links: not registered" }
         return "links: registered now"
     }
 
-    static func remove(executableFolder: URL?) -> String {
-        guard let current = WindowsRegistry.text(commandKey) else { return "links: none" }
-        guard WindowsRegistry.runs(current, from: executableFolder) else { return "links: left another registration" }
+    static func remove(executableFolder: URL?, key classKey: String = classKey,
+                       exists: (URL) -> Bool = { FileManager.default.fileExists(atPath: $0.nativePath) }) -> String {
+        guard let current = WindowsRegistry.text(classKey + commandPath) else { return "links: none" }
+        guard WindowsRegistry.runs(current, from: executableFolder) || WindowsRegistry.leadsNowhere(current, exists: exists)
+        else { return "links: left another registration" }
         let removed = WindowsRegistry.remove(classKey)
         return removed == ERROR_SUCCESS ? "links: removed" : "links: not removed (\(removed))"
     }

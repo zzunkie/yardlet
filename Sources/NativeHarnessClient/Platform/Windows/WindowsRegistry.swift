@@ -65,6 +65,13 @@ enum WindowsRegistry {
         return String(command[..<end])
     }
 
+    static func leadsNowhere(_ command: String,
+                             exists: (URL) -> Bool = { FileManager.default.fileExists(atPath: $0.nativePath) }) -> Bool {
+        guard let program = program(of: command), let drive = program.wholeMatch(of: /([A-Za-z]:)[\\\/].*/)?.1,
+              "\(drive)\\".withCString(encodedAs: UTF16.self, { GetDriveTypeW($0) }) == UINT(DRIVE_FIXED) else { return false }
+        return !exists(URL(filePath: program))
+    }
+
     static func runs(_ command: String, from folder: URL?) -> Bool {
         guard let path = folder?.nativePath, !path.isEmpty, let program = program(of: command) else { return false }
         return program.lowercased().hasPrefix((path.hasSuffix("\\") ? path : path + "\\").lowercased())

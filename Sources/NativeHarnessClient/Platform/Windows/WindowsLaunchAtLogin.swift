@@ -58,10 +58,7 @@ struct WindowsStartupEntry {
     func add() -> Bool { write() && delete(approved) }
 
     func followMove(exists: (URL) -> Bool = { FileManager.default.fileExists(atPath: $0.nativePath) }) -> Bool {
-        guard let kept = WindowsRegistry.text(run, name: name), let program = WindowsRegistry.program(of: kept),
-              let drive = program.wholeMatch(of: /([A-Za-z]:)[\\\/].*/)?.1,
-              "\(drive)\\".withCString(encodedAs: UTF16.self, { GetDriveTypeW($0) }) == UINT(DRIVE_FIXED),
-              !exists(URL(filePath: program)) else { return false }
+        guard let kept = WindowsRegistry.text(run, name: name), WindowsRegistry.leadsNowhere(kept, exists: exists) else { return false }
         return write()
     }
 

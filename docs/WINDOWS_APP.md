@@ -66,7 +66,13 @@ other files. When the folder was moved, open it once from its new place, and **L
 Quit Yardlet first (**Quit Yardlet** in the notification area's menu), then remove it in Windows' Settings › Apps ›
 Installed apps. That takes the app, its shortcut, its notifications,
 its link and browser registrations and its **Launch at login** entry. For a portable copy turn **Launch at login** off,
-then quit Yardlet and delete its folder. Either way everything under [Where it keeps data](#where-it-keeps-data) stays.
+then quit Yardlet and delete its folder; the entries for its links and notifications stay in the registry and do nothing.
+Either way everything under [Where it keeps data](#where-it-keeps-data) stays, and so does the firewall's permission.
+
+To take Yardlet's own data as well, delete those places after removing it, but look into `Yardlet` in your Documents
+folder first: the files there are yours. Before removing it, use **Export** in Settings › Passwords to keep saved
+passwords, as nothing else can open `%USERPROFILE%\.yardlet\vault`, and look into `%USERPROFILE%\.yardlet\worktrees`,
+which may hold work of tasks that isn't merged yet.
 
 ### Default browser
 
