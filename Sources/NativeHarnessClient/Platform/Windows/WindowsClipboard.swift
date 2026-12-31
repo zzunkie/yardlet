@@ -8,6 +8,10 @@ enum WindowsClipboard {
         case bitmap(Data)
         case unsaved([String])
 
+        var isReadable: Bool {
+            if case .unsaved = self { false } else { true }
+        }
+
         var png: (@Sendable () -> Data?)? {
             switch self {
             case .files, .unsaved: nil

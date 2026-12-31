@@ -70,6 +70,7 @@ final class ConnectToMacSection {
             self.linkField.selectedText = link
             try? self.linkField.select(self.linkField.selectionStart + self.linkField.selectionLength, 0)
         }
+        DroppedWords.replace(in: linkField, reading: RemoteHostDirectory.joined(link:))
         linkField.keyDown.addHandler { [weak self] _, args in
             guard let self, let args, args.key == .enter else { return }
             args.handled = true

@@ -382,6 +382,15 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   an image as its thumbnail. "+" › Connectors opens a list with a switch or a sign-in button for each connector, which stays
   open while several are switched and follows their states (`WinUI/ComposerConnectorsFlyout.swift`). Files, folders and pictures dropped anywhere on a message box are taken the same way; the
   box says so while they are held over it (`WinUI/ComposerDrop.swift`, `Platform/Windows/WindowsDroppedFiles.swift`).
+  Dropped words come in plain where they are dropped, here and in the app's other boxes that take text
+  (`WinUI/DroppedWords.swift`), because WinUI's own text boxes take no drop; the browser's address and a pairing link are
+  replaced whole, and boxes for passwords, cards, wallet entries, times and ports take none. Beside the text of a message box they go to
+  the caret. WinUI tells where a letter stands relative to the text inside the box, so the place of a drop is first
+  moved by the box's border, padding and scrolling. A link and a picture dragged out of a web page look alike until they are
+  dropped: both bring an address and a file that isn't on the disk. The message box attaches the file when it is a
+  picture and takes the address otherwise; the other boxes take the address. A file that isn't on the disk and brings
+  other words, such as a mail out of Outlook, is named as one that can't be attached. The message box counts a drop as an
+  attachment under way while it is read, so a message sent meanwhile waits for it.
   Before a message, a queued message or a new task takes the draft, every file is looked at off the main thread
   (`AttachmentCheck`, shared with the Mac): a picture goes by its bytes, a HEIC, TIFF or BMP is made a JPEG or PNG
   (else sent by its path), and a file that is gone, empty or too large leaves the draft as it was and is named.

@@ -287,6 +287,8 @@ final class ComposerCard {
     init(metrics: Metrics) {
         self.metrics = metrics
         drop = ComposerDrop(on: view)
+        let composing = DroppedWords.Composing(of: field)
+        drop.words = ({ [weak field] in field }, { [weak field] in composing.put(in: field) })
         view.children.append(shadow.view)
         halo.isHitTestVisible = false
         halo.margin = Thickness(left: -Self.haloWidth, top: -Self.haloWidth, right: -Self.haloWidth, bottom: -Self.haloWidth)
@@ -401,7 +403,10 @@ final class ComposerCard {
         try? field.select(Int32(range.location), Int32(range.length))
     }
 
-    func forgetSteps() { try? field.clearUndoRedoHistory() }
+    func forgetSteps() {
+        drop.turn += 1
+        try? field.clearUndoRedoHistory()
+    }
 
     func rememberSelection(in draft: some ComposerDraftEditing) {
         draft.rememberSelection(NSRange(location: Int(field.selectionStart), length: Int(field.selectionLength)), in: text)

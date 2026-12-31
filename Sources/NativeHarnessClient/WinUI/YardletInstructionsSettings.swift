@@ -90,6 +90,7 @@ final class YardletInstructionsSettings {
         try? ScrollViewer.setVerticalScrollBarVisibility(editor, .auto)
         ComposerParts.styleBare(editor)
         try? AutomationProperties.setName(editor, L10n.string("Yardlet Instructions"))
+        DroppedWords.take(on: editor)
         editor.textChanged.addHandler { [weak self] _, _ in
             guard let self else { return }
             let text = Self.normalizedNewlines(self.editor.text)

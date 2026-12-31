@@ -41,6 +41,7 @@ final class ProjectInstructions {
         frame.child = editor
         try? AutomationProperties.setName(editor, L10n.string("Project Yardlet instructions"))
         editor.textChanged.addHandler { [weak self] _, _ in self?.typed() }
+        DroppedWords.take(on: editor)
 
         view.spacing = 6
         view.children.append(head)

@@ -607,6 +607,7 @@ final class ConnectorSettings {
 
     private func textField(_ placeholder: String, key: String) -> TextBox {
         let field = TextBox()
+        DroppedWords.take(on: field)
         field.placeholderText = placeholder
         field.text = typed[key] ?? ""
         ConnectorSetupParts.compact(field)

@@ -221,6 +221,7 @@ final class BrowserDialogCard {
         if dialog.kind == .prompt {
             let field = TextBox()
             field.text = kept.flatMap { $0.dialog == dialog ? $0.words : nil } ?? dialog.defaultPrompt
+            DroppedWords.take(on: field)
             try? AutomationProperties.setName(field, BrowserPanelText.dialogTitle(dialog))
             card.children.append(field)
             self.field = field

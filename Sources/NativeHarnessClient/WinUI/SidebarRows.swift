@@ -66,7 +66,7 @@ enum SidebarStyle {
         button.horizontalContentAlignment = .stretch
     }
 
-    static func styleSearch(_ field: TextBox, cornerRadius: Double, fill: ThemeColor) {
+    static func styleSearch(_ field: TextBox, cornerRadius: Double, fill: ThemeColor, isAddress: Bool = false) {
         field.cornerRadius = ConversationStyle.corners(cornerRadius)
         let resources = field.resources
         for key in ["TextControlBackground", "TextControlBackgroundPointerOver"] {
@@ -77,6 +77,7 @@ enum SidebarStyle {
         _ = resources?.insert("TextControlBorderBrushFocused", WindowsTheme.strongSeparator.brush)
         field.borderBrush = WindowsTheme.separator.brush
         field.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        if isAddress { DroppedWords.replace(in: field) } else { DroppedWords.take(on: field) }
     }
 
     static func label(_ words: String, size: Double = labelFontSize, color: ThemeColor = WindowsTheme.secondaryText,

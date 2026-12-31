@@ -596,6 +596,7 @@ final class TaskActions {
         let field = TextBox()
         field.text = remote?.untakenTitles[id] ?? session.title
         field.placeholderText = L10n.string("Task title")
+        DroppedWords.take(on: field)
         try? AutomationProperties.setName(field, L10n.string("Task title"))
         Self.takeKeyboard(field)
         ask(title: L10n.string("Rename task"), content: field, confirm: L10n.string("Rename"),
@@ -691,6 +692,7 @@ final class TaskActions {
         field.text = split.customName ?? ""
         field.header = Self.text(L10n.string("Leave the name empty to show the tasks' titles."))
         field.placeholderText = L10n.string("Split view name")
+        DroppedWords.take(on: field)
         try? AutomationProperties.setName(field, L10n.string("Split view name"))
         Self.takeKeyboard(field)
         ask(title: L10n.string("Rename split view"), content: field, confirm: L10n.string("Save"), isDefault: true,
@@ -841,6 +843,7 @@ final class TaskActions {
         let name = TextBox()
         name.header = SettingsGroup.text(L10n.string("Project name"))
         name.text = opened
+        DroppedWords.take(on: name)
         try? AutomationProperties.setName(name, L10n.string("Project name"))
         let folders = ProjectFolderList()
         editedFolders = folders

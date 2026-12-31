@@ -34,6 +34,7 @@ final class ConnectorField {
         } else {
             let field = TextBox()
             field.placeholderText = placeholder
+            DroppedWords.take(on: field)
             open = field
             secret = nil
             input = field

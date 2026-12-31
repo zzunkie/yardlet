@@ -182,6 +182,7 @@ private final class AgentMemoryRow {
         try? ScrollViewer.setVerticalScrollBarVisibility(field, .auto)
         try? AutomationProperties.setName(field, file.kind.rawValue)
         field.textChanged.addHandler { [weak self] _, _ in self?.typed() }
+        DroppedWords.take(on: field)
         editor.children.append(field)
         bar.horizontalAlignment = .stretch
         editor.children.append(bar)

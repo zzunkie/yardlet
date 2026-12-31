@@ -128,6 +128,7 @@ final class MCPFormFields {
 
     private func textBox(_ field: CodexMCPElicitationForm.Field) -> TextBox {
         let box = TextBox()
+        DroppedWords.take(on: box)
         RequestCard.suppressFocusVisual(box)
         Self.dress(box)
         box.placeholderText = CodexMCPElicitationForm.placeholder(field.kind)

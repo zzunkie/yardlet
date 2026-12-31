@@ -50,6 +50,7 @@ final class ScheduleTaskPicker {
         search.placeholderText = L10n.string("Search tasks")
         search.fontSize = 13
         try? AutomationProperties.setName(search, L10n.string("Search tasks"))
+        DroppedWords.take(on: search)
         search.textChanged.addHandler { [weak self] _, _ in self?.find() }
         search.keyDown.addHandler { [weak self] _, args in
             guard let self, let args else { return }

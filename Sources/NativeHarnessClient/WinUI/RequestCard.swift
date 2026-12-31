@@ -605,6 +605,7 @@ final class RequestCard {
         RequestParts.takeLines(in: field, showing: input.text[step.id] ?? "", enter: goOn)
         typing.follow({ FeedbackDialog.lines(field.text) }) { [weak self] in self?.answer(step, with: $0) }
         field.textChanged.addHandler { [weak self] _, _ in self?.typing.take() }
+        DroppedWords.take(on: field)
         fields.append(field)
         return field
     }
@@ -696,6 +697,7 @@ final class RequestCard {
         try? AutomationProperties.setName(reason, L10n.string("Tell Claude what to change"))
         typing.follow({ FeedbackDialog.lines(reason.text) }) { [weak self] in self?.input.reason = $0 }
         reason.textChanged.addHandler { [weak self] _, _ in self?.typing.take() }
+        DroppedWords.take(on: reason)
         fields.append(reason)
         panel.children.append(reason)
     }
@@ -1174,6 +1176,7 @@ final class CodexQuestionCard {
         }
         typing.follow({ FeedbackDialog.lines(field.text) }) { [weak self] in self?.answer(step, with: $0) }
         field.textChanged.addHandler { [weak self] _, _ in self?.typing.take() }
+        DroppedWords.take(on: field)
         fields.append(field)
         return field
     }

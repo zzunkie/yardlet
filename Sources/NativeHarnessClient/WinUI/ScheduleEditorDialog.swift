@@ -227,6 +227,8 @@ final class ScheduleEditorDialog {
         prompt.minHeight = 96
         prompt.maxHeight = 220
         try? AutomationProperties.setName(prompt, L10n.string("Instructions"))
+        DroppedWords.take(on: name)
+        DroppedWords.take(on: prompt)
         prompt.textChanged.addHandler { [weak self] _, _ in
             guard let self else { return }
             self.draft.prompt = self.instructions

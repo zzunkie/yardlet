@@ -187,6 +187,11 @@ final class ComposerAttachments {
 
     func takeDrops(on card: ComposerCard) {
         card.drop.receiver = { [weak self] in self?.receiver("dropped") }
+        card.drop.attaching = { [weak self] in
+            guard let attaching = self?.target()?.draft.attaching else { return nil }
+            self?.follow(attaching)
+            return attaching
+        }
     }
 
     private func receiver(_ how: String) -> ComposerDrop.Receiver? {

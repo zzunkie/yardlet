@@ -10,6 +10,7 @@ private final class MailField {
     var onChange: @MainActor (String) -> Void = { _ in }
     private var value = ""
     private var written = ""
+    private var takesLists = false
 
     init(_ label: String) {
         ComposerParts.styleBare(box)
@@ -18,6 +19,10 @@ private final class MailField {
         box.minHeight = 0
         try? AutomationProperties.setName(box, label)
         box.textChanged.addHandler { [weak self] _, _ in self?.typed() }
+        DroppedWords.take(on: box) { [weak self] words in
+            let list = self?.takesLists == true ? MailAddressList.joined(words) : ""
+            return list.isEmpty ? words : list
+        }
     }
 
     func show(_ value: String) {
@@ -36,6 +41,7 @@ private final class MailField {
     }
 
     func takeLists(window: @escaping @MainActor () -> UInt64) {
+        takesLists = true
         box.paste.addHandler { [weak self] _, args in
             guard let self, let args, !args.handled, let text = WindowsClipboard.text(window: window()) else { return }
             let list = MailAddressList.joined(text)

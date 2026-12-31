@@ -75,6 +75,7 @@ final class AddAccountDialog {
     private func makeAdvanced() -> StackPanel {
         name.header = L10n.string("Account name (optional)")
         try? AutomationProperties.setName(name, L10n.string("Account name (optional)"))
+        DroppedWords.take(on: name)
         name.textChanged.addHandler { [weak self] _, _ in
             guard let self else { return }
             self.addition.name = self.name.text

@@ -59,6 +59,7 @@ enum SearchRow {
         ComposerParts.styleBare(field)
         field.minHeight = SidePanelParts.toolbarHeight
         field.padding = Thickness(left: 36, top: 11, right: 12, bottom: 10)
+        DroppedWords.take(on: field)
         let row = Grid(), magnifier = ConversationStyle.icon("\u{E721}", size: 14)
         magnifier.margin = Thickness(left: 12, top: 0, right: 0, bottom: 0)
         magnifier.horizontalAlignment = .left

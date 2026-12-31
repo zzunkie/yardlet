@@ -73,6 +73,13 @@ final class FileEditor {
             if !Self.onlyMoves(args) { self?.paint?.finish() }
             self?.pressed(args)
         }
+        DroppedWords.take(on: box) { [weak self] _ in
+            guard let self, !self.box.isReadOnly, self.paint?.isComposing != true else { return nil }
+            return { [weak self] in
+                self?.paint?.finish()
+                self?.drop($0, at: $1)
+            }
+        }
         typing.keep = { [weak self] in self?.edited() }
         HeldKeys.repeats(in: box)
     }
@@ -141,6 +148,19 @@ final class FileEditor {
         }
         selected = caret..<caret
         return true
+    }
+
+    private func drop(_ words: String, at point: Point?) {
+        guard let document = box.document else { return }
+        let under = point.flatMap { try? document.getRangeFromPoint($0, .clientCoordinates) }
+        let start = Int32(min(under.map { Int($0.startPosition) } ?? selected.upperBound, current.utf16.count))
+        guard let place = try? document.getRange(start, start) else { return }
+        try? document.beginUndoGroup()
+        try? place.setText(.none, words.replacingOccurrences(of: "\n", with: "\r"))
+        try? document.endUndoGroup()
+        let end = start + Int32(words.utf16.count)
+        try? document.selection.setRange(end, end)
+        _ = try? box.focus(.programmatic)
     }
 
     private func composed() {

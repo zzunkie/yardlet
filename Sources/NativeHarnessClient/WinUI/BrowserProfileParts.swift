@@ -36,6 +36,7 @@ enum BrowserProfileParts {
         let field = TextBox()
         field.text = name
         field.placeholderText = L10n.string("Name")
+        DroppedWords.take(on: field)
         try? AutomationProperties.setName(field, L10n.string("Name"))
         let content = StackPanel()
         content.spacing = 12

@@ -73,6 +73,7 @@ final class ReviewCommentCard {
         if isNew { editor.text = text }
         editor.placeholderText = L10n.string("Add a comment…")
         try? AutomationProperties.setName(editor, title)
+        DroppedWords.take(on: editor)
         editor.textChanged.addHandler { [weak self] _, _ in
             self?.drawAccept()
             self?.onTyped()

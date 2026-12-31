@@ -399,7 +399,7 @@ extension RemoteBrowserPane {
         SidebarStyle.columns(toolbar, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
         let arrows = ConversationStyle.row([back, forward, reload], spacing: 2)
         arrows.verticalAlignment = .center
-        SidebarStyle.styleSearch(address, cornerRadius: 7, fill: WindowsTheme.subtleFill)
+        SidebarStyle.styleSearch(address, cornerRadius: 7, fill: WindowsTheme.subtleFill, isAddress: true)
         address.placeholderText = L10n.string("Search or enter address")
         BrowserPanelParts.useCodeFont(address)
         CodeFont.shared.follow(self) { [weak self] in

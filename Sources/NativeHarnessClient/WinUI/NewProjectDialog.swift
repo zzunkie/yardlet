@@ -20,6 +20,7 @@ final class NewProjectDialog {
     func show(in owner: FrameworkElement, create: @escaping @MainActor (String, [URL]) -> Void) {
         name.header = SettingsGroup.text(L10n.string("Project name"))
         name.text = request.name
+        DroppedWords.take(on: name)
         try? AutomationProperties.setName(name, L10n.string("Project name"))
         name.loaded.addHandler { sender, _ in
             guard let field = sender as? TextBox else { return }

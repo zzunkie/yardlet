@@ -84,6 +84,7 @@ final class ExternalAgentSettings {
     private func nameRow() -> UIElement {
         let field = TextBox()
         nameField = field
+        DroppedWords.take(on: field)
         field.text = clientName
         field.width = 160
         ConnectorSetupParts.compact(field)

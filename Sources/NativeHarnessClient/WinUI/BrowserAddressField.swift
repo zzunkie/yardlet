@@ -25,7 +25,7 @@ final class BrowserAddressField {
     private var reads = 0
 
     init() {
-        SidebarStyle.styleSearch(field, cornerRadius: 7, fill: WindowsTheme.subtleFill)
+        SidebarStyle.styleSearch(field, cornerRadius: 7, fill: WindowsTheme.subtleFill, isAddress: true)
         field.placeholderText = L10n.string("Search Google or type a URL")
         BrowserPanelParts.useCodeFont(field)
         CodeFont.shared.follow(self) { [weak self] in

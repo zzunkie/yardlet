@@ -96,11 +96,13 @@ final class FeedbackDialog {
         note.text = form.message
         try? AutomationProperties.setName(note, question)
         note.textChanged.addHandler { [weak self] _, _ in self?.typed() }
+        DroppedWords.take(on: note)
         note.loaded.addHandler { sender, _ in _ = try? (sender as? TextBox)?.focus(.programmatic) }
         let address = L10n.string("Email for a reply (optional)")
         email.placeholderText = address
         email.margin = Thickness(left: 0, top: 6, right: 0, bottom: 0)
         email.text = form.email
+        DroppedWords.take(on: email)
         try? AutomationProperties.setName(email, address)
         email.textChanged.addHandler { [weak self] _, _ in self?.typed() }
         for element in [note, tooLong, email, Self.caption("Leave blank to send anonymously without a reply."),

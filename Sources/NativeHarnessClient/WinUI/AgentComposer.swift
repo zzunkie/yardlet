@@ -85,6 +85,7 @@ final class AgentComposer {
         typing.keep = { [weak self] in self?.typed() }
         card.field.paste.addHandler { [weak self] _, args in self?.paste(args) }
         card.drop.receiver = { [weak self] in self?.receiver() }
+        card.drop.attaching = { [center] in center.fileTarget()?.draft.editor.attaching }
     }
 
     func show(_ agent: PersonalAgent?, _ conversation: PersonalAgentConversation?) {

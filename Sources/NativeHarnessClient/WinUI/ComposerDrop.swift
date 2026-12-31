@@ -1,5 +1,6 @@
 import Foundation
 import UWP
+@preconcurrency import WindowsFoundation
 import WinUI
 
 @MainActor
@@ -7,6 +8,9 @@ final class ComposerDrop {
     typealias Receiver = @MainActor (WindowsClipboard.Attachment) -> Void
 
     var receiver: @MainActor () -> Receiver? = { nil }
+    var words: (box: @MainActor () -> UIElement?, put: @MainActor () -> DroppedWords.Put?) = ({ nil }, { nil })
+    var attaching: @MainActor () -> WorkUnderWay? = { nil }
+    var turn = 0
     private let cover = Grid()
     private var leaving: Task<Void, Never>?
     private var isOver = false
@@ -40,15 +44,19 @@ final class ComposerDrop {
         card.children.append(cover)
     }
 
-    private func package(in args: DragEventArgs?) -> DataPackageView? {
-        guard receiver() != nil, let package = args?.dataView, WindowsClipboard.holdsAttachment(package) else { return nil }
-        return package
-    }
-
     private func over(_ args: DragEventArgs?) {
-        guard let args, package(in: args) != nil else { return }
+        guard let args, let package = args.dataView, receiver() != nil else {
+            _ = DroppedWords.offer(args, to: words.put())
+            return
+        }
+        let isAttachment = WindowsClipboard.holdsAttachment(package)
+        guard isAttachment || WindowsClipboard.mayBeEither(package) else {
+            _ = DroppedWords.offer(args, to: words.put())
+            return
+        }
         args.acceptedOperation = .copy
         args.handled = true
+        guard isAttachment else { return }
         leaving?.cancel()
         leaving = nil
         show(true)
@@ -65,17 +73,38 @@ final class ComposerDrop {
     private func dropped(_ args: DragEventArgs?) {
         leaving?.cancel()
         show(false)
-        guard let args, let receive = receiver(), let package = package(in: args) else { return }
+        guard let args, let package = args.dataView, let receive = receiver(),
+              WindowsClipboard.holdsAttachment(package) || WindowsClipboard.mayBeEither(package) else {
+            return DroppedWords.drop(args, on: words.box(), into: wordsOfThisTurn())
+        }
         args.acceptedOperation = .copy
         args.handled = true
-        let waiting = try? args.getDeferral()
+        let place = words.box().flatMap { DroppedWords.place(of: args, in: $0) }
+        take(package, at: place, for: receive, until: try? args.getDeferral())
+    }
+
+    private func wordsOfThisTurn() -> @MainActor () -> DroppedWords.Put? {
+        let turn = turn
+        return { [weak self] in
+            guard let self, self.turn == turn else { return nil }
+            return words.put()
+        }
+    }
+
+    private func take(_ package: DataPackageView, at place: Point?, for receive: @escaping Receiver,
+                      until waiting: DragOperationDeferral?) {
+        let put = wordsOfThisTurn(), attaching = attaching(), reading = attaching?.begin()
         Task {
             let found = await WindowsClipboard.attachments(in: package)
+            let dropped = found.isEmpty && WindowsClipboard.holdsWords(package) ? await WindowsClipboard.words(in: package) : nil
             try? waiting?.complete()
-            if found.isEmpty {
+            if let attaching, let reading, !attaching.holds(reading) { return }
+            defer { if let reading { attaching?.end(reading, succeeded: dropped != nil || found.contains(where: \.isReadable)) } }
+            if let dropped {
+                DroppedWords.give(dropped, at: place, to: put())
+            } else if found.isEmpty {
                 QAEventLog.shared.write("dropped: nothing to attach")
-                WindowsBeep.refuse(L10n.string("What you dropped could not be read, so nothing was attached."),
-                                   about: .attaching)
+                DroppedWords.refuse()
             } else {
                 LocalRefusals.shared.clear(.attaching)
             }
