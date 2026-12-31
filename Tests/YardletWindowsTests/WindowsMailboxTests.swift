@@ -886,6 +886,28 @@ final class WindowsMailboxTests: XCTestCase {
         try await settle { window.thread?.summary.subject == "Offer" }
     }
 
+    func testASentOrDiscardedDraftLeavesEveryWindow() async throws {
+        let transport = DraftsFolder(account: first.id, subjects: ["Offer", "Lunch", "Trip"])
+        let (center, window) = try await openDraft("uid-2", in: transport)
+        let beside = MailWindowState(), inbox = MailWindowState()
+        beside.mailbox = window.mailbox
+        for other in [beside, inbox] {
+            other.select(MailThreadKey(accountID: first.id, threadID: "uid-2"), in: center)
+            try await settle { other.thread != nil && !other.isOpening }
+        }
+        let elsewhere = MailWindowState()
+        elsewhere.select(MailThreadKey(accountID: first.id, threadID: "uid-1"), in: center)
+        let shown = try XCTUnwrap(window.thread)
+        window.discardDraft(shown.messages[0], in: shown, center: center)
+        try await settle { window.selection?.threadID == "uid-3" && beside.selection?.threadID == "uid-3" }
+        try await settle { beside.thread?.summary.subject == "Trip" }
+        XCTAssertEqual(elsewhere.selection?.threadID, "uid-1")
+        XCTAssertNil(inbox.selection, "the next draft isn't in the list this window shows")
+        let move = try XCTUnwrap(window.moved)
+        XCTAssertEqual(move.to?.threadID, "uid-3")
+        XCTAssertEqual([beside, inbox, elsewhere].map(\.moved), [move, move, move], "every window replaces the place alike")
+    }
+
     func testASavedDraftKeepsItsRowAndEveryWindowFollowsIt() async throws {
         let transport = DraftsFolder(account: first.id, subjects: ["Offer", "Lunch"])
         let (center, window) = try await openDraft("uid-1", in: transport), beside = MailWindowState()
@@ -1010,6 +1032,25 @@ final class WindowsMailboxTests: XCTestCase {
         XCTAssertEqual(sent, [])
         window.resume(in: center)
         XCTAssertEqual(window.composition?.body, "Hello Jun")
+    }
+
+    func testADraftWhoseWordsWereNotSavedIsOpenedWithThem() async throws {
+        let transport = DraftsFolder(account: first.id, subjects: ["Offer", "Lunch"])
+        let (center, window) = try await openDraft("uid-1", in: transport)
+        let shown = try await write("Hello Jun", in: window, center)
+        await transport.holdSaves(true)
+        window.close(in: center)
+        window.edit(shown.messages[0], in: shown, center: center)
+        window.leave(center)
+        await transport.holdSaves(false, thenFail: true)
+        try await settle { window.draftInHand == nil }
+        XCTAssertNil(window.composition)
+        window.resume(in: center)
+        XCTAssertEqual(window.composition?.body, "Hello Jun")
+        await transport.holdSaves(false)
+        await window.save(in: center)
+        let kept = await transport.drafts.map(\.body)
+        XCTAssertEqual(kept.sorted(), ["Hello", "Hello Jun"], "one draft of each subject")
     }
 
     func testAnUnreadNeighbourOfAGoneDraftIsNotOpened() async throws {

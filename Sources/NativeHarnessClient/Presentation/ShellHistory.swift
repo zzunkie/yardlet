@@ -49,6 +49,26 @@ struct ShellHistory: Equatable {
         forward.removeAll()
     }
 
+    mutating func replace(_ old: ShellStop, with new: ShellStop) {
+        func replaced(_ steps: [Step]) -> [Step] {
+            var next: [Step] = []
+            for step in steps {
+                guard case let .stop(place, movesTasks) = step else {
+                    next.append(step)
+                    continue
+                }
+                let stop = place == old ? new : place
+                if case .stop(stop, _)? = next.last { continue }
+                next.append(.stop(stop, movesTasks: movesTasks))
+            }
+            while case let .stop(stop, _)? = next.last, stop == shown?.stop { next.removeLast() }
+            return next
+        }
+        if shown?.stop == old { shown?.stop = new }
+        back = replaced(back)
+        forward = replaced(forward)
+    }
+
     mutating func settle(at place: Place) { shown = place }
 
     mutating func reset(at place: Place) {

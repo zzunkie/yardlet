@@ -507,8 +507,12 @@ final class MailboxCenter {
         return next
     }
 
-    private func tellReaders(_ key: MailThreadKey, isNow place: MailThreadKey) {
+    func tellReaders(_ key: MailThreadKey, isNow place: MailThreadKey) {
         for reader in readers { reader.window?.follow(key, to: place, in: self) }
+    }
+
+    func tellReaders(of move: MailMove, besides window: MailWindowState) {
+        for reader in readers where reader.window !== window { reader.window?.follow(move, in: self) }
     }
 
     private func replace(_ key: MailThreadKey, with summary: MailThreadSummary?) {
@@ -905,6 +909,11 @@ final class MailWindowState {
         let chosen = selection
         withDraft(message, in: thread, center: center) { [self] draft in
             guard composition == nil, isStill(chosen) else { return }
+            if center.writing.holds(draft: draft) {
+                guard !isAway, !isResting else { return }
+                resume(in: center)
+                guard composition == nil else { return }
+            }
             open(draft, in: center)
         }
     }
@@ -965,6 +974,17 @@ final class MailWindowState {
             if let place, composition?.id == written.id { composition?.threadID = place.threadID }
         }
         follow(key, to: place, in: center, before: before)
+        if place == nil, let moved, moved.from == key { center.tellReaders(of: moved, besides: self) }
+    }
+
+    func follow(_ move: MailMove, in center: MailboxCenter) {
+        let isShown = selection == move.from
+        guard isShown || moved?.from != move.from else { return }
+        searchResults = searchResults?.filter { $0.id != move.from }
+        moved = move
+        guard isShown else { return }
+        let isRead = !isAway && !isResting && rows(in: center).contains { $0.id == move.to }
+        select(isRead ? move.to : nil, in: center)
     }
 
     func follow(_ key: MailThreadKey, to place: MailThreadKey?, in center: MailboxCenter, before: [MailThreadSummary] = []) {

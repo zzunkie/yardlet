@@ -252,6 +252,9 @@ struct RemoteHostView: View {
         .onChange(of: model.mailbox.accounts) { _, accounts in
             shell.mailWindow.forgetAccounts(keeping: Set(accounts.map(\.id)))
         }
+        .onChange(of: shell.mailWindow.moved) { _, move in
+            if let move { shell.history.replace(.mail(move.from), with: .mail(move.to)) }
+        }
         .onChange(of: model.mailbox.isEnabled) { _, enabled in
             guard !enabled else { return }
             shell.mailWindow.reset()

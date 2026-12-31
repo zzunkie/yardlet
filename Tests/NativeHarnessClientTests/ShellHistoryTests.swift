@@ -55,6 +55,28 @@ final class ShellHistoryTests: XCTestCase {
         XCTAssertFalse(history.canGoForward(at: place(.calendar, second), tasksCanGoForward: false))
     }
 
+    func testAThreadThatIsGoneLeavesTheHistory() {
+        let next = MailThreadKey(accountID: thread.accountID, threadID: "t2")
+        var history = ShellHistory()
+        for stop in [.tasks, .mail(nil), .mail(thread), .calendar, .mail(thread)] as [ShellStop] {
+            history.observe(place(stop, first))
+        }
+        history.replace(.mail(thread), with: .mail(next))
+        history.observe(place(.mail(next), first))
+        XCTAssertEqual(history.back.map(stop), [.tasks, .mail(nil), .mail(next), .calendar])
+        history.replace(.mail(next), with: .mail(nil))
+        XCTAssertEqual(history.back.map(stop), [.tasks, .mail(nil), .calendar])
+
+        var left = ShellHistory()
+        for stop in [.mail(next), .mail(thread)] as [ShellStop] { left.observe(place(stop, first)) }
+        left.replace(.mail(thread), with: .mail(next))
+        XCTAssertEqual(left.back, [], "the step would lead to the place that is shown")
+    }
+
+    private func stop(_ step: ShellHistory.Step) -> ShellStop? {
+        if case let .stop(stop, _) = step { stop } else { nil }
+    }
+
     func testATaskStepTheTaskHistoryCannotTakeIsSkipped() {
         var history = ShellHistory()
         history.observe(place(.tasks, first))
