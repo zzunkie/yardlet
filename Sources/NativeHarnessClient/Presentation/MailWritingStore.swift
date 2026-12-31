@@ -66,6 +66,10 @@ final class MailWritingStore {
         return writing
     }
 
+    func holds(draft: MailComposition) -> Bool {
+        kept.contains { $0.composition.draftID == draft.draftID && $0.composition.accountID == draft.accountID }
+    }
+
     func letGo(_ id: UUID) {
         holds[id] = nil
     }

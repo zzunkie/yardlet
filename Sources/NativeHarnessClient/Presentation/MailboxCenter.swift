@@ -429,21 +429,23 @@ final class MailboxCenter {
         return saved
     }
 
-    func sendDraft(_ draftID: String, of composition: MailComposition) async throws {
+    @discardableResult
+    func sendDraft(_ draftID: String, of composition: MailComposition) async throws -> MailThreadKey? {
         guard let transport = transports[composition.accountID] else {
             throw MailFailure(kind: .unavailable, message: L10n.string("This account is no longer in the mailbox."))
         }
         _ = try await transport.sendDraft(draftID)
-        await afterWriting(composition)
+        return await afterWriting(composition)
     }
 
-    func discard(_ composition: MailComposition) async throws {
-        guard let id = composition.draftID else { return }
+    @discardableResult
+    func discard(_ composition: MailComposition) async throws -> MailThreadKey? {
+        guard let id = composition.draftID else { return composition.threadKey }
         guard let transport = transports[composition.accountID] else {
             throw MailFailure(kind: .unavailable, message: L10n.string("This account is no longer in the mailbox."))
         }
         try await transport.discardDraft(id)
-        await afterWriting(composition)
+        return await afterWriting(composition, isDiscarded: true)
     }
 
     func composition(editing message: MailMessage, in thread: MailThread) async throws -> MailComposition {
@@ -465,13 +467,64 @@ final class MailboxCenter {
         return composition
     }
 
-    func afterWriting(_ composition: MailComposition) async {
-        guard let thread = composition.threadID else { return }
-        let key = MailThreadKey(accountID: composition.accountID, threadID: thread)
-        if let transport = transports[key.accountID], let fresh = try? await transport.thread(thread) {
-            remember(fresh, for: key)
+    @discardableResult
+    func afterWriting(_ composition: MailComposition, keeping draftID: String? = nil,
+                      isDiscarded: Bool = false) async -> MailThreadKey? {
+        let account = composition.accountID
+        var place: MailThreadKey?
+        if let key = composition.threadKey {
+            place = await readWritten(key, draftID: draftID, isDiscarded: isDiscarded)
+            _ = await reread(account, arrived: [])
         }
-        _ = await reread(key.accountID, arrived: [])
+        Task { [weak self] in await self?.rereadWritten(account, counts: draftID == nil) }
+        return place
+    }
+
+    private func readWritten(_ key: MailThreadKey, draftID: String?, isDiscarded: Bool) async -> MailThreadKey? {
+        guard let transport = transports[key.accountID] else { return key }
+        let isAlone = opened[key].map { $0.messages.count == 1 && $0.messages[0].isDraft } ?? false
+        if isAlone, isDiscarded {
+            replace(key, with: nil)
+            return nil
+        }
+        if let fresh = try? await transport.thread(key.threadID) {
+            guard transports[key.accountID] != nil else { return key }
+            remember(fresh, for: key)
+            tellReaders(key, isNow: key)
+            return key
+        }
+        guard isAlone else { return key }
+        guard let draftID else {
+            replace(key, with: nil)
+            return nil
+        }
+        guard draftID != key.threadID, let moved = try? await transport.thread(draftID), transports[key.accountID] != nil
+        else { return key }
+        let next = MailThreadKey(accountID: key.accountID, threadID: draftID)
+        replace(key, with: moved.summary)
+        remember(moved, for: next)
+        tellReaders(key, isNow: next)
+        return next
+    }
+
+    private func tellReaders(_ key: MailThreadKey, isNow place: MailThreadKey) {
+        for reader in readers { reader.window?.follow(key, to: place, in: self) }
+    }
+
+    private func replace(_ key: MailThreadKey, with summary: MailThreadSummary?) {
+        opened[key] = nil
+        openedOrder.removeAll { $0 == key }
+        for (selection, list) in folderLists where list.contains(where: { $0.id == key }) {
+            folderLists[selection] = list.compactMap { $0.id == key ? summary : $0.id == summary?.id ? nil : $0 }
+        }
+    }
+
+    private func rereadWritten(_ account: UUID, counts: Bool) async {
+        let roles: [MailFolderRole] = counts ? [.drafts, .sent] : [.drafts]
+        for selection in folderLists.keys where selection.accountID == account {
+            if let role = folder(selection)?.role, roles.contains(role) { await read(selection, keepsPages: true) }
+        }
+        if counts { await recount(account) }
     }
 
     func noteShown() {
@@ -671,6 +724,12 @@ final class MailboxCenter {
     }
 }
 
+struct MailMove: Equatable {
+    let id = UUID()
+    let from: MailThreadKey
+    let to: MailThreadKey?
+}
+
 @MainActor @Observable
 final class MailWindowState {
     var mailbox: MailboxSelection = .allInboxes
@@ -678,6 +737,7 @@ final class MailWindowState {
     var toggledAccounts: Set<UUID> = []
     var foldedLabels: Set<UUID> = []
     var selection: MailThreadKey?
+    private(set) var moved: MailMove?
     var searchText = ""
     private(set) var searchResults: [MailThreadSummary]?
     private(set) var searchFailures: [UUID: MailFailure] = [:]
@@ -693,6 +753,7 @@ final class MailWindowState {
     private(set) var writingFailure: String?
     private(set) var draftInHand: String?
     private(set) var isTakingDraftToSend = false
+    @ObservationIgnored private var placeInHand: MailThreadKey?
 
     @ObservationIgnored private var opening: Task<Void, Never>?
     @ObservationIgnored private var searching: Task<Void, Never>?
@@ -710,6 +771,7 @@ final class MailWindowState {
     }
 
     @ObservationIgnored private var drafts: [UUID: [UUID: DraftState]] = [:]
+    @ObservationIgnored private var movedDrafts: [UUID: String] = [:]
 
     @ObservationIgnored var undoWindow: Duration = .seconds(5)
 
@@ -803,29 +865,46 @@ final class MailWindowState {
     private func withDraft(_ message: MailMessage, in thread: MailThread, center: MailboxCenter,
                            _ act: @escaping @MainActor (MailComposition) async throws -> Void) {
         draftInHand = message.id
+        placeInHand = thread.summary.id
         failure = nil
-        let chosen = selection
+        let chosen = selection, account = thread.summary.id.accountID
+        let saving = saves.values.contains { $0.accountID == account } ? lastSave : nil
         Task {
             defer {
                 draftInHand = nil
+                placeInHand = nil
                 isTakingDraftToSend = false
             }
+            await saving?.value
+            let (message, thread) = latest(message, in: thread, center)
             do {
                 let draft = try await center.composition(editing: message, in: thread)
                 guard center.account(draft.accountID) != nil else { return }
                 try await act(draft)
             } catch {
-                guard selection == chosen else { return }
+                guard isStill(chosen) else { return }
                 failure = MailboxCenter.failure(error)
             }
         }
+    }
+
+    private func isStill(_ chosen: MailThreadKey?) -> Bool {
+        selection == chosen || (placeInHand != nil && selection == placeInHand)
+    }
+
+    private func latest(_ message: MailMessage, in thread: MailThread, _ center: MailboxCenter) -> (MailMessage, MailThread) {
+        guard message.isDraft, let fresh = placeInHand.flatMap(center.openedThread) else { return (message, thread) }
+        let known = Set(thread.messages.map(\.id)), drafts = fresh.messages.filter(\.isDraft)
+        let new = drafts.filter { !known.contains($0.id) }
+        let draft = drafts.first { $0.id == message.id } ?? (new.count == 1 ? new[0] : nil)
+        return draft.map { ($0, fresh) } ?? (message, thread)
     }
 
     func edit(_ message: MailMessage, in thread: MailThread, center: MailboxCenter) {
         guard draftInHand == nil, composition == nil else { return }
         let chosen = selection
         withDraft(message, in: thread, center: center) { [self] draft in
-            guard composition == nil, selection == chosen else { return }
+            guard composition == nil, isStill(chosen) else { return }
             open(draft, in: center)
         }
     }
@@ -856,10 +935,7 @@ final class MailWindowState {
                 self.noteSaved(saved)
                 if self.composition?.id == snapshot.id, self.isResting || self.unsentNote != nil { self.keepOpen(in: center) }
                 if self.composition?.id == snapshot.id, self.unsentNote == nil { self.writingFailure = nil }
-                await center.afterWriting(saved)
-                if let thread = saved.threadID, self.selection == MailThreadKey(accountID: saved.accountID, threadID: thread) {
-                    self.thread = center.openedThread(MailThreadKey(accountID: saved.accountID, threadID: thread)) ?? self.thread
-                }
+                self.follow(saved, to: await center.afterWriting(saved, keeping: saved.draftID), in: center)
             } catch {
                 guard !Task.isCancelled else { return }
                 let snapshot = self.noteUnsaved(snapshot)
@@ -875,9 +951,48 @@ final class MailWindowState {
     private func withDraftState(_ written: MailComposition) -> MailComposition {
         var written = written
         let state = drafts[written.accountID]?[written.id]
-        if written.draftID == nil { written.draftID = state?.draftID }
+        written.draftID = state?.draftID ?? written.draftID
         written.savedFiles = state?.savedFiles
+        written.threadID = movedDrafts[written.id] ?? written.threadID
         return written
+    }
+
+    private func follow(_ written: MailComposition, to place: MailThreadKey?, in center: MailboxCenter,
+                        before: [MailThreadSummary] = []) {
+        guard let key = written.threadKey else { return }
+        if place != key {
+            movedDrafts[written.id] = place?.threadID
+            if let place, composition?.id == written.id { composition?.threadID = place.threadID }
+        }
+        follow(key, to: place, in: center, before: before)
+    }
+
+    func follow(_ key: MailThreadKey, to place: MailThreadKey?, in center: MailboxCenter, before: [MailThreadSummary] = []) {
+        let isShown = selection == key
+        if let place, placeInHand == key { placeInHand = place }
+        let next = place ?? (isShown && !isAway && !isResting ? Self.readNeighbor(of: key, in: before) : nil)
+        if place != key, isShown || moved?.from != key {
+            let summary = place.flatMap(center.openedThread)?.summary
+            searchResults = searchResults?.compactMap { $0.id == key ? summary : $0 }
+            moved = MailMove(from: key, to: next)
+        }
+        guard isShown else { return }
+        guard let place else { return select(next, in: center) }
+        if place != key {
+            opening?.cancel()
+            isOpening = false
+            selection = place
+        }
+        thread = center.openedThread(place) ?? thread
+    }
+
+    private static func neighbor(of key: MailThreadKey, in rows: [MailThreadSummary]) -> MailThreadSummary? {
+        guard let index = rows.firstIndex(where: { $0.id == key }) else { return nil }
+        return rows.indices.contains(index + 1) ? rows[index + 1] : index > 0 ? rows[index - 1] : nil
+    }
+
+    private static func readNeighbor(of key: MailThreadKey, in rows: [MailThreadSummary]) -> MailThreadKey? {
+        neighbor(of: key, in: rows).flatMap { $0.isUnread ? nil : $0.id }
     }
 
     private func noteSaved(_ saved: MailComposition) {
@@ -923,9 +1038,11 @@ final class MailWindowState {
         Task {
             await previous?.value
             var current = current
-            if current.draftID == nil { current.draftID = drafts[current.accountID]?[current.id]?.draftID }
+            current.draftID = drafts[current.accountID]?[current.id]?.draftID ?? current.draftID
+            current.threadID = movedDrafts[current.id] ?? current.threadID
+            let before = rows(in: center)
             do {
-                try await center.discard(current)
+                follow(current, to: try await center.discard(current), in: center, before: before)
             } catch {
                 guard center.account(current.accountID) != nil else { return }
                 let reason = L10n.format("The draft could not be discarded: %@", error.localizedDescription)
@@ -970,11 +1087,12 @@ final class MailWindowState {
                     }
                 }
                 guard let draftID = current.draftID else { return }
-                try await center.sendDraft(draftID, of: current)
+                let before = self.rows(in: center)
+                let place = try await center.sendDraft(draftID, of: current)
                 center.writing.forget(current.id)
                 guard !Task.isCancelled else { return }
                 if self.composition?.id == current.id { self.composition = nil }
-                if let key = self.selection { self.thread = center.openedThread(key) ?? self.thread }
+                self.follow(current, to: place, in: center, before: before)
                 self.isSending = false
                 if !self.isAway { self.resume(in: center) }
             } catch {
@@ -997,6 +1115,10 @@ final class MailWindowState {
         isTakingDraftToSend = true
         withDraft(message, in: thread, center: center) { [self] draft in
             guard composition == nil else { return }
+            if center.writing.holds(draft: draft) {
+                throw MailFailure(kind: .unavailable,
+                                  message: L10n.string("This message has not been sent yet. Check it and send it again."))
+            }
             open(draft, in: center)
             isTakingDraftToSend = false
             send(in: center)
@@ -1006,8 +1128,8 @@ final class MailWindowState {
     func discardDraft(_ message: MailMessage, in thread: MailThread, center: MailboxCenter) {
         guard draftInHand == nil else { return }
         withDraft(message, in: thread, center: center) { [self] draft in
-            try await center.discard(draft)
-            if selection == thread.summary.id { self.thread = center.openedThread(thread.summary.id) }
+            let before = rows(in: center)
+            follow(draft, to: try await center.discard(draft), in: center, before: before)
         }
     }
 
@@ -1109,9 +1231,7 @@ final class MailWindowState {
         guard let key = selection else { return }
         failure = nil
         let before = rows(in: center)
-        let next = before.firstIndex { $0.id == key }.flatMap { index in
-            before.indices.contains(index + 1) ? before[index + 1].id : index > 0 ? before[index - 1].id : nil
-        }
+        let next = Self.neighbor(of: key, in: before)?.id
         Task {
             do {
                 try await center.apply(change, to: key)

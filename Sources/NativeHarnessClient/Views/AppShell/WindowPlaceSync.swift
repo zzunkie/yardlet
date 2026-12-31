@@ -30,6 +30,10 @@ struct WindowPlaceSync: ViewModifier {
             .onChange(of: own?.selection, initial: true) { _, _ in show() }
             .task(id: MailWait(item: own?.selection, accounts: mailbox.accounts.map(\.id))) { showMail() }
             .onChange(of: mail.selection) { _, thread in follow(thread) }
+            .onChange(of: mail.moved) { _, move in
+                guard let move else { return }
+                windows.replace(.mail(move.from), with: .mail(move.to))
+            }
             .onChange(of: notes.selection) { _, name in followNote(name) }
             .onChange(of: notes.moved) { _, move in
                 guard let move else { return }
@@ -77,7 +81,8 @@ struct WindowPlaceSync: ViewModifier {
     }
 
     private func follow(_ thread: MailThreadKey?) {
-        guard let own, case let .mail(shown) = own.selection, let thread, thread != shown else { return }
+        guard let own, case let .mail(shown) = own.selection, let thread, thread != shown,
+              mail.moved.map({ $0.from != shown || $0.to != thread }) ?? true else { return }
         own.activate(.mail(thread))
     }
 

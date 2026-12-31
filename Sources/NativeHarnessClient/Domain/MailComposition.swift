@@ -45,6 +45,8 @@ struct MailComposition: Codable, Equatable, Sendable {
         [accountID.uuidString, to, cc, bcc, subject, body] + attachments.map(\.path)
     }
 
+    var threadKey: MailThreadKey? { threadID.map { MailThreadKey(accountID: accountID, threadID: $0) } }
+
     var carriesFiles: Bool { keepsDraftFiles || forwardedMessageID != nil }
 
     func originals<File>(among held: [File], named name: (File) -> String) -> [File] {
