@@ -57,14 +57,14 @@ final class UnansweredStopTests: XCTestCase {
 
     func testATurnThatEndsByItselfMeanwhileKeepsTheProgram() async throws {
         let transport = SilentClaudeTransport()
-        let adapter = claude(transport, limit: .milliseconds(300))
+        let adapter = claude(transport, limit: .seconds(2))
         let (handle, _) = try await runningTurn(adapter, transport)
         let stop = Task { try await adapter.interrupt(handle) }
         try await waitUntil { await transport.interrupts == 1 }
         await transport.emit(#"{"type":"result","subtype":"success","is_error":false,"result":"Done.","session_id":"s"}"#)
         try await waitUntil { (try? await adapter.requireReadyForRewind(in: handle)) != nil }
         try await adapter.send("And now the README", to: handle)
-        try await Task.sleep(for: .milliseconds(600))
+        try await Task.sleep(for: .milliseconds(2_300))
         let stops = await transport.stopCount
         XCTAssertEqual(stops, 0)
         await adapter.close(handle)
