@@ -1,6 +1,7 @@
 import Foundation
 import UWP
 import WinAppSDK
+import WindowsFoundation
 import WinUI
 
 @MainActor
@@ -11,6 +12,7 @@ final class FileEditorPaint {
     private static let mostUndoSteps = 40
     private static let statesKept = 40
     private static let partsKept = 400_000
+    private static let longestWait = 1.0
 
     private let box: RichEditBox
     private let read: @MainActor () -> String
@@ -23,10 +25,14 @@ final class FileEditorPaint {
     private(set) var isComposing = false
     private var keepsRedo = false
     private var painted: Set<Int> = []
+    private var hasOldInks = false
+    private var sinceInks: Set<Int> = []
     private var states: [(text: Int, colors: FileColors.Painted)] = []
     private var stepped: String?
     private var next: Task<Void, Never>?
     private var inks: Inks?
+    private var askedAt: Date?
+    private var laidOut: EventCleanup?
     private(set) var isPainting = false
     var keepingPlace: @MainActor (() -> Void) -> Void = { $0() }
 
@@ -62,9 +68,16 @@ final class FileEditorPaint {
         stepped = nil
         if isStep {
             let text = Self.key(new)
-            guard painted.contains(text) else { return colors.forget() }
+            guard painted.contains(text) else {
+                if hasOldInks, !sinceInks.contains(text) {
+                    forgetPainted()
+                    keepsRedo = false
+                }
+                return colors.forget()
+            }
             return colors.restored(to: states.last { $0.text == text }?.colors)
         }
+        if hasOldInks, !painted.isEmpty { sinceInks.insert(Self.key(new)) }
         colors.edited(from: Array(old.utf16), to: Array(new.utf16), caret: Int(box.document.selection.endPosition))
     }
 
@@ -87,6 +100,7 @@ final class FileEditorPaint {
         takeColors()
         guard isLoaded, isWaiting, let wanted, colors.isRestored || (!isComposing && !keepsRedo && !box.isReadOnly),
               let inks, let document = box.document, read().isSameText(as: wanted.shown) else { return }
+        guard hasNewDefault() else { return goesOn = true }
         next?.cancel()
         let started = Date()
         let change = colors.change(to: wanted.tokens, count: wanted.shown.utf16.count) { left in
@@ -186,11 +200,48 @@ final class FileEditorPaint {
         let shown = Self.inks()
         guard shown != inks else { return }
         inks = shown
+        hasOldInks = box.document.undoLimit > 0
         colors.forget()
-        painted = []
-        states = []
+        forgetPainted()
+        undoPortion = nil
         isWaiting = true
         keepsRedo = false
+    }
+
+    private func hasNewDefault() -> Bool {
+        let color = WindowsTheme.text.brush.color
+        guard let now = try? box.document.getDefaultCharacterFormat()?.foregroundColor,
+              now.r != color.r || now.g != color.g || now.b != color.b else {
+            stopWaiting()
+            askedAt = nil
+            return true
+        }
+        guard let askedAt else {
+            askedAt = Date()
+            laidOut = box.layoutUpdated.addHandler { [weak self] _, _ in
+                Task { @MainActor in self?.paint() }
+            }
+            keepingPlace { box.foreground = SolidColorBrush(color) }
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(Self.longestWait))
+                self?.paint()
+            }
+            return false
+        }
+        guard Date().timeIntervalSince(askedAt) >= Self.longestWait else { return false }
+        stopWaiting()
+        return true
+    }
+
+    private func stopWaiting() {
+        laidOut?.dispose()
+        laidOut = nil
+    }
+
+    private func forgetPainted() {
+        painted = []
+        states = []
+        sinceInks = []
     }
 
     private func color(_ range: NSRange, _ color: UWP.Color) {
