@@ -97,6 +97,7 @@ final class FileEditor {
         waiting = nil
         colored = document.highlightID
         agreed = document.text
+        guard !document.awaitsHighlight else { return true }
         paint?.show(FileColors.shown(document), in: current)
         return true
     }

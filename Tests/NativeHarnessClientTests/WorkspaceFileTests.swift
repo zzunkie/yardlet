@@ -496,13 +496,18 @@ final class WorkspaceFileTests: XCTestCase {
         let edited = try XCTUnwrap(state.document)
         XCTAssertEqual(edited.highlightID, opened.highlightID, "The reader keeps the colors it shows while the person types")
         XCTAssertTrue(edited.tokens.isEmpty)
+        XCTAssertTrue(edited.awaitsHighlight)
         try await waitUntil { state.document?.highlightID != opened.highlightID }
         let colored = try XCTUnwrap(state.document)
+        XCTAssertFalse(colored.awaitsHighlight)
         XCTAssertNotEqual(colored.highlightID, opened.highlightID)
         XCTAssertEqual(colored.revision, edited.revision)
         XCTAssertEqual(colored.tokens, TranscriptCodeSyntax.tokens(in: text, language: "swift"))
 
         state.edit("let c = 3\n")
+        let next = try XCTUnwrap(state.document)
+        XCTAssertEqual(next.highlightID, colored.highlightID)
+        XCTAssertTrue(next.awaitsHighlight, "A reader that hasn't shown the newest colors yet doesn't take these none for them")
         state.edit("let d = 4\n")
         try await waitUntil { state.document?.tokens.isEmpty != true }
         XCTAssertEqual(state.document?.tokens, TranscriptCodeSyntax.tokens(in: "let d = 4\n", language: "swift"))

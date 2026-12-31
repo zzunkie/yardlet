@@ -270,6 +270,14 @@ final class WindowsFileEditorTests: XCTestCase {
         XCTAssertEqual(words, ["let", "let", "// c", "let"])
     }
 
+    func testAnEditedDocumentAwaitsItsHighlight() {
+        let opened = WorkspaceFileDocument(path: "a.swift", text: "let a = 1\n")
+        let edited = WorkspaceFileDocument(path: "a.swift", text: "let b = 1\n", highlight: .later(keeping: opened.highlightID))
+        XCTAssertFalse(opened.awaitsHighlight)
+        XCTAssertTrue(edited.awaitsHighlight)
+        XCTAssertFalse(edited.highlighted([]).awaitsHighlight)
+    }
+
     @MainActor
     func testAnEditIsKeptAsADraftUntilItIsSaved() async throws {
         let folder = URL.temporaryDirectory.appending(path: "yardlet-edit-\(UUID().uuidString)")

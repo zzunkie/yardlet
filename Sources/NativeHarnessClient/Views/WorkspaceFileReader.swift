@@ -94,7 +94,7 @@ struct WorkspaceFileReader: NSViewRepresentable {
             view.gutter.ruleThickness = max(42, CGFloat(String(document.lineStarts.count).count) * font.pointSize * 0.65 + 18)
             view.needsLayout = true
             view.layoutSubtreeIfNeeded()
-        } else if coordinator.highlightID != document.highlightID {
+        } else if coordinator.highlightID != document.highlightID, !document.awaitsHighlight {
             coordinator.highlightID = document.highlightID
             text.color(document.tokens)
         }

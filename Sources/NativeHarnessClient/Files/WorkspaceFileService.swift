@@ -178,6 +178,7 @@ struct WorkspaceFileDocument: Sendable {
     let paragraphStarts: [Int]
     private(set) var tokens: [TranscriptCodeSyntax.Token]
     private(set) var highlightID: UUID
+    private(set) var awaitsHighlight: Bool
     let sourceDigest: String?
     let encoding: WorkspaceFileEncoding
     let isPartial: Bool
@@ -202,9 +203,11 @@ struct WorkspaceFileDocument: Sendable {
         case .now:
             tokens = Self.tokens(in: text, path: path, utf16Length: utf16Length, isPartial: isPartial)
             highlightID = UUID()
+            awaitsHighlight = false
         case let .later(keeping):
             tokens = []
             highlightID = keeping
+            awaitsHighlight = true
         }
     }
 
@@ -212,6 +215,7 @@ struct WorkspaceFileDocument: Sendable {
         var document = self
         document.tokens = tokens
         document.highlightID = UUID()
+        document.awaitsHighlight = false
         return document
     }
 
