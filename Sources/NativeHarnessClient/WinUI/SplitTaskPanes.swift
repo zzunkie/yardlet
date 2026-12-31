@@ -21,6 +21,7 @@ final class SplitTaskPanes {
     private static let keptTasks = 4
     private var surfaces: [TaskSurfacePane] = []
     private var isPaused = false
+    private var isEnded = false
     private var frames: [UUID: SplitPaneFrame] = [:]
     private var guests: [PaneGuestID: PaneGuest] = [:]
     private var placed: [UUID: PaneGuest] = [:]
@@ -91,11 +92,16 @@ final class SplitTaskPanes {
     }
 
     func end() {
+        isEnded = true
         endGuests { _ in true }
         for surface in surfaces { surface.end() }
     }
 
     func showTask(_ id: SessionRecord.ID) -> TaskSurfacePane {
+        if drawing != nil, let staying = surfaces.first(where: { $0.sessionID == id && !$0.isResting }), staying !== current {
+            staying.rail.takeSwitch(of: current.rail)
+            current = staying
+        }
         release()
         _ = current
         let place = Self.place(of: id, among: surfaces.map(\.sessionID), limit: Self.keptTasks)
@@ -125,7 +131,10 @@ final class SplitTaskPanes {
         area.clear()
         for frame in frames.values { frame.release() }
         frames = [:]
-        for surface in surfaces { surface.emphasis = .alone }
+        for surface in surfaces {
+            surface.emphasis = .alone
+            surface.view.opacity = 1
+        }
         restOthers()
     }
 
@@ -137,7 +146,10 @@ final class SplitTaskPanes {
         drawing = next
         let taken = assign(panes)
         invite(panes, of: split)
-        for (id, surface) in taken { surface.emphasis = emphasis(of: id) }
+        for (id, surface) in taken {
+            surface.emphasis = emphasis(of: id)
+            surface.view.opacity = 1
+        }
         let wanted: [UUID: UIElement] = Dictionary(uniqueKeysWithValues: panes.compactMap { pane in
             if let surface = taken[pane.id] { return (pane.id, surface.view) }
             if let guest = placed[pane.id] { return (pane.id, guest.view) }
@@ -159,9 +171,33 @@ final class SplitTaskPanes {
         area.show(shown.map(SplitNode.pane) ?? split.root, panes: frames.mapValues(\.view))
         if let focused = taken[split.focusedPaneID] { current = focused }
         enterGuests()
+        var later: [Arrival] = []
         for pane in panes {
-            guard let id = pane.sessionID, let surface = taken[pane.id] else { continue }
-            if moved.contains(pane.id) || surface.sessionID != id || surface.isResting || before == nil { surface.show(id) }
+            guard let id = pane.sessionID, let surface = taken[pane.id],
+                  moved.contains(pane.id) || surface.sessionID != id || surface.isResting || before == nil else { continue }
+            guard pane.id != split.focusedPaneID else {
+                surface.show(id)
+                continue
+            }
+            if surface.sessionID != id { surface.view.opacity = 0 }
+            later.append(.init(pane: pane.id, task: id, surface: surface))
+        }
+        if !later.isEmpty { Task { [weak self] in await self?.showLater(later) } }
+    }
+
+    private struct Arrival {
+        let pane: UUID
+        let task: SessionRecord.ID
+        let surface: TaskSurfacePane
+    }
+
+    private func showLater(_ arrivals: [Arrival]) async {
+        for arrival in arrivals {
+            try? await Task.sleep(for: .milliseconds(8))
+            guard !isEnded, frames[arrival.pane]?.surface === arrival.surface,
+                  drawing?.split.panes.first(where: { $0.id == arrival.pane })?.sessionID == arrival.task else { continue }
+            arrival.surface.view.opacity = 1
+            arrival.surface.show(arrival.task)
         }
     }
 

@@ -61,9 +61,13 @@ final class FileEditor {
         box.paste.addHandler { [weak self] _, args in
             guard let self, let args, !args.handled else { return }
             args.handled = true
+            self.paint?.finish()
             try? self.box.document.selection.paste(CF_UNICODETEXT)
         }
-        box.previewKeyDown.addHandler { [weak self] _, args in self?.pressed(args) }
+        box.previewKeyDown.addHandler { [weak self] _, args in
+            self?.paint?.finish()
+            self?.pressed(args)
+        }
         typing.keep = { [weak self] in self?.edited() }
         HeldKeys.repeats(in: box)
     }
@@ -118,6 +122,7 @@ final class FileEditor {
             guard let document = box.document,
                   let place = try? document.getRange(Int32(change.range.lowerBound), Int32(change.range.upperBound))
             else { return false }
+            paint?.finish()
             try? document.beginUndoGroup()
             let isSet = (try? place.setText(.none, change.words)) != nil
             try? document.endUndoGroup()

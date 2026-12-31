@@ -246,8 +246,10 @@ final class SettingsPane {
 
     func show(_ section: SettingsSection, force: Bool = false) {
         guard sections.contains(section), force || section != self.section || frame.isEmpty else { return }
-        self.section = section
-        UserDefaults.yardlet.set(section.rawValue, forKey: Self.sectionKey)
+        if section != self.section {
+            self.section = section
+            UserDefaults.yardlet.set(section.rawValue, forKey: Self.sectionKey)
+        }
         navigation.choose(section)
         frame.show(section, page: page(for: section))
         log.write("settings section: \(section.rawValue)")

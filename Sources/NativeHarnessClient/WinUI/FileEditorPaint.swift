@@ -6,6 +6,7 @@ import WinUI
 @MainActor
 final class FileEditorPaint {
     private static let undoLimit: UInt32 = 1_000
+    private static let partsAtFirst = 400
     private static let partsAtOnce = 50
     private static let statesKept = 40
 
@@ -50,6 +51,7 @@ final class FileEditorPaint {
     }
 
     func edited(from old: String, to new: String) {
+        keepSteps()
         keepsRedo = canStep(back: false)
         let isStep = keepsRedo || stepped?.isSameText(as: new) == true
         stepped = nil
@@ -67,14 +69,22 @@ final class FileEditorPaint {
         paint()
     }
 
-    func paint() {
+    func finish() {
+        guard box.document.undoLimit == 0 else { return }
+        if isWaiting { paint(all: true) }
+        keepSteps()
+    }
+
+    func paint(all: Bool = false) {
+        var goesOn = false
+        defer { if !goesOn { keepSteps() } }
         takeColors()
         guard isLoaded, isWaiting, let wanted, colors.isRestored || (!isComposing && !keepsRedo && !box.isReadOnly),
               let inks, let document = box.document, read().isSameText(as: wanted.shown) else { return }
         next?.cancel()
         let started = Date()
         let change = colors.change(to: wanted.tokens, count: wanted.shown.utf16.count,
-                                   most: document.undoLimit == 0 ? .max : Self.partsAtOnce)
+                                   most: all ? .max : document.undoLimit == 0 ? Self.partsAtFirst : Self.partsAtOnce)
         isWaiting = colors.isPartlyColored
         if !isWaiting { remember(wanted.shown, colored: wanted.tokens) }
         guard let change else { return }
@@ -89,6 +99,7 @@ final class FileEditorPaint {
         let spent = Int(Date().timeIntervalSince(started) * 1_000)
         QAEventLog.shared.write("files: colored \(change.tokens.count) parts of \(change.range.length) characters in \(spent) ms")
         guard isWaiting else { return }
+        goesOn = true
         next = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(20))
             if !Task.isCancelled { self?.paint() }
@@ -101,7 +112,10 @@ final class FileEditorPaint {
         defer { if !read().isSameText(as: before) { stepped = read() } }
         var left = Self.undoLimit
         while left > 0, read().isSameText(as: before), move(back: back) { left -= 1 }
-        guard !back else { return }
+        guard !back else {
+            if read().isSameText(as: before) { while left < Self.undoLimit, move(back: false) { left += 1 } }
+            return
+        }
         let reached = read()
         while left > 0, !reached.isSameText(as: before), move(back: false) {
             left -= 1
@@ -139,6 +153,10 @@ final class FileEditorPaint {
         guard !isLoaded else { return paint() }
         isLoaded = true
         paint()
+    }
+
+    private func keepSteps() {
+        guard isLoaded, box.document.undoLimit == 0 else { return }
         box.document.undoLimit = Self.undoLimit
     }
 
