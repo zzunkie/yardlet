@@ -13,7 +13,9 @@ enum NumberKeys {
 
 @MainActor
 final class QuestionKeys {
-    private var choices: [(control: Control, pick: @MainActor () -> Void)] = []
+    private typealias Choice = (control: Control, picksOnArrow: Bool, pick: @MainActor () -> Void)
+
+    private var choices: [Choice] = []
     private var place = NewPlace()
 
     var takesEnter: Bool { place.takesPress }
@@ -22,8 +24,8 @@ final class QuestionKeys {
         choices = []
     }
 
-    private func add(_ control: Control, pick: @escaping @MainActor () -> Void) -> TextBlock? {
-        choices.append((control, pick))
+    private func add(_ control: Control, picksOnArrow: Bool, pick: @escaping @MainActor () -> Void) -> TextBlock? {
+        choices.append((control, picksOnArrow, pick))
         guard choices.count <= NumberKeys.last else { return nil }
         let hint = ConversationStyle.text("\(choices.count)", size: ConversationStyle.captionSize, tone: .secondary,
                                           selectable: false, wraps: false)
@@ -38,12 +40,12 @@ final class QuestionKeys {
         column.width = GridLength(value: 1, gridUnitType: .star)
         row.columnDefinitions.append(column)
         row.children.append(control)
-        place(control, in: row, pick: pick)
+        place(control, in: row, picksOnArrow: true, pick: pick)
         return row
     }
 
-    func place(_ control: Control, in row: Grid, pick: @escaping @MainActor () -> Void) {
-        guard let hint = add(control, pick: pick) else { return }
+    func place(_ control: Control, in row: Grid, picksOnArrow: Bool = false, pick: @escaping @MainActor () -> Void) {
+        guard let hint = add(control, picksOnArrow: picksOnArrow, pick: pick) else { return }
         let column = ColumnDefinition()
         column.width = GridLength(value: 0, gridUnitType: .auto)
         row.columnSpacing = 8
@@ -71,11 +73,26 @@ final class QuestionKeys {
                 return
             }
             guard !isTyping else { return }
+            if let offset = ChoiceRadios.offset(args), let radio = args.originalSource as? RadioButton,
+               let next = self.radio(offset, from: radio) {
+                args.handled = true
+                _ = try? next.control.focus(.keyboard)
+                if next.picksOnArrow { next.pick() }
+                return
+            }
             guard args.key == .enter, args.originalSource is RadioButton || args.originalSource is CheckBox,
                   !TaskKeys.isControlDown, !TaskKeys.isShiftDown, !TaskKeys.isAltDown else { return }
             args.handled = true
-            if !isHeld, self.takesEnter { Task { @MainActor in goOn() } }
+            guard !isHeld, self.takesEnter else { return }
+            if let radio = args.originalSource as? RadioButton, radio.isChecked != true,
+               let choice = self.choices.first(where: { $0.control == radio }) { return choice.pick() }
+            Task { @MainActor in goOn() }
         }
+    }
+
+    private func radio(_ offset: Int, from radio: RadioButton) -> Choice? {
+        let radios = choices.filter { $0.control is RadioButton }
+        return radios.firstIndex { $0.control == radio }.map { radios[($0 + offset + radios.count) % radios.count] }
     }
 
     private func offset(_ args: KeyRoutedEventArgs) -> Int? {

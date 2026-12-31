@@ -295,8 +295,9 @@ final class SidebarList {
         guard rows.indices.contains(index) else { return }
         if !rows[index].view.isLoaded { try? view.updateLayout() }
         guard rows.indices.contains(index) else { return }
-        SidebarRowSteps.step(to: rows[index].view)
-        if !stepsPast.contains(keys[index]) { view.selectedIndex = Int32(index) }
+        let opens = !stepsPast.contains(keys[index])
+        SidebarRowSteps.step(to: rows[index].view, opens: opens)
+        if opens { view.selectedIndex = Int32(index) }
     }
 
     func choose(_ key: String?) {

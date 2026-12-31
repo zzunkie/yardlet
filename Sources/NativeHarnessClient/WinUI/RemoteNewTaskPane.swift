@@ -280,7 +280,7 @@ final class RemoteNewTaskPane {
     }
 
     private func takeKeyboard() {
-        if !SidebarRowSteps.holdsKeyboard, mayTakeKeyboard(), WindowKeyboard.mayMove(in: card.field) { focus() }
+        if !SidebarRowSteps.holdsKeyboard(in: card.field), mayTakeKeyboard(), WindowKeyboard.mayMove(in: card.field) { focus() }
     }
 
     func hide() {

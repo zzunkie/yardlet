@@ -114,6 +114,28 @@ enum ChoiceRadios {
         return list
     }
 
+    static func offset(_ args: KeyRoutedEventArgs) -> Int? {
+        guard args.key == .up || args.key == .down,
+              !TaskKeys.isControlDown, !TaskKeys.isShiftDown, !TaskKeys.isAltDown else { return nil }
+        return args.key == .up ? -1 : 1
+    }
+
+    static func takeKeys(of radios: [RadioButton], in content: UIElement) {
+        content.previewKeyDown.addHandler { _, args in
+            guard let args, let radio = args.originalSource as? RadioButton,
+                  let place = radios.firstIndex(where: { $0 == radio }) else { return }
+            if let offset = offset(args) {
+                args.handled = true
+                let next = radios[(place + offset + radios.count) % radios.count]
+                _ = try? next.focus(.keyboard)
+                next.isChecked = true
+            } else if args.key == .enter, args.keyStatus.wasKeyDown || radio.isChecked != true {
+                args.handled = true
+                if !args.keyStatus.wasKeyDown { radio.isChecked = true }
+            }
+        }
+    }
+
     static func button(_ title: String, detail: String) -> RadioButton {
         let words = StackPanel()
         words.spacing = 2

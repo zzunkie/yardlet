@@ -26,18 +26,23 @@ enum SidebarRowSteps {
         isLast ? keys.lastIndex { !$0.hasPrefix("family:") } : keys.firstIndex { !$0.hasPrefix("family:") }
     }
 
-    @MainActor private static var stepped: ListViewItem?
+    @MainActor private static var stepped: (row: ListViewItem, opens: Bool)?
     @MainActor private static var steppedAt: ContinuousClock.Instant?
 
-    @MainActor static var holdsKeyboard: Bool { stepped?.focusState == .keyboard }
+    @MainActor
+    static func holdsKeyboard(in part: UIElement?) -> Bool {
+        guard let stepped, stepped.row.focusState == .keyboard, stepped.row.isSelected || !stepped.opens else { return false }
+        guard let window = TaskKeys.window(of: part) else { return true }
+        return window == TaskKeys.window(of: stepped.row)
+    }
 
     @MainActor static var hasJustStepped: Bool {
         steppedAt.map { ContinuousClock.now - $0 < .milliseconds(500) } ?? false
     }
 
     @MainActor
-    static func step(to row: ListViewItem) {
-        stepped = row
+    static func step(to row: ListViewItem, opens: Bool) {
+        stepped = (row, opens)
         steppedAt = .now
         _ = try? row.focus(.keyboard)
     }
@@ -47,7 +52,7 @@ enum SidebarRowSteps {
                        lists: @escaping @MainActor () -> [SidebarList]) {
         panel.previewKeyDown.addHandler { _, args in
             guard let args, [.up, .down, .enter, .home, .end, .pageUp, .pageDown].contains(args.key),
-                  !TaskKeys.isControlDown, !TaskKeys.isShiftDown, !TaskKeys.isAltDown,
+                  !TaskKeys.isControlDown, args.key != .enter || !TaskKeys.isShiftDown, !TaskKeys.isAltDown,
                   let row = args.originalSource as? ListViewItem else { return }
             let lists = lists()
             for (index, list) in lists.enumerated() {

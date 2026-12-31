@@ -540,6 +540,7 @@ enum AccountDialogs {
                 Int64(tasks.working))))
         }
         for element in [moves, stays, target] as [UIElement] { content.children.append(element) }
+        ChoiceRadios.takeKeys(of: [moves, stays], in: content)
         dialog.content = content
         dialog.primaryButtonText = L10n.string("Move and Remove")
         dialog.closeButtonText = L10n.string("Cancel")

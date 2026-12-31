@@ -107,9 +107,15 @@ final class SettingsNavigation {
         column.children.append(field)
 
         sectionPanel.previewKeyDown.addHandler { [weak self] _, args in
-            guard let self, let args, args.key == .down || args.key == .up else { return }
+            guard let self, let args else { return }
+            switch args.key {
+            case .down: self.moveSection(by: 1)
+            case .up: self.moveSection(by: -1)
+            case .home, .pageUp: self.openSection(self.lists.first?.keys.first)
+            case .end, .pageDown: self.openSection(self.lists.last?.keys.last)
+            default: return
+            }
             args.handled = true
-            self.moveSection(by: args.key == .down ? 1 : -1)
             _ = try? self.rows[self.section]?.focus(.keyboard)
         }
         makeSections()
@@ -285,8 +291,12 @@ final class SettingsNavigation {
 
     private func moveSection(by offset: Int) {
         guard let id = SettingsSectionNavigationProjection.targetSectionID(
-            in: lists.flatMap(\.keys), focusedID: section.rawValue, offset: offset),
-            let next = SettingsSection(rawValue: id) else { return }
+            in: lists.flatMap(\.keys), focusedID: section.rawValue, offset: offset) else { return }
+        openSection(id)
+    }
+
+    private func openSection(_ id: String?) {
+        guard let next = id.flatMap(SettingsSection.init(rawValue:)), next != section else { return }
         onOpen(SettingsDestination(next))
     }
 

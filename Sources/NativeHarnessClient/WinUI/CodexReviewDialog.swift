@@ -24,14 +24,16 @@ final class CodexReviewDialog {
         content.width = ContentDialog.width(Self.width, over: owner.xamlRoot)
         let uncommitted = choice(L10n.string("Uncommitted changes"), usesBranch: false)
         uncommitted.isChecked = true
+        let base = choice(L10n.string("Base branch"), usesBranch: true)
         content.children.append(uncommitted)
-        content.children.append(choice(L10n.string("Base branch"), usesBranch: true))
+        content.children.append(base)
         picker.horizontalAlignment = .stretch
         picker.visibility = .collapsed
         try? AutomationProperties.setName(picker, L10n.string("Base branch"))
         picker.selectionChanged.addHandler { [weak self] _, _ in self?.draw() }
         content.children.append(picker)
 
+        ChoiceRadios.takeKeys(of: [uncommitted, base], in: content)
         dialog.title = L10n.string("Review code changes")
         dialog.content = content
         dialog.primaryButtonText = L10n.string("Review")

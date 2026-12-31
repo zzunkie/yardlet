@@ -739,7 +739,7 @@ final class MainWindow {
         Task { @MainActor [weak self] in
             guard let self, !self.isEnded, !self.palette.isShown,
                   self.isSplitShown || self.shown == .task || self.shown == .remote,
-                  !SidebarRowSteps.holdsKeyboard, WindowKeyboard.mayMove(in: self.root) else { return }
+                  !SidebarRowSteps.holdsKeyboard(in: self.root), WindowKeyboard.mayMove(in: self.root) else { return }
             self.focusShownPane()
         }
     }
