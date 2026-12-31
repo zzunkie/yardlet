@@ -115,28 +115,9 @@ extension BotCenter: BotMessaging {
         try? services.state.workingFolder(botID: botID)
     }
 
-    func callParties(excluding owner: BotParty?) -> [BotParty] {
-        let bots = bots.filter(\.isOnline).map { BotParty.bot($0.id, name: $0.name) }
-        let agents = personalAgents?.botCallParties(of: .hermes) ?? []
-        let tasks = self.tasks?.botCallTaskParties() ?? []
-        return (bots + agents + tasks).filter { party in owner.map { !party.sameParty($0) } ?? true }
-    }
-
     func calls(in conversation: BotParty) -> [BotCall] { calls[conversation.key] ?? [] }
 
     func held(in conversation: BotParty) -> Int { heldCalls[conversation.key] ?? 0 }
-
-    @discardableResult
-    func call(_ text: String, in conversation: BotParty) -> Bool {
-        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let callee = BotMentions.callees(in: text, among: callParties(excluding: conversation),
-                                               owner: conversation).first else { return false }
-        try? services.state.resetExchanges(conversation.key)
-        let call = BotCall(conversation: conversation, caller: nil, text: text, chainID: conversation.key,
-                           createdAt: services.now(), callees: [BotCallee(party: callee)])
-        start(call)
-        return true
-    }
 
     private func message(_ text: String, from sender: BotParty, to target: BotParty, chainID: String,
                          outside readsExternalContent: Bool, returnsReply: Bool) -> BotMessageOutcome {
@@ -214,7 +195,7 @@ extension BotCenter: BotMessaging {
     }
 
     @discardableResult
-    private func start(_ call: BotCall, readsExternalContent: Bool = false, returnsReply: Bool = false) -> BotCall {
+    func start(_ call: BotCall, readsExternalContent: Bool = false, returnsReply: Bool = false) -> BotCall {
         var call = call
         for index in call.callees.indices where !call.isFromPerson {
             if case .paused = (try? services.state.claimExchange(call.chainID)) ?? .paused {
@@ -241,9 +222,10 @@ extension BotCenter: BotMessaging {
         run(current, readsExternalContent: current.caller.map(readsOutside) ?? false, returnsReply: returnsReply)
     }
 
-    private func run(_ call: BotCall, readsExternalContent: Bool, returnsReply: Bool) {
+    func run(_ call: BotCall, readsExternalContent: Bool, returnsReply: Bool) {
         for callee in call.callees where callee.status == .waiting {
-            let key = call.id + "\u{0}" + callee.party.key
+            let key = Self.runKey(call.id, callee)
+            guard callRuns[key] == nil else { continue }
             callRuns[key] = Task { [weak self] in
                 await self?.answer(callee, of: call, readsExternalContent: readsExternalContent,
                                    returnsReply: returnsReply)
@@ -252,15 +234,22 @@ extension BotCenter: BotMessaging {
         }
     }
 
+    static func runKey(_ callID: String, _ callee: BotCallee) -> String {
+        callID + "\u{0}" + callee.party.key + "\u{0}" + String(callee.round)
+    }
+
     private func answer(_ callee: BotCallee, of call: BotCall, readsExternalContent: Bool, returnsReply: Bool) async {
-        let reply = await wake(callee.party, for: call, readsExternalContent: readsExternalContent)
-        let text = reply?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        _ = try? services.state.settleCallee(callID: call.id, party: callee.party, round: callee.round,
-                                         status: reply == nil ? .failed : .answered, reply: text)
+        let woken = await wake(callee.party, for: call, text: request(for: callee, in: call),
+                               readsExternalContent: readsExternalContent)
+        let text = woken.reply.map(BotGroupCalls.shown) ?? ""
+        let settled = try? services.state.settleCallee(
+            callID: call.id, party: callee.party, round: callee.round, status: woken.reply == nil ? .failed : .answered,
+            reply: woken.reply == nil ? woken.failure ?? "" : text, onlyIf: .waiting)
         refreshParties(of: call)
-        if returnsReply, let caller = call.caller, !text.isEmpty, text != BotProactive.quietReply {
+        if returnsReply, let caller = call.caller, !text.isEmpty {
             returnReply(text, from: callee.party, to: caller, chainID: call.chainID)
         }
+        if let settled { advance(settled) }
     }
 
     private func returnReply(_ text: String, from sender: BotParty, to caller: BotParty, chainID: String) {
@@ -279,16 +268,14 @@ extension BotCenter: BotMessaging {
         }
     }
 
-    private func wake(_ party: BotParty, for call: BotCall, readsExternalContent: Bool,
-                      awaitsReply: Bool = true) async -> String? {
+    private func wake(_ party: BotParty, for call: BotCall, text: String? = nil, readsExternalContent: Bool,
+                      awaitsReply: Bool = true) async -> (reply: String?, failure: String?) {
         let sender = call.caller ?? BotParty(kind: call.conversation.kind, id: BotChatRows.callSenderPrefix + call.id,
                                              name: call.conversation.name)
-        let text = call.isFromPerson
-            ? BotCallText.request(call, from: "The person", context: context(for: call))
-            : call.text
+        let text = text ?? call.text
         switch party.kind {
         case .bot:
-            guard bot(party.id)?.isOnline == true, let runtime = await runtime(for: party.id) else { return nil }
+            guard bot(party.id)?.isOnline == true, let runtime = await runtime(for: party.id) else { return (nil, nil) }
             var work = BotWork.call(text, from: sender.kind == .bot && sender.name.isEmpty ? botParty(sender.id) : sender,
                                     callID: call.id + "-" + UUID().uuidString, chainID: call.chainID)
             work.readsExternalContent = readsExternalContent || outsideMark(from: sender, to: party.id)
@@ -298,22 +285,28 @@ extension BotCenter: BotMessaging {
             setWorking(sending[party.id] != nil, party.id)
             await reload(party.id)
             noteReply(party.id)
-            guard let report = await runtime.reports.last(where: { $0.work.id == work.id }), report.result.succeeded
-            else { return nil }
-            return report.result.reply
+            guard let report = await runtime.reports.last(where: { $0.work.id == work.id }) else { return (nil, nil) }
+            guard report.result.succeeded else { return (nil, Self.failure(report.result.outcome)) }
+            return (report.result.reply, nil)
         case .task:
-            guard let tasks else { return nil }
-            if await tasks.botCallDeliver(text, from: sender, toTask: party.id) != nil { return nil }
-            return awaitsReply ? await tasks.botCallReply(ofTask: party.id) : ""
+            guard let tasks else { return (nil, nil) }
+            if let refused = await tasks.botCallDeliver(text, from: sender, toTask: party.id) { return (nil, refused) }
+            return (awaitsReply ? await tasks.botCallReply(ofTask: party.id) : "", nil)
         case .personalAgent:
-            guard let agents = personalAgents else { return nil }
+            guard let agents = personalAgents else { return (nil, nil) }
             let sent = services.now()
             guard await agents.botCallSend(TaskMessage(senderID: sender.id, senderName: sender.name, body: text)
-                .text(in: .yardlet), to: party) else { return nil }
-            return awaitsReply ? await agents.botCallReply(of: party, after: sent) : ""
+                .text(in: .yardlet), to: party) else { return (nil, nil) }
+            return (awaitsReply ? await agents.botCallReply(of: party, after: sent) : "", nil)
         case .otherAI:
-            return nil
+            let result = await askOtherAI(party, text: text, for: call)
+            return result.succeeded ? (result.reply, nil) : (nil, Self.failure(result.outcome))
         }
+    }
+
+    static func failure(_ outcome: BotTurnResult.Outcome) -> String? {
+        if case let .failed(reason) = outcome { return reason }
+        return nil
     }
 
     private func outsideMark(from sender: BotParty, to botID: String) -> Bool {
@@ -333,7 +326,7 @@ extension BotCenter: BotMessaging {
         return access.readsMailOrCalendar || access.opensWebTools
     }
 
-    private func context(for call: BotCall) -> [BotCallLine] {
+    func context(for call: BotCall) -> [BotCallLine] {
         let conversation = call.conversation
         switch conversation.kind {
         case .bot:
@@ -367,7 +360,7 @@ extension BotCenter: BotMessaging {
         try? services.state.resetExchanges(chainID)
     }
 
-    private func refreshParties(of call: BotCall) {
+    func refreshParties(of call: BotCall) {
         var parties = [call.conversation] + call.callees.map(\.party)
         if let caller = call.caller { parties.append(caller) }
         if let owner = BotParty.owner(ofChain: call.chainID) { parties.append(owner) }

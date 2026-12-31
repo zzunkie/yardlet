@@ -10,6 +10,10 @@ extension AgentToolBroker {
         botMessaging?.noteTaskRead(context.ids, taskID: context.taskID)
     }
 
+    func taskRemoved(_ localSessionID: UUID) {
+        botMessaging?.closeCalls(in: .task(localSessionID.uuidString, name: ""))
+    }
+
     static let botMessageToolNames: Set<String> = [SessionToolCatalog.sendMessageToTask, SessionToolCatalog.sendMessageToDots]
 
     func botMessageDefinitions() -> [AgentToolDefinition] {

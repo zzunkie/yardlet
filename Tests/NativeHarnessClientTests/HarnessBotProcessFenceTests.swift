@@ -42,6 +42,19 @@ final class HarnessBotProcessFenceTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(bare.files["config/hooks.json"]).contains("\"matcher\":\"*\""))
         XCTAssertFalse(try XCTUnwrap(bare.files["antigravity-cli/settings.json"]).contains("mcp("))
         XCTAssertNil(HarnessBotProcessPlans.plan(for: .codex, policy: Self.restricted, home: home))
+
+        let reading = try XCTUnwrap(HarnessBotProcessPlans.plan(
+            for: .antigravityCLI, policy: .readOnly(try XCTUnwrap(HarnessCatalog.descriptor(for: .antigravityCLI)).bot),
+            home: home))
+        let readMatcher = try NSRegularExpression(pattern: try XCTUnwrap(
+            (((try JSONSerialization.jsonObject(with: Data(try XCTUnwrap(reading.files["config/hooks.json"]).utf8))
+                as? [String: Any])?["yardlet-bot"] as? [String: Any])?["PreToolUse"] as? [[String: Any]])?.first?["matcher"]
+            as? String))
+        for (name, refusedHere) in [("read_file", false), ("write_file", true), ("edit_file", true)] {
+            XCTAssertEqual(readMatcher.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)) != nil, refusedHere,
+                           name)
+        }
+        XCTAssertTrue(reading.lockedInWorkspace.isEmpty)
     }
 
     func testTheFenceReplacesLinksInTheHomeAndKeepsItsScratchOutside() throws {
@@ -119,6 +132,22 @@ final class HarnessBotProcessFenceTests: XCTestCase {
         tidy.stop()
         XCTAssertFalse(BotFiles.exists(own))
         chat.stop()
+
+        var reading = HarnessBotSessionPolicy.readOnly(try XCTUnwrap(HarnessCatalog.descriptor(for: .antigravityCLI)).bot)
+        reading.home = home
+        let fencing = RecordingFence()
+        let consult = try XCTUnwrap(HarnessBotProcessFence(kind: .antigravityCLI, policy: reading, fencing: fencing,
+                                                           personalHome: root) { _, _ in StoppingProxy() })
+        let project = root.appending(path: "project", directoryHint: .isDirectory)
+        try manager.createDirectory(at: project, withIntermediateDirectories: true)
+        _ = try consult.wrap(BotProcessLaunch(executable: "/bin/agy", arguments: ["acp"], environment: [:],
+                                              workspace: project.path(percentEncoded: false)))
+        XCTAssertFalse(BotFiles.isInside(consult.home, home))
+        let request = try XCTUnwrap(fencing.requests.first)
+        XCTAssertFalse(request.writableFolders.contains(project.path(percentEncoded: false)))
+        XCTAssertEqual(try manager.contentsOfDirectory(atPath: project.path(percentEncoded: false)), [])
+        XCTAssertEqual(try files.map { try String(contentsOf: home.appending(path: $0), encoding: .utf8) }, before)
+        consult.stop()
     }
 
     func testABotRunsOnAntigravityWithMailOnlyWhereItsFenceCanStart() throws {

@@ -36,8 +36,11 @@ enum BotCallText {
         var lines = ["The person said: " + oneLine(call.text)]
         for callee in call.callees {
             switch callee.status {
+            case .answered where callee.isQuiet:
+                continue
             case .answered:
-                lines.append("\(clean(callee.party.name)) replied: " + oneLine(callee.reply ?? ""))
+                let verb = callee.round > 1 ? " added after reading the others: " : " replied: "
+                lines.append(clean(callee.party.name) + verb + oneLine(callee.reply ?? ""))
             case .failed:
                 lines.append("\(clean(callee.party.name)) could not reply.")
             case .waiting, .held, .stopped:

@@ -23,9 +23,11 @@ struct BotFenceRequest: Equatable, Sendable {
     var reachableSockets: [String] = []
     var locked: [String] = []
     var reachesItselfOverLoopback = false
+    var writesWorkspace = true
 
     var writableFolders: [String] {
-        [workspace, temporary] + writable.compactMap { if case let .folder(path) = $0 { path } else { nil } }
+        (writesWorkspace ? [workspace, temporary] : [temporary])
+            + writable.compactMap { if case let .folder(path) = $0 { path } else { nil } }
     }
 }
 

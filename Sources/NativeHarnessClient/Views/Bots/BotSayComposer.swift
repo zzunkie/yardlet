@@ -31,8 +31,9 @@ struct BotSayComposer: View {
     }
 
     private var choices: ComposerMentionChoices {
-        guard let center, let owner, let query = mention?.query else { return ComposerMentionChoices(parties: [], fileCount: 0) }
-        let parties = ComposerMentionParties.matching(center.callParties(excluding: owner), query: query)
+        guard let center, let owner, let mention else { return ComposerMentionChoices(parties: [], fileCount: 0) }
+        let parties = ComposerMentionParties.matching(
+            ComposerMentionParties.available(center.callParties(in: owner), text: text, typing: mention), query: mention.query)
         let count = parties.count + fileMentions.matches.count
         return ComposerMentionChoices(parties: parties, fileCount: fileMentions.matches.count,
                                       highlight: min(highlight, max(0, count - 1)))

@@ -125,7 +125,8 @@ enum HarnessCatalog {
             websiteURL: URL(string: "https://openai.com/codex/")!,
             vendor: "openai",
             bot: HarnessBotCapabilities(separateInstructions: true, detectsCompaction: true, turnsOffMemoryPerSession: true,
-                                        turnsOffConnectors: true, blocksShellAndWebExfiltration: true, drawsImages: true),
+                                        turnsOffConnectors: true, blocksShellAndWebExfiltration: true, drawsImages: true,
+                                        keepsWorkspaceReadOnly: true),
             globalInstructions: HarnessGlobalInstructions(configFolder: ".codex", files: ["AGENTS.override.md", "AGENTS.md"])
         ),
         HarnessDescriptor(
@@ -140,7 +141,8 @@ enum HarnessCatalog {
             websiteURL: URL(string: "https://www.anthropic.com/claude-code")!,
             vendor: "anthropic",
             bot: HarnessBotCapabilities(separateInstructions: true, detectsCompaction: true, turnsOffMemoryPerSession: true,
-                                        turnsOffConnectors: true, blocksShellAndWebExfiltration: true),
+                                        turnsOffConnectors: true, blocksShellAndWebExfiltration: true,
+                                        keepsWorkspaceReadOnly: true),
             globalInstructions: HarnessGlobalInstructions(configFolder: ".claude", files: ["CLAUDE.md"])
         ),
         HarnessDescriptor(
@@ -195,7 +197,8 @@ enum HarnessCatalog {
             websiteURL: URL(string: "https://antigravity.google/docs/cli/getting-started")!,
             vendor: "google",
             bot: HarnessBotCapabilities(separateInstructions: true, detectsCompaction: true, turnsOffMemoryPerSession: false,
-                                        turnsOffConnectors: true, blocksShellAndWebExfiltration: true, drawsImages: true),
+                                        turnsOffConnectors: true, blocksShellAndWebExfiltration: true, drawsImages: true,
+                                        keepsWorkspaceReadOnly: true),
             globalInstructions: HarnessGlobalInstructions(configFolder: ".gemini", files: ["GEMINI.md"])
         ),
         HarnessDescriptor(

@@ -485,6 +485,12 @@ final class BotCenterTests: XCTestCase {
         var unasked = false
         func botCallTaskProjects(ofTask id: String) -> [String?] { projects }
         func botCallTaskRunsUnasked(_ id: String) -> Bool { unasked }
+        func botCallOtherAIs() -> [BotOtherAI] {
+            [BotOtherAI(harnessID: "capable", name: "Capable", model: "Model 1"),
+             BotOtherAI(harnessID: "open", name: "Open", model: nil)]
+        }
+        let folder = FileManager.default.temporaryDirectory.appending(path: "call-project-" + UUID().uuidString)
+        func botCallFolder(ofTask id: String) -> URL? { folder }
     }
 
     @MainActor private final class CallAgents: BotCallPersonalAgents {
@@ -517,8 +523,9 @@ final class BotCenterTests: XCTestCase {
         let ana = try makeBot(center, named: "Ana")
         let ben = try makeBot(center, named: "Ben")
         let owner = center.botParty(ana)
-        XCTAssertEqual(center.callParties(excluding: owner).map(\.key),
-                       ["bot:" + ben, "personal-agent:hermes:one", "task:" + tasks.task.id])
+        XCTAssertEqual(center.callParties(in: owner).map(\.key),
+                       ["other-ai:capable", "bot:" + ana, "bot:" + ben, "personal-agent:hermes:one", "task:" + tasks.task.id])
+        XCTAssertEqual(center.otherAIModel(BotParty(kind: .otherAI, id: "capable", name: "Capable")), "Model 1")
         XCTAssertFalse(center.call("@Ana talk to yourself", in: owner))
         XCTAssertFalse(center.call("mail ben@example.com", in: owner))
 
@@ -548,6 +555,79 @@ final class BotCenterTests: XCTestCase {
         try await waitUntil { center.calls(in: owner).last?.callees.first?.reply == "Hermes reply" }
         XCTAssertEqual(agents.sent.map(\.to), [agents.hermes])
         XCTAssertNotNil(TaskMessage.parse(agents.sent[0].text))
+    }
+
+    func testCallingSeveralAnswersOnceEachThenCrossReadsOnceAndTheOwnerReadsAllOfIt() async throws {
+        let fixture = try fixture()
+        let center = fixture.center
+        let tasks = CallTasks()
+        center.tasks = tasks
+        let ana = try makeBot(center, named: "Ana")
+        let ben = try makeBot(center, named: "Ben")
+        let owner = center.botParty(ana)
+        fixture.runner.answer = { launch, text in
+            if text.contains("answered the same question") {
+                return text.contains("Capable replied") ? BotTurnResult(outcome: .completed, reply: BotProactive.quietReply)
+                    : BotTurnResult(outcome: .completed, reply: "One more point")
+            }
+            return text.contains("fail now") && launch?.botID == BotGroupCalls.otherAIBotID
+                ? BotTurnResult(outcome: .failed("You've hit your usage limit"), reply: "") : nil
+        }
+
+        XCTAssertTrue(center.call("@Capable @Ben which day?", in: owner))
+        try await waitUntil { center.calls(in: owner).first?.callees.count == 4
+            && center.calls(in: owner).first?.callees.allSatisfy { !$0.status.isOpen } == true }
+        try await Task.sleep(for: .milliseconds(200))
+        let call = try XCTUnwrap(center.calls(in: owner).first)
+        XCTAssertEqual(fixture.runner.sent.count, 4, "two answers and at most two additions, no third round")
+        XCTAssertEqual(call.callees(in: 1).map(\.reply), ["ok", "ok"])
+        XCTAssertEqual(call.callees(in: 2).filter { !$0.isQuiet }.map(\.reply), ["One more point"])
+        XCTAssertTrue(fixture.runner.sent.contains { $0.text.contains("at the same time") })
+        XCTAssertFalse(BotChatRows.callRows(call, botID: ana).contains { row in
+            if case let .guest(callee) = row.kind { callee.round == 2 && callee.isQuiet } else { false }
+        })
+        let launch = try XCTUnwrap(fixture.runner.launches.first { $0.botID == BotGroupCalls.otherAIBotID })
+        XCTAssertFalse(launch.attachesTools)
+        XCTAssertTrue(launch.policy.turnsOffConnectors && launch.policy.blocksShellAndWeb)
+        XCTAssertFalse(launch.policy.readsOnly, "this agent cannot keep a folder read only")
+        XCTAssertNotEqual(launch.workingFolder, tasks.folder)
+
+        center.send("thanks", to: ana)
+        try await waitUntil { fixture.runner.sent.count == 5 }
+        XCTAssertTrue(fixture.runner.sent[4].text.contains("Ben replied: ok"))
+        XCTAssertTrue(fixture.runner.sent[4].text.contains("Capable added after reading the others: One more point"))
+        XCTAssertFalse(fixture.runner.sent[4].text.contains(BotProactive.quietReply))
+
+        XCTAssertTrue(center.call("@Capable @Ben fail now", in: owner))
+        try await waitUntil { center.calls(in: owner).last?.callees(in: 1).allSatisfy { !$0.status.isOpen } == true }
+        let failed = try XCTUnwrap(center.calls(in: owner).last?.callees.first { $0.status == .failed })
+        XCTAssertEqual(failed.party.kind, .otherAI)
+        XCTAssertEqual(failed.reply, "You've hit your usage limit")
+        XCTAssertEqual(fixture.runner.launches.filter { $0.botID == BotGroupCalls.otherAIBotID }.count, 1,
+                       "the same conversation keeps its sub-session")
+        fixture.runner.answer = nil
+        center.retry(failed)
+        try await waitUntil { center.calls(in: owner).last?.callees.count == 4
+            && center.calls(in: owner).last?.callees.allSatisfy { !$0.status.isOpen } == true }
+
+        fixture.runner.holdSends()
+        XCTAssertTrue(center.call("@Capable @Ben slow one", in: owner))
+        try await waitUntil { fixture.runner.isWaitingAtGate() }
+        let slow = try XCTUnwrap(center.calls(in: owner).last)
+        center.stopCall(slow.id)
+        fixture.runner.releaseSends()
+        try await waitUntil { (try? center.services.state.call(slow.id))?.callees.allSatisfy { $0.status == .stopped } == true }
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(try center.services.state.call(slow.id)?.callees(in: 2).count, 0)
+
+        let parties = center.callParties(in: owner)
+        let typed = "@Capable @Ben @Release notes @"
+        let token = ComposerMentionToken(location: (typed as NSString).length - 1, length: 1, query: "")
+        XCTAssertTrue(ComposerMentionParties.available(parties, text: typed, typing: token).isEmpty)
+        XCTAssertEqual(ComposerMentionParties.available(parties, text: "@Ben @", typing: ComposerMentionToken(
+            location: 5, length: 1, query: "")).count, parties.count - 1)
+        XCTAssertEqual(BotGroupCalls.callees(in: "@Ana @Ben @Capable @Release notes hi", among: parties, owner: owner).count,
+                       BotGroupCalls.maximumCallees)
     }
 
     func testBotsAndTasksMessageEachOtherAndSixExchangesWithoutThePersonPauseThemAll() async throws {
@@ -714,7 +794,7 @@ final class BotCenterTests: XCTestCase {
         XCTAssertTrue(center.personalAgents === first)
 
         let ana = try makeBot(center, named: "Ana")
-        XCTAssertTrue(center.callParties(excluding: center.botParty(ana)).contains { $0.key == "personal-agent:hermes:one" })
+        XCTAssertTrue(center.callParties(in: center.botParty(ana)).contains { $0.key == "personal-agent:hermes:one" })
         let dot = try XCTUnwrap(center.dotsAgent("Planner"))
         let sent = await center.sendToDots("Plan Friday", to: dot)
         XCTAssertTrue(sent)

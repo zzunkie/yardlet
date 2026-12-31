@@ -19,11 +19,13 @@ protocol BotMessaging: AnyObject {
     func proposeDots(_ text: String, to agent: BotParty, botID: String) async -> Result<BotDraft, BotDraftRefusal>
     func unreadCallContext(forTask taskID: String) -> TaskCallContext?
     func noteTaskRead(_ ids: [String], taskID: String)
+    func closeCalls(in conversation: BotParty)
 }
 
 extension BotMessaging {
     func unreadCallContext(forTask taskID: String) -> TaskCallContext? { nil }
     func noteTaskRead(_ ids: [String], taskID: String) {}
+    func closeCalls(in conversation: BotParty) {}
 }
 
 struct BotMessageDraftSender: BotDraftSending {

@@ -8,6 +8,7 @@ struct HarnessBotCapabilities: Codable, Hashable, Sendable {
     var blocksShellAndWebExfiltration: Bool
     var unattendedRunsConfirmed = false
     var drawsImages = false
+    var keepsWorkspaceReadOnly = false
 
     static let none = HarnessBotCapabilities(separateInstructions: false, detectsCompaction: false,
                                              turnsOffMemoryPerSession: false, turnsOffConnectors: false,
@@ -23,14 +24,20 @@ struct HarnessBotSessionPolicy: Equatable, Hashable, Sendable {
     var turnsOffConnectors: Bool
     var blocksShellAndWeb: Bool
     var withoutTools = false
+    var readsOnly = false
     var home: URL?
 
-    var restricts: Bool { turnsOffMemory || turnsOffConnectors || blocksShellAndWeb || withoutTools }
+    var restricts: Bool { turnsOffMemory || turnsOffConnectors || blocksShellAndWeb || withoutTools || readsOnly }
 
     static let unrestricted = HarnessBotSessionPolicy(turnsOffMemory: false, turnsOffConnectors: false,
                                                       blocksShellAndWeb: false)
     static let toolFree = HarnessBotSessionPolicy(turnsOffMemory: true, turnsOffConnectors: true, blocksShellAndWeb: true,
                                                   withoutTools: true)
+
+    static func readOnly(_ capabilities: HarnessBotCapabilities) -> HarnessBotSessionPolicy {
+        HarnessBotSessionPolicy(turnsOffMemory: capabilities.turnsOffMemoryPerSession, turnsOffConnectors: true,
+                                blocksShellAndWeb: true, readsOnly: capabilities.keepsWorkspaceReadOnly)
+    }
 }
 
 struct HarnessGlobalInstructions: Codable, Hashable, Sendable {
@@ -46,6 +53,8 @@ enum HarnessBotLaunch {
     static let blockedClaudeTools = [
         "Bash", "PowerShell", "Monitor", "WebFetch", "WebSearch", "RemoteTrigger", "Agent", "Task", "Workflow"
     ]
+    static let claudeEditingTools = ["Edit", "MultiEdit", "Write", "NotebookEdit"]
+    static let codexReadingShellFeatures: Set<String> = ["shell_tool", "unified_exec"]
     static let codexConnectorFeatures = ["apps", "plugins", "remote_plugin", "tool_suggest", "skill_mcp_dependency_install"]
     static let codexShellAndWebFeatures = [
         "shell_tool", "unified_exec", "code_mode_host", "browser_use", "browser_use_external",
@@ -57,7 +66,10 @@ enum HarnessBotLaunch {
         guard let policy else { return [] }
         var arguments: [String] = []
         if policy.turnsOffConnectors { arguments.append("--strict-mcp-config") }
-        if policy.blocksShellAndWeb { arguments += ["--restricted", "--no-chrome", "--disallowedTools"] + blockedClaudeTools }
+        if policy.blocksShellAndWeb {
+            arguments += ["--restricted", "--no-chrome", "--disallowedTools"] + blockedClaudeTools
+                + (policy.readsOnly ? claudeEditingTools : [])
+        }
         if policy.withoutTools { arguments += ["--tools", ""] }
         return arguments
     }
@@ -81,7 +93,9 @@ enum HarnessBotLaunch {
             if !servers.isEmpty { config["mcp_servers"] = .object(servers) }
         }
         if policy.blocksShellAndWeb {
-            for feature in codexShellAndWebFeatures { config["features.\(feature)"] = .bool(false) }
+            for feature in codexShellAndWebFeatures where !(policy.readsOnly && codexReadingShellFeatures.contains(feature)) {
+                config["features.\(feature)"] = .bool(false)
+            }
             config["agents.enabled"] = .bool(false)
             config["web_search"] = .string("disabled")
             config["sandbox_workspace_write.network_access"] = .bool(false)

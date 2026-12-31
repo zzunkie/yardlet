@@ -3776,6 +3776,7 @@ final class AppModel {
         sessionJobsBySessionID.removeValue(forKey: session.id)
         clearBackgroundNotificationDeduplication(for: session.id)
         agentTools?.releaseAgentTools(for: session.id)
+        agentTools?.taskRemoved(session.id)
         connectorScopeBySessionID.removeValue(forKey: session.id)
         await closing?.value
         splitWindows.removeSession(session.id)

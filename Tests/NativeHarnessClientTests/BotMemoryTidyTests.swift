@@ -155,6 +155,14 @@ final class BotMemoryTidyTests: XCTestCase {
         XCTAssertEqual(codex["web_search"], .string("disabled"))
         XCTAssertEqual(codex["sandbox_workspace_write.network_access"], .bool(false))
         XCTAssertEqual(codex["mcp_servers"]?.objectValue?["linear.app"], .object(["enabled": .bool(false)]))
+        let consult = HarnessBotSessionPolicy.readOnly(HarnessCatalog.descriptor(for: .claudeCode)!.bot)
+        XCTAssertTrue(consult.readsOnly)
+        XCTAssertTrue(HarnessBotLaunch.claudeEditingTools.allSatisfy(HarnessBotLaunch.claudeArguments(consult).contains))
+        var reading: [String: JSONValue] = [:]
+        HarnessBotLaunch.codexConfig(consult, mcpServers: [], into: &reading)
+        XCTAssertNil(reading["features.shell_tool"])
+        XCTAssertEqual(reading["web_search"], .string("disabled"))
+        XCTAssertFalse(HarnessBotSessionPolicy.readOnly(.none).readsOnly)
         XCTAssertFalse(FakeBotRunner.profile(connectors: false).capabilities.closesEveryWayOut)
         XCTAssertFalse(FakeBotRunner.profile(block: false).capabilities.closesEveryWayOut)
     }

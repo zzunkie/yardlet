@@ -10,6 +10,8 @@ protocol BotCallTasks: AnyObject {
     func botCallLastPersonMessage(ofTask id: String) -> Date?
     func botCallTaskProjects(ofTask id: String) -> [String?]
     func botCallTaskRunsUnasked(_ id: String) -> Bool
+    func botCallOtherAIs() -> [BotOtherAI]
+    func botCallFolder(ofTask id: String) -> URL?
 }
 
 extension AppModel: BotCallTasks {
@@ -25,6 +27,19 @@ extension AppModel: BotCallTasks {
         guard let session = botCallSession(id) else { return [] }
         guard let project = project(for: session) else { return [session.workspaceURL.nativePath] }
         return [project.name, project.id.uuidString] + project.roots.map(\.nativePath)
+    }
+
+    func botCallOtherAIs() -> [BotOtherAI] {
+        runtimeSelections.newTaskDescriptors.map { descriptor in
+            let model = store.sessions.filter { $0.harness == descriptor.id }.sorted { $0.updatedAt > $1.updatedAt }
+                .lazy.compactMap { Self.modelOption($0.providerOptions, harness: descriptor.id) }.first
+            return BotOtherAI(harnessID: descriptor.id.rawValue, name: descriptor.shortName,
+                              model: model.map { HarnessModelCatalogStore.modelName($0, harness: descriptor.id) })
+        }
+    }
+
+    func botCallFolder(ofTask id: String) -> URL? {
+        botCallSession(id)?.workspaceURL
     }
 
     func botCallTaskRunsUnasked(_ id: String) -> Bool {

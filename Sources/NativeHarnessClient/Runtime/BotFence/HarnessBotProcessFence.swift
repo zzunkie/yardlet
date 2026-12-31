@@ -38,7 +38,7 @@ final class HarnessBotProcessFence: @unchecked Sendable {
 
     var isAvailable: Bool { fencing.availability == .available }
 
-    var usesOwnHome: Bool { policy.withoutTools || policy.turnsOffMemory }
+    var usesOwnHome: Bool { policy.withoutTools || policy.turnsOffMemory || policy.readsOnly }
 
     var home: URL {
         guard usesOwnHome else { return keptHome }
@@ -88,7 +88,7 @@ final class HarnessBotProcessFence: @unchecked Sendable {
             workspace: launch.workspace, temporary: temporary.path(percentEncoded: false),
             writable: [.folder(home.path(percentEncoded: false))], proxyPort: proxy.port, proxySocket: proxy.socketPath,
             reachableSockets: lock.withLock { sockets }, locked: locked,
-            reachesItselfOverLoopback: plan.reachesItselfOverLoopback))
+            reachesItselfOverLoopback: plan.reachesItselfOverLoopback, writesWorkspace: !policy.readsOnly))
     }
 
     func stop() {

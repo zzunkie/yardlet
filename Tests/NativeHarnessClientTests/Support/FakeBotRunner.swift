@@ -14,7 +14,7 @@ final class FakeBotRunner: BotRunner, @unchecked Sendable {
     private var wiped: Set<String> = []
     private var queuedResults: [String: [BotTurnResult]] = [:]
     private var queuedIdle: [BotRunnerSession: [BotRunnerEvent]] = [:]
-    private var gate: CheckedContinuation<Void, Never>?
+    private var gates: [CheckedContinuation<Void, Never>] = []
     private var gated = false
     private var pausePoint: String?
     private var pauseGate: CheckedContinuation<Void, Never>?
@@ -25,6 +25,7 @@ final class FakeBotRunner: BotRunner, @unchecked Sendable {
     private(set) var launchBySession: [String: BotRunnerLaunch] = [:]
     var failStarts: Set<String> = []
     var duringTurn: (@Sendable (String) async -> Void)?
+    var answer: (@Sendable (BotRunnerLaunch?, String) -> BotTurnResult?)?
 
     init(_ profiles: [String: BotAgentProfile]) {
         self.profiles = profiles
@@ -71,12 +72,13 @@ final class FakeBotRunner: BotRunner, @unchecked Sendable {
             sent.append(Sent(session: session, text: text))
             return gated
         }
-        if waits { await withCheckedContinuation { continuation in lock.withLock { gate = continuation } } }
+        if waits { await withCheckedContinuation { continuation in lock.withLock { gates.append(continuation) } } }
         if let duringTurn = lock.withLock({ self.duringTurn }) { await duringTurn(text) }
         return lock.withLock {
             guard open.contains(session) else {
                 return BotTurnResult(outcome: .failed("closed"), reply: "", events: [.sessionUnavailable])
             }
+            if let answer, let result = answer(launchBySession[session.sessionID], text) { return result }
             if var results = queuedResults[session.harnessID], !results.isEmpty {
                 let next = results.removeFirst()
                 queuedResults[session.harnessID] = results
@@ -141,14 +143,14 @@ final class FakeBotRunner: BotRunner, @unchecked Sendable {
 
     func holdSends() { lock.withLock { gated = true } }
 
-    func isWaitingAtGate() -> Bool { lock.withLock { gate != nil } }
+    func isWaitingAtGate() -> Bool { lock.withLock { !gates.isEmpty } }
 
     func releaseSends() {
-        let waiting = lock.withLock { () -> CheckedContinuation<Void, Never>? in
+        let waiting = lock.withLock { () -> [CheckedContinuation<Void, Never>] in
             gated = false
-            defer { gate = nil }
-            return gate
+            defer { gates = [] }
+            return gates
         }
-        waiting?.resume()
+        waiting.forEach { $0.resume() }
     }
 }

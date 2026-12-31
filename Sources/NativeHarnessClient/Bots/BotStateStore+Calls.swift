@@ -67,14 +67,46 @@ extension BotStateStore {
 
     @discardableResult
     func settleCallee(callID: String, party: BotParty, round: Int = 1, status: BotCalleeStatus,
-                      reply: String? = nil) throws -> BotCall? {
+                      reply: String? = nil, onlyIf current: BotCalleeStatus? = nil) throws -> BotCall? {
         try locked {
             try database.run("""
                 UPDATE call_callees SET status = ?, reply = COALESCE(?, reply), replied_at = ?
-                WHERE call_id = ? AND round = ? AND kind = ? AND target_id = ?;
+                WHERE call_id = ? AND round = ? AND kind = ? AND target_id = ? AND status = COALESCE(?, status);
                 """, [.text(status.rawValue), BotSQLValue(reply),
                       BotSQLValue(status == .answered || status == .failed ? now() : nil), .text(callID),
-                      BotSQLValue(round), .text(party.kind.rawValue), .text(party.id)])
+                      BotSQLValue(round), .text(party.kind.rawValue), .text(party.id), BotSQLValue(current?.rawValue)])
+            return try callRows("WHERE id = ?", [.text(callID)]).first
+        }
+    }
+
+    func addCallees(_ callees: [BotCallee], toCall callID: String) throws {
+        try locked {
+            for callee in callees {
+                let slot = try database.rows("SELECT COUNT(*) FROM call_callees WHERE call_id = ? AND round = ?;",
+                                             [.text(callID), BotSQLValue(callee.round)]).first?[0].int ?? 0
+                try insertCallee(callee, callID: callID, slot: slot)
+            }
+        }
+    }
+
+    @discardableResult
+    func reopenCallee(callID: String, party: BotParty, round: Int) throws -> BotCall? {
+        try locked {
+            try database.run("""
+                UPDATE call_callees SET status = 'waiting', reply = NULL, replied_at = NULL
+                WHERE call_id = ? AND round = ? AND kind = ? AND target_id = ? AND status = 'failed';
+                """, [.text(callID), BotSQLValue(round), .text(party.kind.rawValue), .text(party.id)])
+            try database.run("UPDATE calls SET owner_read_at = NULL WHERE id = ?;", [.text(callID)])
+            return try callRows("WHERE id = ?", [.text(callID)]).first
+        }
+    }
+
+    @discardableResult
+    func stopOpenCallees(callID: String) throws -> BotCall? {
+        try locked {
+            try database.run("""
+                UPDATE call_callees SET status = 'stopped' WHERE call_id = ? AND status IN ('waiting', 'held');
+                """, [.text(callID)])
             return try callRows("WHERE id = ?", [.text(callID)]).first
         }
     }
@@ -193,7 +225,7 @@ extension BotStateStore {
                 return BotCallee(party: BotParty(kind: kind, id: callee[2].text ?? "", name: callee[3].text ?? ""),
                                  round: callee[0].int ?? 1,
                                  status: callee[4].text.flatMap(BotCalleeStatus.init(rawValue:)) ?? .failed,
-                                 reply: callee[5].text, repliedAt: callee[6].date)
+                                 reply: callee[5].text, repliedAt: callee[6].date, callID: id)
             }
             return BotCall(id: id, conversation: BotParty(kind: kind, id: row[2].text ?? "", name: row[3].text ?? ""),
                            caller: caller, text: row[7].text ?? "", chainID: row[8].text ?? "",
