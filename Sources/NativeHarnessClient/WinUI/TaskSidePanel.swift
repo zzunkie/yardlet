@@ -40,6 +40,13 @@ final class TaskSidePanel {
             if case .detail = self { true } else { false }
         }
 
+        var takesLong: Bool {
+            switch self {
+            case .file, .review: true
+            default: false
+            }
+        }
+
         var word: String {
             switch self {
             case .review: "review"
@@ -91,10 +98,10 @@ final class TaskSidePanel {
     var sideChat: (@MainActor () -> SideChatPane?)?
     var tasks: SidePanelTasks?
     var isPaused = false {
-        didSet { if isPaused != oldValue { content?.setPaused(isPaused) } }
+        didSet { if isPaused != oldValue { placed?.setPaused(isPaused) } }
     }
     var isOnScreen = true {
-        didSet { if isOnScreen != oldValue, case let .browser(panel) = content { panel.isResting = !isOnScreen } }
+        didSet { if isOnScreen != oldValue, case let .browser(panel) = placed { panel.isResting = !isOnScreen } }
     }
     private let dragOwner = UUID()
     var makeDetail: (@MainActor (TaskSideDetail, Target) -> (any TaskSideDetailPane)?)?
@@ -123,7 +130,12 @@ final class TaskSidePanel {
     private var hostPages = HostPages()
     private var pageReads = 0
     private var newPageKeyboard: KeyboardPromise?
-    private var content: Content?
+    private var placed: Content?
+    private var placing: Task<Void, Never>?
+    private var content: Content? {
+        placeNow()
+        return placed
+    }
     private var generation = 0
     private var workspaceReads = 0
     private var stripReads = 0
@@ -264,7 +276,7 @@ final class TaskSidePanel {
     }
 
     func takePage() {
-        if case let .browser(panel) = content { panel.takePage() }
+        if case let .browser(panel) = placed { panel.takePage() }
     }
 
     func show(_ target: Target?) {
@@ -747,7 +759,7 @@ final class TaskSidePanel {
     }
 
     private func showHostPage() {
-        guard case let .hostBrowser(pane) = content, let shown = panels.trailingSurfaceID else { return }
+        guard case let .hostBrowser(pane) = placed, let shown = panels.trailingSurfaceID else { return }
         pane.show(shown)
         guard let newPageKeyboard, hostPages.watched == shown, let tab = host?.browser.watchedTab else { return }
         self.newPageKeyboard = nil
@@ -758,7 +770,7 @@ final class TaskSidePanel {
     }
 
     private var hasKeyboard: Bool {
-        if case let .browser(panel) = content, panel.hasPageKeyboard || panel.hasControlKeyboard { return true }
+        if case let .browser(panel) = placed, panel.hasPageKeyboard || panel.hasControlKeyboard { return true }
         return frame.hasKeyboard
     }
 
@@ -987,8 +999,10 @@ final class TaskSidePanel {
     private func place(_ mode: Mode?) {
         let hadKeyboard = frame.hasKeyboard, staysInTask = placedTarget == target
         defer { if hadKeyboard, mode == nil { if staysInTask { leaveKeyboard() } else if !WindowKeyboard.isLeftAlone(windowHandle()) { onLeave() } } }
-        content?.stop()
-        content = nil
+        placed?.stop()
+        placed = nil
+        placing?.cancel()
+        placing = nil
         fileReading?.cancel()
         fileReading = nil
         slot.child = nil
@@ -997,6 +1011,26 @@ final class TaskSidePanel {
         placedTarget = target
         placedElsewhere = isBrowserElsewhere
         guard let mode, let target else { return frame.show(nil) }
+        guard staysInTask || !mode.takesLong else {
+            if !frame.isShown { frame.show(body) }
+            placing = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(8))
+                if !Task.isCancelled { self?.placeNow() }
+            }
+            return
+        }
+        fill(with: mode, of: target)
+    }
+
+    private func placeNow() {
+        guard let placing else { return }
+        placing.cancel()
+        self.placing = nil
+        if let mode = state.mode, let target { fill(with: mode, of: target) }
+    }
+
+    private func fill(with mode: Mode, of target: Target) {
+        var content: Content?
         switch (mode, target) {
         case let (.review, .local(_, workspace, roots)):
             content = reviewContent(.local(workspace: workspace, additionalRoots: roots), of: target)
@@ -1036,6 +1070,7 @@ final class TaskSidePanel {
         case let (.files, .remote(taskID)):
             content = host.map { .files(WorkspaceFilesPane(source: .remote($0, taskID: taskID), log: log)) }
         }
+        placed = content
         if isPaused { content?.setPaused(true) }
         strip.show(actions: content?.actions ?? [])
         slot.child = content?.element ?? (fileReading == nil ? nil : FilePreviews.loading())
