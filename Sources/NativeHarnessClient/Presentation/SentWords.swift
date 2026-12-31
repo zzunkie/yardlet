@@ -1,5 +1,5 @@
 struct SentWords {
-    private var words: String?
+    private(set) var words: String?
 
     mutating func begin(_ words: String, in text: String) {
         self.words = Self.starts(text, with: words) ? words : nil

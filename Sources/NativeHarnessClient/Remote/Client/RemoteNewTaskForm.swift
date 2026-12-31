@@ -84,7 +84,7 @@ final class RemoteNewTaskForm {
     private var startNow: HeldStart {
         var key = optionsKey
         key.connected = true
-        return HeldStart(key: key, worktree: worktree, text: draft.text, attachments: draft.attachments,
+        return HeldStart(key: key, worktree: worktree, text: draft.wordsOfPress, attachments: draft.attachments,
                          mentions: draft.hostMentions)
     }
 
@@ -356,7 +356,9 @@ final class RemoteNewTaskForm {
 
     func start(saying pressed: String?) {
         guard canStart(saying: pressed) else { return }
-        pressedWords = pressed
+        let words = (pressed ?? draft.text).trimmingCharacters(in: .whitespacesAndNewlines)
+        pressedWords = words
+        draft.startSending(words)
         guard model.isConnected, !isReadingOptions else {
             heldStart = startNow
             return
@@ -371,13 +373,10 @@ final class RemoteNewTaskForm {
         }
         let draft = draft
         let model = model
-        let words = (pressed ?? draft.text).trimmingCharacters(in: .whitespacesAndNewlines)
         let text = RemoteComposerMentionIndex.message(words, mentions: draft.hostMentions)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         let attachments = draft.attachments
         let mentions = draft.hostMentions
-        let originalText = draft.text
-        let holdsOnlyThis = originalText.trimmingCharacters(in: .whitespacesAndNewlines) == words
         var settings = picks
         for setting in options?.settings ?? [] where settings[setting.id] == nil { settings[setting.id] = setting.value }
         let selectedHarness = harness ?? options?.harness
@@ -390,9 +389,8 @@ final class RemoteNewTaskForm {
         }
         let confirmed = !asking.isEmpty && asking.allSatisfy { confirmedChoices[$0.id] == settings[$0.id] }
         let chosen = chosen
-        let messageID = draft.messageID(with: chosen + [words])
+        let messageID = draft.messageID(for: words, with: chosen)
         let number = draft.beginStart()
-        draft.startSending(words)
         let isAsChosen: @MainActor () -> Bool = { [weak self] in
             guard let self, !isLeft else { return true }
             return self.chosen == chosen
@@ -406,9 +404,9 @@ final class RemoteNewTaskForm {
             guard let parts = await RemoteAttachments.prepare(attachments, for: model, acceptsImages: acceptsImages,
                                                              acceptsFiles: acceptsFiles, telling: draft,
                                                              sending: sending) else { return }
-            let unanswered = !holdsOnlyThis ? model.mayHaveStarted : L10n.format(
-                "%@ hasn't answered yet. You can start the task again unchanged: it won't start twice.", model.name)
-            let limit = limitStart(number, saying: unanswered)
+            let startsOnce = L10n.format("%@ hasn't answered yet. You can start the task again unchanged: it won't start twice.",
+                                         model.name)
+            let limit = limitStart(number) { draft.holdsOnly(messageID) ? startsOnce : model.mayHaveStarted }
             defer { limit.cancel() }
             let request = RemoteRequest.createTask(RemoteTaskStart(
                 projectID: projectID, text: text, harness: selectedHarness, settings: settings, worktree: selectedWorktree,
@@ -419,13 +417,12 @@ final class RemoteNewTaskForm {
                 sending.goesOnAfterLoss
             }
             guard draft.isLatestStart(number) else { return }
-            if model.commandError == unanswered { model.commandError = nil }
+            if let told = model.commandError, [startsOnce, model.mayHaveStarted].contains(told) { model.commandError = nil }
             guard response.ok, let taskID = response.taskId else {
                 let isLost = response.error == RemoteHostModel.notConnected
-                let mayBeRepeated = isLost && holdsOnlyThis && model.offersTaskIDs
-                    && draft.awaitsAnswer(to: messageID) && self.chosen == chosen
+                let mayBeRepeated = isLost && model.offersTaskIDs && draft.holdsOnly(messageID) && self.chosen == chosen
                 if mayBeRepeated {
-                    model.commandError = unanswered
+                    model.commandError = startsOnce
                 } else if isLost, wentOut {
                     model.commandError = model.mayHaveStarted
                 } else {
@@ -436,7 +433,7 @@ final class RemoteNewTaskForm {
                 }
                 return
             }
-            guard draft.isStartingTask || draft.text == originalText else { return }
+            guard draft.isStartingTask || draft.awaitsAnswer(to: messageID) else { return }
             draft.text = draft.unsentText()
             draft.attachments.removeAll { attachments.contains($0) }
             draft.hostMentions.removeAll { mentions.contains($0) }
@@ -448,12 +445,12 @@ final class RemoteNewTaskForm {
 }
 
 extension RemoteNewTaskForm {
-    private func limitStart(_ number: Int, saying words: String) -> Task<Void, Never> {
+    private func limitStart(_ number: Int, saying words: @escaping @MainActor () -> String) -> Task<Void, Never> {
         Task { [model, draft, startLimit] in
             try? await Task.sleep(for: startLimit)
             guard !Task.isCancelled, model.offersTaskIDs, draft.isLatestStart(number) else { return }
             draft.endStart(number)
-            model.commandError = words
+            model.commandError = words()
         }
     }
 }

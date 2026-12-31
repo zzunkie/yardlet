@@ -104,6 +104,7 @@ final class WindowsHostSendingTests: XCTestCase {
     private func prepare(_ draft: TaskComposerDraft, for host: Host,
                          isAsChosen: @escaping @MainActor () -> Bool = { true },
                          isSeen: @escaping @MainActor () -> Bool = { true }) -> Task<[String]?, Never> {
+        draft.startSending(draft.text)
         let sending = RemoteFileSending(draft: draft, messageID: draft.messageID(), isAsChosen: isAsChosen, isSeen: isSeen)
         return Task {
             await RemoteAttachments.prepare(draft.attachments, for: host.model, acceptsImages: false, acceptsFiles: true,
@@ -231,6 +232,21 @@ final class WindowsHostSendingTests: XCTestCase {
         XCTAssertNil(host.model.commandError)
     }
 
+    func testWhatIsWrittenAndAttachedNextDoesNotStopAMessageWhoseFileIsBeingSent() async throws {
+        let host = Host(), draft = TaskComposerDraft()
+        draft.text = "Read this"
+        draft.attachments = [try file("a.txt")]
+        let files = prepare(draft, for: host)
+        try await settle { host.parts.count == 1 }
+        draft.text = "Read this and then"
+        draft.attachments.append(try file("b.txt"))
+        host.take(0)
+        let sent = await files.value
+        XCTAssertEqual(sent, [host.parts[0].part.uploadID])
+        XCTAssertNil(draft.notice)
+        XCTAssertEqual(draft.unsentText(), "and then")
+    }
+
     func testWordsChangedWhileTheLastFileIsSentHoldTheMessageBack() async throws {
         for isEmptied in [false, true] {
             let host = Host(), draft = TaskComposerDraft()
@@ -238,7 +254,7 @@ final class WindowsHostSendingTests: XCTestCase {
             draft.attachments = [try file("a.txt")]
             let files = prepare(draft, for: host)
             try await settle { host.parts.count == 1 }
-            draft.text = isEmptied ? "" : "Read this and tell me"
+            draft.text = isEmptied ? "" : "Read that"
             if isEmptied { draft.attachments = [] }
             host.take(0)
             let sent = await files.value
@@ -435,6 +451,10 @@ final class WindowsHostSendingTests: XCTestCase {
             "%@ hasn't answered, so this message may not have been sent. Send it again unchanged: it won't be sent twice.",
             host.model.name))
         XCTAssertTrue(draft.awaitsAnswer(to: messageID))
+        draft.startSending("Read this")
+        draft.text = "Read this and then"
+        host.model.commandError = RemoteHostModel.message(for: RemoteHostModel.notConnected, host: host.model.name)
+        XCTAssertFalse(sending.tellUnanswered(by: host.model), "sent again, it would be another message")
     }
 
     private func startWithAFile(_ data: Data? = nil, on host: Host, _ draft: TaskComposerDraft) async throws -> RemoteNewTaskForm {

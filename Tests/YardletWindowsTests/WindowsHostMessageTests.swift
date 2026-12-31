@@ -24,6 +24,27 @@ final class WindowsHostMessageTests: XCTestCase {
         XCTAssertNotEqual(draft.messageID(), withPicture)
     }
 
+    func testAMessageWaitsForItsAnswerWhileTheNextOneIsWritten() {
+        let draft = TaskComposerDraft(), picture = CodexUserInput.localImage(URL(filePath: #"C:\pictures\a.png"#))
+        draft.text = "Run the tests"
+        draft.startSending("Run the tests")
+        let first = draft.messageID()
+        XCTAssertTrue(draft.holdsOnly(first))
+        draft.text = "Run the tests and th"
+        draft.attachments = [picture]
+        XCTAssertTrue(draft.awaitsAnswer(to: first))
+        XCTAssertFalse(draft.holdsOnly(first))
+        let second = draft.messageID()
+        XCTAssertNotEqual(second, first, "other words are another message")
+        XCTAssertFalse(draft.awaitsAnswer(to: first))
+        draft.startSending("Run the tests and th")
+        draft.attachments = []
+        XCTAssertFalse(draft.awaitsAnswer(to: second), "what was to go with it was taken off")
+        let third = draft.messageID()
+        draft.text = "Run them"
+        XCTAssertFalse(draft.awaitsAnswer(to: third))
+    }
+
     func testAMessageIsSentAgainOnlySoonAfterThePressAndUnchanged() {
         let start = ContinuousClock.now, press = RemoteMessagePress(at: start)
         func next(_ seconds: Int, knows: Bool = true, unchanged: Bool = true, back: Bool = true,

@@ -37,7 +37,7 @@ final class RemoteFileSending {
     }
 
     func tellUnanswered(by model: RemoteHostModel) -> Bool {
-        guard model.offersMessageIDs, isUnchanged,
+        guard model.offersMessageIDs, isAsChosen(), draft.holdsOnly(messageID),
               model.commandError == RemoteHostModel.message(for: RemoteHostModel.notConnected, host: model.name) else { return false }
         model.commandError = nil
         draft.refuseAttachment(L10n.format(

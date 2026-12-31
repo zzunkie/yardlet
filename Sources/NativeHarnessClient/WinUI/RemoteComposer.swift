@@ -684,7 +684,7 @@ final class RemoteComposer {
         }
         let attachments = draft.attachments
         let hostMentions = draft.hostMentions
-        let messageID = draft.messageID(with: [text])
+        let messageID = draft.messageID(for: text)
         let message = RemoteComposerMentionIndex.message(text, mentions: hostMentions)
         let followUp = mode.flatMap { RemoteFollowUpMode(rawValue: $0.rawValue) }
         let acceptsImages = shown.acceptsImages, acceptsFiles = shown.acceptsFiles
@@ -707,8 +707,7 @@ final class RemoteComposer {
                 clientMessageID: messageID), press: sending.press) { sending.goesOnAfterLoss }
             defer { self?.tasks.end(taskID) }
             guard sent else {
-                if !attachments.isEmpty, draft.text.trimmingCharacters(in: .whitespacesAndNewlines) == text,
-                   sending.tellUnanswered(by: model) { return }
+                if !attachments.isEmpty, sending.tellUnanswered(by: model) { return }
                 Self.keepRefusal(of: model, in: draft, isShown: self?.taskID == taskID)
                 return
             }

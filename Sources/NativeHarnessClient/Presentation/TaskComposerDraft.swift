@@ -9,16 +9,21 @@ final class TaskComposerDraft {
             if savedSelection != nil, !text.utf16.elementsEqual(oldValue.utf16) { savedSelection = nil }
             guard text != oldValue else { return }
             leaving.textChanged(to: text)
-            unansweredMessageID = nil
+            if leaving.words == nil { unanswered = nil }
             if !text.isEmpty { nextMessageSuggestion = nil }
             onChange?()
         }
     }
-    var hostMentions: [WorkspaceFileMatch] = [] { didSet { if hostMentions != oldValue { unansweredMessageID = nil } } }
+    var hostMentions: [WorkspaceFileMatch] = [] {
+        didSet {
+            guard hostMentions != oldValue else { return }
+            if leaving.words == nil || !oldValue.allSatisfy(hostMentions.contains) { unanswered = nil }
+        }
+    }
     var attachments: [CodexUserInput] = [] {
         didSet {
             guard attachments != oldValue else { return }
-            unansweredMessageID = nil
+            if leaving.words == nil || !oldValue.allSatisfy(attachments.contains) { unanswered = nil }
             onChange?()
         }
     }
@@ -40,21 +45,39 @@ final class TaskComposerDraft {
     @ObservationIgnored private var commentEdits: [UUID: String] = [:]
     @ObservationIgnored private var savedSelection: NSRange?
     @ObservationIgnored private var leaving = SentWords()
-    @ObservationIgnored private var unansweredMessageID: String?
-    @ObservationIgnored private var unansweredChoices: [String] = []
+    @ObservationIgnored private var unanswered: Unanswered?
 
-    func messageID(with choices: [String] = []) -> String {
-        let id = unansweredMessageID.flatMap { choices == unansweredChoices ? $0 : nil } ?? UUID().uuidString
-        unansweredMessageID = id
-        unansweredChoices = choices
-        return id
+    private struct Unanswered {
+        let id = UUID().uuidString
+        let words: String
+        let attachments: [CodexUserInput]
+        let mentions: [WorkspaceFileMatch]
+        let choices: [String]
     }
+
+    func messageID(for words: String? = nil, with choices: [String] = []) -> String {
+        let words = words ?? typedWords
+        if let unanswered, unanswered.words == words, unanswered.choices == choices, unanswered.attachments == attachments,
+           unanswered.mentions == hostMentions { return unanswered.id }
+        let message = Unanswered(words: words, attachments: attachments, mentions: hostMentions, choices: choices)
+        unanswered = message
+        return message.id
+    }
+
+    private var typedWords: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var wordsOfPress: String { leaving.words ?? typedWords }
 
     func startSending(_ words: String) { leaving.begin(words, in: text) }
 
     func unsentText() -> String { leaving.rest(of: text) }
 
-    func awaitsAnswer(to messageID: String) -> Bool { unansweredMessageID == messageID }
+    func awaitsAnswer(to messageID: String) -> Bool { unanswered?.id == messageID }
+
+    func holdsOnly(_ messageID: String) -> Bool {
+        guard let unanswered, unanswered.id == messageID else { return false }
+        return unanswered.words == typedWords && unanswered.attachments == attachments && unanswered.mentions == hostMentions
+    }
 
     func beginStart() -> Int {
         isStartingTask = true

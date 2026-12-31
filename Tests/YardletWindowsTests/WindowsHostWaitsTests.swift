@@ -938,6 +938,22 @@ final class WindowsHostWaitsTests: XCTestCase {
         }
     }
 
+    func testAStartHeldForItsChoicesGoesWithItsWordsWhileTheNextOnesAreWritten() async throws {
+        let host = Host(), form = form(host)
+        let read = Task { await form.readOptions() }
+        try await settle { host.options.count == 1 }
+        form.start()
+        form.draft.text = "Run the tests and th"
+        form.dropHeldStart(ifChanged: true)
+        XCTAssertTrue(form.isStartHeld)
+        host.answer(host.options[0], [])
+        await read.value
+        try await settle { host.starts.count == 1 }
+        guard case let .createTask(start) = host.asked.last?.request else { return XCTFail("no start") }
+        XCTAssertEqual(start.text, "Run the tests")
+        XCTAssertEqual(form.draft.text, "Run the tests and th")
+    }
+
     func testAStartPressedInAShortLossGoesOutOnceTheLineIsBack() async throws {
         for isReadBefore in [true, false] {
             let host = Host(), form = form(host), model = host.model
