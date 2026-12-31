@@ -38,6 +38,7 @@ final class SideChatPane {
         view.children.append(slot)
         start.horizontalAlignment = .center
         view.loaded.addHandler { [weak self] _, _ in self?.giveKeyboard() }
+        KeyboardRest.prepare(view)
         conversation.onResume = { [weak self] in self?.markRead() }
     }
 
@@ -87,8 +88,10 @@ final class SideChatPane {
             if before?.child == nil { slot.child = beside.view }
             markRead()
         } else {
+            if next?.isOpening == true, KeptKeyboard(in: start) != nil { KeyboardRest.take(in: view) }
             slot.child = next.map(placeholder)
         }
+        if let next, next.child != nil || !next.isOpening, KeyboardRest.has(view) { keyboard = WindowKeyboard.promise() }
         giveKeyboard()
     }
 
@@ -132,8 +135,8 @@ final class SideChatPane {
         guard let keyboard, view.isLoaded, let shown, shown.child != nil || !shown.isOpening,
               WindowKeyboard.keeps(keyboard, in: view, later: { [weak self] in self?.giveKeyboard() }) else { return }
         self.keyboard = nil
+        try? view.updateLayout()
         if shown.child != nil {
-            try? view.updateLayout()
             conversation.composer.focus()
         } else {
             _ = try? start.focus(.programmatic)

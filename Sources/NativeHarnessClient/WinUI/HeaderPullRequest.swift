@@ -106,6 +106,7 @@ final class HeaderPullRequest {
 
     let view = StackPanel()
     var onCount: @MainActor () -> Void = {}
+    var fallback: WinUI.Control?
     private let pill = PullRequestPill { _ = WindowsBrowser.openLink($0) }
     private let others = HeaderOtherPullRequests { _ = WindowsBrowser.openLink($0) }
     private let read: @MainActor (UUID) -> Found
@@ -120,6 +121,7 @@ final class HeaderPullRequest {
         view.visibility = .collapsed
         view.children.append(pill.view)
         for element in others.elements { view.children.append(element) }
+        others.fallback = pill.view
     }
 
     var interactive: [FrameworkElement] { view.visibility == .visible ? [pill.view] + others.interactive : [] }
@@ -158,7 +160,7 @@ final class HeaderPullRequest {
         if let current = next.current { pill.show(current) }
         let shown: Visibility = next.current == nil ? .collapsed : .visible
         let before = (view.visibility, others.count)
-        if view.visibility != shown { view.visibility = shown }
+        KeptKeyboard.show(view, when: next.current != nil, or: fallback)
         others.show(next.others)
         if before != (shown, others.count) { onCount() }
     }
@@ -176,6 +178,7 @@ final class HeaderOtherPullRequests {
     private var pullRequests: [TaskPullRequestBadge] = []
     private var listed: [TaskPullRequestBadge] = []
     private var extent = HeaderServers.Extent.none
+    var fallback: WinUI.Control?
 
     init(open: @escaping @MainActor (URL) -> Void) {
         self.open = open
@@ -223,14 +226,14 @@ final class HeaderOtherPullRequests {
         let shown = Self.badgeCount(of: pullRequests.count, in: extent)
         for (index, pill) in badges.enumerated() {
             if index < shown { pill.show(pullRequests[index]) }
-            Self.set(pill.view, isShown: index < shown)
+            KeptKeyboard.show(pill.view, when: index < shown, or: fallback)
         }
         let rest = Array(pullRequests.dropFirst(shown))
         if !rest.isEmpty {
             let title = Self.moreTitle(rest.count, in: extent)
             if moreText.text != title { moreText.text = title }
         }
-        Self.set(more, isShown: !rest.isEmpty)
+        KeptKeyboard.show(more, when: !rest.isEmpty, or: fallback)
         list(rest)
     }
 
@@ -245,10 +248,5 @@ final class HeaderOtherPullRequests {
         }
         more.flyout = menu
         try? ToolTipService.setToolTip(more, rest.map(\.menuTitle).joined(separator: "\n"))
-    }
-
-    private static func set(_ element: FrameworkElement, isShown: Bool) {
-        let next: Visibility = isShown ? .visible : .collapsed
-        if element.visibility != next { element.visibility = next }
     }
 }

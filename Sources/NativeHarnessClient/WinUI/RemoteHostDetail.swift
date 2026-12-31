@@ -120,6 +120,7 @@ final class RemoteHostDetail {
         banner.onRemove = { [drafts] in drafts.stopSaving() }
         pane = RemoteTaskPane(model: model, drafts: drafts, log: log)
         rail = RemoteHostRail(conversation: pane.view, model: model, log: log)
+        rail.frame.onLoseKeyboard = { [pane] in pane.holdKeyboard() }
         let panel = TaskSidePanel(conversation: rail.frame.view, host: model, log: log)
         self.panel = panel
         let doors = Doors()

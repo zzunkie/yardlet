@@ -433,7 +433,8 @@ final class RemoteTaskPane {
         }
         notices.visibility = notices.children.size == 0 ? .collapsed : .visible
         WindowsTheme.conversationColumn(notices, top: notices.children.size == 0 ? 0 : 8)
-        if let held, !held.returns(to: notices) { composer.takeKeyboard() }
+        guard let held, !held.returns(to: notices) else { return }
+        if held.isByPointer { composer.takeKeyboard() } else { timeline.holdKeyboard() }
     }
 
     private func answer(_ request: ConversationRequest, _ response: ConversationRequestResponse) {

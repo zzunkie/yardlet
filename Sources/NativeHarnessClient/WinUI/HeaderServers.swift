@@ -28,6 +28,7 @@ final class HeaderServers {
 
     let view = StackPanel()
     var onCount: @MainActor () -> Void = {}
+    var fallback: WinUI.Control?
     private let link = Button()
     private let globe = ComposerParts.glyph("\u{E774}", size: 11)
     private let address = ConversationStyle.steady(ComposerParts.label("", size: 12, weight: 400))
@@ -133,8 +134,8 @@ final class HeaderServers {
     }
 
     private func place() {
-        view.visibility = servers.isEmpty || extent == .none ? .collapsed : .visible
-        others.visibility = servers.count > 1 && extent == .all ? .visible : .collapsed
+        KeptKeyboard.show(view, when: !servers.isEmpty && extent != .none, or: fallback)
+        KeptKeyboard.show(others, when: servers.count > 1 && extent == .all, or: link)
     }
 
     private func color(_ color: ThemeColor) {

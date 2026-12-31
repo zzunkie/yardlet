@@ -8,6 +8,7 @@ final class TaskComposer {
     private let missingFolder = FolderMissingLine()
     var noticeView: FrameworkElement { missingFolder.view }
     var accountMoveView: Grid { accountMove.view }
+    var onLoseKeyboard: @MainActor () -> Void = {}
     private let accountMove = AccountMoveLine()
     var statusView: Border { status.view }
     private let status: CodexStatusTray
@@ -115,6 +116,7 @@ final class TaskComposer {
         WindowsTheme.conversationColumn(noticeView, top: 8)
         WindowsTheme.conversationColumn(accountMove.view, top: 8)
         accountMove.giveKeyboard = { [weak self] in self?.focus() }
+        accountMove.onLoseKeyboard = { [weak self] in self?.onLoseKeyboard() }
         missingFolder.giveKeyboard = { [weak self] in self?.focus() }
 
         let field = card.field
@@ -453,6 +455,7 @@ final class TaskComposer {
         guard let session else { return }
         log.write("cancel edit")
         model.cancelConversationEdit(in: session)
+        focus()
     }
 
     private func showMissingFolder() {

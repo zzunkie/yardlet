@@ -24,8 +24,9 @@ final class KeyedRows<Row: Equatable> {
         let entries = entries.filter { seen.insert($0.id).inserted }
         guard entries != drawn.map(\.entry) else { return }
         let kept = Dictionary(drawn.map { ($0.entry.id, $0) }, uniquingKeysWith: { first, _ in first })
-        var focused: String?
-        for old in drawn where (old.element as? Control)?.focusState ?? .unfocused != .unfocused { focused = old.entry.id }
+        let wanted = Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) })
+        let held = drawn.lazy.filter { wanted[$0.entry.id] != $0.entry }
+            .compactMap { old in KeptKeyboard(in: old.element).map { (id: old.entry.id, keyboard: $0) } }.first
         let next = entries.map { entry in
             if let old = kept[entry.id], old.entry == entry { return old }
             let element = make(entry)
@@ -34,9 +35,10 @@ final class KeyedRows<Row: Equatable> {
         }
         view.keepChildren(next.map(\.element), shown: drawn.map(\.element))
         drawn = next
-        guard let focused, let new = next.first(where: { $0.entry.id == focused }), kept[focused]?.element !== new.element
+        guard let held, let new = next.first(where: { $0.entry.id == held.id }), KeptKeyboard(in: new.element) == nil
         else { return }
         try? view.updateLayout()
-        WindowKeyboard.give(in: view) { [weak self] in self?.drawn.first { $0.entry.id == focused }?.element }
+        guard !held.keyboard.restore(in: new.element) else { return }
+        WindowKeyboard.give(in: view) { [weak self] in self?.drawn.first { $0.entry.id == held.id }?.element }
     }
 }

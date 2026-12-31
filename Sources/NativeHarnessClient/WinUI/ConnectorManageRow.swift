@@ -23,6 +23,7 @@ final class ConnectorManageRow {
         view.children.append(ConnectorSetupParts.ending(state.view, [disconnect, remove]))
         view.children.append(question)
         ConnectorSetupParts.show(question, when: false)
+        KeyboardRest.prepare(view)
         disconnect.click.addHandler { [weak self] _, _ in self?.act { $0.disconnect($1) } }
         remove.click.addHandler { [weak self] _, _ in self?.ask() }
     }
@@ -30,9 +31,11 @@ final class ConnectorManageRow {
     func show(_ record: ConnectorRecord, note: String? = nil, countsTools: Bool = false, isBusy: Bool = false) {
         self.record = record
         state.show(ConnectorSettingsState.make(record, in: center), note: note, countsTools: countsTools)
-        ConnectorSetupParts.show(
-            disconnect, when: !isBusy && ConnectorSettingsProjection.menu(record, in: center).contains(.disconnect))
+        let disconnects = ConnectorSettingsProjection.menu(record, in: center).contains(.disconnect)
+        if isBusy, KeptKeyboard(in: view) != nil { KeyboardRest.take(in: view) }
         ConnectorSetupParts.show(remove, when: !isBusy)
+        KeptKeyboard.show(disconnect, when: !isBusy && disconnects, or: remove)
+        if !isBusy, KeyboardRest.has(view) { WindowKeyboard.give(to: remove) }
         if isBusy { close() }
         try? AutomationProperties.setName(disconnect, L10n.format("Disconnect %@", record.displayName))
         try? AutomationProperties.setName(remove, L10n.format("Remove %@", record.displayName))

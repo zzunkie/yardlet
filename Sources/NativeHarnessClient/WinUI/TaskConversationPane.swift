@@ -133,6 +133,7 @@ final class TaskConversationPane {
         WindowsTheme.conversationColumn(providerLines.view, top: 8)
         aboveComposer.children.append(providerLines.view)
         aboveComposer.children.append(composer.accountMoveView)
+        composer.onLoseKeyboard = { [weak self] in self?.timeline.holdKeyboard() }
         aboveComposer.children.append(composer.sandboxView)
         aboveComposer.children.append(composer.statusView)
         aboveComposer.children.append(backgroundTasks.view)

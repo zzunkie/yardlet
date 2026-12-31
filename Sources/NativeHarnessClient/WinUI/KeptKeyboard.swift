@@ -4,6 +4,7 @@ import WinUI
 
 @MainActor
 struct KeptKeyboard {
+    private let control: WinUI.Control
     private let key: String?
     private let earlier: [String]
     private let state: FocusState
@@ -14,10 +15,30 @@ struct KeptKeyboard {
         guard let index = controls.firstIndex(where: { $0.focusState != .unfocused }) else { return nil }
         let keys = controls.map(Self.key)
         let single = Self.single(keys)
+        control = controls[index]
         key = single.contains(keys[index]) ? keys[index] : nil
         earlier = keys[..<index].reversed().filter(single.contains)
         state = controls[index].focusState
         wasInSight = Self.isInSight(controls[index])
+    }
+
+    static func keep(in part: UIElement?, or fallback: @autoclosure () -> WinUI.Control? = nil, _ change: () -> Void) {
+        let kept = KeptKeyboard(in: part)
+        change()
+        guard let kept, !kept.stays(in: part) else { return }
+        kept.restore(in: part, or: fallback())
+    }
+
+    static func show(_ part: UIElement, when isShown: Bool, or next: WinUI.Control?) {
+        if !isShown { handOn(from: part, to: next) }
+        let visibility: Visibility = isShown ? .visible : .collapsed
+        if part.visibility != visibility { part.visibility = visibility }
+    }
+
+    var isByPointer: Bool { state == .pointer }
+
+    func stays(in part: UIElement?) -> Bool {
+        Self.controls(in: part).first { $0.focusState != .unfocused }.map { $0 == control } ?? false
     }
 
     @discardableResult

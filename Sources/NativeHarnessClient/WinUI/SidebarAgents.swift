@@ -116,7 +116,10 @@ final class SidebarAgents {
         header.children.append(account)
 
         try? ToolTipService.setToolTip(refresh, L10n.string("Refresh"))
-        refresh.click.addHandler { [weak self] _, _ in self?.agents.reconnect() }
+        refresh.click.addHandler { [weak self] _, _ in
+            guard let self, !PressUnderWay.isUnderWay(self.refresh) else { return }
+            self.agents.reconnect()
+        }
         ring.margin = Thickness(left: 6, top: 0, right: 6, bottom: 0)
         ring.verticalAlignment = .center
         for control in [refresh, ring] as [FrameworkElement] {
@@ -194,11 +197,15 @@ final class SidebarAgents {
         try? AutomationProperties.setHeadingLevel(heading, .level2)
         try? AutomationProperties.setItemStatus(heading, words.filter { !$0.isEmpty }.joined(separator: ", "))
         ConnectorSetupParts.show(account, when: next.isExpanded && next.accounts.count > 1)
-        ConnectorSetupParts.show(refresh, when: next.isExpanded && !next.isLoading)
-        ConnectorSetupParts.show(ring, when: next.isExpanded && next.isLoading)
+        let keepsRefresh = KeptKeyboard(in: refresh) != nil
+        KeptKeyboard.show(refresh, when: next.isExpanded && (!next.isLoading || keepsRefresh), or: heading)
+        PressUnderWay.show(next.isLoading && keepsRefresh, on: refresh)
+        ConnectorSetupParts.show(ring, when: next.isExpanded && next.isLoading && !keepsRefresh)
         if old?.accounts != next.accounts || old?.accountID != next.accountID { drawAccount(next) }
         drawRows(next.isExpanded ? next.rows : [])
-        if old?.note != next.note || old?.isExpanded != next.isExpanded { drawNote(next) }
+        if old?.note != next.note || old?.isExpanded != next.isExpanded {
+            KeptKeyboard.keep(in: note, or: heading) { drawNote(next) }
+        }
     }
 
     private func drawAccount(_ next: Drawing) {

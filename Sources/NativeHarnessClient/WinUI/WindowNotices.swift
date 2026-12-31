@@ -42,7 +42,11 @@ final class WindowNotices {
         link = NoticeLine(glyph: "\u{E8EA}", mark: ComposerParts.orange, words: WindowsTheme.text, end: .open {
             model.remoteControl?.openSettings?()
         })
-        for line in [worktree, cliUpdate, link, refusal, error, drafts] { view.children.append(line.view) }
+        KeyboardRest.prepare(view)
+        for line in [worktree, cliUpdate, link, refusal, error, drafts] {
+            view.children.append(line.view)
+            line.rest = { [weak self] in if let self { KeyboardRest.take(in: self.view) } }
+        }
         follow()
     }
 
@@ -123,6 +127,7 @@ private final class NoticeLine {
     }
 
     let view = Border()
+    var rest: @MainActor () -> Void = {}
     private static var said: Set<String> = []
     private let words = SettingsGroup.prose()
     private var message: String?
@@ -156,6 +161,7 @@ private final class NoticeLine {
         guard message != self.message else { return false }
         if let shown = self.message { Self.said.remove(shown) }
         self.message = message
+        if message == nil, KeptKeyboard(in: view) != nil { rest() }
         view.visibility = message == nil ? .collapsed : .visible
         if let message { WholeWords.show(message, in: words) }
         say()

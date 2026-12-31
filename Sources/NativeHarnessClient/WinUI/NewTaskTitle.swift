@@ -31,6 +31,7 @@ enum NewTaskTitleForm: Equatable, Sendable {
 final class NewTaskTitle {
     let view = StackPanel()
     let computer = NewTaskHostPlace()
+    var giveKeyboard: @MainActor () -> Void = {}
     private let title = Grid()
     private let destination = Grid()
     private let parent = Border()
@@ -38,6 +39,9 @@ final class NewTaskTitle {
     private var project: NewTaskProjectName?
     private var after: TextBlock?
     private var clear: Button?
+    private var chip: Button?
+    private var menus: [MenuFlyout] = []
+    private var isWaiting: (@MainActor () -> Void)?
     private var widths: (large: NewTaskTitleForm.Widths, small: NewTaskTitleForm.Widths) = (.init(), .init())
     private var width: Double = 0
 
@@ -61,7 +65,36 @@ final class NewTaskTitle {
     }
 
     func show(_ kind: NewTaskHeroTitleKind, chip: (title: String, glyph: String)?,
-              clear: @escaping @MainActor () -> Void, menu: @MainActor () -> MenuFlyout) {
+              clear: @escaping @MainActor () -> Void, menu: @escaping @MainActor () -> MenuFlyout) {
+        guard !menus.contains(where: \.isOpen) else {
+            isWaiting = { [weak self] in self?.show(kind, chip: chip, clear: clear, menu: menu) }
+            return
+        }
+        isWaiting = nil
+        menus = []
+        keepKeyboard(in: view) { draw(kind, chip: chip, clear: clear) { [weak self] in self?.hold(menu()) ?? menu() } }
+    }
+
+    private func keepKeyboard(in part: UIElement, _ change: () -> Void) {
+        let kept = KeptKeyboard(in: part)
+        change()
+        guard let kept, !kept.stays(in: part) else { return }
+        if kept.isByPointer { giveKeyboard() } else { kept.restore(in: part, or: chip ?? project?.view) }
+    }
+
+    private func hold(_ menu: MenuFlyout) -> MenuFlyout {
+        menus.append(menu)
+        menu.closed.addHandler { [weak self] _, _ in
+            Task { @MainActor in
+                guard let self, !self.menus.contains(where: \.isOpen) else { return }
+                self.isWaiting?()
+            }
+        }
+        return menu
+    }
+
+    private func draw(_ kind: NewTaskHeroTitleKind, chip: (title: String, glyph: String)?,
+                      clear: @escaping @MainActor () -> Void, menu: @MainActor () -> MenuFlyout) {
         let parts = kind.parts
         title.children.clear()
         before = parts.before.isEmpty ? nil : Self.text(parts.before)
@@ -77,10 +110,12 @@ final class NewTaskTitle {
         fit(width: width)
 
         destination.children.clear()
+        self.chip = nil
         if let chip {
             let control = ComposerParts.control(title: chip.title, glyph: chip.glyph, chevron: true,
                                                 name: L10n.string("Project"))
             control.flyout = menu()
+            self.chip = control
             destination.children.append(control)
             destination.visibility = .visible
         } else {
@@ -89,6 +124,10 @@ final class NewTaskTitle {
     }
 
     func showParent(_ name: String?, onClear: @escaping @MainActor () -> Void) {
+        keepKeyboard(in: parent) { drawParent(name, onClear: onClear) }
+    }
+
+    private func drawParent(_ name: String?, onClear: @escaping @MainActor () -> Void) {
         parent.visibility = name == nil ? .collapsed : .visible
         guard let name else { return }
         let row = Grid()

@@ -5,6 +5,7 @@ import WinUI
 @MainActor
 final class ConversationPlanDock {
     let view = Border()
+    var onLoseKeyboard: @MainActor () -> Void = {}
     private let header = Button()
     private let headline = ConversationStyle.text("", size: 13, selectable: false, wraps: false)
     private let count = ConversationStyle.text("", size: 13, tone: .secondary, selectable: false, wraps: false)
@@ -69,6 +70,7 @@ final class ConversationPlanDock {
     func show(_ plan: ConversationPlan?, of turnID: String?) {
         guard let plan, let turnID else {
             shown = nil
+            if KeptKeyboard(in: view) != nil { onLoseKeyboard() }
             view.visibility = .collapsed
             return
         }

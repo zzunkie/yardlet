@@ -534,6 +534,7 @@ extension TaskTerminalPanel {
         dismiss.click.addHandler { [weak self] _, _ in
             guard let self, let target = self.target else { return }
             self.session(self.drawing.shown)?.dismissedFolderNotice = target.folder
+            self.focus()
         }
         try? Grid.setColumn(dismiss, 3)
         notice.children.append(dismiss)

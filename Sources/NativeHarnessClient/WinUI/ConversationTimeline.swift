@@ -164,6 +164,7 @@ final class ConversationTimeline {
         try? Grid.setRow(dock.view, 1)
         view.children.append(dock.view)
         dock.onLoseKeyboard = { [weak self] in self?.holdKeyboard() }
+        planDock.onLoseKeyboard = { [weak self] in self?.holdKeyboard() }
         try? Grid.setRow(planDock.view, 1)
         view.children.append(planDock.view)
         view.children.append(marks.view)

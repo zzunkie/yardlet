@@ -104,6 +104,7 @@ final class MailConnectorPage: ConnectorServicePage {
 
     private func listAccounts() {
         let records = center.connectors.filter { $0.localService == .imapMail }
+        let kept = KeptKeyboard(in: accounts)
         if records.map(\.id) != lines.map(\.id) {
             accounts.children.clear()
             lines = records.map {
@@ -115,6 +116,7 @@ final class MailConnectorPage: ConnectorServicePage {
             }
         }
         for (record, line) in zip(records, lines) { line.show(record) }
+        if let kept, !kept.stays(in: accounts) { kept.restore(in: accounts, or: address.input) }
     }
 
     private func typed() {

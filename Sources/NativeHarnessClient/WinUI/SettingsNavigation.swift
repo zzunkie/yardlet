@@ -139,11 +139,13 @@ final class SettingsNavigation {
     func offer(_ sections: [SettingsSection]) {
         guard sections != self.sections else { return }
         self.sections = sections
+        let hasKeyboard = rows.values.contains { $0.focusState != .unfocused }
         sectionPanel.children.clear()
         lists = []
         rows = [:]
         makeSections()
         choose(section)
+        if hasKeyboard { focusSection() }
     }
 
     func showAccount(_ words: String) {
@@ -153,6 +155,7 @@ final class SettingsNavigation {
 
     func focusSection() {
         guard let row = rows[section] else { return focusSearch() }
+        try? row.updateLayout()
         WindowKeyboard.give(to: row)
     }
 

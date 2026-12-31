@@ -20,6 +20,7 @@ final class RailFrame {
     var isPanelOpen: @MainActor () -> Bool = { false }
     var onToggle: @MainActor () -> Void = {}
     var onPlace: @MainActor () -> Void = {}
+    var onLoseKeyboard: @MainActor () -> Void = {}
     private(set) var state = State()
 
     private enum Place { case hidden, beside, raised }
@@ -138,6 +139,8 @@ final class RailFrame {
 
     private func put(_ next: Place) {
         place = next
+        let kept = KeptKeyboard(in: pane.view)
+        if kept != nil, next == .hidden { onLoseKeyboard() }
         besideSlot.child = nil
         raised.show(nil)
         switch next {
@@ -145,6 +148,7 @@ final class RailFrame {
         case .beside: besideSlot.child = pane.view
         case .raised: raised.show(pane.view)
         }
+        if next != .hidden { _ = kept?.returns(to: pane.view) }
         pane.isRaised = next == .raised
         column.width = SidebarStyle.pixels(next == .beside ? Double(SessionRailPlacement.width) : 0)
         onPlace()

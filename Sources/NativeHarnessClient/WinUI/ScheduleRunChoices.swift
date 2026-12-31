@@ -63,6 +63,7 @@ final class ScheduleRunChoices: ScheduleRunRows {
     private var picks: Picks
     private var shown: Shown?
     private var drawn: [String: Choices] = [:]
+    private var drawnQuestion: ComposerPermissionSlot.Confirmation?
     private var asked: (confirmation: ComposerPermissionSlot.Confirmation, accept: @MainActor () -> Void)?
     private var generation = 0
     private var isClosed = false
@@ -165,10 +166,7 @@ final class ScheduleRunChoices: ScheduleRunRows {
         let controls = next.options.map { chips.trailing($0) + chips.leading($0) } ?? []
         rows[1].visibility = controls.isEmpty ? .collapsed : .visible
         settings.fill(controls.compactMap { $0 as? FrameworkElement })
-        question.visibility = next.question == nil ? .collapsed : .visible
-        let isAsked = question.child == nil
-        question.child = next.question.map { Self.question($0) { [weak self] in self?.answer($0) }.view }
-        if isAsked, let asked = next.question { Self.say(asked, from: question) }
+        if next.question != drawnQuestion { drawQuestion(next.question) }
         rows[3].visibility = next.profiles.isEmpty ? .collapsed : .visible
         let chosen = Self.shownProfile(next.picks.browserProfile, among: next.profiles)?.value ?? ""
         offer(Choices(options: next.profiles, selected: chosen), in: profile,
@@ -177,15 +175,28 @@ final class ScheduleRunChoices: ScheduleRunRows {
         }
     }
 
+    private func drawQuestion(_ asked: ComposerPermissionSlot.Confirmation?) {
+        let isAsked = drawnQuestion == nil
+        drawnQuestion = asked
+        if asked == nil { KeptKeyboard.handOn(from: question, to: KeptKeyboard.controls(in: settings.view).first) }
+        KeptKeyboard.keep(in: question) {
+            question.child = asked.map { Self.question($0) { [weak self] in self?.answer($0) }.view }
+        }
+        question.visibility = asked == nil ? .collapsed : .visible
+        if isAsked, let asked { Self.say(asked, from: question) }
+    }
+
     private func offer(_ choices: Choices, in place: Border, named name: String,
                        pick: @escaping @MainActor (String) -> Void) {
         guard choices != drawn[name] else { return }
         drawn[name] = choices
-        place.child = choices.options.isEmpty ? nil : SettingsGroup.picker(
-            named: name, options: choices.options.map { (value: $0.value, title: $0.title) },
-            selected: choices.selected) { [weak self] value in
-            self?.drawn[name]?.selected = value
-            pick(value)
+        KeptKeyboard.keep(in: place) {
+            place.child = choices.options.isEmpty ? nil : SettingsGroup.picker(
+                named: name, options: choices.options.map { (value: $0.value, title: $0.title) },
+                selected: choices.selected) { [weak self] value in
+                self?.drawn[name]?.selected = value
+                pick(value)
+            }
         }
     }
 

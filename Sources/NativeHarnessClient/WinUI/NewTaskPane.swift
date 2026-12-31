@@ -166,6 +166,7 @@ final class NewTaskPane {
         }
 
         hero.children.append(heroTitle.view)
+        heroTitle.giveKeyboard = { [weak self] in self?.focus() }
         let composer = card.view
         composer.margin = Thickness(left: 0, top: 20, right: 0, bottom: 0)
         hero.children.append(composer)

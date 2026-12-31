@@ -174,6 +174,10 @@ final class YardletInstructionsSettings {
     }
 
     private func showLast(_ shown: Shown) {
+        KeptKeyboard.keep(in: last, or: evaluationToggle) { drawLast(shown) }
+    }
+
+    private func drawLast(_ shown: Shown) {
         last.children.clear()
         shownReport = shown.report
         guard shown.evaluates, let date = shown.lastRunAt else {

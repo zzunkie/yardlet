@@ -338,6 +338,7 @@ final class TaskSurfacePane {
 
     private func connectRail() {
         rail.isPanelOpen = { [weak self] in self?.sidePanel.state.mode != nil }
+        rail.onLoseKeyboard = { [weak self] in self?.timeline.holdKeyboard() }
         rail.onToggle = { [weak self] in self?.sidePanel.fit() }
         sidePanel.keepsRail = { [weak self] in self?.rail.isWanted ?? false }
         sidePanel.onCover = { [weak self] in self?.conversation.setCover($0) }

@@ -75,6 +75,7 @@ final class ConnectorRegistryList {
         let again = ConnectorSetupParts.link(L10n.string("Try again")) { [weak self] in self?.load() }
         retry.children.append(again)
         view.children.append(retry)
+        KeyboardRest.prepare(view)
     }
 
     func start(query: String) {
@@ -156,6 +157,7 @@ final class ConnectorRegistryList {
             Row(entry: entry, isAdded: entry.isAdded(at: shown.added), isBusy: busy == entry.id, isOpen: expanded == entry.id,
                 problem: failure.flatMap { $0.row == entry.id ? $0.message : nil })
         }
+        let kept = KeptKeyboard(in: rows)
         for (index, row) in wanted.enumerated() {
             if index >= drawn.count {
                 rows.children.append(element(row, isFirst: index == 0))
@@ -169,6 +171,7 @@ final class ConnectorRegistryList {
         let ids = Set(wanted.map(\.entry.id))
         connects = connects.filter { ids.contains($0.key) }
         ConnectorSetupParts.show(card, when: !wanted.isEmpty)
+        if let kept, !kept.stays(in: rows), !kept.returns(to: rows) { KeyboardRest.take(in: view) }
         ConnectorSetupParts.show(more, when: query.isEmpty && shown.phase == .loading)
         var words = ""
         if case .failed(let message) = shown.phase {
@@ -333,6 +336,7 @@ final class ConnectorRegistryList {
 
     private func add(_ entry: MCPRegistryEntry, url: URL, header: MCPRegistryEntry.KeyHeader? = nil) {
         guard busy == nil, header == nil || ConnectorSettings.trimmed(key) != nil else { return }
+        if header == nil, KeptKeyboard(in: rows) != nil { KeyboardRest.take(in: view) }
         busy = entry.id
         failure = nil
         if header == nil { follow() } else { redraw(entry.id) }
@@ -352,6 +356,10 @@ final class ConnectorRegistryList {
                 guard !isClosed else { return ConnectorLateWords.shared.tell(entry.title, error.localizedDescription) }
                 failure = (entry.id, error.localizedDescription)
                 if isTyping, expanded == entry.id { redraw(entry.id) } else { follow() }
+                if KeyboardRest.has(view), let connect = connects[entry.id] {
+                    try? connect.updateLayout()
+                    WindowKeyboard.give(to: connect)
+                }
             }
         }
     }

@@ -6,6 +6,7 @@ import WinUI
 final class AccountMoveLine {
     let view = Grid()
     var giveKeyboard: (@MainActor () -> Void)?
+    var onLoseKeyboard: (@MainActor () -> Void)?
     private let words = MiddleLabel(size: ConversationStyle.captionSize, weight: 400)
     private var cancel: Button?
     private var notice: TaskAccountMoveNotice?
@@ -46,6 +47,10 @@ final class AccountMoveLine {
     func show(_ notice: TaskAccountMoveNotice?) {
         self.notice = notice
         words.show(notice?.text ?? "")
+        if notice?.isUnderway != false, let cancel, let held = KeptKeyboard(in: cancel) {
+            let leave = held.isByPointer ? giveKeyboard : onLoseKeyboard
+            leave?()
+        }
         cancel?.visibility = notice?.isUnderway == true ? .collapsed : .visible
         late.show(notice?.isUnderway == true && view.visibility == .collapsed)
         showView()

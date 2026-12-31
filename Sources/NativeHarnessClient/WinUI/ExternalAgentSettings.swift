@@ -43,7 +43,7 @@ final class ExternalAgentSettings {
     }
 
     private func draw(isOn: Bool, problem: String?) {
-        let hadKeyboard = toggle.map { $0.focusState != .unfocused } ?? false
+        let kept = KeptKeyboard(in: view)
         view.children.clear()
         let title = SettingsGroup.groupTitle(L10n.string("External agents"))
         title.margin = Thickness(left: 0, top: 16, right: 0, bottom: SettingsStyle.groupTitleSpacing)
@@ -61,10 +61,8 @@ final class ExternalAgentSettings {
             group.append(line)
         }
         view.children.append(group.view)
-        if hadKeyboard, let toggle {
-            try? view.updateLayout()
-            WindowKeyboard.give(to: toggle)
-        }
+        try? view.updateLayout()
+        kept?.restore(in: view, or: toggle)
         log.write("settings external agents: \(isOn ? "on" : "off")\(problem == nil ? "" : ", with a problem")")
     }
 

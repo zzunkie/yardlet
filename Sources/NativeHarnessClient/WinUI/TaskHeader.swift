@@ -124,6 +124,8 @@ final class TaskHeader {
             return .init(actions.pullRequest(of: id), others: actions.otherPullRequests(of: id))
         }
         pullRequest.onCount = { [weak self] in self?.fitWidth() }
+        pullRequest.fallback = title
+        panelButtons.fallback = title
         hostBadge.sizeChanged.addHandler { [weak self] _, _ in self?.fitWidth() }
         SidebarStyle.gap(8, before: [pullRequest.view])
         try? Grid.setColumn(pullRequest.view, 2)
@@ -151,6 +153,7 @@ final class TaskHeader {
             panel.openServer(server)
         }
         servers.onCount = { [weak self] in self?.fitStatus() }
+        servers.fallback = title
         SidebarStyle.gap(8, before: [servers.view])
         try? Grid.setColumn(servers.view, 3)
         line.children.append(servers.view)

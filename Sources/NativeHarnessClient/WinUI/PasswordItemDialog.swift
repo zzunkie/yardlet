@@ -299,6 +299,8 @@ final class PasswordItemDialog {
                   let index = self.draft.secretFields.firstIndex(where: { $0.id == id }) else { return }
             self.draft.secretFields.remove(at: index)
             self.entries[id] = nil
+            KeptKeyboard.handOn(from: self.secretRows.children.getAt(UInt32(index)),
+                                to: KeptKeyboard.controls(in: self.passwordHolder).last)
             self.secretRows.children.removeAt(UInt32(index))
             ConnectorSetupParts.show(self.secretRows, when: !self.draft.secretFields.isEmpty)
             self.changed()
@@ -348,13 +350,17 @@ final class PasswordItemDialog {
                 self?.previous = nil
                 self?.drawPrevious()
             }
+            KeptKeyboard.name(hide, "previous passwords")
             list.children.append(hide)
             content = list
         } else {
             let show = SettingsGroup.button(L10n.string("Show a saved password")) { [weak self] in self?.showPrevious() }
+            KeptKeyboard.name(show, "previous passwords")
             content = ConnectorSetupParts.line([PasswordParts.small(L10n.format("%lld kept", Int64(draft.previousCount))), show])
         }
-        previousHolder.child = Self.line(L10n.string("Previous passwords"), content)
+        KeptKeyboard.keep(in: previousHolder) {
+            previousHolder.child = Self.line(L10n.string("Previous passwords"), content)
+        }
     }
 
     private static func stylePlain(_ field: TextBox) {
@@ -408,6 +414,7 @@ final class PasswordItemDialog {
             self?.drawCode()
             self?.changed()
         }
+        KeptKeyboard.name(change, "saved code")
         let row: FrameworkElement
         if draft.removesCode {
             liveCode = nil
@@ -421,7 +428,7 @@ final class PasswordItemDialog {
             liveCode = code
             row = ConnectorSetupParts.line(spacing: 10, [code.view, change])
         }
-        codeHolder.child = Self.line(L10n.string("Code"), row)
+        KeptKeyboard.keep(in: codeHolder) { codeHolder.child = Self.line(L10n.string("Code"), row) }
     }
 
     private func recentUses() -> StackPanel {

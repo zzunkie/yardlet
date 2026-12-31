@@ -57,6 +57,7 @@ final class HeaderPanelButtons {
     private let more = ComposerParts.iconButton("\u{E712}", name: L10n.string("More"), size: 13,
                                                 foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
     private let menu = MenuFlyout()
+    var fallback: WinUI.Control?
     private weak var find: ConversationFindDoor?
     private weak var rail: RailFrame?
     private weak var panel: TaskSidePanel?
@@ -137,8 +138,11 @@ final class HeaderPanelButtons {
     }
 
     private func place() {
-        for (kind, button) in buttons { button.visibility = isFolded || drawn[kind] == nil ? .collapsed : .visible }
-        more.visibility = isFolded ? .visible : .collapsed
+        if isFolded { more.visibility = .visible }
+        for (kind, button) in buttons {
+            KeptKeyboard.show(button, when: !isFolded && drawn[kind] != nil, or: isFolded ? more : fallback)
+        }
+        KeptKeyboard.show(more, when: isFolded, or: fallback)
         view.visibility = drawn.isEmpty ? .collapsed : .visible
     }
 

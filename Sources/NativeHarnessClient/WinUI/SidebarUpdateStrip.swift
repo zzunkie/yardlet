@@ -20,6 +20,7 @@ final class SidebarUpdateStrip {
         view.cornerRadius = ConversationStyle.corners(SidebarStyle.rowCornerRadius)
         view.background = WindowsTheme.hoverFill.brush
         view.visibility = .collapsed
+        KeyboardRest.prepare(view)
         follow()
     }
 
@@ -30,8 +31,12 @@ final class SidebarUpdateStrip {
         guard line != shown else { return }
         shown = line
         place.appear()
-        view.child = line.map { $0 == .waiting ? waiting($0) : ready($0) }
+        if line == .waiting, KeptKeyboard(in: view.child) != nil { KeyboardRest.take(in: view) }
+        KeptKeyboard.keep(in: view) { view.child = line.map { $0 == .waiting ? waiting($0) : ready($0) } }
         view.visibility = line == nil ? .collapsed : .visible
+        guard KeyboardRest.has(view), let button = view.child as? Button else { return }
+        try? button.updateLayout()
+        WindowKeyboard.give(to: button)
     }
 
     private func waiting(_ line: MenuBarMenu.UpdateLine) -> FrameworkElement {
@@ -68,6 +73,7 @@ final class SidebarUpdateStrip {
         button.pointerEntered.addHandler { _, _ in arrow.foreground = WindowsTheme.secondaryText.brush }
         button.pointerExited.addHandler { _, _ in arrow.foreground = WindowsTheme.tertiaryText.brush }
         try? AutomationProperties.setName(button, line.title)
+        KeptKeyboard.name(button, "restart to update")
         HoverHint.show(line.help, on: button, over: view)
         button.click.addHandler { [weak self] _, _ in
             if self?.place.takesPress == true { self?.onRestart() }

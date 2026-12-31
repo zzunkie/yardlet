@@ -727,6 +727,7 @@ final class RemoteComposer {
         log.write("remote cancel edit")
         editing.cancel(in: drafts.draft(for: taskID))
         drafts.edits[taskID] = nil
+        focus()
     }
 
     private var commandSource: ComposerCommandList.Source? {

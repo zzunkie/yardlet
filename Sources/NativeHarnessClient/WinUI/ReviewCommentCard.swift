@@ -21,6 +21,7 @@ final class ReviewCommentCard {
     private var text: String
     private(set) var isEditing: Bool
     private var takesKeyboard = false
+    private var isComposing = false
 
     init(title: String, text: String = "", edit: String? = nil, isNew: Bool, onSave: @escaping @MainActor (String) -> Void,
          onCancel: @escaping @MainActor () -> Void = {}, onDelete: (@MainActor () -> Void)? = nil) {
@@ -82,10 +83,12 @@ final class ReviewCommentCard {
         }
         editor.gotFocus.addHandler { [weak self] _, _ in self?.view.borderBrush = Self.typingBorder.brush }
         editor.lostFocus.addHandler { [weak self] _, _ in self?.view.borderBrush = WindowsTheme.separator.brush }
+        editor.textCompositionStarted.addHandler { [weak self] _, _ in self?.isComposing = true }
+        editor.textCompositionEnded.addHandler { [weak self] _, _ in self?.isComposing = false }
         editor.previewKeyDown.addHandler { [weak self] _, args in
             guard let self, let args else { return }
             switch args.key {
-            case .escape: self.cancel()
+            case .escape where !self.isComposing: self.cancel()
             case .enter where !ComposerKeys.isShiftDown: self.save()
             default: return
             }

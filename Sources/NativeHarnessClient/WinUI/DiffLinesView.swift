@@ -311,6 +311,7 @@ final class DiffLinesView {
         if !known.isEmpty { keptEdits = keptEdits.filter { known.contains($0.key) } }
 
         removePlus()
+        let reads = blocks.contains { ($0.text?.focusState ?? .unfocused) != .unfocused }
         let made = anew ? [:] : Dictionary(uniqueKeysWithValues: blocks.map { ($0.lines, $0) })
         let before = placed.map(\.element)
         blocks = []
@@ -331,6 +332,7 @@ final class DiffLinesView {
         for block in blocks where block.text != nil { drawChosen(block) }
         drawVisible()
         if let typing, !typing.isTyping { typing.focus() }
+        if reads, !blocks.contains(where: { ($0.text?.focusState ?? .unfocused) != .unfocused }) { WindowKeyboard.give(to: view) }
     }
 
     private func fitWidths() {

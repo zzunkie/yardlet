@@ -45,6 +45,7 @@ final class MailMessageBlock {
         header.horizontalContentAlignment = .stretch
         header.click.addHandler { [doors] _, _ in doors.toggle() }
         content.spacing = 12
+        KeyboardRest.prepare(view)
     }
 
     func show(_ state: State) {
@@ -53,8 +54,8 @@ final class MailMessageBlock {
         guard state != drawn else { return }
         let isNewBody = !state.isOpen || drawn?.isOpen != true || drawn?.message.html != state.message.html
             || drawn?.message.text != state.message.text
-        let keepsKeyboard = drawn?.isOpen == !state.isOpen && header.focusState != .unfocused
-        defer { if keepsKeyboard { focusHeader() } }
+        let kept = KeptKeyboard(in: content)
+        defer { if let kept, !kept.stays(in: content) { keep(kept) } }
         drawn = state
         showHeader(state)
         content.children.clear()
@@ -73,9 +74,18 @@ final class MailMessageBlock {
         view.child = draftCard()
     }
 
-    private func focusHeader() {
-        try? view.updateLayout()
-        WindowKeyboard.give(to: header)
+    private func keep(_ kept: KeptKeyboard) {
+        if header.isTabStop {
+            kept.restore(in: content, or: header)
+        } else if !kept.returns(to: content) {
+            KeyboardRest.take(in: view)
+        }
+    }
+
+    private func hidePictureStrip() {
+        guard let pictureStrip else { return }
+        if !header.isTabStop, KeptKeyboard(in: pictureStrip) != nil { KeyboardRest.take(in: view) }
+        KeptKeyboard.show(pictureStrip, when: false, or: header)
     }
 
     func close() {
@@ -250,8 +260,9 @@ final class MailMessageBlock {
                 L10n.string("Images in this message are not loaded, so its sender cannot tell it was read."), size: 12, weight: 400)
             WholeWords.wrap(words)
             let show = ConnectorSetupParts.link(L10n.string("Show images")) { [weak self] in
-                self?.page?.showImages()
-                self?.pictureStrip?.visibility = .collapsed
+                guard let self else { return }
+                self.page?.showImages()
+                self.hidePictureStrip()
             }
             show.fontSize = 12
             let parts: [FrameworkElement] = [ConversationStyle.icon(ConversationStyle.Glyph.picture), words, show]

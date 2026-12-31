@@ -378,6 +378,7 @@ final class BrowserFindRow {
         view.previewKeyDown.addHandler { [weak self] _, args in
             guard let self, let args else { return }
             if args.key == .escape {
+                guard !self.isComposing else { return }
                 args.handled = true
                 return self.close()
             }

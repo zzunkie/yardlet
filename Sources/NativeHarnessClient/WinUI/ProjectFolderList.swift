@@ -24,13 +24,14 @@ final class ProjectFolderList {
     let view = ConnectorSetupParts.column(spacing: 6)
     var onChange: @MainActor (Change) -> Void = { _ in }
     private let lines = StackPanel()
+    private var add: Button?
 
     init() {
+        let add = SettingsGroup.button(L10n.string("Add folder…")) { [weak self] in self?.onChange(.add) }
+        self.add = add
         let title = SettingsGroup.text(L10n.string("Root folders"))
         title.verticalAlignment = .center
-        view.children.append(ConnectorSetupParts.ending(title, [
-            SettingsGroup.button(L10n.string("Add folder…")) { [weak self] in self?.onChange(.add) }
-        ]))
+        view.children.append(ConnectorSetupParts.ending(title, [add]))
         let card = Border()
         card.background = WindowsTheme.subtleFill.brush
         card.cornerRadius = ConversationStyle.corners(8)
@@ -41,8 +42,10 @@ final class ProjectFolderList {
     }
 
     func show(_ rows: [Row]) {
-        lines.children.clear()
-        for (index, row) in rows.enumerated() { lines.children.append(line(row, isFirst: index == 0)) }
+        KeptKeyboard.keep(in: lines, or: add) {
+            lines.children.clear()
+            for (index, row) in rows.enumerated() { lines.children.append(line(row, isFirst: index == 0)) }
+        }
     }
 
     private func line(_ row: Row, isFirst: Bool) -> Grid {
@@ -56,14 +59,17 @@ final class ProjectFolderList {
         var controls: [FrameworkElement] = []
         if row.isPrimary { controls.append(Self.primaryMark()) }
         if row.canMakePrimary {
-            controls.append(ConnectorSetupParts.wordButton(L10n.string("Make primary")) { [weak self] in
+            let button = ConnectorSetupParts.wordButton(L10n.string("Make primary")) { [weak self] in
                 self?.onChange(.makePrimary(folder))
-            })
+            }
+            KeptKeyboard.name(button, "primary \(folder.absoluteString)")
+            controls.append(button)
         }
         if row.canRemove {
             let remove = ComposerParts.iconButton("\u{ECC9}", name: L10n.string("Remove folder"),
                                                   foreground: WindowsTheme.secondaryText, fill: nil, radius: 6, side: 24)
             remove.click.addHandler { [weak self] _, _ in PressOnce.act { self?.onChange(.remove(folder)) } }
+            KeptKeyboard.name(remove, "remove \(folder.absoluteString)")
             controls.append(remove)
         }
         let path = MiddleLabel(folder.nativePath, size: 12, color: WindowsTheme.text, weight: 400).view

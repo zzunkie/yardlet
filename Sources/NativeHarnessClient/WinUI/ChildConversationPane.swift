@@ -148,6 +148,7 @@ final class ChildConversationPane {
         let began = ContinuousClock.now
         defer { pace = RedrawPace.pause(after: ContinuousClock.now - began, from: Self.pause) }
         stop = reading.stop
+        if stop == nil, hasShown, KeptKeyboard(in: stopButton) != nil { timeline.holdKeyboard() }
         stopButton.visibility = reading.stop == nil ? .collapsed : .visible
         showNote(reading.isTruncated ? L10n.string("Showing recent conversation") : nil)
         guard let presentation = reading.presentation, !presentation.turns.isEmpty else {
