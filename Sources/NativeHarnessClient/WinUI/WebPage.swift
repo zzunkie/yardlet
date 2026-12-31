@@ -529,7 +529,10 @@ final class WebPage {
             self.signals.hasPlayedSound = true
             self.tell(.audible(tab: self.tab))
         }
-        _ = try page27.add_ScreenCaptureStarting { [weak self] _, _ in self?.signals.isCapturing = true }
+        _ = try page27.add_ScreenCaptureStarting { [weak self] _, args in
+            guard let self else { return }
+            if self.isUsedFromAfar { args?.cancel = true } else { self.signals.isCapturing = true }
+        }
         _ = try page.add_NewWindowRequested { [weak self] _, args in
             if let args { self?.newWindowRequested(args) }
         }
@@ -1301,7 +1304,7 @@ extension WebPage {
     }
 
     private func followPrints() {
-        let follows = isDrivenByAgent || isWatched || isPrinting
+        let follows = isUsedFromAfar || isPrinting
         guard let core, !isClosed, follows != followsPrints else { return }
         followsPrints = follows
         let call = try? core.callDevToolsProtocolMethodAsync("Target.setDiscoverTargets", WebPagePrintWindow.follow(follows))
@@ -1349,8 +1352,10 @@ extension WebPage {
         }
     }
 
+    private var isUsedFromAfar: Bool { isDrivenByAgent || isWatched }
+
     private func followChoosers() {
-        let holds = isDrivenByAgent || isWatched
+        let holds = isUsedFromAfar
         guard let core, !isClosed, holds != holdsChoosers else { return }
         holdsChoosers = holds
         let calls = [

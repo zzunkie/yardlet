@@ -179,6 +179,11 @@ agent drives or another device watches, no such dialog opens: a file field's is 
 `showOpenFilePicker`, `showSaveFilePicker` and `showDirectoryPicker` end for the page with an `AbortError` at once. A frame
 of another site has a DevTools session of its own, and its choosers are held back there.
 
+A page that asks to share the screen (`getDisplayMedia`) gets WebView2's picker, which only the person at the PC sees. While
+an agent drives the tab or another device watches it, `ScreenCaptureStarting` is cancelled, so the page hears
+`NotAllowedError` at once in place of waiting for a picker nobody looks at. The Mac refuses it always
+([BROWSER_HOST](../BROWSER_HOST.md)).
+
 ## 4. Profiles and folders
 
 - The environment's folder is `Browser` in Yardlet's data folder (`%LOCALAPPDATA%\Yardlet\Browser`). WebView2 keeps
