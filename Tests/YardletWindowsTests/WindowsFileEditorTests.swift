@@ -3,6 +3,13 @@ import XCTest
 @testable import NativeHarnessClient
 
 final class WindowsFileEditorTests: XCTestCase {
+    func testThePortionOfColorsFollowsTheTimeTheLastOneTook() {
+        XCTAssertEqual(FileEditorPaint.portion(after: 200, in: .milliseconds(20)), 500)
+        XCTAssertEqual(FileEditorPaint.portion(after: 800, in: .milliseconds(200)), 200)
+        XCTAssertEqual(FileEditorPaint.portion(after: 200, in: .microseconds(1)), 800)
+        XCTAssertEqual(FileEditorPaint.portion(after: 200, in: .seconds(3)), 100)
+    }
+
     func testLineEndsComeBackAsTheyWere() throws {
         for source in ["one\r\ntwo\r\n", "one\ntwo\n", "one\ntwo", "\n", "", "가나\r\n다"] {
             let text = try XCTUnwrap(EditableFileText(source))

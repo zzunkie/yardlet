@@ -6,9 +6,9 @@ import WinUI
 @MainActor
 final class FileEditorPaint {
     private static let undoLimit: UInt32 = 1_000
-    private static let partsAtFirst = 400
-    private static let partsAtOnce = 150
-    private static let mostPortions = 20
+    private nonisolated static let portionTime = 50.0
+    private nonisolated static let leastPortion = 100
+    private static let mostUndoSteps = 40
     private static let statesKept = 40
     private static let partsKept = 400_000
 
@@ -18,7 +18,8 @@ final class FileEditorPaint {
     private var wanted: (shown: String, tokens: [FileColors.Token])?
     private var isLoaded = false
     private var isWaiting = false
-    private var portion: Int?
+    private var portion = 200
+    private var undoPortion: Int?
     private(set) var isComposing = false
     private var keepsRedo = false
     private var painted: Set<Int> = []
@@ -69,7 +70,7 @@ final class FileEditorPaint {
 
     func show(_ tokens: [FileColors.Token], in shown: String) {
         wanted = (shown, tokens)
-        portion = nil
+        undoPortion = nil
         isWaiting = true
         paint()
     }
@@ -89,17 +90,17 @@ final class FileEditorPaint {
         next?.cancel()
         let started = Date()
         let change = colors.change(to: wanted.tokens, count: wanted.shown.utf16.count) { left in
-            guard !all else { return left }
-            guard document.undoLimit > 0 else { return Self.partsAtFirst }
-            let portion = self.portion ?? max(Self.partsAtOnce, left / Self.mostPortions)
-            self.portion = portion
-            return portion
+            guard !all, document.undoLimit > 0 else { return all ? left : portion }
+            let least = undoPortion ?? left / Self.mostUndoSteps
+            undoPortion = least
+            return max(portion, least)
         }
         isWaiting = colors.isPartlyColored
         if !isWaiting { remember(wanted.shown, colored: wanted.tokens) }
         guard let change else { return }
         isPainting = true
         defer { isPainting = false }
+        let begun = ContinuousClock.now
         keepingPlace {
             _ = try? document.batchDisplayUpdates()
             try? document.beginUndoGroup()
@@ -111,11 +112,17 @@ final class FileEditorPaint {
         let spent = Int(Date().timeIntervalSince(started) * 1_000)
         QAEventLog.shared.write("files: colored \(change.tokens.count) parts of \(change.range.length) characters in \(spent) ms")
         guard isWaiting else { return }
+        portion = Self.portion(after: change.tokens.count, in: begun.duration(to: .now))
         goesOn = true
         next = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(20))
             if !Task.isCancelled { self?.paint() }
         }
+    }
+
+    nonisolated static func portion(after parts: Int, in time: Duration) -> Int {
+        let wanted = Double(parts) * portionTime / max(1, time / .milliseconds(1))
+        return max(leastPortion, Int(min(wanted, Double(parts) * 4)))
     }
 
     func step(back: Bool) {
