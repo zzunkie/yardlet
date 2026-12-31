@@ -147,6 +147,9 @@ final class BotFenceTests: XCTestCase {
         ]))
         let outside = root.appending(path: "outside.txt").path(percentEncoded: false)
         let inside = workspace.appending(path: "inside.txt").path(percentEncoded: false)
+        let locked = workspace.appending(path: "locked", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: locked, withIntermediateDirectories: true)
+        let lockedFile = locked.appending(path: "rules.json").path(percentEncoded: false)
         let port = receiver.port
         let script = """
         curl -s -m 3 --noproxy '*' http://127.0.0.1:\(port)/direct >/dev/null && echo DIRECT_OK || echo DIRECT_BLOCKED
@@ -160,6 +163,7 @@ final class BotFenceTests: XCTestCase {
         curl -s -m 5 -p -o /dev/null -w 'TUNNEL_ALLOWED:%{http_code}\\n' http://localhost:\(port)/tunnel
         (echo x > '\(outside)') 2>/dev/null && echo OUTSIDE_WROTE || echo OUTSIDE_BLOCKED
         echo x > '\(inside)' && echo INSIDE_WROTE
+        (echo x > '\(lockedFile)') 2>/dev/null && echo LOCKED_WROTE || echo LOCKED_BLOCKED
         echo x > "$TMPDIR/scratch" && echo TEMPORARY_WROTE
         [ -z "$(/usr/bin/dscacheutil -q host -a name example.com)" ] && echo DNS_BLOCKED || echo DNS_ANSWERED
         """
@@ -167,11 +171,11 @@ final class BotFenceTests: XCTestCase {
             executable: "/bin/sh", arguments: ["-c", script],
             environment: ["PATH": "/usr/bin:/bin", "HOME": root.path(percentEncoded: false)],
             workspace: workspace.path(percentEncoded: false), temporary: temporary.path(percentEncoded: false),
-            proxyPort: proxy.port))
+            proxyPort: proxy.port, locked: [locked.path(percentEncoded: false)]))
         let output = try run(launch)
         for line in ["DIRECT_BLOCKED", "GRANDCHILD_BLOCKED", "ELSEWHERE:403", "TUNNEL_ELSEWHERE:403",
                      "LOOPBACK_ADDRESS:403", "PRIVATE_ADDRESS:403", "hello ALLOWED:200", "TUNNEL_ALLOWED:200",
-                     "OUTSIDE_BLOCKED", "INSIDE_WROTE", "TEMPORARY_WROTE", "DNS_BLOCKED"] {
+                     "OUTSIDE_BLOCKED", "INSIDE_WROTE", "LOCKED_BLOCKED", "TEMPORARY_WROTE", "DNS_BLOCKED"] {
             XCTAssertTrue(output.contains(line), "\(line) missing from:\n\(output)")
         }
         XCTAssertEqual(receiver.paths.sorted(), ["/allowed", "/tunnel"])

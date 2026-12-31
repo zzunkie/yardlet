@@ -1,6 +1,10 @@
 import Darwin
 import Foundation
 
+enum BotProcessFences {
+    static var current: any BotProcessFencing { MacBotFence() }
+}
+
 struct MacBotFence: BotProcessFencing {
     static let launcher = "/usr/bin/sandbox-exec"
     static let blockedServices = [
@@ -17,6 +21,7 @@ struct MacBotFence: BotProcessFencing {
         guard availability == .available else { throw BotFenceError.unavailable(availability) }
         guard (1...65_535).contains(request.proxyPort) else { throw BotFenceError.unsafePath("port \(request.proxyPort)") }
         let raw = [request.executable] + request.writable.map(\.path) + request.writableFolders + request.reachableSockets
+            + request.locked
         if let unsafe = raw.first(where: { !BotFenceEnvironment.isSafe($0) }) { throw BotFenceError.unsafePath(unsafe) }
         func checked(_ path: String) throws -> String {
             let resolved = Self.canonical(path)
@@ -39,7 +44,13 @@ struct MacBotFence: BotProcessFencing {
             parameters["SOCKET_\(index)"] = try checked(path)
             sockets.append("(allow network-outbound (remote unix-socket (path-literal (param \"SOCKET_\(index)\"))))")
         }
-        let profile = Self.profile(port: request.proxyPort, writable: folders + prefixes, sockets: sockets)
+        var locked: [String] = []
+        for (index, path) in request.locked.enumerated() {
+            parameters["LOCKED_\(index)"] = try checked(path)
+            locked.append("(subpath (param \"LOCKED_\(index)\"))")
+        }
+        let profile = Self.profile(port: request.proxyPort, writable: folders + prefixes, sockets: sockets, locked: locked,
+                                   loopback: request.reachesItselfOverLoopback)
         let defines = parameters.sorted { $0.key < $1.key }.flatMap { ["-D", "\($0.key)=\($0.value)"] }
         return BotFencedLaunch(executable: Self.launcher,
                                arguments: ["-p", profile] + defines + [request.executable] + request.arguments,
@@ -47,13 +58,22 @@ struct MacBotFence: BotProcessFencing {
                                                                        temporary: request.temporary))
     }
 
-    static func profile(port: Int, writable: [String], sockets: [String]) -> String {
+    static let loopback = """
+        (allow network-bind (local ip "localhost:*"))
+        (allow network-inbound (local ip "localhost:*"))
+        (allow network-outbound (remote ip "localhost:*"))
+        """
+
+    static func profile(port: Int, writable: [String], sockets: [String], locked: [String] = [],
+                        loopback: Bool = false) -> String {
         let services = blockedServices.map { "(global-name \"\($0)\")" }.joined(separator: " ")
+        let lockedRule = locked.isEmpty ? "" : "(deny file-write*\n    " + locked.joined(separator: "\n    ") + ")"
         return """
         (version 1)
         (allow default)
         (deny network*)
         (allow network-outbound (remote tcp "localhost:\(port)"))
+        \(loopback ? Self.loopback : "")
         \(sockets.joined(separator: "\n"))
         (deny mach-lookup \(services))
         (deny appleevent-send)
@@ -65,6 +85,7 @@ struct MacBotFence: BotProcessFencing {
             (literal "/dev/dtracehelper")
             (regex #"^/dev/tty")
             (regex #"^/dev/fd/"))
+        \(lockedRule)
         """
     }
 

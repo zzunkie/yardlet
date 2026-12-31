@@ -67,6 +67,18 @@ enum BotFolderNames {
 }
 
 enum BotWorkingFolders {
+    static let harnessHomesFolder = "bot-harness"
+
+    static func harnessHomes(root: URL, botID: String) -> URL {
+        root.appending(path: harnessHomesFolder, directoryHint: .isDirectory)
+            .appending(path: BotFolderNames.pathKey(botID), directoryHint: .isDirectory)
+    }
+
+    static func harnessHome(root: URL, botID: String, harnessID: String) -> URL {
+        harnessHomes(root: root, botID: botID).appending(path: BotFolderNames.pathKey(harnessID),
+                                                         directoryHint: .isDirectory)
+    }
+
     static func allocate(named name: String, in parent: URL, date: Date = Date()) throws -> URL {
         let manager = FileManager.default
         try manager.createDirectory(at: parent, withIntermediateDirectories: true)

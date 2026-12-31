@@ -20,6 +20,8 @@ extension BotCenter {
             releaseTools: { [weak broker] localID in await broker?.releaseAgentTools(for: localID) },
             textTools: { [weak broker] botID, localID, harness in
                 await broker?.botTextTools(forBot: botID, localSessionID: localID, harness: harness)
+            },
+            harnessHome: { botID, harness in BotWorkingFolders.harnessHome(root: root, botID: botID, harnessID: harness.rawValue)
             })
         let device = Host.current().localizedName ?? "Mac"
         let services = Services(

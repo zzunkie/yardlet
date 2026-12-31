@@ -195,7 +195,7 @@ enum HarnessCatalog {
             websiteURL: URL(string: "https://antigravity.google/docs/cli/getting-started")!,
             vendor: "google",
             bot: HarnessBotCapabilities(separateInstructions: true, detectsCompaction: true, turnsOffMemoryPerSession: false,
-                                        turnsOffConnectors: false, blocksShellAndWebExfiltration: false, drawsImages: true),
+                                        turnsOffConnectors: true, blocksShellAndWebExfiltration: true, drawsImages: true),
             globalInstructions: HarnessGlobalInstructions(configFolder: ".gemini", files: ["GEMINI.md"])
         ),
         HarnessDescriptor(

@@ -67,7 +67,8 @@ let portableFilesWindowsReplaces = ["Platform/Portable/PortableProcesses.swift",
 let portableFilesLinuxReplaces = ["Platform/Portable/PortableProcesses.swift", "Platform/Portable/PortableRemoteHost.swift",
                                   "Platform/Portable/PortableScopedFiles.swift", "Platform/Portable/PortableFileLinks.swift",
                                   "Platform/Portable/PortableWorkspaceFileReplacement.swift",
-                                  "Platform/Portable/PortableBotEgressProxy.swift"]
+                                  "Platform/Portable/PortableBotEgressProxy.swift",
+                                  "Platform/Portable/PortableBotProcessFence.swift"]
 
 let mobileCore = !(linuxHost || windowsApp)
 

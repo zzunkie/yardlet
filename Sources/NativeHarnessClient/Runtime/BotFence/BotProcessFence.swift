@@ -21,6 +21,8 @@ struct BotFenceRequest: Equatable, Sendable {
     var proxyPort: Int
     var proxySocket: String?
     var reachableSockets: [String] = []
+    var locked: [String] = []
+    var reachesItselfOverLoopback = false
 
     var writableFolders: [String] {
         [workspace, temporary] + writable.compactMap { if case let .folder(path) = $0 { path } else { nil } }
@@ -55,7 +57,12 @@ enum BotFenceError: Error, Equatable, LocalizedError {
 
 protocol BotProcessFencing: Sendable {
     var availability: BotFenceAvailability { get }
+    var needsProxySocket: Bool { get }
     func fence(_ request: BotFenceRequest) throws -> BotFencedLaunch
+}
+
+extension BotProcessFencing {
+    var needsProxySocket: Bool { false }
 }
 
 enum BotFenceEnvironment {
