@@ -74,22 +74,14 @@ final class MarkdownCode {
     private func openWhole(over root: XamlRoot?) {
         guard let root else { return }
         let code = code
-        let words = MarkdownView.codeText()
-        words.padding = Thickness(left: 12, top: 12, right: 12, bottom: 12)
-        MarkdownView.color(words, code, MarkdownView.codeTokens(in: code, language: language))
-        TextMenu.offer(on: words) { [.init(title: L10n.string("Copy code")) { _ in _ = ConversationStyle.copy(code) }] }
-        let scroller = ScrollViewer()
-        scroller.horizontalScrollBarVisibility = .auto
-        scroller.horizontalScrollMode = .enabled
-        scroller.verticalScrollBarVisibility = .auto
-        scroller.width = max(320, Double(root.size.width) - 160)
-        scroller.height = max(200, Double(root.size.height) - 260)
-        scroller.content = words
-        try? AutomationProperties.setName(scroller, L10n.string("Code"))
+        let lines = WindowsPseudoConsole.isScreenReaderOn ? nil : linesView(of: code)
+        let element = lines?.element ?? wholeText(of: code)
+        element.width = max(320, Double(root.size.width) - 160)
+        element.height = max(200, Double(root.size.height) - 260)
         let dialog = ContentDialog()
         for name in ["ContentDialogMaxWidth", "ContentDialogMaxHeight"] { _ = dialog.resources?.insert(name, 100_000.0) }
         dialog.title = language ?? L10n.string("Code")
-        dialog.content = scroller
+        dialog.content = element
         dialog.primaryButtonText = L10n.string("Copy code")
         dialog.closeButtonText = L10n.string("Done")
         dialog.defaultButton = .close
@@ -98,7 +90,30 @@ final class MarkdownCode {
             args?.cancel = true
             _ = ConversationStyle.copy(code)
         }
-        Task { _ = try? await dialog.showAsync()?.get() }
+        Task {
+            _ = try? await dialog.showAsync()?.get()
+            withExtendedLifetime(lines) {}
+        }
+    }
+
+    private func linesView(of code: String) -> FileLinesView {
+        let document = WorkspaceFileDocument(path: L10n.string("Code"), text: code, highlight: .later(keeping: UUID()))
+            .highlighted(TranscriptCodeSyntax.tokens(in: code, language: language))
+        return FileLinesView(document, rows: FileRows(document), bookmark: nil, showsNumbers: false) { _ in }
+    }
+
+    private func wholeText(of code: String) -> ScrollViewer {
+        let words = MarkdownView.codeText()
+        words.padding = Thickness(left: 12, top: 12, right: 12, bottom: 12)
+        MarkdownView.color(words, code, MarkdownView.codeTokens(in: code, language: language))
+        TextMenu.offer(on: words) { [.init(title: L10n.string("Copy code")) { _ in _ = ConversationStyle.copy(code) }] }
+        let scroller = ScrollViewer()
+        scroller.horizontalScrollBarVisibility = .auto
+        scroller.horizontalScrollMode = .enabled
+        scroller.verticalScrollBarVisibility = .auto
+        scroller.content = words
+        try? AutomationProperties.setName(scroller, L10n.string("Code"))
+        return scroller
     }
 
     private func showRunButton() {

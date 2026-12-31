@@ -78,6 +78,7 @@ final class FileLinesView: FileTextView {
     private let document: WorkspaceFileDocument
     private let rows: FileRows
     private let rowsAtOnce: Int
+    private let showsNumbers: Bool
     private let page = Grid()
     private let mark = Border()
     private let ruler = SidePanelParts.code("", tone: .primary)
@@ -96,12 +97,13 @@ final class FileLinesView: FileTextView {
     private var dragged = WindowsFoundation.Point(x: 0, y: 0)
     private var scrolling: Task<Void, Never>?
 
-    init(_ document: WorkspaceFileDocument, rows: FileRows, bookmark: FileReadingBookmark?,
+    init(_ document: WorkspaceFileDocument, rows: FileRows, bookmark: FileReadingBookmark?, showsNumbers: Bool = true,
          keep: @escaping @MainActor (FileReadingBookmark) -> Void) {
         self.document = document
         self.bookmark = bookmark
         self.keep = keep
         self.rows = rows
+        self.showsNumbers = showsNumbers
         rowsAtOnce = rows.columns > 400 ? 10 : 30
         view.horizontalScrollBarVisibility = .auto
         view.horizontalScrollMode = .enabled
@@ -142,7 +144,7 @@ final class FileLinesView: FileTextView {
     private func fit() {
         rowHeight = FileLines.height
         let width = CodeFont.shared.characterWidth(12)
-        gutter = max(32, (Double(String(rows.lineCount).count) * width).rounded(.up) + 1)
+        gutter = showsNumbers ? max(32, (Double(String(rows.lineCount).count) * width).rounded(.up) + 1) : 0
         page.height = Self.top + Double(rows.count) * rowHeight + 12
         page.minWidth = max(Double(view.viewportWidth), textLeft + Double(rows.columns + 1) * width + 16)
     }
@@ -193,7 +195,7 @@ final class FileLinesView: FileTextView {
         block.piece = piece
         block.view.margin = Thickness(left: Self.left, top: Self.top + Double(shown.lowerBound) * rowHeight, right: 0, bottom: 0)
         block.view.height = Double(shown.count) * rowHeight
-        block.numbers.text = piece.numbers
+        if showsNumbers { block.numbers.text = piece.numbers }
         let tokens = piece.tokens(from: document.tokens, most: MarkdownView.mostColors)
         if tokens.isEmpty {
             block.text.text = piece.text
