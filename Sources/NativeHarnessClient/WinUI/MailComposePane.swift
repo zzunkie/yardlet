@@ -96,6 +96,7 @@ final class MailComposePane {
     private var saving: Task<Void, Never>?
     private var generation = 0
     private var isStopped = false
+    var takesUndo = false
     private let typing = DraftTyping()
 
     init(center: MailboxCenter, window: MailWindowState, windowHandle: @escaping @MainActor () -> UInt64) {
@@ -243,7 +244,11 @@ final class MailComposePane {
 
     private func focusFirst() {
         guard !WindowKeyboard.waits(for: view, isNew: true, { [weak self] in self?.focusFirst() }) else { return }
-        guard drawn?.isGoing != true else { return takeKeyboard() }
+        guard drawn?.isGoing != true else {
+            if takesUndo { takeKeyboard() }
+            return
+        }
+        guard !SidebarRowSteps.holdsKeyboard(in: view) else { return }
         guard let kind = window.composition?.kind else { return }
         let isAnswer = kind == .reply || kind == .replyAll
         let box = isAnswer ? body.box : entries[0].box

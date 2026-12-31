@@ -256,6 +256,7 @@ final class MainWindow {
             return ref
         }
         keys.activate = { [weak self] item in
+            SidebarRowSteps.forget()
             switch item {
             case .home: self?.showNewTaskPage()
             case let .session(id): self?.show(.task(id))
@@ -640,6 +641,7 @@ final class MainWindow {
     }
 
     private func goBack() {
+        SidebarRowSteps.forget()
         if shown != .other {
             guard splits.canGoBack else { return }
             splits.goBack()
@@ -649,6 +651,7 @@ final class MainWindow {
 
     private func goForward() {
         guard splits.canGoForward else { return }
+        SidebarRowSteps.forget()
         splits.goForward()
         followPanes()
     }
@@ -954,6 +957,7 @@ final class MainWindow {
 
     private func selectTab(offset: Int) {
         guard showsTabs else { return }
+        SidebarRowSteps.forget()
         splits.selectTab(offset: offset, isShowingTab: isShowingTab)
         showItem(splits.selection)
     }

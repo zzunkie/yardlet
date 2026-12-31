@@ -26,6 +26,13 @@ enum SidebarRowSteps {
         isLast ? keys.lastIndex { !$0.hasPrefix("family:") } : keys.firstIndex { !$0.hasPrefix("family:") }
     }
 
+    static func far(from start: Place, isLast: Bool, isPage: Bool, in lists: [[String]]) -> Place? {
+        let ends = lists.enumerated().compactMap { list, keys in edge(of: keys, isLast: isLast).map { Place(list: list, row: $0) } }
+        guard isPage else { return isLast ? ends.last : ends.first }
+        return isLast ? ends.first { ($0.list, $0.row) > (start.list, start.row) }
+            : ends.last { ($0.list, $0.row) < (start.list, start.row) }
+    }
+
     @MainActor private static var stepped: (row: ListViewItem, opens: Bool)?
     @MainActor private static var steppedAt: ContinuousClock.Instant?
 
@@ -39,6 +46,9 @@ enum SidebarRowSteps {
     @MainActor static var hasJustStepped: Bool {
         steppedAt.map { ContinuousClock.now - $0 < .milliseconds(500) } ?? false
     }
+
+    @MainActor
+    static func forget() { stepped = nil }
 
     @MainActor
     static func step(to row: ListViewItem, opens: Bool) {
@@ -58,12 +68,15 @@ enum SidebarRowSteps {
             for (index, list) in lists.enumerated() {
                 guard let place = list.index(of: row) else { continue }
                 guard [.up, .down, .enter].contains(args.key) else {
-                    let isAtEnd = place == edge(of: list.keys, isLast: true)
-                    if index == lists.count - 1, args.key == .end || args.key == .pageDown && isAtEnd {
-                        _ = list.makeMore(args.key == .end)
-                    }
                     args.handled = true
-                    if let row = edge(of: list.keys, isLast: [.end, .pageDown].contains(args.key)) { list.step(to: row) }
+                    let start = Place(list: index, row: place), isPage = [.pageUp, .pageDown].contains(args.key)
+                    let next = {
+                        far(from: start, isLast: [.end, .pageDown].contains(args.key), isPage: isPage, in: lists.map(\.keys))
+                    }
+                    if args.key == .end { _ = lists.last?.makeMore(true) }
+                    var target = next()
+                    if target == nil, args.key == .pageDown, lists.last?.makeMore(false) == true { target = next() }
+                    if let target { lists[target.list].step(to: target.row) }
                     return
                 }
                 guard args.key != .enter else {

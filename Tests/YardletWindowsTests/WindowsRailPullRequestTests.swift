@@ -139,8 +139,8 @@ final class WindowsRailPullRequestTests: XCTestCase {
         XCTAssertNil(RailPullRequestParts.drawn(nil))
     }
 
-    func testTheAnswerAboutAutoFixLeadsToItsSwitch() {
-        XCTAssertEqual(RailPullRequestParts.Place.notNow.heirs, [.notNow, .autoFix, .link])
+    func testAfterNotNowASecondPressTurnsNothingOn() {
+        XCTAssertEqual(RailPullRequestParts.Place.notNow.heirs, [.notNow, .refresh, .link])
         XCTAssertEqual(RailPullRequestParts.Place.autoFix.heirs, [.autoFix, .link])
         XCTAssertEqual(RailPullRequestParts.Place.check("lint").heirs, [.check("lint"), .link])
     }

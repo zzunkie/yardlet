@@ -228,6 +228,7 @@ final class RemoteHostWindow {
     }
 
     private func show(_ item: WindowItem) {
+        SidebarRowSteps.forget()
         switch item {
         case .home: show(SidebarPlace.home)
         case let .session(id): show(.task(id))

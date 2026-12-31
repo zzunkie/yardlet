@@ -176,6 +176,7 @@ final class MailPane {
         switch content {
         case let .writing(id):
             let pane = MailComposePane(center: center, window: window, windowHandle: doors.windowHandle)
+            pane.takesUndo = hadKeyboard
             writing = (id, pane)
             slot.child = pane.view
         case let .thread(state):

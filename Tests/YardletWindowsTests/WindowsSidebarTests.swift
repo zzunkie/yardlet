@@ -505,6 +505,23 @@ final class WindowsSidebarTests: XCTestCase {
         XCTAssertNil(SidebarRowSteps.edge(of: [], isLast: false))
     }
 
+    func testHomeAndEndCrossTheGroupsAndThePageKeysGoGroupByGroup() {
+        typealias Place = SidebarRowSteps.Place
+        let lists = [["family:p", "p"], [], ["a", "b", "c"], ["family:z"], ["x", "y"]]
+        func far(_ list: Int, _ row: Int, isLast: Bool, isPage: Bool) -> Place? {
+            SidebarRowSteps.far(from: Place(list: list, row: row), isLast: isLast, isPage: isPage, in: lists)
+        }
+        XCTAssertEqual(far(2, 1, isLast: true, isPage: false), Place(list: 4, row: 1))
+        XCTAssertEqual(far(2, 1, isLast: false, isPage: false), Place(list: 0, row: 1))
+        XCTAssertEqual(far(2, 1, isLast: true, isPage: true), Place(list: 2, row: 2))
+        XCTAssertEqual(far(2, 2, isLast: true, isPage: true), Place(list: 4, row: 1))
+        XCTAssertEqual(far(2, 1, isLast: false, isPage: true), Place(list: 2, row: 0))
+        XCTAssertEqual(far(2, 0, isLast: false, isPage: true), Place(list: 0, row: 1))
+        XCTAssertNil(far(4, 1, isLast: true, isPage: true))
+        XCTAssertNil(far(0, 1, isLast: false, isPage: true))
+        XCTAssertNil(SidebarRowSteps.far(from: Place(list: 0, row: 0), isLast: true, isPage: false, in: [["family:a"], []]))
+    }
+
     func testTheListMovesOnlyAsFarAsTheShownTaskNeeds() {
         func offset(_ top: Double, from offset: Double) -> Double? {
             SidebarReveal.offset(showing: top, height: 30, in: 300, from: offset)

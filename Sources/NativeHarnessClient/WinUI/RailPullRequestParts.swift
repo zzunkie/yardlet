@@ -59,7 +59,7 @@ final class RailPullRequestParts {
     enum Place: Hashable {
         case link, refresh, autoMerge, check(String), passing, fix, rerun, merge, autoFix, notNow
 
-        var heirs: [Place] { self == .notNow ? [self, .autoFix, .link] : [self, .link] }
+        var heirs: [Place] { self == .notNow ? [self, .refresh, .link] : [self, .link] }
     }
 
     private struct Log {
