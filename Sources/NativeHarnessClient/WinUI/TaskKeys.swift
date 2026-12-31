@@ -229,7 +229,7 @@ final class TaskKeys {
         case let .session(id): actions.perform(command, on: id)
         case let .split(id): actions.perform(command, onSplit: id)
         case let .remoteTask(ref): sidebar.hostActions(ref.hostID)?.perform(command, on: ref.taskID)
-        case .home, .personalAgent: break
+        case .home, .personalAgent, .bot, .mail, .calendar, .notes: break
         }
     }
 

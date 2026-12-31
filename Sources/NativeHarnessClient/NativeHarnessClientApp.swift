@@ -284,7 +284,7 @@ final class NativeHarnessClientAppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         model?.composerDrafts.persistNow()
         model?.taskWorkspaces.persistNow()
-        model?.splits.persistNow()
+        model?.splitWindows.persistNow()
         model?.mailbox.putWritingAside()
         remoteHosts?.persistNow()
         StateFileWriter.shared.flush()

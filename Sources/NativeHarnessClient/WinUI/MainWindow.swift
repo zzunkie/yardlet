@@ -262,6 +262,9 @@ final class MainWindow {
             case let .split(id): self?.show(.split(id))
             case let .personalAgent(identity): self?.show(.personalAgent(identity))
             case let .remoteTask(ref): self?.show(.remoteTask(ref.hostID, ref.taskID))
+            case .mail: self?.show(.mail)
+            case .calendar: self?.show(.calendar)
+            case .bot, .notes: self?.showNewTaskPage()
             }
         }
         keys.newWindow = { [weak self] in self?.windows.openWindow() }
@@ -490,7 +493,9 @@ final class MainWindow {
             showSplit()
             giveKeyboard()
         case let .personalAgent(identity) where agents != nil: show(.personalAgent(identity))
-        case .home, .personalAgent, .remoteTask: showNewTaskPage()
+        case .mail: show(.mail)
+        case .calendar: show(.calendar)
+        case .home, .personalAgent, .remoteTask, .bot, .notes: showNewTaskPage()
         }
     }
 
@@ -798,6 +803,7 @@ final class MainWindow {
         case let .session(current): current != id && hasRoom(for: .right)
         case .split: splits.activeSplit?.pane(hosting: id) != nil || hasRoom(for: .right)
         case .personalAgent, .remoteTask: hasRoom(for: .right)
+        case .bot, .mail, .calendar, .notes: false
         }
     }
 
@@ -807,6 +813,7 @@ final class MainWindow {
         case let .remoteTask(current): current != ref && hasRoom(for: .right)
         case .split: splits.activeSplit?.pane(hostingRemote: ref) != nil || hasRoom(for: .right)
         case .session, .personalAgent: hasRoom(for: .right)
+        case .bot, .mail, .calendar, .notes: false
         }
     }
 
@@ -819,7 +826,7 @@ final class MainWindow {
 
     private func canOpenAgentInSplitView() -> Bool {
         switch splits.selection {
-        case .home, .personalAgent, .remoteTask: false
+        case .home, .personalAgent, .remoteTask, .bot, .mail, .calendar, .notes: false
         case .session: hasRoom(for: .right)
         case .split: splits.activeSplit?.agent != nil || hasRoom(for: .right)
         }

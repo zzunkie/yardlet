@@ -545,6 +545,10 @@ private final class WindowTabElement {
         case let .split(isVertical):
             SidebarStyle.glyph(SidebarStyle.splitGlyph(isVertical: isVertical), size: 12, color: WindowsTheme.secondaryText)
         case .personalAgent: SidebarStyle.glyph("\u{E99A}", size: 12, color: WindowsTheme.secondaryText)
+        case .bot: SidebarStyle.glyph("\u{E8BD}", size: 12, color: WindowsTheme.secondaryText)
+        case .mail: SidebarStyle.glyph("\u{E715}", size: 12, color: WindowsTheme.secondaryText)
+        case .calendar: SidebarStyle.glyph("\u{E787}", size: 12, color: WindowsTheme.secondaryText)
+        case .notes: SidebarStyle.glyph("\u{E8A5}", size: 12, color: WindowsTheme.secondaryText)
         }
     }
 }

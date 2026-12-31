@@ -6,6 +6,7 @@ struct NotesSidebarList: View {
     let onOpen: (String) -> Void
     let onCreate: () -> Void
     @Environment(\.yardletInterfaceScale) private var scale
+    @Environment(\.openWindowItemInNewTab) private var openInNewTab
 
     var body: some View {
         let ordered = book.ordered
@@ -53,6 +54,10 @@ struct NotesSidebarList: View {
     private func row(_ note: NoteSummary, isPinned: Bool) -> some View {
         NoteSidebarRow(note: note, isSelected: book.selection == note.name) { onOpen(note.name) }
             .contextMenu {
+                if let openInNewTab {
+                    Button(L10n.string("Open in New Tab")) { openInNewTab.open(.notes(note.name)) }
+                    Divider()
+                }
                 Button(L10n.string(isPinned ? "Unpin" : "Pin")) { book.togglePin(note.name) }
                 Button(L10n.string("Show in Finder")) {
                     if let url = book.url(of: note.name) { NSWorkspace.shared.activateFileViewerSelecting([url]) }

@@ -95,6 +95,77 @@ final class BotCenterTests: XCTestCase {
         XCTAssertFalse(BotText.reason(.connectorsStayOn).isEmpty)
     }
 
+    func testAShownBotTabTakesNoUnreadMarkAndEachWindowKeepsItsOwnScreens() throws {
+        let center = try fixture().center
+        let id = try makeBot(center)
+        center.close()
+        var shown: Set<String> = []
+        center.isShowing = { shown.contains($0) }
+        center.noteReply(id)
+        XCTAssertEqual(center.replies[id], 1)
+        center.markRead(id)
+        XCTAssertNil(center.replies[id], "opening the tab again clears the mark")
+        shown = [id]
+        center.noteReply(id)
+        XCTAssertNil(center.replies[id], "a reply to the bot a tab shows is already read")
+
+        var forgotten: [String] = []
+        center.onForget = { forgotten.append($0) }
+        let one = UUID(), two = UUID()
+        center.activeWindow = two
+        center.start()
+        XCTAssertTrue(center.showsScreen(in: two))
+        XCTAssertFalse(center.showsScreen(in: one), "a new bot started in one window stays there")
+        center.close(in: one)
+        XCTAssertNotNil(center.screen, "another window leaves it open")
+        center.activeWindow = one
+        center.aboutBotID = id
+        XCTAssertTrue(center.showsAbout(id, in: one))
+        XCTAssertFalse(center.showsAbout(id, in: two))
+        center.close(in: two)
+        XCTAssertNil(center.screen)
+        XCTAssertEqual(center.aboutBotID, id)
+        center.forget(id)
+        XCTAssertEqual(forgotten, [id], "deleting a bot closes its tabs")
+    }
+
+    func testABotDescribedInOneWindowIsReviewedThereAfterTheOtherWindowComesForward() async throws {
+        let center = try fixture().center
+        let one = UUID(), two = UUID()
+        center.activeWindow = two
+        center.start()
+        center.fill(from: "Check my calendar every morning")
+        center.activeWindow = one
+        try await waitUntil { center.screen == .review }
+        XCTAssertTrue(center.showsScreen(in: two))
+        XCTAssertFalse(center.showsScreen(in: one), "the review stays in the window that asked for it")
+    }
+
+    func testAWindowConnectsToTheBotsWhenTheyArriveAfterIt() async throws {
+        NewDesign.isOn = true
+        defer { NewDesign.isOn = false }
+        let center = try fixture().center
+        let id = try makeBot(center)
+        center.close()
+        center.noteReply(id)
+        XCTAssertEqual(center.replies[id], 1)
+        let windows = SplitWindows(repository: InMemorySplitRepository())
+        windows.adopt(selection: nil, knownSessionIDs: [], isFinal: true)
+        windows.front.activate(.bot(id))
+        let late = LateBots()
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("LateBots")))
+        let host = WindowlessRender.Host(AnyView(LateBotsWindow(late: late, windows: windows, mailbox: MailboxCenter(defaults: defaults),
+                                                                notes: NoteBook(defaults: defaults))),
+                                         size: NSSize(width: 320, height: 240))
+        defer { host.close() }
+        host.settle(passes: 4)
+        late.center = center
+        await host.settle(until: { center.replies[id] == nil })
+        XCTAssertTrue(center.isShowing(id), "a reply to the bot the restored tab shows is read")
+        center.forget(id)
+        XCTAssertEqual(windows.front.tabs, [], "deleting the bot closes its tab")
+    }
+
     func testCreateOpensTheChatAndListsTheBot() throws {
         let center = try fixture().center
         let id = try makeBot(center)
@@ -394,5 +465,24 @@ final class BotCenterTests: XCTestCase {
         try await waitUntil { relaunched.runner.sent.contains { $0.text.contains("Are you there?") } }
         try await waitUntil { relaunched.center.notSent(id).isEmpty }
         try await waitUntil { relaunched.center.rows[id]?.contains { $0.kind == .bot("ok") } == true }
+    }
+}
+
+@MainActor @Observable
+private final class LateBots {
+    var center: BotCenter?
+}
+
+private struct LateBotsWindow: View {
+    let late: LateBots
+    let windows: SplitWindows
+    let mailbox: MailboxCenter
+    let notes: NoteBook
+    @State private var own: SplitStore?
+    @State private var mail = MailWindowState()
+
+    var body: some View {
+        Color.clear.syncsWindowPlaces(own: $own, windows: windows, mail: mail, mailbox: mailbox, notes: notes,
+                                      bots: late.center, leaving: { _ in })
     }
 }

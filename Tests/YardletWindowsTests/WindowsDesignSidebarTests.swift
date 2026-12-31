@@ -133,11 +133,10 @@ final class WindowsDesignSidebarTests: XCTestCase {
     func testATabComesBackToWhatItShowedAndBrokenNotesStartAfresh() {
         let account = UUID()
         var memory = SidebarTabMemory()
-        memory.tab = .mail
         memory.mailThread = MailThreadKey(accountID: account, threadID: "thread-7")
         memory.remember(.folder(accountID: account, folderID: "Sent"))
         XCTAssertEqual(SidebarTabMemory(memory.data), memory)
         XCTAssertEqual(SidebarTabMemory(memory.data).mailbox, .folder(accountID: account, folderID: "Sent"))
-        XCTAssertEqual(SidebarTabMemory(Data("broken".utf8)).tab, .tasks)
+        XCTAssertEqual(SidebarTabMemory(Data("broken".utf8)), SidebarTabMemory())
     }
 }

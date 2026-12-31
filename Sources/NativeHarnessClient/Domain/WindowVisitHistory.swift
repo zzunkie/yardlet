@@ -1,11 +1,11 @@
 import Foundation
 
-struct WindowVisit: Hashable, Sendable {
+struct WindowVisit: Codable, Hashable, Sendable {
     var tab: UUID?
     var item: WindowItem
 }
 
-struct WindowVisitHistory: Equatable, Sendable {
+struct WindowVisitHistory: Codable, Equatable, Sendable {
     private(set) var back: [WindowVisit] = []
     private(set) var forward: [WindowVisit] = []
     var limit = 50
@@ -15,6 +15,20 @@ struct WindowVisitHistory: Equatable, Sendable {
         if back.last != old { back.append(old) }
         if back.count > limit { back.removeFirst(back.count - limit) }
         forward.removeAll()
+    }
+
+    mutating func rewrite(_ transform: (WindowItem) -> WindowItem?) {
+        func rewritten(_ list: [WindowVisit]) -> [WindowVisit] {
+            var kept: [WindowVisit] = []
+            for visit in list {
+                guard let item = transform(visit.item) else { continue }
+                let next = WindowVisit(tab: visit.tab, item: item)
+                if kept.last != next { kept.append(next) }
+            }
+            return kept
+        }
+        back = rewritten(back)
+        forward = rewritten(forward)
     }
 
     func canStep(forward: Bool, from shown: WindowVisit, isVisitable: (WindowVisit) -> Bool) -> Bool {

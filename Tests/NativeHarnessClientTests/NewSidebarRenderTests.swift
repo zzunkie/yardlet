@@ -67,7 +67,6 @@ final class NewSidebarRenderTests: XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("NewSidebarMailFolder")))
         let spam = MailboxSelection.folder(accountID: MailFixture.work.id, folderID: "SPAM")
         var memory = SidebarTabMemory()
-        memory.tab = .mail
         memory.remember(spam)
         defaults.set(memory.data, forKey: SidebarTabMemory.key)
         defaults.set(true, forKey: SidebarTabReading.mailOpenedKey)
@@ -76,7 +75,7 @@ final class NewSidebarRenderTests: XCTestCase {
         let mail = MailWindowState()
         let host = WindowlessRender.Host(
             Color.clear.keepsSidebarTabs(section: .mail, mail: mail, calendar: CalendarWindowState(), mailbox: mailbox,
-                                         select: { _ in }).defaultAppStorage(defaults),
+                                         hide: { _ in }).defaultAppStorage(defaults),
             size: NSSize(width: 200, height: 200), alpha: 0)
         defer { host.close() }
         host.settle()
@@ -145,11 +144,14 @@ final class NewSidebarRenderTests: XCTestCase {
             ThemeResolution.invalidate()
             for tab in isOn ? SidebarTab.allCases : [.tasks] {
                 let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("NewSidebarRender")))
-                var memory = SidebarTabMemory()
-                memory.tab = tab
-                defaults.set(memory.data, forKey: SidebarTabMemory.key)
                 let model = model(sessions, defaults: defaults, root: root)
                 model.splits.activate(.session(sessions[0].id))
+                switch tab {
+                case .tasks: break
+                case .mail: model.splits.activate(.mail(nil))
+                case .calendar: model.splits.activate(.calendar)
+                case .notes: model.splits.activate(.notes(nil))
+                }
                 for (widthName, width) in Self.widths {
                     for appearance in WindowlessRender.Appearance.allCases {
                         let size = NSSize(width: width, height: 720)

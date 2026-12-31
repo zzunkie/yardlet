@@ -704,6 +704,9 @@ puts it in the environment; nothing about bots is stored on `AppModel`.
   personal agents (Dots, Hermes) are listed in the same section, and a person who has used personal agents
   sees them there without expanding anything. A face moves once for a new reply or a device going offline and
   is still otherwise.
+- **Tabs.** A bot's conversation is a window tab (`WindowItem.bot`), as a task is: choosing the bot shows it in
+  the current tab, ⌘-click or "Open in New Tab" opens another, and the tab shows the bot's face and name.
+  Mail, the calendar and notes are window tabs the same way, and the sidebar's section follows the shown tab.
 - **Home.** The composer's recipient menu starts at "New task" and keeps the person's last choice
   (`YardletHomeRecipient`). Below a divider it lists the bots and personal agents; choosing one keeps the
   draft, sends it to that conversation and hides the new-task controls and harness guidance. A personal agent

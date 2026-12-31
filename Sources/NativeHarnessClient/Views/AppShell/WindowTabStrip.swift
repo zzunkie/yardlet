@@ -228,6 +228,7 @@ private struct WindowTabButton<SelectedTitle: View>: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     @Environment(\.personalAgentTabMark) private var agentMark
     @Environment(\.personalAgentWatch) private var agentWatch
+    @Environment(\.botTabFace) private var botFace
 
     private var hasUnreadUpdate: Bool {
         if tab.hasUnreadUpdate { return true }
@@ -328,6 +329,16 @@ private struct WindowTabButton<SelectedTitle: View>: View {
         case let .split(isVertical):
             WindowDragPreview(title: tab.title, systemName: isVertical ? "rectangle.split.1x2" : "rectangle.split.2x1")
         case .personalAgent: WindowDragPreview(title: tab.title, systemName: "circle.dotted")
+        case .bot, .mail, .calendar, .notes: WindowDragPreview(title: tab.title, systemName: kindSymbol)
+        }
+    }
+
+    private var kindSymbol: String {
+        switch tab.kind {
+        case .mail: SidebarTab.mail.symbol
+        case .calendar: SidebarTab.calendar.symbol
+        case .notes: SidebarTab.notes.symbol
+        case .newTask, .task, .split, .personalAgent, .bot: "bubble.left"
         }
     }
 
@@ -352,7 +363,21 @@ private struct WindowTabButton<SelectedTitle: View>: View {
                     .font(.system(size: 11 * interfaceScale, weight: .medium))
                     .foregroundStyle(.secondaryText)
             }
+        case .bot:
+            if case let .bot(id) = tab.id, let face = botFace?.face(id) {
+                BotFaceView(source: face, size: 16)
+            } else {
+                kindImage
+            }
+        case .mail, .calendar, .notes:
+            kindImage
         }
+    }
+
+    private var kindImage: some View {
+        Image(systemName: kindSymbol)
+            .font(.system(size: 11 * interfaceScale, weight: .medium))
+            .foregroundStyle(.secondaryText)
     }
 
     private var helpText: String {
@@ -425,6 +450,12 @@ struct WindowTabShape: Shape {
     }
 }
 
+struct BotTabFace: Equatable {
+    let face: @MainActor (String) -> BotFaceSource?
+
+    static func == (lhs: Self, rhs: Self) -> Bool { true }
+}
+
 struct PersonalAgentTabMark: Equatable {
     let mark: @MainActor (PersonalAgentIdentity) -> AnyView
 
@@ -433,4 +464,5 @@ struct PersonalAgentTabMark: Equatable {
 
 extension EnvironmentValues {
     @Entry var personalAgentTabMark: PersonalAgentTabMark? = nil
+    @Entry var botTabFace: BotTabFace? = nil
 }

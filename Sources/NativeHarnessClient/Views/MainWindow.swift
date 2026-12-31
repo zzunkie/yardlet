@@ -31,7 +31,8 @@ struct MainWindow: View {
     @Bindable var model: AppModel
     @State private var isSidebarVisible = true
     @State private var keepsSidebarInNarrowWindow = false
-    @State private var sidebarSection: ShellSection = .tasks
+    @State private var legacySection: ShellSection = .tasks
+    @State private var ownSplits: SplitStore?
     @State private var mailWindow = MailWindowState()
     @State private var calendarWindow = CalendarWindowState()
     @State private var noteBook: NoteBook
@@ -92,7 +93,6 @@ struct MainWindow: View {
     @State private var connectorAddStart: ConnectorAddSheet.Start?
     @State private var settingsRoute: (destination: SettingsDestination, harness: HarnessKind?, startsAddingAccount: Bool)?
     @State private var isPresentingCommandPalette = false
-    @State private var shellHistory = ShellHistory()
     @State private var isPresentingImport = false
     @State private var isPresentingOtherAppImport = false
     @State private var pendingCommand: CommandPaletteItem?
@@ -106,11 +106,11 @@ struct MainWindow: View {
 
     private func openTabTaskIDs() -> [UUID] {
         let known = Set(model.store.sessions.map(\.id))
-        let ids = model.splits.tabs.flatMap { item -> [UUID] in
+        let ids = splits.tabs.flatMap { item -> [UUID] in
             switch item {
-            case .home, .personalAgent, .remoteTask: []
+            case .home, .personalAgent, .remoteTask, .bot, .mail, .calendar, .notes: []
             case .session(let id): [id]
-            case .split(let id): model.splits.splits.first { $0.id == id }?.sessionIDs ?? []
+            case .split(let id): splits.splits.first { $0.id == id }?.sessionIDs ?? []
             }
         }.filter { known.contains($0) && model.taskWorkspaces.savedSessionRailSwitch(for: $0) == nil }
         for id in ids { _ = panelWorkspace(id) }
@@ -138,11 +138,14 @@ struct MainWindow: View {
     @Environment(\.yardletReportProblem) private var reportProblem
     @Environment(\.yardletStagedUpdate) private var stagedUpdate
     @Environment(\.botCenter) private var botCenter
+    @Environment(\.appearsActive) private var appearsActive
     @State private var accountIdentity = SidebarAccountIdentity.current()
 
     init(model: AppModel, personalAgentDrafts: PersonalAgentDrafts? = nil,
-         personalAgentReader: (() -> any PersonalAgentClient)? = nil, noteBook: NoteBook? = nil) {
+         personalAgentReader: (() -> any PersonalAgentClient)? = nil, noteBook: NoteBook? = nil,
+         mailWindow: MailWindowState? = nil) {
         self.model = model
+        if let mailWindow { _mailWindow = State(initialValue: mailWindow) }
         _searchMemo = State(initialValue: model.conversationSearch())
         _noteBook = State(initialValue: noteBook ?? NoteBook(defaults: model.preferences,
                                                  projectRoots: { [projects = model.projects] in projects.projects.flatMap(\.roots) }))
@@ -153,6 +156,13 @@ struct MainWindow: View {
                                   responses: DotsResponseJournalFiles.live, readings: model.personalAgentReadings)
         _agentsWindow = State(initialValue: PersonalAgentsWindowState(model: model, center: center,
                                                                       providers: personalAgentReader.map { [.dots($0)] }))
+    }
+
+    private var splits: SplitStore { ownSplits ?? model.splits }
+
+    private var sidebarSection: ShellSection {
+        get { NewDesign.isOn ? splits.selection.section : legacySection }
+        nonmutating set { if !NewDesign.isOn { legacySection = newValue } }
     }
 
     private struct SidebarLists {
@@ -199,10 +209,10 @@ struct MainWindow: View {
         let state = sidebarGrouping == .state ? taskState : nil
         let listed = model.store.listedSessions
         let shown: Set<UUID>
-        switch model.splits.selection {
+        switch splits.selection {
         case let .session(id): shown = [id]
-        case let .split(id): shown = Set(model.splits.splits.first { $0.id == id }?.sessionIDs ?? [])
-        case .home, .personalAgent, .remoteTask: shown = []
+        case let .split(id): shown = Set(splits.splits.first { $0.id == id }?.sessionIDs ?? [])
+        case .home, .personalAgent, .remoteTask, .bot, .mail, .calendar, .notes: shown = []
         }
         if isPointerOverSidebarList {
             sidebarOrderHold.holdAll(showing: shown, listing: listed, state: state)
@@ -245,7 +255,7 @@ struct MainWindow: View {
         guard isShowingActivity else { return nil }
         return SidebarActivity(
             sessions: activitySessions,
-            selectedSessionID: model.splits.selection == .home ? nil : model.store.selectedSessionID,
+            selectedSessionID: splits.selection == .home ? nil : shownSessionID,
             subtitle: model.taskPlaceNames(),
             onMarkAllRead: markActivityRead
         )
@@ -257,7 +267,7 @@ struct MainWindow: View {
 
     private func toggleActivity() {
         let wasShown = isActivityShown
-        sidebarSection = .tasks
+        enterTasks()
         withAnimation(ParityMotion.easeInOut(reduceMotion: reduceMotion)) {
             if wasShown {
                 isShowingActivity = false
@@ -425,7 +435,7 @@ struct MainWindow: View {
 
     private func restoreTaskModalFocus() {
         if shellFocusBookmark != nil { finishShellModal(); return }
-        guard let id = model.store.selectedSessionID else { return }
+        guard let id = shownSessionID else { return }
         model.taskWorkspaces.state(for: id).keyboardFocus.returnFromModal()
     }
 
@@ -476,7 +486,7 @@ struct MainWindow: View {
         sidebarSection = .tasks
         shellFocusBookmark = nil
         closeStandIns()
-        model.splits.showNewTask()
+        splits.showNewTask()
         homeKeyboardFocus.move(to: .chat)
     }
 
@@ -496,14 +506,14 @@ struct MainWindow: View {
         sidebarSection = .tasks
         shellFocusBookmark = nil
         closeStandIns()
-        guard model.splits.openPersonalAgentInSplitView(identity) else { return show(.personalAgent(identity)) }
+        guard splits.openPersonalAgentInSplitView(identity) else { return show(.personalAgent(identity)) }
     }
 
     private var canOpenPersonalAgentInSplitView: Bool {
-        switch model.splits.selection {
-        case .home, .personalAgent, .remoteTask: false
+        switch splits.selection {
+        case .home, .personalAgent, .remoteTask, .bot, .mail, .calendar, .notes: false
         case .session: canSplit(.right)
-        case .split: model.splits.activeSplit?.agent != nil || canSplit(.right)
+        case .split: splits.activeSplit?.agent != nil || canSplit(.right)
         }
     }
 
@@ -512,9 +522,10 @@ struct MainWindow: View {
         return AnyView(BotSidebarSection(
             center: botCenter, agents: personalAgents,
             shownAgent: sidebarSection == .tasks && !showsScreenStandIn && !isShowingArchivedTasks
-                ? model.splits.shownPersonalAgent : nil,
+                ? splits.shownPersonalAgent : nil,
+            shownBotID: shownBotID,
             openAgent: { revealPersonalAgent($0) },
-            openBot: { id in closeStandIns(); revealSidebar(); botCenter.open(.chat(id)) },
+            openBot: { id in revealSidebar(); activateRow(.bot(id)) },
             add: { closeStandIns(); botCenter.start() }))
     }
 
@@ -523,7 +534,7 @@ struct MainWindow: View {
             center: personalAgents, accounts: agentsWindow.accounts, accountID: $agentsWindow.accountID,
             isExpanded: $agentsWindow.isExpanded,
             shown: sidebarSection == .tasks && !showsScreenStandIn && !isShowingArchivedTasks
-                ? model.splits.shownPersonalAgent : nil,
+                ? splits.shownPersonalAgent : nil,
             actions: PersonalAgentSidebarActions(
                 open: { revealPersonalAgent($0) },
                 openInNewTab: { openInNewTab(.personalAgent($0)) },
@@ -545,11 +556,51 @@ struct MainWindow: View {
     }
 
     private func showTasksSection() {
-        withAnimation(ParityMotion.easeInOut(reduceMotion: reduceMotion)) { sidebarSection = .tasks }
+        withAnimation(ParityMotion.easeInOut(reduceMotion: reduceMotion)) { enterTasks() }
         focusCurrentContent()
     }
 
+    private func enterTasks() {
+        guard NewDesign.isOn else { return legacySection = .tasks }
+        guard sidebarSection != .tasks else { return }
+        closeArchivedTasks()
+        showSection(.tasks, fallback: .home)
+    }
+
+    private func showSection(_ section: ShellSection, opening item: WindowItem? = nil, fallback: WindowItem) {
+        let open = splits.tabs
+        let keeping = WindowTabClosing(closing: open, tabs: open, pinned: splits.pinnedTabs, shown: splits.selection)
+        splits.showSection(section, opening: item, fallback: fallback)
+        if splits.tabs.isEmpty, !open.isEmpty { keepUnsavedWork(keeping) }
+    }
+
+    private func openSection(_ section: ShellSection, opening item: WindowItem? = nil) {
+        closeStandIns()
+        if section != .tasks { closeArchivedTasks() }
+        switch section {
+        case .tasks: break
+        case .mail: model.mailbox.noteShown()
+        case .calendar: break
+        case .notes: noteBook.start()
+        }
+        let fallback: WindowItem = switch section {
+        case .tasks: .home
+        case .mail: .mail(mailWindow.selection ?? SidebarTabMemory.stored(in: model.preferences).mailThread)
+        case .calendar: .calendar
+        case .notes: .notes(noteBook.selection)
+        }
+        withAnimation(ParityMotion.easeInOut(reduceMotion: reduceMotion)) {
+            revealSidebar()
+            if item == nil, RemoteHostView.isCommandClick(NSApp.currentEvent) {
+                splits.openInNewTab(splits.lastItem(in: section) ?? fallback)
+            } else {
+                showSection(section, opening: item, fallback: fallback)
+            }
+        }
+    }
+
     private func selectSection(_ section: ShellSection) {
+        if NewDesign.isOn { return openSection(section) }
         switch section {
         case .tasks: showTasksSection()
         case .mail: showMail()
@@ -581,9 +632,14 @@ struct MainWindow: View {
     private func createNote() {
         if sidebarSection != .notes { showNotes() }
         noteBook.create()
+        if NewDesign.isOn, let name = noteBook.selection { splits.activate(.notes(name)) }
     }
 
     private func openNote(_ name: String) {
+        if NewDesign.isOn {
+            if RemoteHostView.isCommandClick(NSApp.currentEvent) { return openInNewTab(.notes(name)) }
+            return openSection(.notes, opening: .notes(name))
+        }
         if sidebarSection != .notes { showNotes() }
         noteBook.open(name)
     }
@@ -594,6 +650,7 @@ struct MainWindow: View {
     }
 
     private func showNotes() {
+        if NewDesign.isOn { return openSection(.notes) }
         closeStandIns()
         closeArchivedTasks()
         if NewDesign.isOn { noteBook.start() }
@@ -647,6 +704,7 @@ struct MainWindow: View {
     }
 
     private func showCalendar() {
+        if NewDesign.isOn { return openSection(.calendar) }
         closeStandIns()
         closeArchivedTasks()
         withAnimation(ParityMotion.easeInOut(reduceMotion: reduceMotion)) {
@@ -661,6 +719,7 @@ struct MainWindow: View {
     }
 
     private func showMail() {
+        if NewDesign.isOn { return openSection(.mail) }
         closeStandIns()
         closeArchivedTasks()
         withAnimation(ParityMotion.easeInOut(reduceMotion: reduceMotion)) {
@@ -695,9 +754,9 @@ struct MainWindow: View {
     }
 
     private func showSchedules() {
-        sidebarSection = .tasks
+        enterTasks()
         withAnimation(ParityMotion.easeInOut(reduceMotion: reduceMotion)) {
-            botCenter?.close()
+            botCenter?.close(in: ownSplits?.id)
             closeArchivedTasks()
             isShowingActivity = false
             activityPlaces = [:]
@@ -731,7 +790,7 @@ struct MainWindow: View {
     }
 
     private func closeStandIns() {
-        botCenter?.close()
+        botCenter?.close(in: ownSplits?.id)
         archivedReading = nil
         guard schedulesWindow.isShowing else { return }
         schedulesWindow.isShowing = false
@@ -751,23 +810,16 @@ struct MainWindow: View {
 
     private func focusComposer() {
         guard sidebarSection == .tasks, !hasPresentedModal, !hasStandIn else { return }
-        if let id = model.store.selectedSessionID {
+        if let id = shownSessionID {
             model.taskWorkspaces.state(for: id, initialSurface: model.initialTaskSurface).keyboardFocus.move(to: .chat)
         } else {
             homeKeyboardFocus.move(to: .chat)
         }
     }
 
-    private func settleShellHistory() {
-        DispatchQueue.main.async { shellHistory.reset(at: shellPlace) }
-    }
-
-    private func adoptWaitingMail(_ thread: MailThreadKey) {
-        shellHistory.settle(at: ShellHistory.Place(stop: .mail(thread), task: shellPlace.task))
-    }
-
     private func focusCurrentContent() {
-        if let id = model.store.selectedSessionID {
+        if NewDesign.isOn, sidebarSection != .tasks { return }
+        if let id = shownSessionID {
             let workspace = model.taskWorkspaces.state(for: id, initialSurface: model.initialTaskSurface)
             workspace.keyboardFocus.move(to: .visibleContent(in: workspace.panels))
         } else {
@@ -781,7 +833,7 @@ struct MainWindow: View {
 
     @ViewBuilder
     private var windowItemContent: some View {
-        let item = model.splits.selection
+        let item = splits.selection
         switch item {
         case .home:
             if case let .remote(hostID) = newTaskHost, let directory = model.remoteHosts,
@@ -837,17 +889,28 @@ struct MainWindow: View {
                 height: showsWindowTabBar ? ParityTheme.areaHeaderHeight : ParityTheme.titleBarHeight,
                 isTitleBar: !showsWindowTabBar,
                 wrap: { AnyView(titleBar(for: item, accessory: $0)) }))
+        case let .bot(id):
+            if let botCenter {
+                BotScreenHost(center: botCenter, screen: .chat(id)) { AnyView(titleBar(for: nil, accessory: $0)) }
+            } else {
+                VStack(spacing: 0) {
+                    titleBar(for: item)
+                    newTaskHome
+                }
+            }
+        case .mail, .calendar, .notes:
+            EmptyView()
         case .split:
             VStack(spacing: 0) {
-                if let split = model.splits.activeSplit {
-                    if let maximized = model.splits.maximizedPane {
+                if let split = splits.activeSplit {
+                    if let maximized = splits.maximizedPane {
                         paneCell(maximized, split: split)
                     } else {
                         SplitNodeView(
                             node: split.root,
                             path: [],
                             pane: { pane in paneCell(pane, split: split) },
-                            onResize: { path, fractions in model.splits.resize(at: path, fractions: fractions) }
+                            onResize: { path, fractions in splits.resize(at: path, fractions: fractions) }
                         )
                     }
                 } else {
@@ -859,35 +922,43 @@ struct MainWindow: View {
     }
 
     private var isShowingWindowTab: Bool {
-        sidebarSection == .tasks && model.splits.selection != .home
+        (NewDesign.isOn || sidebarSection == .tasks) && splits.selection != .home
             && !(isShowingArchivedTasks && archivedReading != nil) && !showsScreenStandIn
     }
 
     private var showsWindowTabBar: Bool {
-        !model.isRestoringIndex && model.splits.showsTabStrip(isShowingTab: isShowingWindowTab)
+        !model.isRestoringIndex && splits.showsTabStrip(isShowingTab: isShowingWindowTab)
     }
 
     private var windowTopRowHeight: CGFloat {
         showsWindowTabBar ? ParityTheme.windowTabBarHeight : ParityTheme.titleBarHeight
     }
 
-    private var isPaneMaximized: Bool { model.splits.maximizedPane != nil }
+    private var isPaneMaximized: Bool { splits.maximizedPane != nil }
 
-    private func toggleMaximizedPane() { model.splits.toggleMaximizedPane() }
+    private func toggleMaximizedPane() { splits.toggleMaximizedPane() }
 
     private var titleBarTabs: TitleBarTabs {
         TitleBarTabs(
             tabs: windowTabs,
-            selection: isShowingWindowTab ? model.splits.selection : .home,
+            selection: isShowingWindowTab ? splits.selection : .home,
             onSelect: selectTab,
             onClose: closeTab,
-            onCloseOthers: { model.splits.closeOtherTabs(than: $0) },
+            onCloseOthers: { item in
+                if NewDesign.isOn { keepUnsavedWork(closing: splits.tabs.filter { $0 != item }) }
+                splits.closeOtherTabs(than: item)
+                resumeMailAfterClosing()
+            },
             onNewTab: newTab,
             onOpenTask: openInOwnTab,
-            onCloseToRight: { model.splits.closeTabs(toTheRightOf: $0) },
-            onTogglePin: { model.splits.togglePinTab($0) },
+            onCloseToRight: { item in
+                if NewDesign.isOn { keepUnsavedWork(closing: Array(splits.tabs.drop { $0 != item }.dropFirst())) }
+                splits.closeTabs(toTheRightOf: item)
+                resumeMailAfterClosing()
+            },
+            onTogglePin: { splits.togglePinTab($0) },
             onReopenClosed: reopenClosedTab,
-            canReopenClosed: model.splits.canReopenClosedTab
+            canReopenClosed: splits.canReopenClosedTab
         )
     }
 
@@ -899,7 +970,7 @@ struct MainWindow: View {
                 onToggleSidebar: toggleSidebar, onNewTask: showNewTask, height: ParityTheme.windowTabBarHeight)),
             history: titleBarHistory
         ) {
-            switch model.splits.selection {
+            switch splits.selection {
             case .split:
                 if let titleBarSplitTitle { titleBarSplitTitle }
             case let .session(id):
@@ -910,8 +981,25 @@ struct MainWindow: View {
                 WindowTabTitle(title: agentsWindow.name(of: agent))
             case let .remoteTask(ref):
                 WindowTabTitle(title: remoteTitles.tasks[ref]?.session.title ?? L10n.string("Task"))
+            case .bot, .mail, .calendar, .notes:
+                WindowTabTitle(title: placeTitles.title(of: splits.selection) ?? "")
             }
         }
+    }
+
+    private var placeTitles: WindowTabPlaceTitles {
+        let mailbox = model.mailbox, shownThread = mailWindow.thread
+        return WindowTabPlaceTitles(
+            mail: { key in shownThread?.summary.id == key ? shownThread?.summary.subject : mailbox.subject(of: key) },
+            calendar: CalendarText.month(calendarWindow.range.start, calendar: calendarWindow.calendar),
+            note: { [noteBook] name in noteBook.notes.first { $0.name == name }?.title },
+            bot: { [botCenter] id in botCenter?.bot(id)?.name },
+            unreadBots: Set(botCenter?.replies.filter { $0.value > 0 }.map(\.key) ?? []))
+    }
+
+    private var shownBotID: String? {
+        if case let .bot(id) = splits.selection, sidebarSection == .tasks, !showsScreenStandIn { return id }
+        return nil
     }
 
     private func sessionRecord(_ id: UUID?) -> SessionRecord? {
@@ -923,7 +1011,7 @@ struct MainWindow: View {
         let isFocused = pane.id == split.focusedPaneID
         let order = split.panes.firstIndex { $0.id == pane.id } ?? 0
         let frame = split.root.frames()[pane.id]
-        let isMaximized = model.splits.maximizedPane?.id == pane.id
+        let isMaximized = splits.maximizedPane?.id == pane.id
         let isAtWindowTop = !showsWindowTabBar && (isMaximized || frame?.y == 0)
         let isWindowTopLeft = isAtWindowTop && (isMaximized || frame?.x == 0)
         let leadsWindow = isWindowTopLeft && !showsSidebar
@@ -1002,7 +1090,7 @@ struct MainWindow: View {
         SplitPaneHeader(
             isFocused: isFocused,
             onFocus: { focusPane(pane) },
-            onClose: { model.splits.closePane(pane.id) },
+            onClose: { splits.closePane(pane.id) },
             isMaximized: isMaximized,
             onToggleMaximized: {
                 focusPane(pane)
@@ -1102,9 +1190,9 @@ struct MainWindow: View {
     }
 
     private func focusPane(_ pane: SplitPane) {
-        guard pane.id != model.splits.activeSplit?.focusedPaneID else { return }
+        guard pane.id != splits.activeSplit?.focusedPaneID else { return }
         shellFocusBookmark = nil
-        model.splits.focusPane(pane.id)
+        splits.focusPane(pane.id)
     }
 
     private func activateRow(_ item: WindowItem) {
@@ -1119,22 +1207,23 @@ struct MainWindow: View {
         sidebarSection = .tasks
         shellFocusBookmark = nil
         closeStandIns()
-        model.splits.activate(item)
+        if NewDesign.isOn, item.section != .tasks || isShowingArchivedTasks { closeArchivedTasks() }
+        splits.activate(item)
         focusCurrentContent()
     }
 
     private var hasStandIn: Bool { showsScreenStandIn || archivedReading != nil }
 
-    private var showsBot: Bool { NewDesign.isOn && botCenter?.screen != nil }
+    private var showsBot: Bool { NewDesign.isOn && botCenter?.showsScreen(in: ownSplits?.id) == true }
 
     private var showsScreenStandIn: Bool { schedulesWindow.isShowing || showsBot }
 
     private var goBack: (() -> Void)? {
-        if NewDesign.isOn { return shellStep(forward: false) }
-        guard sidebarSection == .tasks, hasStandIn || model.splits.canGoBack else { return nil }
+        if NewDesign.isOn { return windowStep(forward: false) }
+        guard sidebarSection == .tasks, hasStandIn || splits.canGoBack else { return nil }
         return {
             shellFocusBookmark = nil
-            if hasStandIn { closeStandIns() } else { model.splits.goBack() }
+            if hasStandIn { closeStandIns() } else { splits.goBack() }
             focusCurrentContent()
         }
     }
@@ -1145,64 +1234,27 @@ struct MainWindow: View {
     }
 
     private var goForward: (() -> Void)? {
-        if NewDesign.isOn { return shellStep(forward: true) }
-        guard sidebarSection == .tasks, model.splits.canGoForward else { return nil }
+        if NewDesign.isOn { return windowStep(forward: true) }
+        guard sidebarSection == .tasks, splits.canGoForward else { return nil }
         return {
             shellFocusBookmark = nil
             closeStandIns()
-            model.splits.goForward()
+            splits.goForward()
             focusCurrentContent()
         }
     }
 
-    private var shellPlace: ShellHistory.Place {
-        let stop: ShellStop = switch sidebarSection {
-        case .tasks: .tasks
-        case .mail: .mail(mailWindow.selection)
-        case .calendar: .calendar
-        case .notes: .notes(noteBook.selection)
-        }
-        return ShellHistory.Place(stop: stop, task: model.splits.selection)
-    }
-
-    private func shellStep(forward: Bool) -> (() -> Void)? {
-        let place = shellPlace
+    private func windowStep(forward: Bool) -> (() -> Void)? {
         if !forward, sidebarSection == .tasks, hasStandIn {
             return { shellFocusBookmark = nil; closeStandIns(); focusCurrentContent() }
         }
-        let can = forward ? shellHistory.canGoForward(at: place, tasksCanGoForward: model.splits.canGoForward)
-            : shellHistory.canGoBack(at: place, tasksCanGoBack: model.splits.canGoBack)
-        guard can else { return nil }
+        guard forward ? splits.canGoForward : splits.canGoBack else { return nil }
         return {
             shellFocusBookmark = nil
-            let step = forward ? shellHistory.goForward(from: shellPlace, tasksCanGoForward: model.splits.canGoForward)
-                : shellHistory.goBack(from: shellPlace, tasksCanGoBack: model.splits.canGoBack)
-            switch step {
-            case .tasks?:
-                closeStandIns()
-                if forward { model.splits.goForward() } else { model.splits.goBack() }
-            case let .stop(stop, movesTasks)?:
-                if movesTasks, !forward, model.splits.canGoBack { model.splits.goBack() }
-                restore(stop)
-                if movesTasks, forward, model.splits.canGoForward { model.splits.goForward() }
-            case nil:
-                return
-            }
-            shellHistory.settle(at: shellPlace)
+            closeStandIns()
+            closeArchivedTasks()
+            if forward { splits.goForward() } else { splits.goBack() }
             focusCurrentContent()
-        }
-    }
-
-    private func restore(_ stop: ShellStop) {
-        switch stop {
-        case .tasks: showTasksSection()
-        case let .mail(key):
-            if sidebarSection != .mail { showMail() }
-            mailWindow.select(key, in: model.mailbox)
-        case .calendar: if sidebarSection != .calendar { showCalendar() }
-        case let .notes(name):
-            if sidebarSection != .notes { showNotes() }
-            if let name { noteBook.open(name) } else if noteBook.selection != nil { noteBook.close() }
         }
     }
 
@@ -1245,7 +1297,7 @@ struct MainWindow: View {
         sidebarSection = .tasks
         shellFocusBookmark = nil
         closeStandIns()
-        model.splits.openInNewTab(item)
+        splits.openInNewTab(item)
         focusCurrentContent()
     }
 
@@ -1253,7 +1305,8 @@ struct MainWindow: View {
         sidebarSection = .tasks
         shellFocusBookmark = nil
         closeStandIns()
-        model.splits.selectTab(item)
+        if NewDesign.isOn { closeArchivedTasks() }
+        splits.selectTab(item)
         focusCurrentContent()
     }
 
@@ -1262,14 +1315,16 @@ struct MainWindow: View {
         sidebarSection = .tasks
         shellFocusBookmark = nil
         closeStandIns()
-        model.splits.selectTab(offset: offset, isShowingTab: isShowingTab)
+        splits.selectTab(offset: offset, isShowingTab: isShowingTab)
         focusCurrentContent()
     }
 
     private func closeTab(_ item: WindowItem? = nil) {
         let isShowingTab = isShowingWindowTab
         shellFocusBookmark = nil
-        model.splits.closeTab(item)
+        if NewDesign.isOn { keepUnsavedWork(closing: [item ?? splits.selection]) }
+        splits.closeTab(item)
+        resumeMailAfterClosing()
         if isShowingTab { focusCurrentContent() }
     }
 
@@ -1277,7 +1332,7 @@ struct MainWindow: View {
         sidebarSection = .tasks
         shellFocusBookmark = nil
         closeStandIns()
-        model.splits.reopenClosedTab()
+        splits.reopenClosedTab()
         focusCurrentContent()
     }
 
@@ -1285,11 +1340,25 @@ struct MainWindow: View {
         showNewTask()
     }
 
+    private func keepUnsavedWork(closing items: [WindowItem]) {
+        keepUnsavedWork(WindowTabClosing(closing: items, tabs: splits.tabs, pinned: splits.pinnedTabs, shown: splits.selection))
+    }
+
+    private func keepUnsavedWork(_ keeping: WindowTabClosing) {
+        if keeping.putsMailAside { mailWindow.leave(model.mailbox) }
+        if keeping.savesNotes { noteBook.flush() }
+    }
+
+    private func resumeMailAfterClosing() {
+        guard NewDesign.isOn, splits.selection.section == .mail else { return }
+        mailWindow.resume(in: model.mailbox)
+    }
+
     private var windowTabs: [WindowTab] {
-        WindowTabProjection.tabs(model.splits.tabs, sessions: model.store.sessions, splits: model.splits.splits,
+        WindowTabProjection.tabs(splits.tabs, sessions: model.store.sessions, splits: splits.splits,
                                  details: model.taskAttentionDetails, shellBusy: model.shellBusySessionIDs,
-                                 pinned: model.splits.pinnedTabs, agentNames: agentsWindow.names,
-                                 remoteTasks: remoteTitles.tasks)
+                                 pinned: splits.pinnedTabs, agentNames: agentsWindow.names,
+                                 remoteTasks: remoteTitles.tasks, places: NewDesign.isOn ? placeTitles : WindowTabPlaceTitles())
     }
 
     @ViewBuilder
@@ -1309,7 +1378,7 @@ struct MainWindow: View {
     }
 
     private var openRemoteRefs: Set<RemoteTaskRef> {
-        Set(model.splits.tabs.compactMap(\.remoteTask) + model.splits.splits.flatMap(\.remoteTasks))
+        Set(splits.tabs.compactMap(\.remoteTask) + splits.splits.flatMap(\.remoteTasks))
     }
 
     private func remoteTitleBar(hostID: String) -> RemoteTitleBarContext {
@@ -1345,7 +1414,7 @@ struct MainWindow: View {
         return MultiHostSidebarContext(
             directory: directory, disclosure: sidebarDisclosure,
             shownRemote: sidebarSection == .tasks && !showsScreenStandIn && !isShowingArchivedTasks
-                ? model.splits.shownRemoteTask : nil,
+                ? splits.shownRemoteTask : nil,
             actions: MultiHostSidebarActions(
                 open: openRemoteTask,
                 newTask: startNewTask(on:),
@@ -1375,7 +1444,7 @@ struct MainWindow: View {
             sidebarSection = .tasks
             shellFocusBookmark = nil
             closeStandIns()
-            if !model.splits.openRemoteInSplitView(ref) { show(.remoteTask(ref)) }
+            if !splits.openRemoteInSplitView(ref) { show(.remoteTask(ref)) }
         }
     }
 
@@ -1407,7 +1476,7 @@ struct MainWindow: View {
 
     private func leaveRemovedHosts(_ old: [String], _ new: [String]) {
         for hostID in Set(old).subtracting(new) {
-            model.splits.removeRemoteHost(hostID)
+            splits.removeRemoteHost(hostID)
             remoteInline.forget(hostID)
             if newTaskHost == .remote(hostID) { newTaskHost = .local }
             if remoteSettingsHost?.hostID == hostID { remoteSettingsHost = nil }
@@ -1419,45 +1488,45 @@ struct MainWindow: View {
     private func placeDroppedTask(_ sessionID: UUID, beside paneID: UUID?, direction: SplitDirection) {
         guard sessionRecord(sessionID) != nil else { return }
         shellFocusBookmark = nil
-        model.splits.place(
+        splits.place(
             sessionID,
             beside: paneID,
             direction: direction,
-            pinned: sessionRecord(model.store.selectedSessionID)?.isPinned ?? false
+            pinned: sessionRecord(shownSessionID)?.isPinned ?? false
         )
     }
 
     private func openInSplitView(_ id: UUID) {
         guard sessionRecord(id) != nil else { return }
-        guard model.splits.selection != .home else { return show(.session(id)) }
-        let isShown = model.splits.activeSplit?.pane(hosting: id) != nil
+        guard splits.selection != .home else { return show(.session(id)) }
+        let isShown = splits.activeSplit?.pane(hosting: id) != nil
         guard isShown || canSplit(.right) else { return NSSound.beep() }
         shellFocusBookmark = nil
         closeStandIns()
-        guard model.splits.openInSplitView(id, pinned: sessionRecord(model.store.selectedSessionID)?.isPinned ?? false)
+        guard splits.openInSplitView(id, pinned: sessionRecord(shownSessionID)?.isPinned ?? false)
         else { return NSSound.beep() }
         focusCurrentContent()
     }
 
     private func splitFocusedPane(_ direction: SplitDirection) {
         shellFocusBookmark = nil
-        model.splits.split(direction, pinned: sessionRecord(model.store.selectedSessionID)?.isPinned ?? false)
+        splits.split(direction, pinned: sessionRecord(shownSessionID)?.isPinned ?? false)
         homeKeyboardFocus.move(to: .chat)
     }
 
     private var focusedPaneSize: CGSize? {
         guard contentSize != .zero else { return nil }
-        let headerHeight = model.splits.activeSplit != nil ? 0
+        let headerHeight = splits.activeSplit != nil ? 0
             : showsWindowTabBar ? ParityTheme.areaHeaderHeight : ParityTheme.titleBarHeight
         let area = CGSize(width: contentSize.width, height: max(0, contentSize.height - headerHeight))
-        guard let split = model.splits.activeSplit else { return area }
-        if model.splits.maximizedPane != nil { return area }
+        guard let split = splits.activeSplit else { return area }
+        if splits.maximizedPane != nil { return area }
         guard let frame = split.root.frames()[split.focusedPaneID] else { return nil }
         return CGSize(width: area.width * frame.width, height: area.height * frame.height)
     }
 
     private func canSplit(_ direction: SplitDirection) -> Bool {
-        model.splits.canSplit && SplitLayoutMetrics.canSplit(focusedPaneSize, direction)
+        splits.canSplit && SplitLayoutMetrics.canSplit(focusedPaneSize, direction)
     }
 
     private func projectMoveOptions(for session: SessionRecord) -> TaskProjectMove.Options {
@@ -1467,7 +1536,7 @@ struct MainWindow: View {
     private func moveTask(_ session: SessionRecord, to project: Project?) {
         Task {
             guard await model.moveTask(session, to: project) != nil, let project,
-                  model.store.selectedSessionID == session.id else { return }
+                  shownSessionID == session.id else { return }
             sidebarDisclosure.expand(SidebarProjection.disclosureKey(
                 for: WorkspaceGroup(workspaceURL: project.primaryRoot, sessions: [], project: project)))
         }
@@ -1481,7 +1550,7 @@ struct MainWindow: View {
     private func createProject(from session: SessionRecord, name: String, additionalRoots: [URL]) {
         Task {
             guard let project = await model.makeProject(from: session, name: name, additionalRoots: additionalRoots),
-                  model.store.selectedSessionID == session.id else { return }
+                  shownSessionID == session.id else { return }
             sidebarDisclosure.expand(SidebarProjection.disclosureKey(
                 for: WorkspaceGroup(workspaceURL: project.primaryRoot, sessions: [], project: project)))
         }
@@ -1493,10 +1562,10 @@ struct MainWindow: View {
             allGroups: groups,
             chats: visibleChats(in: chats),
             allChats: chats,
-            splits: model.splits.splits,
+            splits: splits.splits,
             isFiltering: searchQuery != nil,
             disclosure: sidebarDisclosure.disclosure,
-            selection: model.splits.selection,
+            selection: splits.selection,
             waiting: waitingSessionIDs,
             archivedParents: model.store.archivedParentIDs,
             state: sidebarState
@@ -1514,7 +1583,7 @@ struct MainWindow: View {
             visibleGroups: lists.groups,
             allGroups: lists.groups,
             chats: lists.chats,
-            splits: model.splits.splits,
+            splits: splits.splits,
             isFiltering: false,
             archivedParents: model.store.archivedParentIDs
         ).pinned.flatMap(\.rowsWithChildren)
@@ -1530,41 +1599,41 @@ struct MainWindow: View {
             owner: windowID,
             canSplitRight: sidebarSection == .tasks && canSplit(.right),
             canSplitDown: sidebarSection == .tasks && canSplit(.down),
-            canClosePane: sidebarSection == .tasks && model.splits.canClosePane,
+            canClosePane: sidebarSection == .tasks && splits.canClosePane,
             pinnedRows: pinnedRows(lists).map { PinnedRowMenuItem(id: $0.id, title: $0.title) },
-            selection: sidebarSection == .tasks ? model.splits.selection : .home,
+            selection: sidebarSection == .tasks ? splits.selection : .home,
             splitRight: { splitFocusedPane(.right) },
             splitDown: { splitFocusedPane(.down) },
-            closePane: { model.splits.closePane() },
+            closePane: { splits.closePane() },
             dissolve: {
-                if let split = model.splits.activeSplit { model.splits.dissolve(split.id) }
+                if let split = splits.activeSplit { splits.dissolve(split.id) }
             },
-            isSplitPinned: model.splits.activeSplit?.isPinned ?? false,
+            isSplitPinned: splits.activeSplit?.isPinned ?? false,
             renameSplit: {
-                if let split = model.splits.activeSplit { presentSplitRename(split) }
+                if let split = splits.activeSplit { presentSplitRename(split) }
             },
             togglePinnedSplit: {
-                if let split = model.splits.activeSplit { model.splits.togglePinned(split.id) }
+                if let split = splits.activeSplit { splits.togglePinned(split.id) }
             },
             archiveSplit: {
-                if let split = model.splits.activeSplit { presentSplitArchive(split) }
+                if let split = splits.activeSplit { presentSplitArchive(split) }
             },
-            focusPane: { model.splits.moveFocus($0) },
+            focusPane: { splits.moveFocus($0) },
             isPaneMaximized: isPaneMaximized,
             toggleMaximizedPane: toggleMaximizedPane,
             activate: activateRow,
             tabs: YardletTabCommandSet(
-                canCloseTab: model.splits.canCloseTab(isShowingTab: isShowingWindowTab),
+                canCloseTab: splits.canCloseTab(isShowingTab: isShowingWindowTab),
                 canSelectTab: showsWindowTabBar,
-                canReopenClosedTab: model.splits.canReopenClosedTab,
+                canReopenClosedTab: splits.canReopenClosedTab,
                 newTab: newTab,
                 closeTab: { closeTab() },
                 selectNextTab: { selectTab(offset: 1) },
                 selectPreviousTab: { selectTab(offset: -1) },
                 reopenClosedTab: reopenClosedTab,
                 canPinTab: isShowingWindowTab,
-                isTabPinned: isShowingWindowTab && model.splits.isPinned(model.splits.selection),
-                togglePinTab: { model.splits.togglePinTab(model.splits.selection) }
+                isTabPinned: isShowingWindowTab && splits.isPinned(splits.selection),
+                togglePinTab: { splits.togglePinTab(splits.selection) }
             )
         )
     }
@@ -1671,7 +1740,7 @@ struct MainWindow: View {
     }
 
     private func showArchivedTasks() {
-        sidebarSection = .tasks
+        enterTasks()
         withAnimation(ParityMotion.easeInOut(reduceMotion: reduceMotion)) {
             closeStandIns()
             revealSidebar()
@@ -1693,11 +1762,11 @@ struct MainWindow: View {
     }
 
     private func unarchiveShownTask(_ record: ArchivedSessionRecord) {
-        let selection = model.splits.selection
+        let selection = splits.selection
         Task {
             await model.unarchive(record)
             guard model.store.sessions.contains(where: { $0.id == record.id }), sidebarSection == .tasks,
-                  isShowingArchivedTasks, model.splits.selection == selection,
+                  isShowingArchivedTasks, splits.selection == selection,
                   archivedReading.map({ $0.record.id == record.id }) ?? true else { return }
             closeArchivedTasks()
             activateTask(record.id)
@@ -1709,10 +1778,10 @@ struct MainWindow: View {
         if !hasPresentedModal, sidebarSection == .tasks, let layout = lists.layout {
             targets = TaskCommandTargets.make(
                 layout: sidebarActivity.map(\.layout) ?? layout,
-                selection: showsScreenStandIn ? .home : model.splits.selection,
-                shownSession: showsScreenStandIn ? nil : model.store.selectedSession,
+                selection: showsScreenStandIn ? .home : splits.selection,
+                shownSession: showsScreenStandIn ? nil : sessionRecord(shownSessionID),
                 sidebarSessions: sidebarSessions,
-                splits: model.splits.splits,
+                splits: splits.splits,
                 details: model.taskAttentionDetails,
                 shellBusy: model.shellBusySessionIDs
             )
@@ -1728,7 +1797,7 @@ struct MainWindow: View {
             togglePinned: { target in
                 switch target {
                 case let .split(id, _):
-                    model.splits.togglePinned(id)
+                    splits.togglePinned(id)
                 case let .session(id, _):
                     guard let session = sessionRecord(id) else { return }
                     Task { await model.togglePinned(session) }
@@ -1757,7 +1826,7 @@ struct MainWindow: View {
                 sessionRecord(id) == nil ? nil : { if let session = sessionRecord(id) { presentTaskRename(session) } }
             }
             commands.openModelMenu = sidebarSection == .tasks ? {
-                let focus = model.store.selectedSessionID.map {
+                let focus = shownSessionID.map {
                     model.taskWorkspaces.state(for: $0, initialSurface: model.initialTaskSurface).keyboardFocus
                 } ?? homeKeyboardFocus
                 focus.move(to: .modelMenu)
@@ -1979,7 +2048,7 @@ struct MainWindow: View {
 
     private func sidePanelTaskTab(_ session: SessionRecord, ownerID: UUID,
                                   onClose: @escaping () -> Void) -> some View {
-        let otherPane = model.splits.activeSplit?.pane(hosting: session.id)
+        let otherPane = splits.activeSplit?.pane(hosting: session.id)
         return SidePanelTaskTab(
             session: session,
             projectName: projects.displayName(for: session),
@@ -2211,11 +2280,11 @@ struct MainWindow: View {
             onCreate: { submission in
                 var submission = submission
                 submission.takesDraftWorkspace = takesDraftWorkspace
-                let store = model.store, splits = model.splits
-                let selectedAtStart = store.selectedSessionID, shownAtStart = splits.selection, paneAtStart = splits.activeSplit?.focusedPane
+                let store = model.store, shown = splits
+                let selectedAtStart = store.selectedSessionID, shownAtStart = shown.selection, paneAtStart = shown.activeSplit?.focusedPane
                 submission.isStillShown = {
-                    store.selectedSessionID == selectedAtStart && splits.selection == shownAtStart
-                        && splits.activeSplit?.focusedPane == paneAtStart
+                    store.selectedSessionID == selectedAtStart && shown.selection == shownAtStart
+                        && shown.activeSplit?.focusedPane == paneAtStart
                 }
                 let created = try await model.createTask(submission)
                 return created ?? store.sessions.first { $0.id == submission.taskID && model.errorBySessionID[$0.id] != nil }
@@ -2230,7 +2299,7 @@ struct MainWindow: View {
             activity: newTaskHomeActivity,
             reply: NewTaskHomeReplyServices(
                 content: { session, hooks in AnyView(homeReplyContent(session, hooks: hooks)) },
-                isShownElsewhere: { model.splits.activeSplit?.pane(hosting: $0) != nil },
+                isShownElsewhere: { splits.activeSplit?.pane(hosting: $0) != nil },
                 focus: { model.taskWorkspaces.state(for: $0).keyboardFocus.move(to: .chat) }),
             readMacConditions: model.usesVisualFixture
                 ? { @Sendable in [] } : { @Sendable in await MacConditionReader.notices() }
@@ -2307,26 +2376,30 @@ struct MainWindow: View {
     }
 
     private var titleBarSplitTitle: SplitViewTitleMenu? {
-        guard !showsScreenStandIn, let split = model.splits.activeSplit else { return nil }
+        guard !showsScreenStandIn, let split = splits.activeSplit else { return nil }
         return SplitViewTitleMenu(
             title: splitName(split),
             isPinned: split.isPinned,
             rename: { presentSplitRename(split) },
-            togglePinned: { model.splits.togglePinned(split.id) },
-            dissolve: { model.splits.dissolve(split.id) },
+            togglePinned: { splits.togglePinned(split.id) },
+            dissolve: { splits.dissolve(split.id) },
             archive: splitMembers(split).isEmpty ? nil : { presentSplitArchive(split) }
         )
     }
 
+    private var shownSessionID: UUID? {
+        NewDesign.isOn ? splits.focusedSessionID : model.store.selectedSessionID
+    }
+
     private var commandTaskID: UUID? {
-        showsScreenStandIn || sidebarSection != .tasks ? nil : model.store.selectedSessionID
+        showsScreenStandIn || sidebarSection != .tasks ? nil : shownSessionID
     }
 
     private var stopShownTask: (() -> Void)? {
-        guard commandTaskID != nil, let session = model.store.selectedSession,
+        guard let session = sessionRecord(commandTaskID),
               session.status == .running || session.status == .waitingForApproval else { return nil }
         return {
-            guard let shown = model.store.selectedSession else { return }
+            guard let shown = sessionRecord(commandTaskID) else { return }
             Task { await model.interrupt(shown) }
         }
     }
@@ -2334,7 +2407,7 @@ struct MainWindow: View {
     private var panelOwnerID: UUID? {
         guard sidebarSection == .tasks else { return nil }
         if let commandTaskID { return commandTaskID }
-        return !showsScreenStandIn && model.splits.selection == .home ? TaskWorkspaceStore.draftID : nil
+        return !showsScreenStandIn && splits.selection == .home ? TaskWorkspaceStore.draftID : nil
     }
 
     private func windowContent(_ lists: SidebarLists) -> some View {
@@ -2372,20 +2445,21 @@ struct MainWindow: View {
                     if NewDesign.isOn { sidebarTabStrip }
                     if NewDesign.isOn, sidebarSection != .tasks {
                         sidebarTabList
+                            .environment(\.openWindowItemInNewTab, WindowItemNewTabAction(open: openInNewTab))
                     } else {
                     let layout = lists.layout ?? SidebarProjection.Layout()
                     TaskSidebar(
                         layout: layout,
                         allGroups: lists.groups,
                         isRestoring: model.isRestoringIndex,
-                        selection: showsBot ? .home : SidebarProjection.row(for: model.splits.selection, in: layout)
-                            ?? model.splits.selection,
+                        selection: showsBot ? .home : SidebarProjection.row(for: splits.selection, in: layout)
+                            ?? splits.selection,
                         searchText: $searchText,
                         grouping: $sidebarGrouping,
                         onNewTask: showNewTask,
                         onShowSchedules: showSchedules,
                         section: sidebarSection,
-                        isHomeSelected: sidebarSection == .tasks && model.splits.selection == .home && !showsBot,
+                        isHomeSelected: sidebarSection == .tasks && splits.selection == .home && !showsBot,
                         homeCount: NewDesign.isOn ? DeskProjection.waitingCount(
                             sessions: model.sidebarSessions, details: model.taskAttentionDetails,
                             shellBusy: model.shellBusySessionIDs, archivedParents: model.store.archivedParentTaskIDs,
@@ -2431,17 +2505,17 @@ struct MainWindow: View {
                                 mergedTasksToArchive = tasks
                             }),
                         splitActions: SidebarSplitActions(
-                            togglePinned: { model.splits.togglePinned($0.id) },
+                            togglePinned: { splits.togglePinned($0.id) },
                             rename: presentSplitRename,
-                            dissolve: { model.splits.dissolve($0.id) },
+                            dissolve: { splits.dissolve($0.id) },
                             archive: presentSplitArchive,
                             combine: { dropped, target in
                                 shellFocusBookmark = nil
-                                model.splits.combine(dropped, with: target, pinned: sessionRecord(target)?.isPinned ?? false)
+                                splits.combine(dropped, with: target, pinned: sessionRecord(target)?.isPinned ?? false)
                             },
                             add: { dropped, split in
                                 shellFocusBookmark = nil
-                                model.splits.add(dropped, to: split.id)
+                                splits.add(dropped, to: split.id)
                             }
                         ),
                         accountMenu: accountMenu,
@@ -2459,7 +2533,7 @@ struct MainWindow: View {
                         place: sidebarListPlace,
                         hosts: remoteSidebar
                     )
-                    .environment(\.yardletFeedbackSurface, model.splits.selection == .home ? .home : .localTask)
+                    .environment(\.yardletFeedbackSurface, splits.selection == .home ? .home : .localTask)
                     .environment(\.shellBusyTaskIDs, model.shellBusySessionIDs)
                     .environment(\.openWindowItemInNewTab, WindowItemNewTabAction(open: openInNewTab))
                     .environment(\.openTaskInSplitView, TaskSplitViewAction(open: openInSplitView))
@@ -2472,7 +2546,7 @@ struct MainWindow: View {
                     .environment(model.accountAssignments)
                     .environment(\.sidebarHoverCard, sidebarHoverCard)
                     .environment(\.sidebarChatDrag, sidebarChatDrag)
-                    .onChange(of: model.splits.selection, initial: true) { holdSidebarOrder() }
+                    .onChange(of: splits.selection, initial: true) { holdSidebarOrder() }
                     }
                     }
                     }
@@ -2539,7 +2613,8 @@ struct MainWindow: View {
                                 guard archived?.contains(where: { $0.id == archivedReading.record.id }) == false else { return }
                                 self.archivedReading = nil
                             }
-                        } else if NewDesign.isOn, sidebarSection == .tasks, let botCenter, let screen = botCenter.screen {
+                        } else if NewDesign.isOn, sidebarSection == .tasks, let botCenter, botCenter.showsScreen(in: ownSplits?.id),
+                                  let screen = botCenter.screen {
                             BotScreenHost(center: botCenter, screen: screen) { AnyView(titleBar(for: nil, accessory: $0)) }
                         } else if schedulesWindow.isShowing {
                             VStack(spacing: 0) {
@@ -2598,8 +2673,11 @@ struct MainWindow: View {
         .environment(\.mailbox, model.mailbox)
         .environment(\.calendarCenter, model.calendar)
         .keepsSidebarTabs(section: sidebarSection, mail: mailWindow, calendar: calendarWindow, mailbox: model.mailbox,
-                          select: selectSection, restored: settleShellHistory,
-                          adopt: adoptWaitingMail)
+                          hide: { section in if sidebarSection == section, section != .tasks { selectSection(.tasks) } })
+        .syncsWindowPlaces(own: $ownSplits, windows: model.splitWindows, mail: mailWindow, mailbox: model.mailbox,
+                           notes: noteBook, bots: botCenter, leaving: { model.setShowsTasks(false, inWindow: $0.id) })
+        .environment(\.botTabFace, botCenter.map { center in BotTabFace { center.bot($0)?.face } })
+        .environment(\.botWindowID, ownSplits?.id)
         .onChange(of: sidebarSection, initial: true) { _, section in
             model.mailbox.setVisible(section == .mail, window: windowID)
         }
@@ -2611,6 +2689,7 @@ struct MainWindow: View {
             guard let thread else { return }
             model.mailReveal = nil
             mailWindow.show(.allInboxes, in: model.mailbox)
+            if NewDesign.isOn { return openSection(.mail, opening: .mail(thread)) }
             mailWindow.select(thread, in: model.mailbox)
             showMail()
         }
@@ -2640,8 +2719,8 @@ struct MainWindow: View {
                 botCenter?.showHarnesses = { presentHarnesses() }
             }
             .task(id: agentsWindow.loadKey) { await agentsWindow.load() }
-            .task(id: model.splits.shownPersonalAgent) {
-                guard let identity = model.splits.shownPersonalAgent else { return }
+            .task(id: splits.shownPersonalAgent) {
+                guard let identity = splits.shownPersonalAgent else { return }
                 await agentsWindow.show(identity)
             }
             .onAppear { agentsWindow.follow(model.personalAgentWatch) }
@@ -2670,9 +2749,14 @@ struct MainWindow: View {
     }
 
     private func reportTaskSurface() {
-        model.splitWindows.showsHome = { _ in model.taskWindowIDs.contains(windowID) && showsHomeWorkspace }
-        model.setShowsTasks(sidebarSection == .tasks, inWindow: windowID)
-        if sidebarSection == .tasks, let current = model.store.selectedSessionID {
+        if let own = ownSplits {
+            model.splitWindows.reportsHome(in: own.id) { model.taskWindowIDs.contains(own.id) && showsHomeWorkspace }
+            model.setShowsTasks(sidebarSection == .tasks, inWindow: own.id)
+        } else if !NewDesign.isOn {
+            model.splitWindows.showsHome = { _ in model.taskWindowIDs.contains(windowID) && showsHomeWorkspace }
+            model.setShowsTasks(sidebarSection == .tasks, inWindow: windowID)
+        }
+        if sidebarSection == .tasks, let current = shownSessionID {
             Task { await model.store.markRead(id: current) }
         }
     }
@@ -2688,7 +2772,7 @@ struct MainWindow: View {
             isSidebarVisible: showsSidebar,
             isAttached: session.map { model.isAttached($0.id) } ?? false,
             showsSessionRail: false,
-            onToggleSessionRail: { sessionRail.toggle(for: session?.id ?? model.store.selectedSessionID) },
+            onToggleSessionRail: { sessionRail.toggle(for: session?.id ?? shownSessionID) },
             sessionRail: sessionRail,
             panelState: taskPanelState,
             focusedSurface: focusedSurface ?? $focusedTaskSurface,
@@ -2733,7 +2817,7 @@ struct MainWindow: View {
         sidebarSection = .tasks
         shellFocusBookmark = nil
         closeStandIns()
-        model.splits.openInOwnTab(id, before: before)
+        splits.openInOwnTab(id, before: before)
         focusCurrentContent()
     }
 
@@ -2743,7 +2827,7 @@ struct MainWindow: View {
         case let .windowTabs(index):
             let before = geometry.windowTabs?.id(before: index) as? WindowItem
             if case let .windowTab(item) = subject {
-                model.splits.moveTab(item, before: before)
+                splits.moveTab(item, before: before)
                 return selectTab(item)
             }
             guard let task = subject.task else { return }
@@ -2756,7 +2840,7 @@ struct MainWindow: View {
         case let .swapPane(paneID):
             guard case let .pane(task) = subject else { return }
             shellFocusBookmark = nil
-            model.splits.swap(task, withPane: paneID)
+            splits.swap(task, withPane: paneID)
         case let .panelTabs(owner, index):
             guard case let .panelTab(_, tab) = subject else { return }
             let before = geometry.panelStrips[owner]?.id(before: index) as? String
@@ -2779,7 +2863,7 @@ struct MainWindow: View {
     }
 
     private func toggleSessionRail() {
-        sessionRail.toggle(for: model.store.selectedSessionID)
+        sessionRail.toggle(for: shownSessionID)
     }
 
     private var simulatorPanelServices: SimulatorPanelServices {
@@ -2906,7 +2990,7 @@ struct MainWindow: View {
 
     private func shellPresentedContent(_ lists: SidebarLists) -> some View {
         draftManagedContent(lists)
-        .environment(\.taskKeyboardFocus, model.store.selectedSessionID.map { panelWorkspace($0).keyboardFocus }
+        .environment(\.taskKeyboardFocus, shownSessionID.map { panelWorkspace($0).keyboardFocus }
             ?? homeKeyboardFocus)
         .frame(minWidth: 760, minHeight: 560)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { windowSize = $0 }
@@ -3008,7 +3092,7 @@ struct MainWindow: View {
             personalAgents.windowCameForward()
             Task { await model.refreshVisibleProviderTitles() }
         }
-        .onChange(of: model.store.selectedSessionID) { previous, current in
+        .onChange(of: shownSessionID) { previous, current in
             sessionRail.dismissRaised()
             if let previous { model.taskWorkspaces.state(for: previous).keyboardFocus.cancel() }
             else { homeKeyboardFocus.cancel() }
@@ -3022,10 +3106,8 @@ struct MainWindow: View {
         }
         .onAppear(perform: reportTaskSurface)
         .onChange(of: sidebarSection) { _, _ in reportTaskSurface() }
-        .onChange(of: NewDesign.isOn ? shellPlace : nil, initial: true) { _, place in place.map { shellHistory.observe($0) } }
         .onChange(of: model.isRestoringIndex) { _, restoring in
             guard NewDesign.isOn, !restoring else { return }
-            settleShellHistory()
             DispatchQueue.main.async { focusComposer() }
         }
         .onChange(of: searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) { _, isEmpty in
@@ -3033,7 +3115,12 @@ struct MainWindow: View {
         }
         .onDisappear {
             model.setShowsTasks(false, inWindow: windowID)
+            if NewDesign.isOn { return }
             model.splitWindows.showsHome = { _ in false }
+        }
+        .onChange(of: ownSplits?.id) { old, _ in
+            if let old { model.setShowsTasks(false, inWindow: old) }
+            reportTaskSurface()
         }
         .onChange(of: model.archivedTasksRevealRequest) { _, _ in showArchivedTasks() }
         .onChange(of: model.isSettingsRequested, initial: true) { _, requested in
@@ -3042,7 +3129,7 @@ struct MainWindow: View {
             if NewDesign.isOn { openSettingsWindow(nil) } else { presentSettings() }
         }
         .onChange(of: model.taskSurfaceRevealRequest) { _, _ in
-            sidebarSection = .tasks
+            enterTasks()
             shellFocusBookmark = nil
             closeStandIns()
             focusCurrentContent()
@@ -3199,7 +3286,7 @@ struct MainWindow: View {
             Button(L10n.string("Save")) {
                 guard let split = splitToRename else { return }
                 splitToRename = nil
-                model.splits.rename(split.id, to: splitRenameTitle)
+                splits.rename(split.id, to: splitRenameTitle)
             }
         } message: {
             Text(L10n.string("Leave the name empty to show the tasks' titles."))
@@ -3297,7 +3384,7 @@ struct MainWindow: View {
                 )
             )
         }
-        if let split = model.splits.activeSplit {
+        if let split = splits.activeSplit {
             items.append(
                 CommandPaletteItem(
                     id: "close-pane",
@@ -3305,7 +3392,7 @@ struct MainWindow: View {
                     subtitle: L10n.string("Take the task out of the split view; it keeps its own row."),
                     systemName: "rectangle.badge.xmark",
                     shortcut: MacShortcut.closePane.binding,
-                    action: { model.splits.closePane() }
+                    action: { splits.closePane() }
                 )
             )
             items.append(
@@ -3326,7 +3413,7 @@ struct MainWindow: View {
                         subtitle: L10n.string("Move the pane focus inside this split view."),
                         systemName: SplitCommandTitle.focusSymbol(direction),
                         shortcut: MacShortcut.focus(direction).binding,
-                        action: { model.splits.moveFocus(direction) }
+                        action: { splits.moveFocus(direction) }
                     )
                 )
             }
@@ -3336,7 +3423,7 @@ struct MainWindow: View {
                     title: L10n.string("End split view"),
                     subtitle: L10n.string("Return each task to its own sidebar row."),
                     systemName: "rectangle.split.2x1",
-                    action: { model.splits.dissolve(split.id) }
+                    action: { splits.dissolve(split.id) }
                 )
             )
             items.append(
@@ -3354,7 +3441,7 @@ struct MainWindow: View {
                     title: L10n.string(split.isPinned ? "Unpin split view" : "Pin split view"),
                     subtitle: splitName(split),
                     systemName: split.isPinned ? "pin.slash" : "pin",
-                    action: { model.splits.togglePinned(split.id) }
+                    action: { splits.togglePinned(split.id) }
                 )
             )
             if !splitMembers(split).isEmpty {
@@ -3374,7 +3461,7 @@ struct MainWindow: View {
 
     private var commandPaletteTasks: [CommandPaletteItem] {
         let local = model.sidebarSessions
-            .filter { $0.id != model.store.selectedSessionID }
+            .filter { $0.id != shownSessionID }
             .map { session in
                 (session.updatedAt, CommandPaletteItem(
                     id: "task-\(session.id)",
@@ -3387,7 +3474,7 @@ struct MainWindow: View {
                     action: { activateTask(session.id) }
                 ))
             }
-        let shown = model.splits.shownRemoteTask
+        let shown = splits.shownRemoteTask
         let remote = (model.remoteHosts?.sidebarHosts ?? []).flatMap { host in
             host.sidebar.sessions.compactMap { session -> (Date, CommandPaletteItem)? in
                 let ref = RemoteTaskRef(hostID: host.id, taskID: session.id)
@@ -3451,14 +3538,14 @@ struct MainWindow: View {
     private var botPaletteItems: [CommandPaletteItem] {
         guard NewDesign.isOn, let botCenter else { return [] }
         let show: (@escaping () -> Void) -> () -> Void = { open in
-            { sidebarSection = .tasks; closeStandIns(); revealSidebar(); open() }
+            { enterTasks(); closeStandIns(); revealSidebar(); open() }
         }
         return [CommandPaletteItem(id: "new-bot", title: L10n.string("New bot"),
                                    subtitle: L10n.string("Describe the job the way you'd say it"),
                                    systemName: "plus.bubble", action: show { botCenter.start() })]
             + botCenter.bots.map { bot in
                 CommandPaletteItem(id: "bot-" + bot.id, title: bot.name, subtitle: L10n.string("Bots"),
-                                   systemName: "bubble.left", action: show { botCenter.open(.chat(bot.id)) })
+                                   systemName: "bubble.left", action: { revealSidebar(); self.show(.bot(bot.id)) })
             }
     }
 
@@ -3567,19 +3654,19 @@ struct MainWindow: View {
             if commandTaskID != nil {
                 panelItems.insert(CommandPaletteItem(
                     id: "toggle-session-rail",
-                    title: sessionRail.toggleTitle(for: model.store.selectedSessionID),
+                    title: sessionRail.toggleTitle(for: shownSessionID),
                     subtitle: L10n.string("The task's environment, settings, context, changes and progress beside the conversation."),
                     systemName: TaskPanelSymbol.sessionRail,
                     shortcut: MacShortcut.toggleSessionRail.binding,
                     action: toggleSessionRail
                 ), at: 0)
-                if let session = model.store.selectedSession {
+                if let session = sessionRecord(commandTaskID) {
                     panelItems.append(.harnessSettings(for: session) { presentHarnessSettings(session) })
                 }
             }
             items.insert(contentsOf: panelItems, at: min(3, items.count))
         }
-        if let session = model.store.selectedSession {
+        if let session = sessionRecord(shownSessionID) {
             if session.status == .running || session.status == .waitingForApproval {
                 items.append(
                     CommandPaletteItem(

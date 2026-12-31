@@ -515,9 +515,13 @@ enum WindowItem: Codable, Hashable, Sendable {
     case split(UUID)
     case personalAgent(PersonalAgentIdentity)
     case remoteTask(RemoteTaskRef)
+    case bot(String)
+    case mail(MailThreadKey?)
+    case calendar
+    case notes(String?)
 
     private enum CodingKeys: String, CodingKey {
-        case kind, id, agent, remote
+        case kind, id, agent, remote, bot, thread, note
     }
 
     init(from decoder: Decoder) throws {
@@ -530,7 +534,27 @@ enum WindowItem: Codable, Hashable, Sendable {
             self = (try? container.decodeIfPresent(PersonalAgentIdentity.self, forKey: .agent)).map(WindowItem.personalAgent) ?? .home
         case "remoteTask":
             self = (try? container.decodeIfPresent(RemoteTaskRef.self, forKey: .remote)).map(WindowItem.remoteTask) ?? .home
+        case "bot": self = (try? container.decodeIfPresent(String.self, forKey: .bot)).map(WindowItem.bot) ?? .home
+        case "mail": self = .mail(try? container.decodeIfPresent(MailThreadKey.self, forKey: .thread))
+        case "calendar": self = .calendar
+        case "notes": self = .notes(try? container.decodeIfPresent(String.self, forKey: .note))
         default: self = .home
+        }
+    }
+
+    var section: ShellSection {
+        switch self {
+        case .mail: .mail
+        case .calendar: .calendar
+        case .notes: .notes
+        case .home, .session, .split, .personalAgent, .remoteTask, .bot: .tasks
+        }
+    }
+
+    var isTaskContent: Bool {
+        switch self {
+        case .session, .split, .personalAgent, .remoteTask: true
+        case .home, .bot, .mail, .calendar, .notes: false
         }
     }
 
@@ -559,6 +583,17 @@ enum WindowItem: Codable, Hashable, Sendable {
         case let .remoteTask(remote):
             try container.encode("remoteTask", forKey: .kind)
             try container.encode(remote, forKey: .remote)
+        case let .bot(id):
+            try container.encode("bot", forKey: .kind)
+            try container.encode(id, forKey: .bot)
+        case let .mail(thread):
+            try container.encode("mail", forKey: .kind)
+            try container.encodeIfPresent(thread, forKey: .thread)
+        case .calendar:
+            try container.encode("calendar", forKey: .kind)
+        case let .notes(name):
+            try container.encode("notes", forKey: .kind)
+            try container.encodeIfPresent(name, forKey: .note)
         }
     }
 }

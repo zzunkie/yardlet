@@ -10,7 +10,6 @@ struct SidebarTabMemory: Codable, Equatable, Sendable {
 
     static let key = "YardletSidebarTabs"
 
-    var tab: SidebarTab = .tasks
     var mailThread: MailThreadKey?
     var mailFolder: MailFolder?
     var calendarSpan: String?
@@ -34,4 +33,6 @@ struct SidebarTabMemory: Codable, Equatable, Sendable {
     }
 
     var data: Data? { try? JSONEncoder().encode(self) }
+
+    static func stored(in defaults: UserDefaults) -> Self { Self(defaults.data(forKey: key)) }
 }

@@ -99,7 +99,7 @@ final class RemoteHostTabBar {
         switch item {
         case let .session(id): model.sidebar.sessions.contains { $0.id == id }
         case .home: model.newTask != nil
-        case .split, .personalAgent, .remoteTask: false
+        case .split, .personalAgent, .remoteTask, .bot, .mail, .calendar, .notes: false
         }
     }
 

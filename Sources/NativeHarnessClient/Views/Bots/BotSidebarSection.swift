@@ -4,6 +4,7 @@ struct BotSidebarSection: View {
     let center: BotCenter
     let agents: PersonalAgentCenter
     let shownAgent: PersonalAgentIdentity?
+    var shownBotID: String?
     let openAgent: (PersonalAgentIdentity) -> Void
     let openBot: (String) -> Void
     let add: () -> Void
@@ -11,7 +12,7 @@ struct BotSidebarSection: View {
 
     private var shownBot: String? {
         if case let .chat(id) = center.screen { return id }
-        return nil
+        return shownBotID
     }
 
     var body: some View {
@@ -53,6 +54,7 @@ private struct BotSidebarRow: View {
     let open: () -> Void
     @State private var isHovering = false
     @Environment(\.yardletInterfaceScale) private var scale
+    @Environment(\.openWindowItemInNewTab) private var openInNewTab
 
     private var mood: BotCreatureMood {
         if !bot.isOnline { return .off }
@@ -87,6 +89,11 @@ private struct BotSidebarRow: View {
         .buttonStyle(.plain)
         .parityPointer()
         .onHover { isHovering = $0 }
+        .contextMenu {
+            if let openInNewTab {
+                Button(L10n.string("Open in New Tab")) { openInNewTab.open(.bot(bot.id)) }
+            }
+        }
         .accessibilityLabel(bot.name)
         .accessibilityAddTraits(isShown ? .isSelected : [])
     }
@@ -99,6 +106,7 @@ private struct BotSidebarAgentRow: View {
     let open: () -> Void
     @State private var isHovering = false
     @Environment(\.yardletInterfaceScale) private var scale
+    @Environment(\.openWindowItemInNewTab) private var openInNewTab
 
     var body: some View {
         Button(action: open) {
@@ -125,6 +133,11 @@ private struct BotSidebarAgentRow: View {
         .buttonStyle(.plain)
         .parityPointer()
         .onHover { isHovering = $0 }
+        .contextMenu {
+            if let openInNewTab {
+                Button(L10n.string("Open in New Tab")) { openInNewTab.open(.personalAgent(agent.id)) }
+            }
+        }
         .accessibilityLabel(agent.name)
     }
 }

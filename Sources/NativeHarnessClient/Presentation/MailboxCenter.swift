@@ -344,6 +344,12 @@ final class MailboxCenter {
 
     func openedThread(_ key: MailThreadKey) -> MailThread? { opened[key] }
 
+    func subject(of key: MailThreadKey) -> String? {
+        let listed = summary(key) ?? folderLists.lazy.filter { $0.key.accountID == key.accountID }
+            .compactMap { $0.value.first { $0.id == key } }.first
+        return listed?.subject ?? opened[key]?.summary.subject
+    }
+
     func open(_ key: MailThreadKey) async throws -> MailThread {
         guard let transport = transports[key.accountID] else {
             throw MailFailure(kind: .unavailable, message: L10n.string("This account is no longer in the mailbox."))
