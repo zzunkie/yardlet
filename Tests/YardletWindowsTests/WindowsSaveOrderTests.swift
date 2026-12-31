@@ -11,6 +11,21 @@ final class WindowsSaveOrderTests: XCTestCase {
 
     private func settle() async throws { try await Task.sleep(for: .milliseconds(20)) }
 
+    func testATaskIsFoundByItsIDWhereverItStandsInTheList() async throws {
+        let store = SessionStore(sessions: (0..<4).map { _ in task(.ready) })
+        func finds(_ id: UUID) -> Bool { store.session(id) == store.sessions.first { $0.id == id } }
+        let first = store.sessions.map(\.id)
+        XCTAssertTrue(first.allSatisfy { store.session($0)?.id == $0 })
+        let made = try await store.createSession(harness: .codex, workspaceURL: URL(filePath: "C:/order"),
+                                                 runtimeExecutableURL: URL(filePath: "C:/codex.exe"), title: "Made")
+        XCTAssertTrue((first + [made.id]).allSatisfy { store.session($0)?.id == $0 })
+        try await store.renameSession(id: first[2], title: "Renamed")
+        XCTAssertEqual(store.session(first[2])?.title, "Renamed")
+        try await store.discardSession(id: first[0])
+        XCTAssertNil(store.session(first[0]))
+        XCTAssertTrue((first + [made.id, UUID()]).allSatisfy(finds))
+    }
+
     func testTheLaterOfTwoSavesIsTheOneThatStays() async throws {
         let saved = task(.failed)
         let repository = UnevenRepository(saved, delays: [.init(before: 100, after: 0), .init(before: 0, after: 200)])

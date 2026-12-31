@@ -8346,8 +8346,7 @@ final class AppModel {
     }
 
     private func pullProviderTitle(for session: SessionRecord) async {
-        guard !isVisualFixture,
-              let snapshot = store.sessions.first(where: { $0.id == session.id }),
+        guard !isVisualFixture, let snapshot = store.session(session.id),
               snapshot.providerSessionID != nil, snapshot.titleOrigin != .manual else { return }
         if snapshot.titleOrigin == .legacy {
             guard let firstUserMessage = firstUserMessage(for: snapshot.id),
@@ -8363,7 +8362,7 @@ final class AppModel {
         let resolver = sessionTitleResolver
         let providerTitle = await Task.detached(priority: .utility) { resolver(snapshot) }.value
         guard !Task.isCancelled, sessionTitleRefreshes[snapshot.id] == refreshID,
-              let current = store.sessions.first(where: { $0.id == snapshot.id }),
+              let current = store.session(snapshot.id),
               current.providerSessionID == snapshot.providerSessionID,
               current.environmentScope == snapshot.environmentScope,
               current.titleOrigin == snapshot.titleOrigin,

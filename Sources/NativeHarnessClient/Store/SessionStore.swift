@@ -27,6 +27,7 @@ final class SessionStore {
     @ObservationIgnored var onSelectionChange: ((SessionRecord.ID?) -> Void)?
     @ObservationIgnored var onStatusChange: ((SessionRecord.ID) -> Void)?
     @ObservationIgnored private var temporaryIDs: Set<UUID> = []
+    @ObservationIgnored private var places: [UUID: Int] = [:]
     @ObservationIgnored private var writesInTurn: [UUID: [CheckedContinuation<Void, Never>]] = [:]
     @ObservationIgnored private var archiveReads = 0
     @ObservationIgnored private var changesDuringArchiveReads: [ArchiveChange] = []
@@ -167,6 +168,13 @@ final class SessionStore {
     }
 
     func isTemporary(_ id: UUID) -> Bool { temporaryIDs.contains(id) }
+
+    func session(_ id: UUID) -> SessionRecord? {
+        let sessions = sessions
+        if let place = places[id], sessions.indices.contains(place), sessions[place].id == id { return sessions[place] }
+        places = Dictionary(sessions.indices.map { (sessions[$0].id, $0) }) { first, _ in first }
+        return places[id].map { sessions[$0] }
+    }
 
     var listedSessions: [SessionRecord] {
         temporaryIDs.isEmpty ? sessions : sessions.filter { !temporaryIDs.contains($0.id) }

@@ -90,7 +90,7 @@ enum TaskSource {
 
     func session(_ id: UUID) -> SessionRecord? {
         switch self {
-        case let .local(model): model.store.sessions.first { $0.id == id }
+        case let .local(model): model.store.session(id)
         case let .remote(model): model.sidebar.sessions.first { $0.id == id }
         }
     }

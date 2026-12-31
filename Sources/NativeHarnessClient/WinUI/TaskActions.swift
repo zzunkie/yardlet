@@ -430,7 +430,6 @@ final class TaskActions {
 
     private func menu(_ fill: @escaping @MainActor (MenuFlyout) -> Void) -> MenuFlyout {
         let menu = MenuFlyout()
-        fill(menu)
         menu.opening.addHandler { sender, _ in
             guard let menu = sender as? MenuFlyout else { return }
             menu.items.clear()
