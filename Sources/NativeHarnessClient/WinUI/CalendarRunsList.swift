@@ -61,6 +61,12 @@ final class CalendarRunsList {
         })
     }
 
+    func focusFirst() -> Bool {
+        guard let first = ListKeys.firstControl(in: rows.view) else { return false }
+        try? view.updateLayout()
+        return (try? first.focus(.programmatic)) == true
+    }
+
     private func make(_ row: Row) -> FrameworkElement {
         switch row {
         case let .past(count, isShown, _):

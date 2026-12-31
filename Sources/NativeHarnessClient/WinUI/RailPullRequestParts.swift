@@ -57,7 +57,9 @@ final class RailPullRequestGroup {
 @MainActor
 final class RailPullRequestParts {
     enum Place: Hashable {
-        case link, refresh, autoMerge, check(String), passing, fix, rerun, merge, autoFix
+        case link, refresh, autoMerge, check(String), passing, fix, rerun, merge, autoFix, notNow
+
+        var heirs: [Place] { self == .notNow ? [self, .autoFix, .link] : [self, .link] }
     }
 
     private struct Log {
@@ -123,7 +125,7 @@ final class RailPullRequestParts {
             try? log.scroller.updateLayout()
         }
         guard let held else { return false }
-        for place in [held, .link] {
+        for place in held.heirs {
             guard let control = places[place], control.isEnabled else { continue }
             try? control.updateLayout()
             if WindowKeyboard.give(to: control) { return true }

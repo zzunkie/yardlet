@@ -150,6 +150,7 @@ final class MailComposePane {
             ComposerParts.label(L10n.string("Sending…"), size: 12.5, color: WindowsTheme.text, weight: 400)
         ]), [undo])
         strip.visibility = .collapsed
+        KeyboardRest.prepare(strip)
         try? Grid.setRow(strip, 1)
         view.children.append(strip)
         failure.margin = Thickness(left: 16, top: 6, right: 16, bottom: 6)
@@ -242,11 +243,22 @@ final class MailComposePane {
 
     private func focusFirst() {
         guard !WindowKeyboard.waits(for: view, isNew: true, { [weak self] in self?.focusFirst() }) else { return }
+        guard drawn?.isGoing != true else { return takeKeyboard() }
         guard let kind = window.composition?.kind else { return }
         let isAnswer = kind == .reply || kind == .replyAll
         let box = isAnswer ? body.box : entries[0].box
         if isAnswer { try? box.select(0, 0) }
         _ = try? box.focus(.programmatic)
+    }
+
+    var hasKeyboard: Bool { KeyboardRest.has(strip) || KeptKeyboard(in: view) != nil }
+
+    func takeKeyboard() {
+        guard drawn?.isGoing == true else {
+            WindowKeyboard.give(to: body.box)
+            return
+        }
+        if drawn?.isWaiting == true { WindowKeyboard.give(to: undo) } else { KeyboardRest.take(in: strip) }
     }
 
     func sendNow() {
@@ -304,6 +316,8 @@ final class MailComposePane {
         showBcc()
         if old == nil || old?.composition.attachments != composition.attachments
             || old?.composition.forwardedMessageID != composition.forwardedMessageID { showAttachments(composition) }
+        let isAtUndo = undo.focusState != .unfocused, hadKeyboard = isAtUndo || KeyboardRest.has(strip)
+        if isAtUndo, next.isGoing, !next.isWaiting { KeyboardRest.take(in: strip) }
         ConnectorSetupParts.show(strip, when: next.isGoing)
         sending.isActive = next.isGoing
         ConnectorSetupParts.show(undo, when: next.isWaiting)
@@ -318,6 +332,7 @@ final class MailComposePane {
             try? view.updateLayout()
             WindowKeyboard.give(to: undo)
         }
+        if hadKeyboard, !next.isGoing, held?.restore() != true { focusFirst() }
         saveLater(composition.content)
     }
 

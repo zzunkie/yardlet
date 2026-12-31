@@ -103,7 +103,8 @@ final class ArchivedTasksPane {
         try? Grid.setColumn(words, 1)
         bar.children.append(words)
         unarchive = ConversationStyle.grayButton(L10n.string("Unarchive")) { [weak self] in
-            if let record = self?.reading?.record { self?.restore(record, opens: true) }
+            guard let self, !PressUnderWay.isUnderWay(self.unarchive), let record = self.reading?.record else { return }
+            self.restore(record, opens: true)
         }
         ring.visibility = .collapsed
         let end = ConversationStyle.row([ring, unarchive], spacing: 10)
@@ -132,7 +133,7 @@ final class ArchivedTasksPane {
         }
         if let record = reading?.record {
             let isRestoring = restoring.contains(record.id)
-            unarchive.isEnabled = !isRestoring
+            PressUnderWay.show(isRestoring, on: unarchive)
             ring.isActive = isRestoring
             ring.visibility = isRestoring ? .visible : .collapsed
             if archived?.contains(where: { $0.id == record.id }) == false, !isRestoring, opening != record.id { return onGone() }

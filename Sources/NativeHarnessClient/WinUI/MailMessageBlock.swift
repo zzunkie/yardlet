@@ -86,7 +86,7 @@ final class MailMessageBlock {
     }
 
     func enableDraft(_ isEnabled: Bool) {
-        for button in draftButtons where button.isEnabled != isEnabled { ConnectorSetupParts.enable(button, isEnabled) }
+        for button in draftButtons { PressUnderWay.show(!isEnabled, on: button) }
     }
 
     private func draftCard() -> Grid {

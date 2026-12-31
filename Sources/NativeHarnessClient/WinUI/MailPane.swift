@@ -170,7 +170,7 @@ final class MailPane {
         guard content != drawn else { return }
         drawn = content
         if case let .thread(state) = content, let thread, thread.key == state.thread.summary.id { return thread.show(state) }
-        let hadKeyboard = thread?.hasKeyboard == true
+        let hadKeyboard = thread?.hasKeyboard == true || writing?.pane.hasKeyboard == true || KeptKeyboard(in: slot) != nil
         clear()
         defer { if hadKeyboard, writing == nil { list.focusChosen() } }
         switch content {
@@ -229,6 +229,7 @@ final class MailPane {
 
     private func placeBrowser(_ workspace: TaskWorkspaceState?) {
         guard workspace !== browser?.workspace else { return }
+        let hadKeyboard = isShown && browser != nil && frame.hasKeyboard
         browser?.panel.stop()
         browser = nil
         frame.clear()
@@ -242,6 +243,8 @@ final class MailPane {
         frame.show(browser?.panel.view)
         fitList()
         browser?.panel.start()
+        guard hadKeyboard, browser == nil else { return }
+        if let writing { writing.pane.takeKeyboard() } else { list.focusChosen() }
     }
 
     func takePage() {

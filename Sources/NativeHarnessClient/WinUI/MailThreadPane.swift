@@ -61,7 +61,7 @@ final class MailThreadPane {
     }
 
     var key: MailThreadKey? { shown?.thread.summary.id }
-    var hasKeyboard: Bool { KeptKeyboard(in: view) != nil }
+    var hasKeyboard: Bool { KeyboardRest.has(scroller) || KeptKeyboard(in: view) != nil }
 
     func close() {
         growing?.cancel()
@@ -97,6 +97,7 @@ final class MailThreadPane {
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = .disabled
         page = HeldPage(scroller, holding: ground)
+        KeyboardRest.prepare(scroller)
         failure.margin = Thickness(left: 16, top: 6, right: 16, bottom: 6)
         try? Grid.setRow(failure, 2)
         view.children.append(failure)
@@ -189,7 +190,9 @@ final class MailThreadPane {
             next[message.id] = block
             ids.append(message.id)
         }
-        for (id, block) in blocks where next[id] == nil { block.close() }
+        let leaving = blocks.filter { next[$0.key] == nil }.map(\.value)
+        if leaving.contains(where: { KeptKeyboard(in: $0.view) != nil }) { KeyboardRest.take(in: scroller) }
+        for block in leaving { block.close() }
         messages.keepChildren(ids.compactMap { next[$0]?.view }, shown: order.compactMap { blocks[$0]?.view })
         blocks = next
         order = ids

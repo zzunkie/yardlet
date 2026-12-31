@@ -114,6 +114,12 @@ final class CalendarPane {
 
     func focus() { _ = try? previous.focus(.programmatic) }
 
+    private func handOnKeyboard() {
+        guard !WindowKeyboard.waits(for: view, { [weak self] in self?.handOnKeyboard() }) else { return }
+        guard window.selection.map(grid.focus) != true, shownSide !== runs.view || !runs.focusFirst() else { return }
+        focus()
+    }
+
     func hide() {
         guard isShown else { return }
         isShown = false
@@ -172,8 +178,10 @@ final class CalendarPane {
         let room = width - CalendarListRail.width - (side.child == nil ? 0 : CalendarParts.sideWidth)
         let shows: Visibility = room < 320 ? .collapsed : .visible
         if rail.view.visibility != shows {
+            let hadKeyboard = KeptKeyboard(in: rail.view) != nil
             rail.view.visibility = shows
             railLine.visibility = shows
+            if hadKeyboard { handOnKeyboard() }
         }
         dates.visibility = width < 520 ? .collapsed : .visible
     }
@@ -260,10 +268,12 @@ final class CalendarPane {
         let keepsToday = !drawing.canShowToday && today.focusState != .unfocused
         if today.isEnabled != (drawing.canShowToday || keepsToday) { today.isEnabled.toggle() }
         today.opacity = keepsToday ? 0.5 : 1
+        let leavesBlock = drawing.span != drawn?.span && KeptKeyboard(in: grid.view) != nil
         if drawing.span != drawn?.span { show(drawing.span) }
         grid.show(drawing.grid)
         rail.show(drawing.rail)
         if drawing.side != drawn?.side { show(drawing.side) }
+        if leavesBlock { handOnKeyboard() }
         drawn = drawing
     }
 
