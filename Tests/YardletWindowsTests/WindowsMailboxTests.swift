@@ -1114,6 +1114,19 @@ final class WindowsMailboxTests: XCTestCase {
         XCTAssertEqual(store.kept.map(\.composition), [writing])
     }
 
+    func testAnEditedDraftTakesItsOwnKeptWords() {
+        let store = MailWritingStore()
+        var one = MailComposition(accountID: first.id, subject: "Offer")
+        var two = MailComposition(accountID: first.id, subject: "Bill")
+        one.draftID = "draft-1"
+        two.draftID = "draft-2"
+        store.keep(one)
+        store.keep(two)
+        XCTAssertEqual(store.take(for: [first.id], draft: two)?.composition, two)
+        XCTAssertNil(store.take(for: [first.id], draft: two))
+        XCTAssertEqual(store.take(for: [first.id])?.composition, one)
+    }
+
     func testAKeptMessageIsShownOnceAndGoesWhenSaved() {
         let store = MailWritingStore()
         var writing = MailComposition(accountID: first.id, subject: "Offer")

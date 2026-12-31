@@ -60,14 +60,20 @@ final class MailWritingStore {
         kept.contains { isFree($0, for: accounts) }
     }
 
-    func take(for accounts: Set<UUID>) -> MailWriting? {
-        guard let writing = kept.first(where: { isFree($0, for: accounts) }) else { return nil }
+    func take(for accounts: Set<UUID>, draft: MailComposition? = nil) -> MailWriting? {
+        guard let writing = kept.first(where: { writing in
+            isFree(writing, for: accounts) && draft.map { Self.isSame(writing.composition, $0) } ?? true
+        }) else { return nil }
         holds[writing.composition.id] = .open
         return writing
     }
 
     func holds(draft: MailComposition) -> Bool {
-        kept.contains { $0.composition.draftID == draft.draftID && $0.composition.accountID == draft.accountID }
+        kept.contains { Self.isSame($0.composition, draft) }
+    }
+
+    private static func isSame(_ writing: MailComposition, _ draft: MailComposition) -> Bool {
+        writing.draftID == draft.draftID && writing.accountID == draft.accountID
     }
 
     func letGo(_ id: UUID) {

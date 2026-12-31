@@ -805,10 +805,11 @@ final class MailWindowState {
         center.follow(self)
     }
 
-    func resume(in center: MailboxCenter) {
+    func resume(in center: MailboxCenter, draft: MailComposition? = nil) {
         isAway = false
         isResting = false
-        guard composition == nil, !isLeaving, let kept = center.writing.take(for: Set(center.accounts.map(\.id))) else { return }
+        guard composition == nil, !isLeaving,
+              let kept = center.writing.take(for: Set(center.accounts.map(\.id)), draft: draft) else { return }
         let started = kept.composition
         drafts[started.accountID, default: [:]][started.id] = DraftState(draftID: started.draftID, savedFiles: started.savedFiles)
         let unsent = kept.wasLeaving ? L10n.string("This message has not been sent yet. Check it and send it again.") : nil
@@ -911,7 +912,7 @@ final class MailWindowState {
             guard composition == nil, isStill(chosen) else { return }
             if center.writing.holds(draft: draft) {
                 guard !isAway, !isResting else { return }
-                resume(in: center)
+                resume(in: center, draft: draft)
                 guard composition == nil else { return }
             }
             open(draft, in: center)
