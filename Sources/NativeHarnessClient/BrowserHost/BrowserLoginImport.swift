@@ -333,7 +333,7 @@ enum BrowserLoginImport {
             let folder = manager.temporaryDirectory.appending(path: "Yardlet browser import \(UUID().uuidString)", directoryHint: .isDirectory)
             guard (try? manager.createDirectory(at: folder, withIntermediateDirectories: false,
                                                 attributes: [.posixPermissions: 0o700])) != nil else { continue }
-            defer { try? manager.removeItem(at: folder) }
+            defer { TemporaryItem.remove(folder) }
             let copy = folder.appending(path: database.lastPathComponent)
             do {
                 for suffix in ["", "-journal", "-wal"] {

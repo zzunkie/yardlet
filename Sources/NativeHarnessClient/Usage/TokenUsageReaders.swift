@@ -236,7 +236,7 @@ enum OpenCodeUsageReader {
             .appending(path: "yardlet-opencode-usage-\(UUID().uuidString)", directoryHint: .isDirectory)
         guard (try? FileManager.default.createDirectory(at: copy, withIntermediateDirectories: true,
                                                          attributes: [.posixPermissions: 0o700])) != nil else { return nil }
-        defer { try? FileManager.default.removeItem(at: copy) }
+        defer { TemporaryItem.remove(copy) }
         let file = copy.appending(path: databaseName)
         guard (try? FileManager.default.copyItem(at: database, to: file)) != nil else { return nil }
         let wal = URL(filePath: database.path(percentEncoded: false) + "-wal")

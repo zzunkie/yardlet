@@ -96,7 +96,7 @@ struct CLIVerificationProbe: CLIVerifying {
             .appending(path: "Yardlet-CLICheck-\(UUID().uuidString)", directoryHint: .isDirectory)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
             attributes: [.posixPermissions: 0o700])
-        defer { try? FileManager.default.removeItem(at: folder) }
+        defer { TemporaryItem.remove(folder) }
         let result = await CLIProcess.run(CLICommand(executable: executable, arguments: ["models"],
                                                      environment: Self.antigravityCheckEnvironment, timeout: timeout, asAgent: true),
                                           currentDirectory: folder)

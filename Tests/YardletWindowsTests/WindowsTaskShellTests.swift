@@ -78,6 +78,19 @@ final class WindowsTaskShellTests: XCTestCase {
         }
     }
 
+    func testAShellWhoseFolderWasTakenAwayTakesTheNextCommand() async throws {
+        for (name, launch) in Self.shells() {
+            let shell = shell(launch)
+            let text = await run("\"${function:__yardlet}\"", in: shell).output.replacingOccurrences(of: "\n", with: "")
+            let place = try XCTUnwrap(text.range(of: "yardlet-shell-[0-9A-F-]{36}", options: .regularExpression), name)
+            let folder = FileManager.default.temporaryDirectory.appending(path: String(text[place]))
+            try FileManager.default.removeItem(at: folder)
+            let next = await run("'still here'", in: shell)
+            XCTAssertNil(next.launchError, name)
+            XCTAssertEqual(next.output, "still here", name)
+        }
+    }
+
     func testStoppingACommandKeepsTheShell() async {
         for (name, launch) in Self.shells() {
             let shell = shell(launch)

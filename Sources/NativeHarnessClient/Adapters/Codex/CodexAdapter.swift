@@ -1140,7 +1140,7 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
     func suggestTaskTitle(fromRecentConversation excerpt: String) async throws -> String {
         try await ensureInitialized()
         let folder = try RecentConversationTitle.makeFolder()
-        defer { try? FileManager.default.removeItem(at: folder) }
+        defer { TemporaryItem.remove(folder) }
         let model = RecentConversationTitle.codexModel(from: (try? await loadModelOptions()) ?? [])
         let config = try? await transport.request(CodexThreadTitle.readConfig(id: takeRequestID(), folder: folder))
         let start = CodexThreadTitle.startRecentConversationThread(

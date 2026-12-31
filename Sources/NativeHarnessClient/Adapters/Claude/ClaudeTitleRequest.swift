@@ -17,7 +17,7 @@ enum ClaudeTitleRequest {
         let worker = Task.detached(priority: .userInitiated) {
             try Task.checkCancellation()
             let folder = try RecentConversationTitle.makeFolder()
-            defer { try? FileManager.default.removeItem(at: folder) }
+            defer { TemporaryItem.remove(folder) }
 
             let process = Process()
             let input = Pipe.childInput()

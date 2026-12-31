@@ -118,7 +118,7 @@ struct AntigravityConversationStore: Sendable {
             .appending(path: "yardlet-antigravity-index-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: copy, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
-        defer { try? FileManager.default.removeItem(at: copy) }
+        defer { TemporaryItem.remove(copy) }
         let database = copy.appending(path: "conversation_summaries.db")
         try FileManager.default.copyItem(at: index, to: database)
         let wal = root.appending(path: "conversation_summaries.db-wal")

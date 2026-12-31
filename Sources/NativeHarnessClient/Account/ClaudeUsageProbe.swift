@@ -26,7 +26,7 @@ enum ClaudeUsageProbe {
                 .appending(path: "Yardlet-ClaudeUsage-\(UUID().uuidString)", directoryHint: .isDirectory)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true,
                 attributes: [.posixPermissions: 0o700])
-            defer { try? FileManager.default.removeItem(at: folder) }
+            defer { TemporaryItem.remove(folder) }
 
             let process = Process()
             let input = Pipe.childInput()

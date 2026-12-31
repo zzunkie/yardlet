@@ -167,6 +167,7 @@ final class TaskShellProcess: NativeSurfaceResource, TaskShell {
     private func type(_ command: TaskShellCommand) {
         guard let commandFolder else { return failStart(L10n.string("The shell exited before it was ready")) }
         do {
+            try FileManager.default.createDirectory(at: commandFolder, withIntermediateDirectories: true)
             try KeptFile.replace(commandFolder.appending(path: "command"), with: Data(command.text.utf8))
         } catch {
             current = nil
@@ -290,7 +291,7 @@ final class TaskShellProcess: NativeSurfaceResource, TaskShell {
         output = nil
         console?.stop()
         console = nil
-        if let commandFolder { try? FileManager.default.removeItem(at: commandFolder) }
+        if let commandFolder { TemporaryItem.remove(commandFolder) }
         commandFolder = nil
     }
 

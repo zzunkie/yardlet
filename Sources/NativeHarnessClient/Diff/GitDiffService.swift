@@ -111,7 +111,7 @@ actor GitDiffService {
     private func newFiles(_ paths: [String], in root: URL, deadline: ContinuousClock.Instant) async throws -> Output {
         let index = FileManager.default.temporaryDirectory.appending(path: "nhc-index-\(UUID().uuidString)")
         defer {
-            for file in [index, index.appendingPathExtension("lock")] { try? FileManager.default.removeItem(at: file) }
+            for file in [index, index.appendingPathExtension("lock")] { TemporaryItem.remove(file) }
         }
         let tree = try await emptyTree(in: root, deadline: deadline)
         let entries = paths.map { "100644 \(tree) 0\t\($0)\0" }.joined()
@@ -171,7 +171,7 @@ actor GitDiffService {
         try check(place, allowed: [0])
         let folder = FileManager.default.temporaryDirectory.appending(path: "nhc-empty-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
-        defer { try? FileManager.default.removeItem(at: folder) }
+        defer { TemporaryItem.remove(folder) }
         let diff = try await read(workspaceURL: folder, arguments: ["--git-dir=" + firstLine(place.text), "--work-tree=."]
             + Self.plainDiff + comparison, deadline: deadline, letters: .patch, stopsWhenFull: true)
         try check(diff, allowed: [0])
@@ -471,7 +471,7 @@ actor GitDiffService {
         let revision = revision.map { [$0] } ?? [], portions = portions(of: paths)
         if portions.count > 1 {
             let list = FileManager.default.temporaryDirectory.appending(path: "nhc-paths-\(UUID().uuidString).txt")
-            defer { try? FileManager.default.removeItem(at: list) }
+            defer { TemporaryItem.remove(list) }
             try Data(paths.map { $0 + "\0" }.joined().utf8).write(to: list)
             let listed = command + ["--pathspec-from-file=" + list.nativePath, "--pathspec-file-nul"]
             try authorize()
@@ -609,10 +609,10 @@ actor GitDiffService {
         let temporaryURL = FileManager.default.temporaryDirectory
             .appending(path: "nhc-diff-\(UUID().uuidString).txt")
         FileManager.default.createFile(atPath: temporaryURL.path, contents: nil)
-        defer { try? FileManager.default.removeItem(at: temporaryURL) }
+        defer { TemporaryItem.remove(temporaryURL) }
         let errorURL = temporaryURL.deletingPathExtension().appendingPathExtension("err")
         FileManager.default.createFile(atPath: errorURL.path, contents: nil)
-        defer { try? FileManager.default.removeItem(at: errorURL) }
+        defer { TemporaryItem.remove(errorURL) }
 
         let fileHandle = try FileHandle(forWritingTo: temporaryURL)
         defer { try? fileHandle.close() }
@@ -629,7 +629,7 @@ actor GitDiffService {
         if let index { settings["GIT_INDEX_FILE"] = index.nativePath }
         process.environment = GitExecutableLocator.environment(for: executableURL, overrides: settings)
         let inputURL = temporaryURL.deletingPathExtension().appendingPathExtension("in")
-        defer { if input != nil { try? FileManager.default.removeItem(at: inputURL) } }
+        defer { if input != nil { TemporaryItem.remove(inputURL) } }
         var inputHandle: FileHandle?
         defer { try? inputHandle?.close() }
         if let input {
