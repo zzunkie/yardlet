@@ -13,6 +13,7 @@ final class FileEditorPaint {
     private static let statesKept = 40
     private static let partsKept = 400_000
     private static let longestWait = 1.0
+    private static let lookedAround = 80
 
     private let box: RichEditBox
     private let read: @MainActor () -> String
@@ -28,10 +29,12 @@ final class FileEditorPaint {
     private var hasOldInks = false
     private var sinceInks: Set<Int> = []
     private var states: [(text: Int, colors: FileColors.Painted)] = []
-    private var stepped: String?
+    private var stepped: (text: String, back: Bool)?
     private var next: Task<Void, Never>?
     private var inks: Inks?
+    private var askedColor: UWP.Color?
     private var askedAt: Date?
+    private var hasLaidOut = false
     private var laidOut: EventCleanup?
     private(set) var isPainting = false
     var keepingPlace: @MainActor (() -> Void) -> Void = { $0() }
@@ -64,12 +67,15 @@ final class FileEditorPaint {
     func edited(from old: String, to new: String) {
         keepSteps()
         keepsRedo = canStep(back: false)
-        let isStep = keepsRedo || stepped?.isSameText(as: new) == true
+        let isStep = keepsRedo || stepped?.text.isSameText(as: new) == true
+        let isBack = stepped?.back ?? true
         stepped = nil
         if isStep {
             let text = Self.key(new)
             guard painted.contains(text) else {
-                if hasOldInks, !sinceInks.contains(text) {
+                let change = EditableFileText.change(from: old, to: new)
+                if hasOldInks, isBack, !sinceInks.contains(text),
+                   !change.words.isEmpty || showsOldInk(around: change.range.lowerBound, in: new) {
                     forgetPainted()
                     keepsRedo = false
                 }
@@ -142,7 +148,7 @@ final class FileEditorPaint {
     func step(back: Bool) {
         guard !box.isReadOnly else { return }
         let before = read()
-        defer { if !read().isSameText(as: before) { stepped = read() } }
+        defer { if !read().isSameText(as: before) { stepped = (read(), back) } }
         var left = Self.undoLimit
         while left > 0, read().isSameText(as: before), move(back: back) { left -= 1 }
         guard !back else {
@@ -210,32 +216,58 @@ final class FileEditorPaint {
 
     private func hasNewDefault() -> Bool {
         let color = WindowsTheme.text.brush.color
-        guard let now = try? box.document.getDefaultCharacterFormat()?.foregroundColor,
-              now.r != color.r || now.g != color.g || now.b != color.b else {
-            stopWaiting()
-            askedAt = nil
-            return true
-        }
-        guard let askedAt else {
-            askedAt = Date()
-            laidOut = box.layoutUpdated.addHandler { [weak self] _, _ in
-                Task { @MainActor in self?.paint() }
-            }
-            keepingPlace { box.foreground = SolidColorBrush(color) }
-            Task { [weak self] in
-                try? await Task.sleep(for: .seconds(Self.longestWait))
-                self?.paint()
-            }
+        if askedColor == nil, isDefault(color) { askedColor = color }
+        guard askedColor == color else {
+            ask(for: color)
             return false
         }
-        guard Date().timeIntervalSince(askedAt) >= Self.longestWait else { return false }
+        guard let askedAt else { return true }
+        guard hasLaidOut && isDefault(color) || Date().timeIntervalSince(askedAt) >= Self.longestWait else { return false }
         stopWaiting()
+        self.askedAt = nil
         return true
+    }
+
+    private func isDefault(_ color: UWP.Color) -> Bool {
+        guard let now = try? box.document.getDefaultCharacterFormat()?.foregroundColor else { return true }
+        return now.r == color.r && now.g == color.g && now.b == color.b
+    }
+
+    private func ask(for color: UWP.Color) {
+        let now = Date()
+        stopWaiting()
+        askedColor = color
+        askedAt = now
+        hasLaidOut = false
+        laidOut = box.layoutUpdated.addHandler { [weak self] _, _ in
+            Task { @MainActor in
+                guard let self, self.askedAt == now else { return }
+                self.hasLaidOut = true
+                self.paint()
+            }
+        }
+        keepingPlace { box.foreground = SolidColorBrush(color) }
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.longestWait))
+            guard let self, self.askedAt == now else { return }
+            self.stopWaiting()
+            self.paint()
+        }
     }
 
     private func stopWaiting() {
         laidOut?.dispose()
         laidOut = nil
+    }
+
+    private func showsOldInk(around place: Int, in text: String) -> Bool {
+        guard let inks else { return false }
+        let units = Array(text.utf16)
+        return (max(0, place - Self.lookedAround)..<min(units.count, place + Self.lookedAround)).contains { index in
+            guard units[index] > 0x20, let letter = try? box.document.getRange(Int32(index), Int32(index + 1)),
+                  let ink = letter.characterFormat?.foregroundColor, !isDefault(ink) else { return false }
+            return !([inks.text] + inks.kinds).contains { $0.r == ink.r && $0.g == ink.g && $0.b == ink.b }
+        }
     }
 
     private func forgetPainted() {
