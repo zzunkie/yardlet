@@ -133,6 +133,7 @@ extension AppModel {
     func networkPathChanged(isSatisfied: Bool) {
         continuations.networkPathChanged(isSatisfied: isSatisfied)
         scheduledTasks.networkChanged()
+        if isSatisfied { Task { await mailbox.networkReturned() } }
     }
 
     func continueTasks(afterSignInOf harness: HarnessKind, connection: ProviderConnection?,

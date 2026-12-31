@@ -204,11 +204,15 @@ final class WebPageHost: BrowserHostConnection {
     private func open(_ tab: BrowserTabID, _ address: String, _ viewport: BrowserViewport, _ profile: BrowserTabProfile?) {
         guard pages[tab] == nil else { return }
         let page = makePage(tab, viewport, profile)
-        if environment == nil, environmentFailure == nil {
-            opening.append((page, address))
-        } else {
-            prepare(page, address)
-        }
+        guard environment == nil else { return prepare(page, address) }
+        opening.append((page, address))
+        makeEnvironmentAgain()
+    }
+
+    private func makeEnvironmentAgain() {
+        guard environment == nil, environmentFailure != nil else { return }
+        environmentFailure = nil
+        Task { await makeEnvironment() }
     }
 
     private func makePage(_ tab: BrowserTabID, _ viewport: BrowserViewport, _ profile: BrowserTabProfile?) -> WebPage {
@@ -258,6 +262,7 @@ final class WebPageHost: BrowserHostConnection {
     }
 
     private func openForCookies(of profile: BrowserTabProfile?) async throws -> WebPage {
+        makeEnvironmentAgain()
         while environment == nil, environmentFailure == nil, !hasEnded { try await Task.sleep(for: .milliseconds(50)) }
         guard let environment, !hasEnded else { throw WebPageHostError.noPage }
         let page = makePage(nextPopupTab(), .offscreenDefault, profile), tab = page.tab

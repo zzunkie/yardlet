@@ -472,6 +472,28 @@ final class WindowsMailboxTests: XCTestCase {
         XCTAssertEqual(listedAfter - listed, 2, "The folder shown and the other one that failed, each once")
     }
 
+    func testMailLooksAtOnceWhenTheNetworkReturnsAndOnlyIfALookFailed() async throws {
+        let mailbox = ShakyMailbox(listed: folders, threads: [thread("one")])
+        let center = await center([(first, mailbox)])
+        center.watchInterval = .seconds(60)
+        await mailbox.goOffline(true)
+        center.startWatching()
+        defer { center.stopWatching() }
+        try await settle { await mailbox.asked > 0 }
+        await center.refresh()
+        XCTAssertNotNil(center.failures[first.id])
+        await mailbox.goOffline(false)
+        await mailbox.take(thread("new", minutesAgo: 0))
+        await center.networkReturned()
+        try await settle { center.failures.isEmpty && center.threads.first?.subject == "new" }
+
+        let asked = await mailbox.asked, listed = await mailbox.listed
+        await center.networkReturned()
+        let askedAfter = await mailbox.asked, listedAfter = await mailbox.listed
+        XCTAssertEqual(askedAfter, asked)
+        XCTAssertEqual(listedAfter, listed)
+    }
+
     func testAReadLostWithTheLineIsRemembered() async {
         let model = RemoteHostModel(host: RemoteSavedHost(name: "Host", hostKey: Data(repeating: 7, count: 32), direct: []),
                                     clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)

@@ -308,6 +308,11 @@ final class MailboxCenter {
         return (page.threads + existing.filter { !fresh.contains($0.id) && $0.date < oldest }, next)
     }
 
+    func networkReturned() async {
+        guard !delayedWatches.isEmpty || failures.values.contains(where: { $0.kind == .unavailable }) else { return }
+        await catchUp()
+    }
+
     func catchUp() async {
         moreFailures = moreFailures.filter { $0.value.kind != .unavailable }
         moreInboxFailures = moreInboxFailures.filter { $0.value.kind != .unavailable }

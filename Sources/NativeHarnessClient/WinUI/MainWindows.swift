@@ -87,6 +87,7 @@ final class MainWindows {
 #if DEBUG
         WindowsSight.shared.followCheck()
 #endif
+        WindowsSight.shared.follow(self) { [weak self] in self?.tellActivity() }
         directory.openHostWindow = { [weak self] in self?.openHost($0) }
         directory.bringsHostWindowForward = true
         model.splitWindows.isSeen = { [weak self] id in
@@ -272,7 +273,9 @@ final class MainWindows {
         tellActivity()
     }
 
-    private var mayRestReadings: Bool { !all.contains(where: \.isSeen) && !hasWorkToRead }
+    private var mayRestReadings: Bool {
+        (WindowsSight.shared.isAway || !all.contains(where: \.isSeen)) && !hasWorkToRead
+    }
 
     private var nothingRuns: Bool { !hasWorkToRead && model.taskShells.processIDs().isEmpty }
 
@@ -282,8 +285,9 @@ final class MainWindows {
     }
 
     private func tellActivity() {
-        model.resourceMonitor.setApplicationActive(!active.isEmpty)
-        model.pullRequests.setApplicationActive(!active.isEmpty)
+        let isActive = !active.isEmpty && !WindowsSight.shared.isAway
+        model.resourceMonitor.setApplicationActive(isActive)
+        model.pullRequests.setApplicationActive(isActive)
     }
 
     func answer(closing window: MainWindow, quit: AppQuit?, tray: WindowsTrayIcon?) -> WindowsCloseToTray.Answer {
