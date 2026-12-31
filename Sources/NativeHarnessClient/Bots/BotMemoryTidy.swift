@@ -2,7 +2,7 @@ import Foundation
 
 struct BotMemoryTidyContext: Sendable {
     var target: BotTarget
-    var workingFolder: URL
+    var emptyRoot: URL
     var log: any BotConversationLog
 }
 
@@ -21,7 +21,7 @@ struct BotMemoryTidy: Sendable {
     }
 
     func canRun(on target: BotTarget) -> Bool {
-        runner.profile(for: target.harnessID)?.capabilities.runsWithoutTools == true
+        runner.profile(for: target.harnessID)?.capabilities.closesEveryWayOut == true
     }
 
     func run(_ context: BotMemoryTidyContext) async throws -> BotMemoryTidyRun? {
@@ -32,10 +32,13 @@ struct BotMemoryTidy: Sendable {
         guard let through = marks.last?.at else { return nil }
         let input = BotTidyInput.build(marks: marks, items: try await context.log.items(),
                                        memories: try store.memories(forBot: botID))
-        let launch = BotRunnerLaunch(botID: botID, workingFolder: context.workingFolder, harnessID: context.target.harnessID,
+        let folder = context.emptyRoot.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let launch = BotRunnerLaunch(botID: botID, workingFolder: folder, harnessID: context.target.harnessID,
                                      accountID: context.target.accountID, instructions: nil, policy: .toolFree)
         let result: BotTurnResult
         do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let session = try await runner.start(launch)
             result = await runner.send(input.prompt, in: session)
             await runner.stop(session)

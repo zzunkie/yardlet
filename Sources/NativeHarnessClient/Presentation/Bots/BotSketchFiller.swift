@@ -45,7 +45,7 @@ final class BotRunnerSketchFiller: BotSketchFilling {
         let folder = scratch.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let policy = profile.capabilities.runsWithoutTools ? HarnessBotSessionPolicy.toolFree
+        let policy = profile.capabilities.closesEveryWayOut ? HarnessBotSessionPolicy.toolFree
             : BotAgentFit.policy(for: BotDefinition(name: sketch.name), on: profile)
         let launch = BotRunnerLaunch(botID: Self.fillingID, workingFolder: folder, harnessID: agent, accountID: nil,
                                      instructions: nil, policy: policy)

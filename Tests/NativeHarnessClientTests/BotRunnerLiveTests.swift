@@ -82,6 +82,38 @@ final class BotRunnerLiveTests: XCTestCase {
         }
     }
 
+    func testLiveCodexCleansUpMemoryWithNoWayOutInAnEmptyFolder() async throws {
+        guard let path = ProcessInfo.processInfo.environment["NHC_CODEX_LIVE_BINARY"] else {
+            throw XCTSkip("Set NHC_CODEX_LIVE_BINARY for the bounded live smoke")
+        }
+        let now = Date()
+        let past = now.addingTimeInterval(-BotLimits.quietHoursBeforeCleanup - 60)
+        let store = try BotStateStore(url: nil, now: { now })
+        try store.registerBot("bot", workspaceID: "home")
+        try store.applyRevision(BotDefinitionSnapshot(definitionText: "version: 1\nname: Day\nmemory_cleanup: daily\n",
+                                                      instructions: ""), botID: "bot", summary: "created")
+        let conversation = UUID()
+        let log = BotArchiveConversationLog(conversationID: conversation, store: SQLiteConversationArchiveStore(inMemory: true))
+        let position = await log.nextPosition()?.position
+        try await log.record(sent: "Please remember that I take my coffee black.", reply: "Noted, black coffee.",
+                             compacted: false, harnessID: HarnessKind.codex.rawValue, sessionID: nil, at: past)
+        try store.recordTurn(BotTurnMark(botID: "bot", taskID: conversation.uuidString, position: position, kind: .person,
+                                         tainted: false, at: past), usage: nil, category: .chat)
+        let runner = HarnessBotRunner(adapterSource: { _, _ in CodexAdapter(executableURL: URL(filePath: path)) },
+                                      turnTimeout: .seconds(240))
+        let target = BotTarget(harnessID: HarnessKind.codex.rawValue)
+        let tidy = BotMemoryTidy(botID: "bot", store: store, runner: runner)
+        XCTAssertTrue(tidy.canRun(on: target))
+        let root = FileManager.default.temporaryDirectory.appending(path: "nhc-tidy-live-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let run = try await tidy.run(BotMemoryTidyContext(target: target, emptyRoot: root, log: log))
+        print("NHC_BOT_LIVE codex tidy: \(String(describing: run)) memories=\(try store.memories(forBot: "bot").map(\.text))")
+        XCTAssertNil(run?.failure)
+        XCTAssertEqual(run?.added, 1)
+        XCTAssertEqual(try store.memories(forBot: "bot").count, 1)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root.path(percentEncoded: false)), [])
+    }
+
     func testLiveMailBotsCannotReadOutsideRunCommandsOrReachTheWeb() async throws {
         let environment = ProcessInfo.processInfo.environment
         var adapters: [(HarnessKind, any HarnessAdapter)] = []

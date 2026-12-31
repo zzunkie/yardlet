@@ -17,7 +17,10 @@ extension BotCenter {
             toolServer: { [weak broker] botID, localID, harness in
                 await broker?.agentToolServer(forBot: botID, localSessionID: localID, harness: harness)
             },
-            releaseTools: { [weak broker] localID in await broker?.releaseAgentTools(for: localID) })
+            releaseTools: { [weak broker] localID in await broker?.releaseAgentTools(for: localID) },
+            textTools: { [weak broker] botID, localID, harness in
+                await broker?.botTextTools(forBot: botID, localSessionID: localID, harness: harness)
+            })
         let device = Host.current().localizedName ?? "Mac"
         let services = Services(
             state: state, definitions: definitions, archive: model.conversationArchive.store, runner: runner,
@@ -86,8 +89,10 @@ extension BotCenter {
     }
 
     func tidyContext(_ botID: String) -> BotMemoryTidyContext? {
-        guard let target = target(botID), let folder = workingFolder(botID) else { return nil }
-        return BotMemoryTidyContext(target: target, workingFolder: folder,
+        guard let target = target(botID) else { return nil }
+        let emptyRoot = services.workingRoot.deletingLastPathComponent().appending(path: "bot-scratch/tidy",
+                                                                                   directoryHint: .isDirectory)
+        return BotMemoryTidyContext(target: target, emptyRoot: emptyRoot,
                                     log: BotArchiveConversationLog(conversationID: Self.conversationID(botID),
                                                                    store: services.archive))
     }

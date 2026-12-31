@@ -17,8 +17,8 @@ final class BotMemoryTidyTests: XCTestCase {
         try store.registerBot("bot", workspaceID: "home")
         try store.applyRevision(BotDefinitionSnapshot(definitionText: "version: 1\nname: Day\nmemory_cleanup: daily\n",
                                                       instructions: ""), botID: "bot", summary: "created")
-        runner = FakeBotRunner(["agent": FakeBotRunner.profile(toolFree: true),
-                                "open": FakeBotRunner.profile(toolFree: false)])
+        runner = FakeBotRunner(["agent": FakeBotRunner.profile(),
+                                "open": FakeBotRunner.profile(block: false)])
         runtime = BotRuntime(botID: "bot", store: store, runner: runner, log: log,
                              workingFolder: FileManager.default.temporaryDirectory,
                              target: BotTarget(harnessID: "agent", accountID: "work"), now: { clock.now },
@@ -49,6 +49,9 @@ final class BotMemoryTidyTests: XCTestCase {
         XCTAssertEqual(runner.launches.count, launchesBefore + 1)
         XCTAssertEqual(launch.policy, .toolFree)
         XCTAssertTrue(launch.withoutTools)
+        XCTAssertEqual(launch.workingFolder.deletingLastPathComponent().lastPathComponent, "bot-tidy-tests")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: launch.workingFolder.path(percentEncoded: false)),
+                       "the empty cleanup folder stayed behind")
         XCTAssertEqual(BotTarget(harnessID: launch.harnessID, accountID: launch.accountID), BotTarget(harnessID: "agent", accountID: "work"))
         XCTAssertNil(launch.instructions)
         XCTAssertTrue(runner.sent.last?.text.contains("I take my coffee black") == true)
@@ -138,11 +141,29 @@ final class BotMemoryTidyTests: XCTestCase {
         XCTAssertEqual(status["Lives in Seoul"], .active)
     }
 
+    func testToolFreeRunsNeedNoWayOutRatherThanAnAgentFlag() {
+        for id in [HarnessKind.claudeCode, .codex] {
+            XCTAssertEqual(HarnessCatalog.descriptor(for: id)?.bot.closesEveryWayOut, true, id.rawValue)
+        }
+        let claude = HarnessBotLaunch.claudeArguments(.toolFree)
+        XCTAssertTrue(claude.contains("--strict-mcp-config") && claude.contains("--restricted"))
+        XCTAssertTrue(HarnessBotLaunch.blockedClaudeTools.allSatisfy(claude.contains))
+        var codex: [String: JSONValue] = [:]
+        HarnessBotLaunch.codexConfig(.toolFree, mcpServers: ["linear.app"], into: &codex)
+        XCTAssertEqual(codex["features.memories"], .bool(false))
+        XCTAssertEqual(codex["features.shell_tool"], .bool(false))
+        XCTAssertEqual(codex["web_search"], .string("disabled"))
+        XCTAssertEqual(codex["sandbox_workspace_write.network_access"], .bool(false))
+        XCTAssertEqual(codex["mcp_servers"]?.objectValue?["linear.app"], .object(["enabled": .bool(false)]))
+        XCTAssertFalse(FakeBotRunner.profile(connectors: false).capabilities.closesEveryWayOut)
+        XCTAssertFalse(FakeBotRunner.profile(block: false).capabilities.closesEveryWayOut)
+    }
+
     func testAnAgentThatCannotDropItsToolsNeverSchedulesACleanup() async throws {
         await say("I take my coffee black")
         clock.advance(BotLimits.quietHoursBeforeCleanup)
         let document = try BotDefinitionDocument.parse("version: 1\nname: Day\nmemory_cleanup: daily\n").get()
-        let capabilities = FakeBotRunner.profile(toolFree: false, unattended: true).capabilities
+        let capabilities = FakeBotRunner.profile(block: false, unattended: true).capabilities
         XCTAssertFalse(BotUnattended.cleansUp(document, on: capabilities))
         let context = context(harness: "open")
         let schedule = BotTidySchedule(store: store, runner: runner, capabilities: { _ in capabilities },
@@ -237,7 +258,7 @@ final class BotMemoryTidyTests: XCTestCase {
         var tidied: [BotMemoryTidyRun] = []
         let context = context()
         let schedule = BotTidySchedule(store: store, runner: runner, quota: quota,
-                                       capabilities: { _ in FakeBotRunner.profile(toolFree: true).capabilities },
+                                       capabilities: { _ in FakeBotRunner.profile().capabilities },
                                        notify: { if case let .tidied(run) = $0 { tidied.append(run) } },
                                        context: { _ in context })
         runner.queue(reply(#"{"edits": [{"op": "add", "scope": "aboutMe", "text": "Takes coffee black", "turn": 1}]}"#),
@@ -259,7 +280,7 @@ final class BotMemoryTidyTests: XCTestCase {
         XCTAssertNil(schedule.nextLook(now: clock.now, calendar: .current),
                      "an unconfirmed agent cleaned up without the person turning it on")
         let confirmed = BotTidySchedule(store: store, runner: runner,
-                                        capabilities: { _ in FakeBotRunner.profile(toolFree: true, unattended: true).capabilities },
+                                        capabilities: { _ in FakeBotRunner.profile(unattended: true).capabilities },
                                         context: { _ in context })
         XCTAssertNotNil(confirmed.nextLook(now: clock.now, calendar: .current))
     }
@@ -271,7 +292,7 @@ final class BotMemoryTidyTests: XCTestCase {
 
     private func context(harness: String = "agent") -> BotMemoryTidyContext {
         BotMemoryTidyContext(target: BotTarget(harnessID: harness, accountID: "work"),
-                             workingFolder: FileManager.default.temporaryDirectory, log: log)
+                             emptyRoot: FileManager.default.temporaryDirectory.appending(path: "bot-tidy-tests"), log: log)
     }
 
     private func reply(_ text: String) -> BotTurnResult {

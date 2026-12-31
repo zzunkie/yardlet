@@ -140,8 +140,7 @@ enum HarnessCatalog {
             websiteURL: URL(string: "https://www.anthropic.com/claude-code")!,
             vendor: "anthropic",
             bot: HarnessBotCapabilities(separateInstructions: true, detectsCompaction: true, turnsOffMemoryPerSession: true,
-                                        turnsOffConnectors: true, blocksShellAndWebExfiltration: true,
-                                        runsWithoutTools: true),
+                                        turnsOffConnectors: true, blocksShellAndWebExfiltration: true),
             globalInstructions: HarnessGlobalInstructions(configFolder: ".claude", files: ["CLAUDE.md"])
         ),
         HarnessDescriptor(
