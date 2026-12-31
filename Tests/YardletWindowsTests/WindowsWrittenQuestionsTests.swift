@@ -7,6 +7,12 @@ final class WindowsWrittenQuestionsTests: XCTestCase {
                                         recommendedIndex: 1)
     private let when = CodexUserQuestion(heading: "When?", hint: "A week is enough.")
 
+    func testATagThatIsNotFinishedIsThePersonsOwnText() {
+        let text = "<yardlet-context source=\"x\"</yardlet-context>"
+        XCTAssertNil(YardletContextEnvelope.parse(text))
+        XCTAssertEqual(YardletContextEnvelope.personText(text), text)
+    }
+
     func testTheRecommendedOrOnlyOptionOfAWrittenQuestionStartsChosen() {
         let steps = CodexQuestions.written([who, when]).steps
         let input = CodexQuestions.written([who, when]).startingInput

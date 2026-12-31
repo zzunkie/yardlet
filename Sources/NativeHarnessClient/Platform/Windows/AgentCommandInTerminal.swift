@@ -98,9 +98,13 @@ enum WindowsGitBash {
     }
 
     private static func hasOwnBash(_ environment: [String: String], _ lookup: ExecutableLookup) -> Bool {
-        guard let bash = lookup.find("bash", inSearchPath: lookup.searchPath(in: environment)) else { return false }
+        guard let bash = lookup.find("bash", inSearchPath: quickPath(in: environment, lookup)) else { return false }
         let windows = lookup.value(of: "SystemRoot", in: environment) ?? "C:\\Windows"
         return !PathRules.windows.isInside(lookup.nativePath(bash), folder: windows)
+    }
+
+    static func quickPath(in environment: [String: String], _ lookup: ExecutableLookup) -> String {
+        lookup.folders(in: lookup.searchPath(in: environment)).filter { DiskLook.isQuick($0) }.joined(separator: ";")
     }
 
     static func program(environment: [String: String] = RuntimeProcessEnvironment.app,
@@ -109,7 +113,7 @@ enum WindowsGitBash {
         if let named = lookup.value(of: "CLAUDE_CODE_GIT_BASH_PATH", in: environment), !named.isEmpty {
             candidates.append(URL(filePath: named))
         }
-        if var folder = lookup.find("git", inSearchPath: lookup.searchPath(in: environment))?.deletingLastPathComponent() {
+        if var folder = lookup.find("git", inSearchPath: quickPath(in: environment, lookup))?.deletingLastPathComponent() {
             for _ in 0..<3 {
                 folder = folder.deletingLastPathComponent()
                 candidates.append(folder.appending(path: "bin/bash.exe"))

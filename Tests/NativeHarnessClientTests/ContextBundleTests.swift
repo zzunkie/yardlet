@@ -173,6 +173,12 @@ final class ContextBundleTests: XCTestCase {
         XCTAssertEqual(records[0].payload.metadata?[YardletContextEnvelope.tag], "bot")
     }
 
+    func testATagThatIsNotFinishedIsThePersonsOwnText() {
+        let text = "<yardlet-context source=\"x\"</yardlet-context>"
+        XCTAssertNil(YardletContextEnvelope.parse(text))
+        XCTAssertEqual(YardletContextEnvelope.personText(text), text)
+    }
+
     func testFiveThousandItemConversationRespectsTokenCapEvictionOrderAndSpeed() {
         let taskID = UUID()
         let baseDate = Date(timeIntervalSince1970: 1_800_000_000)

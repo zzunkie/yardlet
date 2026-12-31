@@ -38,7 +38,7 @@ struct YardletContextEnvelope: Equatable, Sendable {
     static func parse(_ text: String) -> Parsed? {
         let trimmed = text.drop { $0.isWhitespace || $0.isNewline }
         guard trimmed.hasPrefix("<\(tag) "), let headEnd = trimmed.firstIndex(of: ">"),
-              let close = trimmed.range(of: "</\(tag)>") else { return nil }
+              let close = trimmed.range(of: "</\(tag)>", range: trimmed.index(after: headEnd)..<trimmed.endIndex) else { return nil }
         let head = String(trimmed[trimmed.index(trimmed.startIndex, offsetBy: tag.count + 2)..<headEnd])
         guard let source = value("source", in: head) else { return nil }
         let ids = (value("sections", in: head) ?? "").split(separator: ",").map(String.init)

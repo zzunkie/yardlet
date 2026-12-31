@@ -44,7 +44,7 @@ struct CodexUserQuestion: Equatable, Sendable {
         self.init(
             heading: shownHeading, hint: shownHint,
             options: options.map { Option(label: $0.label, detail: $0.detail.isEmpty ? nil : $0.detail.joined(separator: " ")) },
-            recommendedIndex: recommended.map { $0 - 1 }
+            recommendedIndex: recommended.map { $0 &- 1 }
         )
     }
 

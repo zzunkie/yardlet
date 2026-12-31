@@ -133,6 +133,11 @@ final class WindowsCommandTextTests: XCTestCase {
         }
     }
 
+    func testGitBashIsNotSearchedOnTheNetwork() {
+        let path = WindowsGitBash.quickPath(in: ["Path": "\\\\made-up\\tools;C:\\tools;//made-up/more;C:\\more"], .windows())
+        XCTAssertEqual(path, "C:\\tools;C:\\more")
+    }
+
     func testGitBashIsFoundBesideAnyOfGitsFolders() throws {
         let bash = try make("Git/bin/bash.exe")
         for place in ["Git/cmd/git.exe", "Git/bin/git.exe", "Git/mingw64/bin/git.exe"] {
