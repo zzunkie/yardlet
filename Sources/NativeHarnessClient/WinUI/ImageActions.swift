@@ -26,9 +26,11 @@ enum ImageActions {
     static func copy(_ data: Data?) async -> Bool {
         guard let data, let package = await package(DrawingPictures.picture(of: data)?.png ?? data),
               WindowsKeptCopies.put(package) else {
-            WindowsBeep.refuse()
+            WindowsBeep.refuse(data == nil ? L10n.string("The image could not be opened.") : ConversationStyle.notCopied,
+                               about: .copying)
             return false
         }
+        LocalRefusals.shared.clear(.copying)
         return true
     }
 
@@ -72,7 +74,7 @@ enum ImageActions {
         menu.items.append(TaskActions.item(L10n.string("Save Image…")) {
             Task {
                 let root = root()
-                guard let data = await data() else { return WindowsBeep.refuse() }
+                guard let data = await data() else { return WindowsBeep.refuse(L10n.string("The image could not be opened.")) }
                 if let error = await save(data, name: name, over: root) { tell(error, over: root) }
             }
         })

@@ -39,6 +39,8 @@ final class PasswordItemDialog {
     private var passwordEntry: PasswordEntry?
     private var typing: [@MainActor () -> Void] = []
     private var keepButton: Button?
+    private var saysNotCopied = false
+    private lazy var tellCopied: @MainActor (Bool) -> Void = { [weak self] in self?.noteCopied($0) }
 
     private var original: VaultItem? { draft.original }
 
@@ -137,7 +139,7 @@ final class PasswordItemDialog {
         secretRows.spacing = 10
         form.children.append(secretRows)
         form.children.append(previousHolder)
-        PasswordParts.guardCopies(of: setupKey)
+        PasswordParts.guardCopies(of: setupKey, tells: tellCopied)
         text(setupKey, L10n.string("Two-factor setup key"), "", note: keyProblem) {
             $0.draft.setupKey = $1
             $0.drawCode()
@@ -223,7 +225,8 @@ final class PasswordItemDialog {
 
     private func drawPassword() {
         let title = L10n.string("Password")
-        let entry = PasswordEntry(title, placeholder: original?.hasPassword == true ? L10n.string("Unchanged") : "") { [weak self] in
+        let entry = PasswordEntry(title, placeholder: original?.hasPassword == true ? L10n.string("Unchanged") : "",
+                                  tells: tellCopied) { [weak self] in
             self?.draft.password = $0
             self?.changed()
         }
@@ -263,7 +266,9 @@ final class PasswordItemDialog {
             }
             Task {
                 guard await self.isConfirmed(reason) else { return }
-                guard let secret = await self.vault.secret(of: id) else { return WindowsBeep.refuse() }
+                guard let secret = await self.vault.secret(of: id) else {
+                    return ConnectorSetupParts.tell(HostWords.passwordUnreadable, in: self.problem)
+                }
                 entry.show(true, saved(secret))
                 name(button, L10n.string("Hide"))
             }
@@ -280,7 +285,8 @@ final class PasswordItemDialog {
 
     private func drawSecretRow(_ field: VaultItemDraft.SecretField, isNew: Bool = false) {
         let id = field.id, title = field.saved == nil ? L10n.string("Secret field") : field.field.title
-        let entry = PasswordEntry(title, placeholder: field.saved == nil ? "" : L10n.string("Unchanged")) { [weak self] value in
+        let entry = PasswordEntry(title, placeholder: field.saved == nil ? "" : L10n.string("Unchanged"),
+                                  tells: tellCopied) { [weak self] value in
             self?.change(id) { $0.field.value = value }
         }
         entries[id] = entry
@@ -341,7 +347,7 @@ final class PasswordItemDialog {
                 field.isReadOnly = true
                 field.text = password.password
                 Self.stylePlain(field)
-                PasswordParts.guardCopies(of: field)
+                PasswordParts.guardCopies(of: field, tells: tellCopied)
                 let when = L10n.format("Replaced %@", password.replacedAt.formatted(date: .abbreviated, time: .shortened))
                 try? AutomationProperties.setName(field, when)
                 list.children.append(ConnectorSetupParts.column(spacing: 1, [field, PasswordParts.small(when)]))
@@ -382,14 +388,20 @@ final class PasswordItemDialog {
         guard !isAsking else { return false }
         isAsking = true
         defer { isAsking = false }
-        return await vault.confirmPerson(reason)
+        let isConfirmed = await vault.confirmPerson(reason)
+        if !isConfirmed, let words = LocalRefusals.shared.words(about: .confirming) {
+            ConnectorSetupParts.tell(words, in: problem)
+        }
+        return isConfirmed
     }
 
     private func showPrevious() {
         guard let id = original?.id else { return }
         Task {
             guard await isConfirmed(L10n.string("show the previous passwords")) else { return }
-            guard let secret = await vault.secret(of: id) else { return WindowsBeep.refuse() }
+            guard let secret = await vault.secret(of: id) else {
+                return ConnectorSetupParts.tell(HostWords.passwordUnreadable, in: problem)
+            }
             previous = secret.previousPasswords
             drawPrevious()
         }
@@ -424,7 +436,7 @@ final class PasswordItemDialog {
             row = Self.sideBySide(words, [change])
             row.horizontalAlignment = .left
         } else {
-            let code = PasswordLiveCode(vault: vault, secret: secret)
+            let code = PasswordLiveCode(vault: vault, secret: secret, tells: tellCopied)
             liveCode = code
             row = ConnectorSetupParts.line(spacing: 10, [code.view, change])
         }
@@ -487,9 +499,21 @@ final class PasswordItemDialog {
         _ = try? keepButton?.focus(.programmatic)
     }
 
+    private func noteCopied(_ isCopied: Bool) {
+        if !isCopied {
+            WindowsBeep.refuse()
+            ConnectorSetupParts.tell(ConversationStyle.notCopied, in: problem)
+        } else {
+            LocalRefusals.shared.clear(.copying)
+            if saysNotCopied { ConnectorSetupParts.show(nil, in: problem) }
+        }
+        saysNotCopied = !isCopied
+    }
+
     private func submit(_ work: @escaping @MainActor (PasswordItemDialog) async throws -> Void) {
         guard !isBusy else { return }
         isBusy = true
+        saysNotCopied = false
         ConnectorSetupParts.show(nil, in: problem)
         changed()
         Task {
@@ -526,13 +550,16 @@ final class PasswordEntry {
     let title: String
     private(set) var isShown = false
     private let placeholder: String
+    private let tells: @MainActor (Bool) -> Void
     private let onChange: @MainActor (String) -> Void
     private var words = ""
     private var read: @MainActor () -> String = { "" }
 
-    init(_ title: String, placeholder: String, onChange: @escaping @MainActor (String) -> Void) {
+    init(_ title: String, placeholder: String, tells: @escaping @MainActor (Bool) -> Void = ConversationStyle.tellCopied,
+         onChange: @escaping @MainActor (String) -> Void) {
         self.title = title
         self.placeholder = placeholder
+        self.tells = tells
         self.onChange = onChange
         show(false)
     }
@@ -544,7 +571,7 @@ final class PasswordEntry {
             field.placeholderText = placeholder
             field.text = saved ?? words
             field.fontFamily = ConversationStyle.codeFont()
-            PasswordParts.guardCopies(of: field)
+            PasswordParts.guardCopies(of: field, tells: tells)
             words = field.text
             read = { field.text }
             field.textChanged.addHandler { [weak self] _, _ in self?.typed() }

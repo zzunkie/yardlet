@@ -163,7 +163,7 @@ final class WindowsAgentToolService {
         environment.microsoftBuiltInApp = MicrosoftOAuth.BuiltInApp.from(info: signIns)
         environment.gitHubClientID = GitHubDeviceSignIn.clientID(from: signIns)
         environment.es256 = AppStoreConnectSigner()
-        environment.copyToClipboard = { ConversationStyle.copy($0) }
+        environment.copyToClipboard = { ConversationStyle.copy($0, tells: false) }
         environment.registries = .live
         if let root = try? AppModel.windowsStorageRootURL() {
             environment.programFolders = root.appending(path: "ConnectorPrograms", directoryHint: .isDirectory)

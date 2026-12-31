@@ -231,7 +231,8 @@ final class ConversationTextSelection {
         switch key {
         case .c, .insert:
             guard isDrawn, !parts.isEmpty else { return WholeWords.copies(key, from: focused) }
-            return ConversationStyle.copy(words)
+            ConversationStyle.copy(words)
+            return true
         case .a:
             guard focused.tag is ShownText else { return false }
             selectAll(around: focused)

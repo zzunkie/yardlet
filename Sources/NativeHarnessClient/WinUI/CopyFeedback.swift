@@ -40,6 +40,19 @@ final class CopyFeedback {
 }
 
 @MainActor
+enum DialogCopy {
+    static func tell(_ isCopied: Bool, on dialog: ContentDialog?, titled title: String) {
+        guard let dialog else { return }
+        if !isCopied { WindowsBeep.refuse() }
+        dialog.primaryButtonText = L10n.string(isCopied ? "Copied" : "Copy failed")
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            dialog.primaryButtonText = title
+        }
+    }
+}
+
+@MainActor
 struct HoverCopy {
     let title: String
     var glyph = ConversationStyle.Glyph.copy

@@ -37,7 +37,8 @@ final class MailWords {
             guard let self, let args, !args.handled, args.key == .c || args.key == .insert, ComposerKeys.isControlDown,
                   !ComposerKeys.isAltDown, let block = args.originalSource as? TextBlock,
                   Self.isWhole(block.selectedText, of: block.text) else { return }
-            args.handled = ConversationStyle.copy(self.text)
+            args.handled = true
+            ConversationStyle.copy(self.text)
         }
     }
 

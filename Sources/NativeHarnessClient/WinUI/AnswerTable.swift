@@ -21,9 +21,9 @@ struct AnswerTable {
     var columnCount: Int { max(headers.count, rows.map(\.count).max() ?? 0) }
 
     @discardableResult
-    func copy() -> Bool {
+    func copy(tells: Bool = true) -> Bool {
         ConversationStyle.copy(TranscriptTableCopy.markdown(headers: headers, rows: rows, alignments: alignments),
-                               html: TranscriptTableCopy.html(headers: headers, rows: rows))
+                               html: TranscriptTableCopy.html(headers: headers, rows: rows), tells: tells)
     }
 
     static func actions(of table: ShownAnswerTable, on card: Border, links: ConversationLinks) -> UIElement {
@@ -33,7 +33,7 @@ struct AnswerTable {
         let copyMark = ConversationStyle.icon(ConversationStyle.Glyph.copy, size: 11)
         let copy = Self.button(copyMark, L10n.string("Copy table"))
         let copied = CopyFeedback(L10n.string("Copy table"), mark: copyMark)
-        copy.click.addHandler { sender, _ in copied.show(table.now.copy(), on: sender as? Button) }
+        copy.click.addHandler { sender, _ in copied.show(table.now.copy(tells: false), on: sender as? Button) }
         let expand = Self.button(ConversationStyle.icon("\u{E740}", size: 11), L10n.string("Expand table"))
         expand.click.addHandler { sender, _ in
             if let button = sender as? FrameworkElement { table.now.expand(over: button, links: links) }
@@ -99,9 +99,9 @@ struct AnswerTable {
         dialog.closeButtonText = L10n.string("Done")
         dialog.defaultButton = .close
         dialog.place(over: root)
-        dialog.primaryButtonClick.addHandler { _, args in
+        dialog.primaryButtonClick.addHandler { dialog, args in
             args?.cancel = true
-            self.copy()
+            DialogCopy.tell(copy(tells: false), on: dialog, titled: L10n.string("Copy table"))
         }
         Task { _ = try? await dialog.showAsync()?.get() }
     }

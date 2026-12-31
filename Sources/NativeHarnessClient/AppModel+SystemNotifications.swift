@@ -30,14 +30,8 @@ extension AppModel {
             pendingNotificationResponses.append(response)
             return
         }
-        switch response.action {
-        case .open:
-            await openTask(from: response.target)
-        case .allowOnce:
-            if await !allowOnce(response.target) {
-                await openTask(from: response.target)
-            }
-        }
+        if response.action == .allowOnce, await allowOnce(response.target) { return }
+        if await openTask(from: response.target) == .missing { applicationAttention?.tellTaskIsGone() }
     }
 
     func handlePendingNotificationResponses() {

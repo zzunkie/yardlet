@@ -524,7 +524,7 @@ enum ConversationWorkLines {
         let feedback = CopyFeedback(title, mark: mark)
         let button = markButton(mark, title: title) {}
         button.click.addHandler { sender, _ in
-            if let text = payload() { feedback.show(ConversationStyle.copy(text), on: sender as? Button) }
+            if let text = payload() { feedback.show(ConversationStyle.copy(text, tells: false), on: sender as? Button) }
         }
         return button
     }

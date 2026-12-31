@@ -96,9 +96,12 @@ extension BrowserVaultPanel {
 
     func acceptSetupOffer(_ presented: BrowserVaultSetupOffer? = nil, into choice: BrowserVaultTarget? = nil) async {
         guard let offer = vaultSetupOffer, presented == nil || presented == offer else { return }
+        let sourceTab = tab
         vaultSetupOffer = nil
         guard let site = offer.site, !offer.isImport else {
-            do { try await vault.open() } catch { return ask(again: offer, error.localizedDescription) }
+            do { try await vault.open() } catch {
+                return ask(again: offer, on: sourceTab, error.localizedDescription)
+            }
             let count = await vault.importOneTimeCodes(offer.setups)
             vaultSays(offer.unsupported > 0
                 ? L10n.format("Imported %lld two-factor codes. %lld counter-based codes were left out.",
@@ -121,12 +124,11 @@ extension BrowserVaultPanel {
             }
             return
         }
-        let sourceTab = tab
         let saved: VaultItem
         do {
             saved = try await vault.saveOneTimeCode(offer.setups[0], site: site, into: target)
         } catch {
-            return ask(again: offer, error.localizedDescription)
+            return ask(again: offer, on: sourceTab, error.localizedDescription)
         }
         vaultSays(L10n.format("Saved the two-factor code in “%@”.", saved.name))
         guard let tab = sourceTab, self.tab === tab else { return }
@@ -138,8 +140,8 @@ extension BrowserVaultPanel {
         }
     }
 
-    private func ask(again offer: BrowserVaultSetupOffer, _ refusal: String) {
-        if vault.isClosed, vaultSetupOffer == nil { vaultSetupOffer = offer }
+    private func ask(again offer: BrowserVaultSetupOffer, on source: BrowserTab?, _ refusal: String) {
+        if vaultSetupOffer == nil, tab === source, vault.isEnabled { vaultSetupOffer = offer }
         vaultSays(refusal)
     }
 

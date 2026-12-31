@@ -63,10 +63,16 @@ enum WindowsVault {
     static func confirm(_ reason: String) async -> Bool { await questions.confirm(reason) }
 
     private static func ask(_ reason: String) async -> Bool {
+        LocalRefusals.shared.clear(.confirming)
         let words = "\(YardletProduct.name): \(reason)", window = WindowsHelloQuestion.asker
-        return (try? await WindowsHelloKey.within(WindowsHelloKey.patience) {
-            await WindowsHelloQuestion.isConfirmed(words, over: window)
-        }.get()) ?? false
+        let answer = try? await WindowsHelloKey.within(WindowsHelloKey.patience) {
+            await WindowsHelloQuestion.answer(to: words, over: window)
+        }.get()
+        if !WindowsHelloQuestion.couldAsk(answer), !Task.isCancelled {
+            WindowsBeep.refuse(L10n.string("Windows Hello could not confirm that it is you, so nothing was done."),
+                               about: .confirming)
+        }
+        return answer == .verified
     }
 }
 

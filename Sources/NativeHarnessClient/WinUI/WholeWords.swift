@@ -168,7 +168,9 @@ extension WholeWords {
     static func copies(_ key: UWP.VirtualKey, from block: TextBlock) -> Bool {
         guard key == .c || key == .insert, ComposerKeys.isControlDown, !ComposerKeys.isAltDown else { return false }
         let selected = block.selectedText
-        return needsOwnCopy(selected) && ConversationStyle.copy(plain(selected))
+        guard needsOwnCopy(selected) else { return false }
+        ConversationStyle.copy(plain(selected))
+        return true
     }
 
     @MainActor

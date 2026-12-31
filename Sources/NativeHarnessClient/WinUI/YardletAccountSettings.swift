@@ -227,12 +227,9 @@ final class YardletAccountSettings {
     }
 
     private func copy(_ url: URL) {
-        let package = DataPackage()
-        guard (try? package.setText(url.absoluteString)) != nil else { return }
-        let options = ClipboardContentOptions()
-        options.isAllowedInHistory = false
-        options.isRoamable = false
-        guard (try? Clipboard.setContentWithOptions(package, options)) == true else { return }
+        let isCopied = WindowsKeptCopies.putHereOnly(url.absoluteString)
+        WholeWords.show(L10n.string(isCopied ? "Copied" : "Copy failed"), in: copiedWords)
+        if ScreenReader.isInFront(copiedWords) { ScreenReader.say(copiedWords.text, from: copiedWords) }
         copied = url
         ConnectorSetupParts.show(copiedWords, when: true)
         copies += 1

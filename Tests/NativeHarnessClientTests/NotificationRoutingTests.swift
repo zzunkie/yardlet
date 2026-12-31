@@ -84,6 +84,11 @@ final class NotificationRoutingTests: XCTestCase {
         XCTAssertEqual(model.archivedTasksRevealRequest, 1)
         XCTAssertEqual(model.splits.selection, .session(kept.id))
         XCTAssertEqual(attention.bringForwardCount, 2)
+
+        await model.handleNotificationResponse(.init(target: .init(sessionID: archived.id), action: .open))
+        XCTAssertEqual(attention.goneTasks, 0)
+        await model.handleNotificationResponse(.init(target: .init(sessionID: UUID()), action: .open))
+        XCTAssertEqual(attention.goneTasks, 1)
     }
 
     func testAClickThatLaunchedYardletWaitsForTheTaskIndex() async throws {
@@ -1043,8 +1048,10 @@ private final class RecordingAttention: ApplicationAttention {
     private(set) var badges: [String?] = []
     private(set) var attentionRequests = 0
     private(set) var bringForwardCount = 0
+    private(set) var goneTasks = 0
 
     func setDockBadge(_ label: String?) { badges.append(label) }
     func requestAttention() { attentionRequests += 1 }
     func bringForward() { bringForwardCount += 1 }
+    func tellTaskIsGone() { goneTasks += 1 }
 }

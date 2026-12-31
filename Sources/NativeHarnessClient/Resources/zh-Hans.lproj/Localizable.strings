@@ -5230,3 +5230,14 @@
 "Use this look" = "使用此外观";
 "What should it look like?" = "希望它是什么样子？";
 "Print look style" = "版画";
+"%@ is no longer there. It was moved, renamed or deleted." = "%@ 已不在原处，可能已被移动、重命名或删除。";
+"%@ could not be shown in File Explorer." = "无法在文件资源管理器中显示 %@。";
+"%@ could not be opened." = "无法打开 %@。";
+"Nothing was copied. Another app is using the clipboard. Try again." = "未复制任何内容。其他应用正在使用剪贴板，请重试。";
+"What you dropped could not be read, so nothing was attached." = "无法读取拖入的内容，因此未附加任何文件。";
+"The background commands could not be stopped: %@" = "无法停止后台命令：%@";
+"Yardlet is the default browser, and no other browser was found on this PC." = "Yardlet 是默认浏览器，并且在这台电脑上找不到其他浏览器。";
+"This task is still busy with something else. Try again in a moment." = "此任务仍在处理其他操作，请稍后重试。";
+"There is no room for another pane here." = "这里没有空间再添加窗格。";
+"“%@” was changed, so nothing was filled. Check and save it in Settings → Passwords, then try again." = "“%@”已更改，因此未填充任何内容。请在“设置 → 密码”中检查并保存后重试。";
+"Windows Hello could not confirm that it is you, so nothing was done." = "Windows Hello 无法确认是您本人，因此未执行任何操作。";

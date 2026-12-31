@@ -187,7 +187,10 @@ final class HomeWorkspace {
                 return
             }
             self.window.openTask(task.id)
-            if !self.model.taskWorkspaces.state(for: task.id).openFileTab(place, in: task.workspaceURL) { WindowsBeep.refuse() }
+            LocalRefusals.shared.clear(.opening)
+            if !self.model.taskWorkspaces.state(for: task.id).openFileTab(place, in: task.workspaceURL) {
+                WindowsBeep.refuse(place, of: url)
+            }
         }
     }
 }

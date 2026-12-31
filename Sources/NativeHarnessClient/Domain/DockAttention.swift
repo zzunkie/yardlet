@@ -6,6 +6,11 @@ protocol ApplicationAttention: AnyObject {
     func setDockBadge(_ label: String?)
     func requestAttention()
     func bringForward()
+    func tellTaskIsGone()
+}
+
+extension ApplicationAttention {
+    func tellTaskIsGone() {}
 }
 
 @MainActor

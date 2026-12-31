@@ -435,25 +435,32 @@ final class RemoteHostDetail {
     }
 
     private func openTerminalLink(_ url: URL) {
+        LocalRefusals.shared.clear(.opening)
         switch ConversationLinkKind(url) {
         case let .task(link): open(link, in: TaskKeys.isControlDown ? .newTab : nil)
         case .web: openWeb(url)
         case .file: openFile(url)
-        case .place, .other: WindowsBeep.refuse()
+        case .place, .other: WindowsBeep.refuse(L10n.format("%@ could not be opened.", url.absoluteString), about: .opening)
         }
     }
 
     private func open(_ link: TaskLink, in place: TaskLinkPlace?) {
+        LocalRefusals.shared.clear(.opening)
         switch link {
         case let .task(id), let .conversation(id):
-            guard model.task(id.uuidString) != nil else { return WindowsBeep.refuse() }
+            guard model.task(id.uuidString) != nil else {
+                return WindowsBeep.refuse(L10n.string("This task is no longer available."), about: .opening)
+            }
             if place == .newTab { openInNewTab(id) } else { go(to: .task(id.uuidString)) }
         default: WindowsBeep.refuse()
         }
     }
 
     private func openFile(_ url: URL) {
-        guard model.offersTaskFiles, let location = RemoteFileReference.location(url) else { return WindowsBeep.refuse() }
+        LocalRefusals.shared.clear(.opening)
+        guard model.offersTaskFiles, let location = RemoteFileReference.location(url) else {
+            return WindowsBeep.refuse(L10n.format("%@ could not be opened.", url.lastPathComponent), about: .opening)
+        }
         panel.openHostFile(location)
     }
 

@@ -24,13 +24,15 @@ enum WindowsHelloQuestion {
         if WindowsForeground.isYardlet { AllowSetForegroundWindow(DWORD.max) }
     }
 
-    static func isConfirmed(_ words: String, over window: UInt?) async -> Bool {
-        guard WindowsComponents.stayLoaded else { return false }
+    static func answer(to words: String, over window: UInt?) async -> UserConsentVerificationResult? {
+        guard WindowsComponents.stayLoaded else { return nil }
         mayComeForward()
-        if let window, let question = try? ask(words, over: window) { return await question.isConfirmed() }
+        if let window, let question = try? ask(words, over: window) { return await question.answer() }
         let verifier: __ABI_Windows_Security_Credentials_UI.IUserConsentVerifierStatics? = try? RoGetActivationFactory(name)
-        return (try? await verifier?.RequestVerificationAsync(words)?.get()) == .verified
+        return try? await verifier?.RequestVerificationAsync(words)?.get()
     }
+
+    static func couldAsk(_ answer: UserConsentVerificationResult?) -> Bool { answer == .verified || answer == .canceled }
 
     private static func ask(_ words: String, over window: UInt) throws -> Question {
         let verifier: Verifier = try RoGetActivationFactory(name)
@@ -40,9 +42,9 @@ enum WindowsHelloQuestion {
     private struct Question: @unchecked Sendable {
         let operation: UWP.IAsyncOperationUserConsentVerificationResult
 
-        func isConfirmed() async -> Bool {
+        func answer() async -> UserConsentVerificationResult? {
             await WindowsHelloWindow.wait(for: operation) { done in try operation.put_Completed { _, _ in done() } }
-            return (try? operation.GetResults()) == .verified
+            return try? operation.GetResults()
         }
     }
 

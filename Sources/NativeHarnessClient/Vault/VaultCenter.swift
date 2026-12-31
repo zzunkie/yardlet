@@ -989,7 +989,7 @@ final class VaultCenter: ObservableObject {
         do {
             read = try await checkedSecret(of: item)
         } catch is VaultChangedOutside {
-            return nil
+            throw Self.changedMeanwhile(item)
         } catch {
             read = nil
         }
@@ -1008,9 +1008,14 @@ final class VaultCenter: ObservableObject {
                                                         item.name, VaultSite.host(of: origin))) else { return nil }
             grant.confirmedBy = .touchID
         }
-        guard isEnabled, stillMatches(item),
-              account.map(stillMatches) ?? true else { return nil }
+        guard isEnabled else { return nil }
+        guard stillMatches(item), account.map(stillMatches) ?? true else { throw Self.changedMeanwhile(item) }
         return grant
+    }
+
+    private static func changedMeanwhile(_ item: VaultItem) -> VaultRefusal {
+        VaultRefusal(message: L10n.format(
+            "“%@” was changed, so nothing was filled. Check and save it in Settings → Passwords, then try again.", item.name))
     }
 
     func passkeyForPerson(_ item: VaultItem, origin: String, isConfirmed: Bool = false) async -> PersonPasskey {

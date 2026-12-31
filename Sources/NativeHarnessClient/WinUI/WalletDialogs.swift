@@ -130,6 +130,12 @@ final class WalletDialogFrame {
         _ = try? keepButton?.focus(.programmatic)
     }
 
+    func noteCopied(_ isCopied: Bool) {
+        if isCopied { return LocalRefusals.shared.clear(.copying) }
+        WindowsBeep.refuse()
+        ConnectorSetupParts.tell(ConversationStyle.notCopied, in: problem)
+    }
+
     func changed() {
         if !leaving.isAsking { dialog.isPrimaryButtonEnabled = !isBusy && canSave() }
         dialog.isSecondaryButtonEnabled = !isBusy
@@ -223,7 +229,8 @@ final class WalletCardDialog {
         frame.canSave = { [weak self] in self?.draft.card != nil }
         frame.text(L10n.string("Name on card"), draft.name, takesKeyboard: true) { [weak self] in self?.draft.name = $0 }
         let title = L10n.string("Card number")
-        let number = PasswordEntry(title, placeholder: card == nil ? "" : L10n.string("Unchanged")) { [weak self] in
+        let number = PasswordEntry(title, placeholder: card == nil ? "" : L10n.string("Unchanged"),
+                                   tells: { [weak frame] in frame?.noteCopied($0) }) { [weak self] in
             self?.typed($0)
         }
         self.number = number

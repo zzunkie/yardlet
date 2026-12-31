@@ -777,7 +777,11 @@ final class MainWindow {
     }
 
     private func splitPane(_ direction: SplitDirection) {
-        guard canSplit(direction) else { return WindowsBeep.refuse() }
+        guard canSplit(direction) else {
+            guard isShowingTab else { return WindowsBeep.refuse() }
+            return WindowsBeep.refuse(L10n.string("There is no room for another pane here."), about: .splitting)
+        }
+        LocalRefusals.shared.clear(.splitting)
         splits.split(direction, pinned: selectedSession?.isPinned ?? false)
         followPanes()
         focusShownPane()

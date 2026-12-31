@@ -683,7 +683,12 @@ extension BrowserPanel {
         case .closeOthers: close(ids.filter { $0 != id })
         case .closeToTheRight: close(ids.firstIndex(of: id).map { Array(ids[($0 + 1)...]) } ?? [])
         case let .page(action, key):
-            guard BrowserTabCommands.perform(action, on: key, in: workspace) else { return refuseTab() }
+            let isDone = BrowserTabCommands.perform(action, on: key, in: workspace) { [weak self] isCopied in
+                guard !isCopied else { return }
+                WindowsBeep.refuse()
+                self?.showNotice(ConversationStyle.notCopied)
+            }
+            guard isDone else { return refuseTab() }
             follow()
         case .rename, .restart: break
         }
@@ -1086,7 +1091,13 @@ extension BrowserPanel {
 
     private func choose(_ choice: BrowserViewportChoice) {
         guard let tab, choice.id != BrowserViewportChoice.custom else { return }
-        Task { try? await tab.emulate(choice.preset.map { BrowserViewportEmulation($0, owner: .person) }) }
+        Task { [weak self] in
+            do {
+                try await tab.emulate(choice.preset.map { BrowserViewportEmulation($0, owner: .person) })
+            } catch {
+                self?.showNotice(error.localizedDescription)
+            }
+        }
     }
 
     private func popupMenu() -> MenuFlyout {

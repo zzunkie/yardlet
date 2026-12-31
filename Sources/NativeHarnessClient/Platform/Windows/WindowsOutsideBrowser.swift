@@ -38,7 +38,10 @@ enum WindowsOutsideBrowser {
             return WindowsShellOpening.open(url.isFileURL ? url.nativePath : url.absoluteString)
         }
         guard let browser = other(than: YardletProduct.name) else {
-            _ = MessageBeep(UINT(MB_ICONWARNING))
+            Task { @MainActor in
+                WindowsBeep.refuse(L10n.string("Yardlet is the default browser, and no other browser was found on this PC."),
+                                   about: .opening)
+            }
             return false
         }
         if let direct = direct("\"\(browser)\" \"%1\"", for: url),

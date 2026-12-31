@@ -5,11 +5,13 @@ import YardletRemote
 @MainActor @Observable
 final class HostRefusals {
     private(set) var notice: String?
+    private(set) var order = 0
     @ObservationIgnored private var generation = 0
 
     func tell(_ error: RemoteError?, host: String, isConnected: @escaping @MainActor () -> Bool) {
         generation += 1
         if error == RemoteHostModel.notConnected { clearOnceConnected(isConnected, generation) }
+        order = LocalRefusals.nextOrder()
         let words = RemoteHostModel.message(for: error, host: host)
         notice = words.contains(host) ? words : L10n.format("%@: %@", host, words)
     }

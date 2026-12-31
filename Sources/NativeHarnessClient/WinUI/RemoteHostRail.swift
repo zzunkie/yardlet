@@ -151,7 +151,9 @@ final class RemoteHostRail {
     }
 
     private func openCopy(of url: URL, taskID: String, reveals: Bool) {
-        guard let path = RemoteFileReference.location(url)?.relativePath else { return WindowsBeep.refuse() }
+        guard let path = RemoteFileReference.location(url)?.relativePath else {
+            return WindowsBeep.refuse(L10n.format("%@ could not be opened.", url.lastPathComponent), about: .opening)
+        }
         model.openCopy(of: path, taskID: taskID, in: reveals ? .folder : .itsApp, doors: .thisPC)
     }
 

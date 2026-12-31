@@ -5633,3 +5633,14 @@
 "Not a file" = "Not a file";
 "Earlier version not kept" = "Earlier version not kept";
 "Changed by a command" = "Changed by a command";
+"%@ is no longer there. It was moved, renamed or deleted." = "%@ is no longer there. It was moved, renamed or deleted.";
+"%@ could not be shown in File Explorer." = "%@ could not be shown in File Explorer.";
+"%@ could not be opened." = "%@ could not be opened.";
+"Nothing was copied. Another app is using the clipboard. Try again." = "Nothing was copied. Another app is using the clipboard. Try again.";
+"What you dropped could not be read, so nothing was attached." = "What you dropped could not be read, so nothing was attached.";
+"The background commands could not be stopped: %@" = "The background commands could not be stopped: %@";
+"Yardlet is the default browser, and no other browser was found on this PC." = "Yardlet is the default browser, and no other browser was found on this PC.";
+"This task is still busy with something else. Try again in a moment." = "This task is still busy with something else. Try again in a moment.";
+"There is no room for another pane here." = "There is no room for another pane here.";
+"“%@” was changed, so nothing was filled. Check and save it in Settings → Passwords, then try again." = "“%@” was changed, so nothing was filled. Check and save it in Settings → Passwords, then try again.";
+"Windows Hello could not confirm that it is you, so nothing was done." = "Windows Hello could not confirm that it is you, so nothing was done.";

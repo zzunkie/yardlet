@@ -143,7 +143,7 @@ enum WindowKeyboard {
         behind.contains(window) || frontWindow.map { $0 != window } ?? false
     }
 
-    private static var frontWindow: UInt64? {
+    static var frontWindow: UInt64? {
         guard let active = GetActiveWindow(), let front = GetAncestor(active, UINT(GA_ROOTOWNER)) else { return nil }
         return UInt64(UInt(bitPattern: front))
     }

@@ -397,9 +397,10 @@ final class TaskSidePanel {
             WindowsFileExplorer.open(shown)
             return
         }
+        LocalRefusals.shared.clear(.opening)
         guard workspace.openFileTab(place, in: folder) else {
             log.write("files: not opened \(QAEventLog.masked(url.lastPathComponent))")
-            return WindowsBeep.refuse()
+            return WindowsBeep.refuse(place, of: url)
         }
         log.write("files: opening \(QAEventLog.masked(url.lastPathComponent))")
         endDetail()

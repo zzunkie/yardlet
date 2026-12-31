@@ -5230,3 +5230,14 @@
 "Use this look" = "이 모습 쓰기";
 "What should it look like?" = "어떤 모습이면 좋을까요?";
 "Print look style" = "판화";
+"%@ is no longer there. It was moved, renamed or deleted." = "“%@” 항목이 더 이상 없습니다. 옮겨졌거나, 이름이 바뀌었거나, 지워졌습니다.";
+"%@ could not be shown in File Explorer." = "파일 탐색기에서 “%@” 항목을 표시하지 못했습니다.";
+"%@ could not be opened." = "“%@” 항목을 열지 못했습니다.";
+"Nothing was copied. Another app is using the clipboard. Try again." = "복사하지 못했습니다. 다른 앱이 클립보드를 쓰고 있습니다. 다시 시도하세요.";
+"What you dropped could not be read, so nothing was attached." = "놓은 항목을 읽지 못해 아무것도 첨부하지 않았습니다.";
+"The background commands could not be stopped: %@" = "백그라운드 명령을 중지하지 못했습니다: %@";
+"Yardlet is the default browser, and no other browser was found on this PC." = "Yardlet이 기본 브라우저이고, 이 PC에서 다른 브라우저를 찾지 못했습니다.";
+"This task is still busy with something else. Try again in a moment." = "이 작업에서 아직 다른 일이 진행 중입니다. 잠시 뒤 다시 시도하세요.";
+"There is no room for another pane here." = "여기에는 구획을 더 나눌 자리가 없습니다.";
+"“%@” was changed, so nothing was filled. Check and save it in Settings → Passwords, then try again." = "“%@” 항목이 바뀌어 아무것도 채우지 않았습니다. 설정 → 비밀번호에서 확인하고 저장한 뒤 다시 시도하세요.";
+"Windows Hello could not confirm that it is you, so nothing was done." = "Windows Hello로 본인을 확인하지 못해 아무것도 하지 않았습니다.";

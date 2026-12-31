@@ -317,7 +317,7 @@ final class TaskActions {
         noteQueuedChildTasks(of: tasks, in: content)
         ask(title: L10n.string("Archive tasks with merged pull requests?"), content: content,
             confirm: L10n.string("Archive tasks")) { [weak self] in
-            guard await model.archiveUnlessHeld(tasks) else { return WindowsBeep.refuse() }
+            guard !WindowsBeep.refuses(held: await !model.archiveUnlessHeld(tasks)) else { return }
             self?.log.write("archived merged: \(tasks.count) tasks")
         }
     }
@@ -485,7 +485,7 @@ final class TaskActions {
 
     func archive(_ id: UUID) {
         guard let session = session(id) else { return }
-        guard !source.presses.holds(id) else { return WindowsBeep.refuse() }
+        guard !WindowsBeep.refuses(held: source.presses.holds(id)) else { return }
         log.write("archived: \(QAEventLog.masked(session.title))")
         switch source {
         case let .local(model):
@@ -537,7 +537,7 @@ final class TaskActions {
         switch source {
         case .local: Task { await branch(id) }
         case let .remote(model):
-            guard !model.presses.holds(id) else { return WindowsBeep.refuse() }
+            guard !WindowsBeep.refuses(held: model.presses.holds(id)) else { return }
             willAskHost()
             let end = WindowKeyboard.ask(lasting: Self.hostPatience), place = shownPlace()
             model.fork(session.id.uuidString, turnID: nil) { [weak self] response in
@@ -554,7 +554,7 @@ final class TaskActions {
 
     func branch(_ id: UUID, at point: BranchPoint = .latest) async {
         guard let model, let session = session(id) else { return }
-        guard !model.presses.holds(id) else { return WindowsBeep.refuse() }
+        guard !WindowsBeep.refuses(held: model.presses.holds(id)) else { return }
         let wasOnPage = showsPage(), asked = WindowKeyboard.promise(), end = WindowKeyboard.ask()
         defer { end() }
         guard let child = await model.branch(session, at: point, askedIn: splits?.id) else { return }
@@ -690,7 +690,7 @@ final class TaskActions {
         ask(title: L10n.string("Delete task?"), content: Self.text(L10n.format(key, session.title)),
             confirm: L10n.string("Delete task")) { [weak self] in
             guard let self, let session = self.session(id) else { return }
-            guard !self.source.presses.holds(id) else { return WindowsBeep.refuse() }
+            guard !WindowsBeep.refuses(held: self.source.presses.holds(id)) else { return }
             self.log.write("deleted: \(QAEventLog.masked(session.title))")
             switch self.source {
             case let .local(model): await model.delete(session)

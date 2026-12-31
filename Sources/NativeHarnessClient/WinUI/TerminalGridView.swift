@@ -436,7 +436,7 @@ final class TerminalGridView {
     }
 
     private func copy() {
-        if let selectedText { _ = ConversationStyle.copy(selectedText) }
+        if let selectedText, !ConversationStyle.copy(selectedText) { return }
         selection = nil
         setNeedsDraw()
     }

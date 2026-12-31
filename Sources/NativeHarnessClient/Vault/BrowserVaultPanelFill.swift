@@ -266,7 +266,7 @@ extension BrowserVaultPanel {
             do {
                 read = try await self.vault.valuesForPerson(item, origin: frame.origin, codeOnly: codeOnly)
             } catch {
-                self.vaultSays(HostWords.passwordUnreadable)
+                self.vaultSays((error as? VaultRefusal)?.message ?? HostWords.passwordUnreadable)
                 return await refused()
             }
             guard let grant = read, self.tab === tab, self.vault.isEnabled else { return }

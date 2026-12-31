@@ -33,6 +33,7 @@ final class WindowNotices {
         error = NoticeLine(glyph: "\u{E7BA}", mark: SidebarStyle.red, words: SidebarStyle.red)
         refusal = NoticeLine(glyph: "\u{E7BA}", mark: ComposerParts.orange, words: WindowsTheme.text, end: .close {
             refusals.clear()
+            LocalRefusals.shared.clear()
         })
         drafts = NoticeLine(glyph: "\u{E7BA}", mark: ComposerParts.orange, words: WindowsTheme.text, end: .retry {
             model.composerDrafts.retry()
@@ -47,13 +48,17 @@ final class WindowNotices {
             view.children.append(line.view)
             line.rest = { [weak self] in if let self { KeyboardRest.take(in: self.view) } }
         }
+        view.loaded.addHandler { [weak self] _, _ in if let self { self.show(self.read()) } }
         follow()
     }
 
     private func follow() {
-        let words = withObservationTracking { read() } onChange: { [weak self] in
+        show(withObservationTracking { read() } onChange: { [weak self] in
             Task { @MainActor in self?.follow() }
-        }
+        })
+    }
+
+    private func show(_ words: Words) {
         show(words.error, in: error, as: "error")
         show(words.refusal, in: refusal, as: "host refusal")
         show(words.drafts, in: drafts, as: "drafts")
@@ -68,7 +73,7 @@ final class WindowNotices {
 
     private func read() -> Words {
         Words(error: model.bootstrapError ?? model.storageFailure ?? StateFileFailures.shared.notice,
-              refusal: refusals.notice,
+              refusal: LocalRefusals.shared.newest(beside: refusals, in: TaskKeys.window(of: view)),
               drafts: model.composerDrafts.storageFailure.map {
                   L10n.string($0 == .restore
                       ? "Drafts could not be restored. Copy your current input before closing."
@@ -101,14 +106,23 @@ final class HostRefusalNotice {
         self.log = log
         line = NoticeLine(glyph: "\u{E7BA}", mark: ComposerParts.orange, words: WindowsTheme.text, end: .close {
             refusals.clear()
+            LocalRefusals.shared.clear()
         })
+        line.view.loaded.addHandler { [weak self] _, _ in if let self { self.show(self.read()) } }
         follow()
     }
 
     private func follow() {
-        let words = withObservationTracking { refusals.notice } onChange: { [weak self] in
+        show(withObservationTracking { read() } onChange: { [weak self] in
             Task { @MainActor in self?.follow() }
-        }
+        })
+    }
+
+    private func read() -> String? {
+        LocalRefusals.shared.newest(beside: refusals, in: TaskKeys.window(of: line.view))
+    }
+
+    private func show(_ words: String?) {
         if line.show(words), words != nil { log.write("remote window notice, host refusal") }
     }
 

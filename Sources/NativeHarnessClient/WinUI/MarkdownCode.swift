@@ -86,9 +86,9 @@ final class MarkdownCode {
         dialog.closeButtonText = L10n.string("Done")
         dialog.defaultButton = .close
         dialog.place(over: root)
-        dialog.primaryButtonClick.addHandler { _, args in
+        dialog.primaryButtonClick.addHandler { dialog, args in
             args?.cancel = true
-            _ = ConversationStyle.copy(code)
+            DialogCopy.tell(ConversationStyle.copy(code, tells: false), on: dialog, titled: L10n.string("Copy code"))
         }
         Task {
             _ = try? await dialog.showAsync()?.get()

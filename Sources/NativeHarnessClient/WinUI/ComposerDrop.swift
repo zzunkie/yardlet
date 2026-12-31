@@ -72,7 +72,13 @@ final class ComposerDrop {
         Task {
             let found = await WindowsClipboard.attachments(in: package)
             try? waiting?.complete()
-            if found.isEmpty { QAEventLog.shared.write("dropped: nothing to attach") }
+            if found.isEmpty {
+                QAEventLog.shared.write("dropped: nothing to attach")
+                WindowsBeep.refuse(L10n.string("What you dropped could not be read, so nothing was attached."),
+                                   about: .attaching)
+            } else {
+                LocalRefusals.shared.clear(.attaching)
+            }
             for part in found { receive(part) }
         }
     }

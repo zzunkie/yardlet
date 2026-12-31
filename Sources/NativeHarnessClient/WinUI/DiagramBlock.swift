@@ -81,7 +81,7 @@ final class DiagramBlock {
         let feedback = CopyFeedback(L10n.string("Copy code"), mark: mark)
         let row = ConversationStyle.row([
             Self.iconButton(mark, L10n.string("Copy code")) { [source] button in
-                feedback.show(ConversationStyle.copy(source), on: button)
+                feedback.show(ConversationStyle.copy(source, tells: false), on: button)
             },
             Self.iconButton(ConversationStyle.icon("\u{E943}", size: 13), L10n.string("Show source")) { [weak self] _ in self?.showSource() },
             Self.iconButton(ConversationStyle.icon("\u{E740}", size: 13), L10n.string("Expand diagram")) { [weak self] _ in self?.expand() }

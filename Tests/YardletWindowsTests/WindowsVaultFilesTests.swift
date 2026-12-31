@@ -39,6 +39,35 @@ final class WindowsVaultFilesTests: XCTestCase {
         return center
     }
 
+    func testASignInChangedDuringTheQuestionIsNotFilledAndSaysSo() async throws {
+        final class Held { var center: VaultCenter? }
+        let held = Held(), defaults = try XCTUnwrap(UserDefaults(suiteName: "yardlet-vault-\(UUID().uuidString)"))
+        var changes = false
+        let center = VaultCenter(environment: VaultCenter.Environment(
+            secrets: InMemoryVaultSecretStore(), repository: InMemoryVaultRepository(items: []), hmac: WindowsVault.hmac,
+            isAllowedBuild: true, confirm: { _ in
+                guard changes, let center = held.center, var item = center.items.first else { return true }
+                item.username = "grace"
+                try? await center.save(item, secret: VaultSecret(password: "another one"))
+                return true
+            }, defaults: defaults, isClosed: { false }, writeFile: WindowsVaultFiles.write))
+        held.center = center
+        try await center.save(VaultItem(name: "Example", sites: ["example.com"], username: "ada", policy: .always),
+                              secret: VaultSecret(password: "not a real one"))
+        let item = try XCTUnwrap(center.items.first)
+        let grant = try await center.valuesForPerson(item, origin: "https://other.test")
+        XCTAssertEqual(grant?.password, "not a real one")
+        changes = true
+        do {
+            _ = try await center.valuesForPerson(item, origin: "https://other.test")
+            XCTFail("The old sign-in was filled")
+        } catch {
+            let words = (error as? VaultRefusal)?.message ?? ""
+            XCTAssertTrue(words.contains("Example"), words)
+        }
+        held.center = nil
+    }
+
     func testASecretFileIsOnlyForThisUser() throws {
         let folder = try folder(), file = folder.appending(path: "내보낸 비밀번호.csv")
         try Data("older".utf8).write(to: file)

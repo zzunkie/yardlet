@@ -239,7 +239,10 @@ final class TaskSurfacePane {
                 return
             }
             self.window.openTask(task.id)
-            if !self.model.taskWorkspaces.state(for: task.id).openFileTab(place, in: task.workspaceURL) { WindowsBeep.refuse() }
+            LocalRefusals.shared.clear(.opening)
+            if !self.model.taskWorkspaces.state(for: task.id).openFileTab(place, in: task.workspaceURL) {
+                WindowsBeep.refuse(place, of: url)
+            }
         }
     }
 
@@ -490,7 +493,17 @@ final class TaskSurfacePane {
         actions.stopEverything = {
             agents.confirmStopAll {
                 for row in rows { stopSubtask(row.activity) }
-                if hasTerminals { Task { try? await model.stopAllCodexBackgroundTerminals(of: session) } }
+                guard hasTerminals else { return }
+                LocalRefusals.shared.clear(.stopping)
+                Task {
+                    do {
+                        try await model.stopAllCodexBackgroundTerminals(of: session)
+                    } catch {
+                        guard await !model.hasNoCodexBackgroundTerminals(session) else { return }
+                        WindowsBeep.refuse(L10n.format("The background commands could not be stopped: %@",
+                                                       error.localizedDescription), about: .stopping)
+                    }
+                }
             }
         }
     }

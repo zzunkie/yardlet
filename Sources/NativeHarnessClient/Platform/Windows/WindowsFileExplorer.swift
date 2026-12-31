@@ -16,7 +16,7 @@ enum WindowsFileExplorer {
         return !DiskLook.isQuick(url) || !DiskLook.holdsFolder(url)
     }
 
-    static func openOrReveal(_ url: URL, refused: @escaping @MainActor @Sendable () -> Void = { WindowsBeep.refuse() }) {
+    static func openOrReveal(_ url: URL, refused: (@MainActor @Sendable () -> Void)? = nil) {
         if runs(url) { reveal(url) } else { open(url, refused: refused) }
     }
 
@@ -29,18 +29,42 @@ enum WindowsFileExplorer {
 
     static func reveal(_ url: URL) {
         guard !QABackground.holds("showing \(url.lastPathComponent) in File Explorer") else { return }
-        guard let selection = selection(of: url) else {
-            Task { @MainActor in WindowsBeep.refuse() }
-            return
-        }
+        clearRefusal()
+        guard let selection = selection(of: url) else { return refuse(.notShown, url) }
         WindowsShellOpening.run {
-            let isShown = switch place(toReveal: url, exists: KeptFile.exists) {
+            let place = place(toReveal: url, exists: KeptFile.exists)
+            let isShown = switch place {
             case .item: WindowsShellOpening.open(program, parameters: selection)
             case let .folder(folder): launch(folder) == DWORD(ERROR_SUCCESS)
             case .nothing: false
             }
-            if !isShown { Task { @MainActor in WindowsBeep.refuse() } }
+            guard isShown else { return refuse(place == .nothing ? .gone : .notShown, url) }
+            if case .folder = place {
+                let words = Refusal.gone.words(url.lastPathComponent)
+                Task { @MainActor in LocalRefusals.shared.tell(words, about: .opening) }
+            }
         }
+    }
+
+    enum Refusal {
+        case gone, notShown, notOpened
+
+        func words(_ name: String) -> String {
+            switch self {
+            case .gone: L10n.format("%@ is no longer there. It was moved, renamed or deleted.", name)
+            case .notShown: L10n.format("%@ could not be shown in File Explorer.", name)
+            case .notOpened: L10n.format("%@ could not be opened in its app.", name)
+            }
+        }
+    }
+
+    private static func refuse(_ refusal: Refusal, _ url: URL) {
+        let words = refusal.words(url.lastPathComponent)
+        Task { @MainActor in WindowsBeep.refuse(words, about: .opening) }
+    }
+
+    private static func clearRefusal() {
+        Task { @MainActor in LocalRefusals.shared.clear(.opening) }
     }
 
     enum Revealed: Equatable {
@@ -58,16 +82,23 @@ enum WindowsFileExplorer {
         return path.utf8.contains(UInt8(ascii: "\"")) ? nil : "/select,\"\(path)\""
     }
 
-    static func open(_ url: URL, refused: @escaping @MainActor @Sendable () -> Void = { WindowsBeep.refuse() }) {
+    static func open(_ url: URL, refused: (@MainActor @Sendable () -> Void)? = nil) {
         guard !QABackground.holds("opening \(url.lastPathComponent)") else { return }
+        clearRefusal()
         WindowsShellOpening.run {
             let isOpen = switch answer(to: launch(url), runs: runs(url)) {
             case .opened: true
             case .needsProgram: offerPrograms(for: url)
             case .refused: false
             }
-            if !isOpen { Task { @MainActor in refused() } }
+            guard !isOpen else { return }
+            guard let refused else { return refuse(refusal(toOpen: url, exists: KeptFile.exists), url) }
+            Task { @MainActor in refused() }
         }
+    }
+
+    static func refusal(toOpen url: URL, exists: (URL) -> Bool) -> Refusal {
+        place(toReveal: url, exists: exists) == .item ? .notOpened : .gone
     }
 
     enum Answer {

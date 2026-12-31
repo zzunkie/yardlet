@@ -281,6 +281,7 @@ extension BrowserVaultPanel {
 
     func acceptVaultOffer(_ presented: BrowserVaultSaveOffer? = nil, into choice: BrowserVaultTarget? = nil) async {
         guard var offer = vaultOffer, presented == nil || presented == offer else { return }
+        let source = tab
         vaultOffer = nil
         switch choice {
         case .item(let item):
@@ -304,7 +305,8 @@ extension BrowserVaultPanel {
                     guard var current = vault.items(for: offer.origin).first(where: { $0.id == target.id }),
                           current.username == target.username, current.admits(offer.fields),
                           var secret = await vault.secret(of: current.id) else {
-                        return ask(again: offer, HostWords.passwordUnreadable)
+                        offer.updates = nil
+                        return ask(again: offer, on: source, HostWords.passwordUnreadable)
                     }
                     secret.password = offer.password
                     secret.fields = (secret.fields ?? []).merging(offer.secretFields)
@@ -327,12 +329,12 @@ extension BrowserVaultPanel {
                                                          fields: offer.secretFields.isEmpty ? nil : offer.secretFields))
             }
         } catch {
-            ask(again: offer, error.localizedDescription)
+            ask(again: offer, on: source, error.localizedDescription)
         }
     }
 
-    private func ask(again offer: BrowserVaultSaveOffer, _ refusal: String) {
-        if vault.isClosed, vaultOffer == nil { vaultOffer = offer }
+    private func ask(again offer: BrowserVaultSaveOffer, on source: BrowserTab?, _ refusal: String) {
+        if vaultOffer == nil, tab === source, vault.isEnabled { vaultOffer = offer }
         vaultSays(refusal)
     }
 

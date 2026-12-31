@@ -17,8 +17,11 @@ final class WindowsExternalApps: BrowserExternalApps {
     }
 
     static func openMissingTask(_ link: TaskLink) {
+        LocalRefusals.shared.clear(.opening)
         let apps = WindowsExternalApps()
-        guard let url = link.outsideURL, apps.appName(for: url) != nil else { return WindowsBeep.refuse() }
+        guard let url = link.outsideURL, apps.appName(for: url) != nil else {
+            return WindowsBeep.refuse(L10n.string("This task is no longer available."), about: .opening)
+        }
         apps.open(url)
     }
 

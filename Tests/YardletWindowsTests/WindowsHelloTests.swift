@@ -1,8 +1,18 @@
+import UWP
 import WindowsFoundation
 import XCTest
 @testable import NativeHarnessClient
 
 final class WindowsHelloTests: XCTestCase {
+    func testOnlyAPersonsOwnAnswerPassesWithoutWords() {
+        for answer in [UserConsentVerificationResult.verified, .canceled] {
+            XCTAssertTrue(WindowsHelloQuestion.couldAsk(answer))
+        }
+        for answer in [UserConsentVerificationResult.deviceBusy, .disabledByPolicy, .notConfiguredForUser, nil] {
+            XCTAssertFalse(WindowsHelloQuestion.couldAsk(answer))
+        }
+    }
+
     func testAskingWhetherWindowsHelloIsSetUpNeedsNothingOfTheThread() async {
         let answers = await withTaskGroup(of: Bool.self) { group in
             for _ in 0..<4 { group.addTask { await WindowsHelloKey.isSupported() } }

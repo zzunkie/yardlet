@@ -482,10 +482,13 @@ final class ImageViewer {
     private func copy() {
         guard let data else { return }
         Task { [weak self] in
-            guard await ImageActions.copy(data), let icon = self?.copyButton.content as? FontIcon else { return }
-            icon.glyph = ConversationStyle.Glyph.check
+            let isCopied = await ImageActions.copy(data)
+            guard let button = self?.copyButton, let icon = button.content as? FontIcon else { return }
+            icon.glyph = isCopied ? ConversationStyle.Glyph.check : "\u{E7BA}"
+            try? AutomationProperties.setItemStatus(button, L10n.string(isCopied ? "Copied" : "Copy failed"))
             try? await Task.sleep(for: .seconds(1.5))
             icon.glyph = ConversationStyle.Glyph.copy
+            try? AutomationProperties.setItemStatus(button, "")
         }
     }
 

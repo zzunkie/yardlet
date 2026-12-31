@@ -287,11 +287,19 @@ enum ConversationStyle {
     }
 
     @discardableResult
-    static func copy(_ text: String, html: String? = nil) -> Bool {
+    static func copy(_ text: String, html: String? = nil, tells: Bool = true) -> Bool {
         let package = DataPackage()
-        guard (try? package.setText(ClipboardWords.windowsLines(text))) != nil else { return false }
+        try? package.setText(ClipboardWords.windowsLines(text))
         if let html { try? package.setHtmlFormat(ClipboardHTML.document(html)) }
-        return WindowsKeptCopies.put(package)
+        let isCopied = WindowsKeptCopies.put(package)
+        if tells || isCopied { tellCopied(isCopied) }
+        return isCopied
+    }
+
+    static var notCopied: String { L10n.string("Nothing was copied. Another app is using the clipboard. Try again.") }
+
+    static func tellCopied(_ isCopied: Bool) {
+        if isCopied { LocalRefusals.shared.clear(.copying) } else { WindowsBeep.refuse(notCopied, about: .copying) }
     }
 
     static func copyButton(_ title: String, payload: @escaping @MainActor () -> String?) -> Button {
@@ -300,7 +308,7 @@ enum ConversationStyle {
         let feedback = CopyFeedback(title, mark: mark, words: words)
         let button = plainButton(row([mark, words], spacing: 5), name: title) {}
         button.click.addHandler { sender, _ in
-            if let payload = payload() { feedback.show(copy(payload), on: sender as? Button) }
+            if let payload = payload() { feedback.show(copy(payload, tells: false), on: sender as? Button) }
         }
         button.padding = Thickness(left: 2, top: 1, right: 4, bottom: 1)
         return button

@@ -89,16 +89,18 @@ enum PasswordParts {
         return row
     }
 
-    static func guardCopies(of field: TextBox) {
+    static func guardCopies(of field: TextBox, tells: @escaping @MainActor (Bool) -> Void) {
         field.copyingToClipboard.addHandler { field, args in
             args?.handled = true
             guard let words = field?.selectedText, !words.isEmpty else { return }
-            WindowsPasswordClipboard.copy(words)
+            tells(WindowsPasswordClipboard.copy(words))
         }
         field.cuttingToClipboard.addHandler { field, args in
             args?.handled = true
-            guard let field, !field.selectedText.isEmpty, WindowsPasswordClipboard.copy(field.selectedText) else { return }
-            field.selectedText = ""
+            guard let field, !field.selectedText.isEmpty else { return }
+            let isCopied = WindowsPasswordClipboard.copy(field.selectedText)
+            tells(isCopied)
+            if isCopied { field.selectedText = "" }
         }
     }
 
@@ -134,6 +136,7 @@ final class PasswordLiveCode {
     private static let copiedFor: TimeInterval = 2
     private let vault: VaultCenter
     private let secret: OneTimeCodeSecret
+    private let tells: @MainActor (Bool) -> Void
     private let digits = ConversationStyle.text("", size: SettingsStyle.controlFontSize, selectable: false, wraps: false)
     private let seconds = ConversationStyle.text("", size: 11, tone: .secondary, selectable: false, wraps: false)
     private let left = ProgressRing()
@@ -143,9 +146,11 @@ final class PasswordLiveCode {
     private var copiedAt: Date?
     private var ticking: Task<Void, Never>?
 
-    init(vault: VaultCenter, secret: OneTimeCodeSecret, key: String? = nil) {
+    init(vault: VaultCenter, secret: OneTimeCodeSecret, key: String? = nil,
+         tells: @escaping @MainActor (Bool) -> Void = ConversationStyle.tellCopied) {
         self.vault = vault
         self.secret = secret
+        self.tells = tells
         view.orientation = .horizontal
         view.spacing = 8
         digits.fontFamily = ConversationStyle.codeFont()
@@ -224,7 +229,9 @@ final class PasswordLiveCode {
 
     private func copy() {
         let now = Date()
-        guard WindowsPasswordClipboard.copy(vault.code(for: secret, at: now)) else { return WindowsBeep.refuse() }
+        let isCopied = WindowsPasswordClipboard.copy(vault.code(for: secret, at: now))
+        tells(isCopied)
+        guard isCopied else { return }
         copiedAt = now
         mark(ConversationStyle.Glyph.check)
     }

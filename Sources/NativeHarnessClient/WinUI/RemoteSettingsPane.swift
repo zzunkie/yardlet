@@ -355,12 +355,7 @@ final class RemoteSettingsPane {
     }
 
     private func copy(_ url: URL) {
-        let package = DataPackage()
-        let options = ClipboardContentOptions()
-        options.isAllowedInHistory = false
-        options.isRoamable = false
-        let isCopied = (try? package.setText(url.absoluteString)) != nil
-            && (try? Clipboard.setContentWithOptions(package, options)) == true
+        let isCopied = WindowsKeptCopies.putHereOnly(url.absoluteString)
         log.write("remote host link \(isCopied ? "copied" : "not copied")")
         if let copiedNote { WholeWords.show(L10n.string(isCopied ? "Copied" : "Copy failed"), in: copiedNote) }
         Task { [weak self] in

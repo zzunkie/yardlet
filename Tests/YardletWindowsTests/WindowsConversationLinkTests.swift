@@ -2,6 +2,7 @@ import Foundation
 import XCTest
 @testable import NativeHarnessClient
 import WinSDK
+@testable import YardletRemote
 
 @MainActor
 final class WindowsConversationLinkTests: XCTestCase {
@@ -249,6 +250,60 @@ final class WindowsConversationLinkTests: XCTestCase {
                 return false
             }, .item)
         }
+    }
+
+    func testAFileThatCannotBeOpenedSaysWhetherItIsGone() {
+        let file = URL(filePath: "C:/work/out/a b.txt", directoryHint: .notDirectory)
+        XCTAssertEqual(WindowsFileExplorer.refusal(toOpen: file) { _ in true }, .notOpened)
+        XCTAssertEqual(WindowsFileExplorer.refusal(toOpen: file) { _ in false }, .gone)
+        for refusal in [WindowsFileExplorer.Refusal.gone, .notShown, .notOpened] {
+            XCTAssertTrue(refusal.words("a b.txt").contains("a b.txt"))
+        }
+    }
+
+    @MainActor
+    func testARefusalIsToldInTheWindowItCameFrom() {
+        let refusals = LocalRefusals()
+        XCTAssertNil(refusals.words(in: 1))
+        refusals.tell("Gone", in: 1)
+        XCTAssertEqual(refusals.words(in: 1), "Gone")
+        XCTAssertNil(refusals.words(in: 2))
+        XCTAssertNil(refusals.words(in: nil), "A window that isn't open yet shows no other window's words")
+        refusals.tell("Copied nothing", in: nil)
+        XCTAssertEqual(refusals.words(in: 2), "Copied nothing")
+        refusals.clear()
+        XCTAssertNil(refusals.words(in: 1))
+    }
+
+    func testOnlyASuccessOfTheSameKindTakesARefusalAway() {
+        let refusals = LocalRefusals()
+        refusals.tell("Not stopped", about: .stopping, in: 1)
+        refusals.clear(.copying)
+        refusals.clear(.opening)
+        XCTAssertEqual(refusals.words(in: 1), "Not stopped")
+        XCTAssertEqual(refusals.words(about: .stopping), "Not stopped")
+        XCTAssertNil(refusals.words(about: .copying))
+        refusals.clear(.stopping)
+        XCTAssertNil(refusals.words(in: 1))
+        refusals.tell("Not copied", about: .copying, in: 1)
+        refusals.tell("Gone", about: .opening, in: 1)
+        refusals.clear(.copying)
+        XCTAssertEqual(refusals.words(in: 1), "Gone")
+    }
+
+    func testTheNewerOfTwoRefusalsIsShown() {
+        let here = LocalRefusals(), host = HostRefusals()
+        XCTAssertNil(here.newest(beside: host, in: 1))
+        here.tell("Gone", in: 1)
+        XCTAssertEqual(here.newest(beside: host, in: 1), "Gone")
+        host.tell(RemoteError(.notFound, "No such task"), host: "Studio") { true }
+        XCTAssertEqual(here.newest(beside: host, in: 1), host.notice)
+        XCTAssertNotNil(host.notice)
+        here.tell("Gone again", in: 1)
+        XCTAssertEqual(here.newest(beside: host, in: 1), "Gone again")
+        XCTAssertEqual(here.newest(beside: host, in: 2), host.notice)
+        here.clear()
+        XCTAssertEqual(here.newest(beside: host, in: 1), host.notice)
     }
 
     func testOpeningANameNeverMeansTheProgramBesideIt() throws {

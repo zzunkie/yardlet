@@ -2,7 +2,8 @@ import Foundation
 
 @MainActor
 enum BrowserTabCommands {
-    static func perform(_ action: SidePanelStrip.PageAction, on key: UUID, in workspace: TaskWorkspaceState) -> Bool {
+    static func perform(_ action: SidePanelStrip.PageAction, on key: UUID, in workspace: TaskWorkspaceState,
+                        tells: @MainActor (Bool) -> Void = ConversationStyle.tellCopied) -> Bool {
         switch action {
         case .newToTheRight:
             return workspace.openBrowserTab(after: TaskSurfaceNavigationProjection.browserTabID(key)) != nil
@@ -11,7 +12,9 @@ enum BrowserTabCommands {
         case .reload:
             workspace.reloadBrowserTab(key)
         case .copyAddress:
-            if let address = BrowserTabAddress.copiable(workspace.browserTabAddress(key)) { _ = ConversationStyle.copy(address) }
+            if let address = BrowserTabAddress.copiable(workspace.browserTabAddress(key)) {
+                tells(ConversationStyle.copy(address, tells: false))
+            }
         case .openOutside:
             openOutside(key, in: workspace)
         case let .mute(isMuted):

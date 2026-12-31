@@ -56,6 +56,10 @@ final class WindowsApplicationAttention: ApplicationAttention {
         onBringForward?()
     }
 
+    func tellTaskIsGone() {
+        WindowsBeep.refuse(L10n.string("This task is no longer available."), about: .opening)
+    }
+
     private static func ownWindow(_ handle: UInt64) -> HWND? {
         guard let window = HWND(bitPattern: UInt(handle)), IsWindow(window) else { return nil }
         var process: DWORD = 0

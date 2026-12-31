@@ -5230,3 +5230,14 @@
 "Use this look" = "この見た目を使う";
 "What should it look like?" = "どんな見た目にしますか？";
 "Print look style" = "版画";
+"%@ is no longer there. It was moved, renamed or deleted." = "%@ はもうありません。移動、名前の変更、または削除されました。";
+"%@ could not be shown in File Explorer." = "%@ をエクスプローラーで表示できませんでした。";
+"%@ could not be opened." = "%@ を開けませんでした。";
+"Nothing was copied. Another app is using the clipboard. Try again." = "コピーできませんでした。別のアプリがクリップボードを使用中です。もう一度お試しください。";
+"What you dropped could not be read, so nothing was attached." = "ドロップした項目を読み取れなかったため、何も添付されませんでした。";
+"The background commands could not be stopped: %@" = "バックグラウンドのコマンドを停止できませんでした: %@";
+"Yardlet is the default browser, and no other browser was found on this PC." = "Yardlet が既定のブラウザに設定されており、この PC に他のブラウザが見つかりませんでした。";
+"This task is still busy with something else. Try again in a moment." = "このタスクでは別の処理がまだ進行中です。しばらくしてからもう一度お試しください。";
+"There is no room for another pane here." = "ここにはペインを追加する余地がありません。";
+"“%@” was changed, so nothing was filled. Check and save it in Settings → Passwords, then try again." = "「%@」が変更されたため、何も入力されませんでした。設定 → パスワードで確認して保存してから、もう一度お試しください。";
+"Windows Hello could not confirm that it is you, so nothing was done." = "Windows Hello で本人確認ができなかったため、何も行われませんでした。";
