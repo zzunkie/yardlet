@@ -14,6 +14,7 @@ final class AgentComposer {
         var isPending = false
         var isSending = false
         var isAddingFiles = false
+        var isAttaching = false
         var waitsForUploads = false
         var storageFailed = false
         var needsRecovery = false
@@ -43,6 +44,9 @@ final class AgentComposer {
     private var textInDraft = ""
     private let typing = DraftTyping()
     private var adding: [PersonalAgentIdentity: (work: Int, task: Task<Void, Never>)] = [:]
+    private lazy var attachingSign = LateSign { [weak self] _ in
+        if let self, let shown { drawChips(shown) }
+    }
     private var follows = 0
     private var keyboardPlace = NewPlace()
 
@@ -135,7 +139,7 @@ final class AgentComposer {
         let draft = conversation.draft
         return Reading(text: draft.editor.text, files: draft.files, failure: draft.failure, words: draft.editor.notice,
                        isPending: draft.pending != nil, isSending: draft.isSending,
-                       isAddingFiles: draft.isAddingFiles || draft.editor.attaching.isUnderWay,
+                       isAddingFiles: draft.isAddingFiles, isAttaching: draft.editor.attaching.isUnderWay,
                        waitsForUploads: draft.waitsForUploads, storageFailed: draft.storageFailed,
                        needsRecovery: draft.needsRecovery,
                        isWorking: agent.capabilities.contains(.stopTurn) && center.liveStatus.isActive,
@@ -161,6 +165,7 @@ final class AgentComposer {
         sendButton.opacity = next.isPending ? 0 : 1
         sendButton.isHitTestVisible = !next.isPending
         if old?.files != next.files || old?.isLocked != next.isLocked { drawChips(next) }
+        attachingSign.show(next.isAttaching)
         card.showNotice(next.words)
         drawNotice(next)
         showSendable()
@@ -170,7 +175,10 @@ final class AgentComposer {
         let held = HeldChip(in: chips)
         chips.children.clear()
         for file in next.files { chips.children.append(chip(file, isLocked: next.isLocked)) }
-        ConnectorSetupParts.show(chipRow, when: !next.files.isEmpty)
+        if attachingSign.isShown, next.isAttaching, let attaching = draft?.editor.attaching {
+            chips.children.append(ComposerAttachments.chip(attaching))
+        }
+        ConnectorSetupParts.show(chipRow, when: chips.children.size > 0)
         if let held, !held.returns(to: chips) { takeKeyboard() }
     }
 
@@ -257,8 +265,8 @@ final class AgentComposer {
 
     private func showSendable(_ typed: String? = nil) {
         guard let shown else { return }
-        ComposerParts.enableSend(sendButton, !shown.isLocked && !shown.isAddingFiles && !shown.storageFailed && hasMessage(typed),
-                                 beside: card.field)
+        ComposerParts.enableSend(sendButton, !shown.isLocked && !shown.isAddingFiles && !shown.isAttaching && !shown.storageFailed
+                                 && hasMessage(typed), beside: card.field)
     }
 
     private func typed() {
@@ -332,7 +340,7 @@ final class AgentComposer {
         let editor = target.draft.editor, work = editor.attaching.begin(), agent = target.agent.id, before = adding[agent]?.task
         adding[agent] = (work, Task { [weak self] in
             await before?.value
-            let isAdded = await add()
+            let isAdded = editor.attaching.holds(work) ? await add() : false
             if self?.adding[agent]?.work == work { self?.adding[agent] = nil }
             editor.attaching.end(work, succeeded: isAdded)
         })

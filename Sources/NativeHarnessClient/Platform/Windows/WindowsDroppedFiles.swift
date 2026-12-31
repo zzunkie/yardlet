@@ -60,16 +60,23 @@ extension WindowsClipboard {
     private nonisolated(nonsending) static func picture(in package: DataPackageView) async -> Attachment? {
         guard holds(droppedPicture, package),
               let picture = try? await package.getBitmapAsync()?.get(),
-              let stream = try? await picture.openReadAsync()?.get(),
-              let png = try? await WindowsPixels.upright(in: stream)?.png() else { return nil }
-        return .png(png)
+              let stream = try? await picture.openReadAsync()?.get() else { return nil }
+        return await Self.picture(in: stream)
     }
 
     nonisolated(nonsending) static func picture(of item: any IStorageItem) async -> Attachment? {
         guard let file = item as? StorageFile, file.contentType.hasPrefix("image/"),
-              let stream = try? await file.openReadAsync()?.get(),
-              let png = try? await WindowsPixels.upright(in: stream)?.png() else { return nil }
+              let stream = try? await file.openReadAsync()?.get() else { return nil }
+        return await Self.picture(in: stream)
+    }
+
+    private nonisolated(nonsending) static func picture(in stream: any IRandomAccessStream) async -> Attachment? {
+        guard let data = try? await WindowsStreams.data(of: stream), let png = await Self.png(from: data) else { return nil }
         return .png(png)
+    }
+
+    @concurrent private nonisolated static func png(from picture: Data) async -> Data? {
+        try? await WindowsPixels.upright(picture)?.png()
     }
 
     private static func holds(_ format: String, _ package: DataPackageView) -> Bool {

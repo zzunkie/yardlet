@@ -156,10 +156,7 @@ final class ComposerAttachments {
             chips.children.append(chip(comment) { [weak self] in self?.removeComment(comment.id) })
         }
         if !reviewComments.isEmpty { chips.children.append(chip(reviewComments)) }
-        if isAttaching, let attaching {
-            let name = L10n.string("Adding attachment…")
-            chips.children.append(Self.labelChip(name, glyph: ComposerParts.Glyph.attach, isBusy: true) { attaching.giveUp() })
-        }
+        if isAttaching, let attaching { chips.children.append(Self.chip(attaching)) }
         chipRow.visibility = chips.children.size == 0 ? .collapsed : .visible
         if let held, !held.returns(to: chips) { onLeave() }
     }
@@ -322,6 +319,10 @@ final class ComposerAttachments {
 
     private func took(_ copy: URL?, _ use: (URL) -> Void) {
         if let copy { use(copy) } else { target()?.draft.refuseAttachment(L10n.string("The image could not be opened.")) }
+    }
+
+    static func chip(_ attaching: WorkUnderWay) -> Border {
+        labelChip(L10n.string("Adding attachment…"), glyph: ComposerParts.Glyph.attach, isBusy: true) { attaching.giveUp() }
     }
 
     static func labelChip(_ name: String, glyph: String, tint: ThemeColor = WindowsTheme.secondaryText, isBusy: Bool = false,

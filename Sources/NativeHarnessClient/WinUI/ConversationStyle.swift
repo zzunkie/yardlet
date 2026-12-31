@@ -289,9 +289,9 @@ enum ConversationStyle {
     @discardableResult
     static func copy(_ text: String, html: String? = nil, tells: Bool = true) -> Bool {
         let package = DataPackage()
-        try? package.setText(ClipboardWords.windowsLines(text))
+        let isPacked = (try? package.setText(ClipboardWords.windowsLines(text))) != nil
         if let html { try? package.setHtmlFormat(ClipboardHTML.document(html)) }
-        let isCopied = WindowsKeptCopies.put(package)
+        let isCopied = isPacked && WindowsKeptCopies.put(package)
         if tells || isCopied { tellCopied(isCopied) }
         return isCopied
     }
