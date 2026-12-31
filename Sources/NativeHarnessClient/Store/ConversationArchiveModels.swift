@@ -522,6 +522,12 @@ enum ConversationArchiveProjection {
             var metadata: [String: String] = ["activityKind": activity.kind]
             if let outcome = activity.outcome { metadata["outcome"] = outcome.rawValue }
             if activity.isBackground == true { metadata["isBackground"] = "true" }
+            let touchedPaths = activity.diffs.map(\.path) + ContextBundleBuilder.changedFilePaths(
+                fromToolInput: rawArgs, toolName: toolName, activityKind: activity.kind
+            )
+            if state != .failed, state != .stopped, activity.outcome == nil, let paths = encodedDiffPaths(touchedPaths) {
+                metadata[diffPathsKey] = paths
+            }
             let payload = ConversationArchivePayload(
                 attachments: attachments,
                 toolCall: toolCall,
@@ -970,6 +976,21 @@ enum ConversationArchiveProjection {
         case .hookPrompt, .subagentActivity, .sleep, .enteredReviewMode, .exitedReviewMode, .unknown:
             return nil
         }
+    }
+
+    static let diffPathsKey = "diffPaths"
+
+    static func diffPaths(from metadata: [String: String]?) -> [String] {
+        guard let encoded = metadata?[diffPathsKey], let data = encoded.data(using: .utf8),
+              let paths = try? JSONDecoder().decode([String].self, from: data) else { return [] }
+        return paths.filter { !$0.isEmpty }
+    }
+
+    private static func encodedDiffPaths(_ rawPaths: [String]) -> String? {
+        var seen: Set<String> = []
+        let paths = rawPaths.map { CredentialText.scrub($0) }.filter { !$0.isEmpty && seen.insert($0).inserted }
+        guard !paths.isEmpty, let data = try? JSONEncoder().encode(paths) else { return nil }
+        return String(decoding: data, as: UTF8.self)
     }
 
     private static func activityArguments(_ activity: HarnessActivity) -> String? {

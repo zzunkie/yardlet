@@ -268,8 +268,15 @@ read nothing in it, whatever mode the files inside have.
   `SideChatContext` messages with no model calls. `SideChatContext` builds on the same engine (`contextBundle` is
   stored optionally alongside existing fields so earlier `inherited_context` rows keep decoding and rendering through
   the same path). Each handoff bundle emits five ordered sections: the initial request, the person's follow-up
-  instructions and decisions in chronological order, recent conversation turns, modified file paths extracted from
-  successful file-modifying tool calls, and a short note pointing to local archive search. Additional ordered sections
+  instructions and decisions in chronological order, recent conversation turns, modified file paths, and a short note
+  on the local history. Modified paths come from successful file-modifying tool calls and from the paths each archived
+  tool call keeps in its `diffPaths` metadata (its diffs, and the paths read from its full input before the input is
+  shortened for storage), so ACP agents and large writes keep their files after the archive round trip; a caller can
+  add the files its own snapshots saw change while that agent worked (`additionalChangedFiles`). Paths are merged in
+  order without duplicates after a lexical `.`/`..` cleanup that does not touch the file system. The history note
+  names `read_task` with `task_id: "self"` and a `query` only when the receiving session has Yardlet's tools
+  (`ContextBundleConfiguration.hasYardletTools`); bot handoffs and other-AI seeds have none and leave it out.
+  Additional ordered sections
   can be plugged into the bundle through `ContextBundleAdditionalSection` placement slots. Person messages stay
   verbatim after `CredentialText.scrub` and are never shortened or truncated; whenever a trimmed direct person message
   is at most 20 characters, the last paragraph of the immediately preceding turn's final reply is attached above it so
@@ -282,12 +289,29 @@ read nothing in it, whatever mode the files inside have.
   only the final assistant reply is kept and earlier intermediate turn narration is dropped (with the dropped count
   recorded in `ContextBundleManifest.excludedIntermediateAgentReplyCount` and `omissions`); intermediate assistant
   replies are preserved only for an unfinished final turn. Reasoning blocks, raw tool outputs, system notices, and
-  approval/permission state are excluded. When a bundle exceeds its token budget (default 16,000 tokens via the
-  portable UTF-8/scalar estimator), oldest agent replies and non-person task reports are dropped first and oldest
-  follow-up person messages are dropped only if the bundle is still over budget, preserving the initial request and
-  recording omissions both in the rendered text and in the structured `ContextBundleManifest` (section breakdown,
-  included/omitted counts, omission records, and token estimates). Older serialized `ContextBundleManifest` payloads
+  approval/permission state are excluded. The token budget (default 16,000 tokens via the portable UTF-8/scalar
+  estimator) is filled in this order, the same for task handoffs and bot bundles. When everything fits, the bundle
+  keeps its full shape, with the person's messages also shown in place in the recent conversation. Otherwise the
+  recent conversation keeps only replies, since the person's words are already in their own sections: the last agent
+  reply always stays, as its end when it is longer than a quarter of the budget (4,000 tokens) and the whole does not
+  fit; the person's words
+  come next, and only when they, that reply and the essential additional sections (priority 100 or higher, such as a
+  bot's role) do not fit the budget may the bundle stretch up to twice the budget (32,000 tokens). Changed files,
+  other additional sections and earlier agent replies or non-person task reports then fill what is left, newest
+  first, but never past the base budget: past it, those sections go and the file list keeps only its newest eighth
+  of the budget. If the bundle is still over its limit, the file list shrinks further before any person message
+  goes; only when the person's words alone exceed the doubled budget does that newest eighth stay while the oldest
+  follow-up person messages are dropped, preserving the initial request. Omissions are recorded both in the
+  rendered text and in the structured `ContextBundleManifest` (section breakdown, included/omitted counts such as
+  `omittedUserMessages`, omission records, and token estimates). Older serialized `ContextBundleManifest` payloads
   without `excludedIntermediateAgentReplyCount` decode with zero for backwards compatibility.
+- **Context since a switch:** When a task returns to a session that already holds the earlier conversation,
+  `ContextBundleBuilder.buildDelta` bundles only the conversation that follows the last item first stored at or before
+  a given sequence (older history paged in later, and new versions of earlier items, stay out) under `Intervening
+  Instructions and Decisions`, `Intervening Conversation` and `Changed Files`, with no initial request and no history
+  note unless the same budget rules dropped something and the session has Yardlet's tools. The last agent reply before
+  the boundary still pairs with a short first reply after it, and attached `<yardlet-context>` blocks are stripped
+  as everywhere else.
 - **Codex read cache entries:** Entry IDs are name-based
   UUIDs (v5) made from the thread, turn and item IDs, so they are the same at every checkpoint; the message that opened a
   turn is named from the turn ID alone. A reading position saved while the task was detached therefore connects to the

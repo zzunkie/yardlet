@@ -142,6 +142,7 @@ extension BotCenter {
         case .personalAgent, .otherAI: nil
         }
         guard let id, let items = try? await services.archive.loadItems(for: id) else { return "" }
-        return ContextBundleBuilder.build(from: items).renderedText
+        return ContextBundleBuilder.build(from: items, configuration: ContextBundleConfiguration(hasYardletTools: false))
+            .renderedText
     }
 }

@@ -123,7 +123,9 @@ final class ContextBundleTests: XCTestCase {
                 "Tests/NativeHarnessClientTests/ContextBundleTests.swift"
             ]
         )
-        XCTAssertTrue(bundle.sections[4].body.localizedCaseInsensitiveContains("search"))
+        XCTAssertFalse(bundle.sections[4].body.contains("read_task"))
+        let withTools = ContextBundleBuilder.build(from: entries, configuration: ContextBundleConfiguration(hasYardletTools: true))
+        XCTAssertTrue(withTools.sections[4].body.contains("read_task tool with task_id \"self\" and a query"))
 
         XCTAssertFalse(text.contains("SECRET_CHAIN_OF_THOUGHT_DO_NOT_LEAK"))
         XCTAssertFalse(text.contains("RAW_TOOL_OUTPUT_SENTINEL_12345"))
@@ -290,13 +292,14 @@ final class ContextBundleTests: XCTestCase {
         XCTAssertLessThan(elapsed, 5.0)
         XCTAssertEqual(bundle.manifest.sourceItemCount, 5_000)
         XCTAssertEqual(bundle.manifest.tokenBudget, 16_000)
-        XCTAssertLessThanOrEqual(bundle.manifest.estimatedTokens, 16_000)
-        XCTAssertLessThanOrEqual(ContextBundleTokenEstimator.estimate(bundle.renderedText), 16_000)
+        XCTAssertGreaterThan(bundle.manifest.estimatedTokens, 16_000)
+        XCTAssertLessThanOrEqual(bundle.manifest.estimatedTokens, 32_000)
+        XCTAssertLessThanOrEqual(ContextBundleTokenEstimator.estimate(bundle.renderedText), 32_000)
         XCTAssertTrue(bundle.manifest.hasOmissions)
 
         XCTAssertEqual(bundle.manifest.totalAgentReplies, 2_000)
-        XCTAssertEqual(bundle.manifest.includedAgentReplies, 0)
-        XCTAssertEqual(bundle.manifest.omittedAgentReplies, 2_000)
+        XCTAssertEqual(bundle.manifest.includedAgentReplies, 1)
+        XCTAssertEqual(bundle.manifest.omittedAgentReplies, 1_999)
 
         XCTAssertEqual(bundle.manifest.totalUserMessages, 2_000)
         XCTAssertGreaterThan(bundle.manifest.omittedUserMessages, 0)
@@ -311,7 +314,8 @@ final class ContextBundleTests: XCTestCase {
         XCTAssertFalse(bundle.sections[1].body.contains("USER-INSTRUCTION-0002"))
         XCTAssertTrue(bundle.sections[1].body.contains("Earlier person messages omitted"))
         XCTAssertTrue(bundle.sections[2].body.contains("Earlier agent replies omitted"))
-        XCTAssertFalse(bundle.renderedText.contains("AGENT-REPLY-"))
+        XCTAssertTrue(bundle.sections[2].body.contains("AGENT-REPLY-2000:"))
+        XCTAssertFalse(bundle.renderedText.contains("AGENT-REPLY-1999:"))
         XCTAssertFalse(bundle.renderedText.contains("INTERNAL_REASONING_LEAK_"))
         XCTAssertFalse(bundle.renderedText.contains("RAW_DIFF_OUTPUT_LEAK_"))
         XCTAssertFalse(bundle.renderedText.contains("PERMISSION_LEAK_"))
@@ -322,9 +326,9 @@ final class ContextBundleTests: XCTestCase {
         XCTAssertGreaterThan(bundle.changedFiles.count, 0)
 
         let agentOmission = bundle.manifest.omissions.first { $0.category == .agentReplies }
-        XCTAssertEqual(agentOmission?.count, 2_000)
+        XCTAssertEqual(agentOmission?.count, 1_999)
         XCTAssertEqual(agentOmission?.firstOmittedItemKey, "agent-1")
-        XCTAssertEqual(agentOmission?.lastOmittedItemKey, "agent-2000")
+        XCTAssertEqual(agentOmission?.lastOmittedItemKey, "agent-1999")
 
         let userOmission = bundle.manifest.omissions.first { $0.category == .userMessages }
         XCTAssertEqual(userOmission?.count, bundle.manifest.omittedUserMessages)
@@ -872,7 +876,7 @@ final class ContextBundleTests: XCTestCase {
     }
 
     func testOversizedInitialRequestOmitsInitialRequestWhilePreservingFollowUpTurnsAndChangedFiles() throws {
-        let oversizedInitial = String(repeating: "Oversized initial specification block for context bundle testing. ", count: 1_200)
+        let oversizedInitial = String(repeating: "Oversized initial specification block for context bundle testing. ", count: 2_000)
         let entries: [TranscriptEntry] = [
             TranscriptEntry(content: .user(text: oversizedInitial)),
             TranscriptEntry(content: .assistant(

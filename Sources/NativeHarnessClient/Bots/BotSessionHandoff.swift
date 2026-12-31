@@ -31,6 +31,7 @@ enum BotSessionHandoff {
                   placement: .customOrder(50), priority: 40)
         ].filter { !$0.content.isEmpty }
         return ContextBundleBuilder.build(from: input.conversation.filter { $0.kind != .compaction },
+                                          configuration: ContextBundleConfiguration(hasYardletTools: false),
                                           additionalSections: sections)
     }
 
@@ -54,7 +55,7 @@ enum BotSessionHandoff {
         }
         let days = byDay.keys.sorted(by: >).prefix(topicDays)
         guard !days.isEmpty else { return "" }
-        return (["Older conversation stays in Yardlet's history and can be searched."] + days.map { day in
+        return (["Older conversation stays in Yardlet's history."] + days.map { day in
             day + "\n" + (byDay[day] ?? []).map { "- " + $0 }.joined(separator: "\n")
         }).joined(separator: "\n\n")
     }
