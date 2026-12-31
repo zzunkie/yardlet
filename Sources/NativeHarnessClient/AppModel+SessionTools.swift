@@ -2105,19 +2105,29 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         let matches = projects.projects.filter { !$0.isHidden && $0.name.caseInsensitiveCompare(value) == .orderedSame }
         guard matches.count == 1, let project = matches.first else {
             return .failure(SessionToolError(message: matches.isEmpty
-                ? "no project named \(value)." : "more than one project is named \(value); give its folder path."))
+                ? Self.sessionToolPathWithoutADrive(value) ?? "no project named \(value)."
+                : "more than one project is named \(value); give its folder path."))
         }
         if project.id == caller.projectID { return .success((caller.workspaceURL, project)) }
         return .success((project.primaryRoot, project))
     }
 
+    static func sessionToolPath(_ value: String) -> String {
+        WorkspaceFileLocation.onDrive(value.count == 2 && value.hasPrefix("/") ? value + "/" : value, from: nil)
+    }
+
     static func isSessionToolPath(_ value: String) -> Bool {
-        PathRules.current.isAbsolute(value) || value.hasPrefix("~")
+        value.hasPrefix("~") || PathRules.current.isAbsolute(sessionToolPath(value))
+    }
+
+    static func sessionToolPathWithoutADrive(_ value: String) -> String? {
+        guard PathRules.current.isWindows, value.hasPrefix("/") || value.hasPrefix("\\") else { return nil }
+        return "\(value) names no drive of this computer; give the whole path, such as C:\\Users\\name\\project."
     }
 
     func sessionToolFolder(_ value: String, caller: SessionToolCaller) -> Result<URL, SessionToolError> {
-        let named = PathRules.current.url(for: NSString(string: value).expandingTildeInPath, in: caller.workspaceURL,
-                                          directoryHint: .isDirectory)
+        let path = NSString(string: Self.sessionToolPath(value)).expandingTildeInPath
+        let named = PathRules.current.url(for: path, in: caller.workspaceURL, directoryHint: .isDirectory)
         guard reaches(named, from: caller.workspaceURL) else {
             return .failure(SessionToolError(message: "\(value) is on another computer and in none of the person's projects."))
         }

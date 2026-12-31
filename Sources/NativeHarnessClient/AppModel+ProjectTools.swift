@@ -45,7 +45,8 @@ extension AppModel {
             return .error("Nothing was added: folder is required.")
         }
         guard Self.isSessionToolPath(value) else {
-            return .error("Nothing was added: folder must be an absolute or ~ path.")
+            return .error("Nothing was added: " + (Self.sessionToolPathWithoutADrive(value)
+                ?? "folder must be an absolute or ~ path."))
         }
         let folder: URL
         switch sessionToolFolder(value, caller: caller) {
@@ -150,7 +151,7 @@ extension AppModel {
         }
         if let id = UUID(uuidString: value), let project = projects.project(id: id) { return .success(project) }
         if Self.isSessionToolPath(value) {
-            let folder = URL(filePath: NSString(string: value).expandingTildeInPath, directoryHint: .isDirectory)
+            let folder = URL(filePath: NSString(string: Self.sessionToolPath(value)).expandingTildeInPath, directoryHint: .isDirectory)
             guard let project = projects.project(containingRoot: folder) else {
                 return .failure(SessionToolError(message: "no project holds the folder \(value); list_projects "
                     + "lists them."))
@@ -162,7 +163,7 @@ extension AppModel {
         let matches = preferred.isEmpty ? named : preferred
         guard matches.count == 1, let project = matches.first else {
             return .failure(SessionToolError(message: matches.isEmpty
-                ? "no project named \(value); list_projects lists them."
+                ? Self.sessionToolPathWithoutADrive(value) ?? "no project named \(value); list_projects lists them."
                 : "more than one project is named \(value); give its projectId from list_projects."))
         }
         return .success(project)

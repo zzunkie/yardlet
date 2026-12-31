@@ -621,7 +621,7 @@ enum GmailAttachmentFiles {
     }
 
     private static func expandingHome(_ path: String) -> String {
-        (path.trimmingCharacters(in: .whitespaces) as NSString).expandingTildeInPath
+        (WorkspaceFileLocation.onDrive(path.trimmingCharacters(in: .whitespaces), from: nil) as NSString).expandingTildeInPath
     }
 
     private static func canonical(_ path: String) -> URL? {

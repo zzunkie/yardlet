@@ -70,9 +70,10 @@ enum GoogleWorkspaceMCPBridge {
         return .object(args)
     }
 
-    private static func isVisibleInput(_ path: String, under roots: [URL]) -> Bool {
+    static func isVisibleInput(_ path: String, under roots: [URL]) -> Bool {
         let rules = PathRules.current
-        let expanded = (path.trimmingCharacters(in: .whitespaces) as NSString).expandingTildeInPath
+        let placed = WorkspaceFileLocation.onDrive(path.trimmingCharacters(in: .whitespaces), from: nil)
+        let expanded = (placed as NSString).expandingTildeInPath
         let names = rules.names(expanded).filter { !$0.isEmpty && $0 != "." }
         func hidden(_ name: String) -> Bool { name.hasPrefix(".") && name != ".." }
         guard names.contains(where: hidden) else { return true }

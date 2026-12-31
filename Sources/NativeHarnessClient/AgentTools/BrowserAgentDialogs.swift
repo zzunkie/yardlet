@@ -23,7 +23,7 @@ enum BrowserAgentWorkspaceFile {
         guard let primary = roots.first else {
             throw BrowserAgentToolError("This task has no project folder, so no file can be uploaded.", outsideFolders(retry: .no))
         }
-        let requested = PathRules.current.url(for: path, in: primary)
+        let requested = PathRules.current.url(for: WorkspaceFileLocation.onDrive(path, from: nil), in: primary)
         guard WorkspaceFileLocation.isHere(requested, from: roots) else {
             throw BrowserAgentToolError("\(path) is outside this task's project folders.", outsideFolders(retry: .withChanges))
         }

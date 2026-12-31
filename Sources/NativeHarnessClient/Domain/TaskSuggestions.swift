@@ -279,7 +279,7 @@ enum TaskSuggestionToolCall {
             let text = String((arguments[key]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(limit))
             return text.isEmpty ? nil : text
         }
-        let cwd = cleaned(TaskSuggestionToolCatalog.cwd, limit: 4_096)
+        let cwd = cleaned(TaskSuggestionToolCatalog.cwd, limit: 4_096).map(WorkspaceFileLocation.namedByAgent)
         let parent = cleaned(TaskSuggestionToolCatalog.parentTaskID, limit: 64)
         if cwd != nil, parent != nil { return .failure(.cwdAndParent) }
         let chat = arguments[TaskSuggestionToolCatalog.chat]?.boolValue == true
@@ -323,7 +323,8 @@ enum TaskSuggestionToolCall {
             case .chatAndPlace:
                 "chat starts the task with no project, so it takes neither cwd nor parent_task_id."
             case let .cwdNotAbsolute(cwd):
-                "cwd must be an absolute path (got \"\(cwd)\"). Omit cwd to use the current project."
+                "cwd must be an absolute path\(PathRules.current.isWindows ? " with its drive, such as C:\\work\\shop" : "") "
+                    + "(got \"\(cwd)\"). Omit cwd to use the current project."
             case .cwdDotSegment:
                 "cwd must not contain \".\" or \"..\" segments. Pass the plain absolute path, or omit cwd to use the "
                     + "current project."

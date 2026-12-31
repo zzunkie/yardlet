@@ -701,10 +701,10 @@ enum ClaudeProtocol {
     static func preview(toolName: String?, input: JSONValue) -> PermissionRequestPreview? {
         switch toolName {
         case "Edit":
-            guard let path = input["file_path"]?.stringValue, let edit = editPreview(input) else { return nil }
+            guard let path = filePath(input), let edit = editPreview(input) else { return nil }
             return .edits(path: path, edits: [edit], omittedEditCount: 0)
         case "MultiEdit":
-            guard let path = input["file_path"]?.stringValue else { return nil }
+            guard let path = filePath(input) else { return nil }
             let entries = input["edits"]?.arrayValue ?? []
             let edits = entries.prefix(PermissionRequestPreview.editLimit).compactMap(editPreview)
             guard !edits.isEmpty else { return nil }
@@ -714,7 +714,7 @@ enum ClaudeProtocol {
                 omittedEditCount: max(0, entries.count - PermissionRequestPreview.editLimit)
             )
         case "Write":
-            guard let path = input["file_path"]?.stringValue,
+            guard let path = filePath(input),
                   let content = input["content"]?.stringValue else { return nil }
             return .write(path: path, content: PermissionPreviewText(bounding: content))
         case "Bash", "PowerShell":
@@ -728,6 +728,10 @@ enum ClaudeProtocol {
         default:
             return nil
         }
+    }
+
+    static func filePath(_ input: JSONValue) -> String? {
+        input["file_path"]?.stringValue.map(WorkspaceFileLocation.namedByAgent)
     }
 
     private static func editPreview(_ input: JSONValue) -> PermissionEditPreview? {
@@ -1123,7 +1127,7 @@ struct ClaudeEventProjector: Sendable {
     }
 
     static func fileChange(toolName: String, input: JSONValue?) -> HarnessActivityDiff? {
-        guard let input, let path = input["file_path"]?.stringValue, !path.isEmpty else { return nil }
+        guard let input, let path = ClaudeProtocol.filePath(input), !path.isEmpty else { return nil }
         switch toolName {
         case "Edit":
             guard let old = input["old_string"]?.stringValue, let new = input["new_string"]?.stringValue else {

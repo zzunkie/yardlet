@@ -14,7 +14,8 @@ final class WindowsAnswerPictureTests: XCTestCase {
         for source in ["javascript:alert(1)", "data:text/html,x", "file://server/share/a.png"] {
             XCTAssertEqual(TranscriptPictureTarget(source, workspace: workspace), .none, source)
         }
-        for source in ["C:\\work\\out\\a b.png", "C:/work/out/a b.png", "file:///C:/work/out/a%20b.png"] {
+        for source in ["C:\\work\\out\\a b.png", "C:/work/out/a b.png", "file:///C:/work/out/a%20b.png",
+                       "/c/work/out/a b.png", "file:///c/work/out/a%20b.png"] {
             guard case let .image(file) = TranscriptPictureTarget(source, workspace: workspace) else { return XCTFail(source) }
             XCTAssertEqual(PathRules.current.nativePath(of: file), "C:\\work\\out\\a b.png", source)
         }

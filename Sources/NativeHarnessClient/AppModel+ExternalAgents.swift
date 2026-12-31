@@ -55,11 +55,12 @@ extension AppModel: ExternalAgentHosting {
             }
             return .success(project)
         }
+        let path = Self.sessionToolPath(reference)
         let matches = visible.filter { project in
             project.name.caseInsensitiveCompare(reference) == .orderedSame
                 || ProjectSidebarPresentation.normalizedPath(for: project.primaryRoot)
                     == ProjectSidebarPresentation.normalizedPath(for: URL(
-                        filePath: NSString(string: reference).expandingTildeInPath, directoryHint: .isDirectory))
+                        filePath: NSString(string: path).expandingTildeInPath, directoryHint: .isDirectory))
         }
         guard matches.count == 1, let project = matches.first else {
             return .failure(SessionToolError(

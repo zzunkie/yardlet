@@ -23,10 +23,20 @@ enum BrowserURLPolicy {
         return allowedSchemes.contains(scheme)
     }
 
+    static func onDrive(_ value: String) -> String {
+        guard value.lowercased().hasPrefix("file:///") else { return WorkspaceFileLocation.onDrive(value, from: nil) }
+        let path = String(value.dropFirst(7)), placed = WorkspaceFileLocation.onDrive(path, from: nil)
+        return placed == path ? value : "file:///" + placed
+    }
+
+    static func isFilePath(_ value: String) -> Bool {
+        value.hasPrefix("~/") || PathRules.current.isAbsolute(onDrive(value))
+    }
+
     static func resolve(_ input: String) throws -> String {
-        let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let value = onDrive(input.trimmingCharacters(in: .whitespacesAndNewlines))
         guard !value.isEmpty else { throw AddressError.empty }
-        if PathRules.current.isAbsolute(value) || value.hasPrefix("~/") {
+        if isFilePath(value) {
             let path = value.hasPrefix("~/")
                 ? FileManager.default.homeDirectoryForCurrentUser.path(percentEncoded: false) + String(value.dropFirst(1))
                 : value
@@ -82,7 +92,7 @@ enum BrowserURLPolicy {
     }
 
     static func looksLikeAddress(_ value: String) -> Bool {
-        if PathRules.current.isAbsolute(value) || value.hasPrefix("~/") || value.contains("://") { return true }
+        if isFilePath(value) || value.contains("://") { return true }
         if value.contains(where: \.isWhitespace) { return false }
         if scheme(of: value) != nil { return true }
         let host = value.prefix { !"/?#".contains($0) }.lowercased()

@@ -29,9 +29,9 @@ enum TranscriptPictureTarget: Equatable {
                 return
             case "file":
                 guard ["", "localhost"].contains(url.host()?.lowercased() ?? "") else { self = .none; return }
-                file = URL(filePath: url.path(percentEncoded: false))
+                file = URL(filePath: WorkspaceFileLocation.onDrive(url.path(percentEncoded: false), from: workspace))
             case nil:
-                let path = url.path(percentEncoded: false)
+                let path = WorkspaceFileLocation.onDrive(url.path(percentEncoded: false), from: workspace)
                 if PathRules.current.isAbsolute(path) {
                     file = URL(filePath: path)
                 } else if path.hasPrefix("~/") {

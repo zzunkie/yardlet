@@ -54,7 +54,7 @@ final class BrowserSearchSuggestService {
         guard !value.isEmpty else { return false }
         if value.hasPrefix("?") { return true }
         guard BrowserURLPolicy.looksLikeAddress(value) else { return true }
-        if PathRules.current.isAbsolute(value) || value.hasPrefix("~") || value.contains("@") || value.contains("?") || value.contains("#") {
+        if BrowserURLPolicy.isFilePath(value) || value.hasPrefix("~") || value.contains("@") || value.contains("?") || value.contains("#") {
             return false
         }
         let scheme = BrowserURLPolicy.scheme(of: value)
