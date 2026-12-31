@@ -9,6 +9,8 @@ final class WorkUnderWay {
         private var outcome: Bool?
         private var waiting: [CheckedContinuation<Bool, Never>] = []
 
+        var hasFailed: Bool { outcome == false }
+
         func settled() async -> Bool {
             if let outcome { return outcome }
             return await withCheckedContinuation { waiting.append($0) }

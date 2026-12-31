@@ -566,6 +566,8 @@ final class FollowUpQueueStore {
         settingChanges[sessionID] != nil
     }
 
+    func settingChange(of sessionID: UUID) -> WorkUnderWay.Stretch? { settingChanges[sessionID]?.current }
+
     func settingsAreSettled(for sessionID: UUID) async -> Bool {
         await settingChanges[sessionID]?.settled() ?? true
     }

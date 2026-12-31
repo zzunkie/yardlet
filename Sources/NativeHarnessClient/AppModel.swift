@@ -1149,7 +1149,7 @@ final class AppModel {
         }
         let wiring = ComposerSessionOptionsProjection.wiring(for: session.harness)
         let options = AppModelRemoteBridge.composerOptions(of: session, in: self)
-        let draft = composerDrafts.tasks.draft(for: session.id)
+        let draft = composerDrafts.tasks.draft(for: session.id), settings = followUps.settingChange(of: session.id)
         let take = {
             draft.takeMessage(options: options, action: action, submitsCodexDraft: wiring.submission == .codexDraft,
                               submitsFollowUp: wiring.followUpQueue != nil)
@@ -1157,7 +1157,7 @@ final class AppModel {
         guard !isVisualFixture, draft.attaching.isUnderWay || AttachmentCheck.holdsFiles(draft.submission.inputs) else {
             guard let message = take() else { return nil }
             taken()
-            return Task { await deliver(message, to: session, allowing: approval) }
+            return Task { await deliver(message, to: session, allowing: approval, after: settings) }
         }
         guard !draft.isCheckingFiles else { return nil }
         draft.notice = nil
@@ -1168,12 +1168,16 @@ final class AppModel {
         return Task {
             guard let message = await taking?.value else { return }
             taken()
-            await deliver(message, to: session, allowing: approval)
+            await deliver(message, to: session, allowing: approval, after: settings)
         }
     }
 
-    private func deliver(_ message: ComposerSend, to session: SessionRecord, allowing approval: PlanLimit?) async {
+    private func deliver(_ message: ComposerSend, to session: SessionRecord, allowing approval: PlanLimit?,
+                         after settings: WorkUnderWay.Stretch?) async {
+        let hasFailed = settings?.hasFailed == true
         switch message {
+        case let .codexDraft(draft, _) where hasFailed: giveBackUnsettled(draft, to: .composer, in: session.id)
+        case let .input(input, _) where hasFailed: giveBackUnsettled(Self.codexDraft(from: input), to: .composer, in: session.id)
         case let .codexDraft(draft, action): await sendPersonsCodexDraft(draft, action: action, to: session, allowing: approval)
         case let .input(input, action): await sendPersonsMessage(input, action: action, to: session, allowing: approval)
         }

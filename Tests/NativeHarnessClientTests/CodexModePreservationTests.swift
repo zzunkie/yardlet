@@ -77,6 +77,29 @@ final class CodexModePreservationTests: XCTestCase {
         await model.shutdown()
     }
 
+    func testAMessageIsGivenBackWhenItsSettingFailedWhileItWaitedForAPicture() async throws {
+        let fixture = try CommandFixture(routed: false)
+        defer { fixture.cleanup() }
+        let model = fixture.model, session = try current(fixture.model, fixture.session)
+        let draft = model.composerDrafts.tasks.draft(for: session.id), gate = WorkUnderWay(), work = gate.begin()
+        let change = Task { await model.followUps.changeSettings(of: session.id) { await gate.settled() } }
+        while !model.followUps.isChangingSettings(of: session.id) { await Task.yield() }
+        draft.text = "Plan the change"
+        let picture = draft.attaching.begin()
+        let sending = try XCTUnwrap(model.sendDraft(of: session))
+        gate.end(work, succeeded: false)
+        _ = await change.value
+        XCTAssertFalse(model.followUps.isChangingSettings(of: session.id))
+        draft.attaching.end(picture)
+        await sending.value
+        XCTAssertEqual(draft.text, "Plan the change")
+        XCTAssertNotNil(draft.notice)
+        XCTAssertTrue(model.followUps.queue(for: session.id).isEmpty)
+        let starts = await fixture.transport.requests.filter { $0.method == "turn/start" }
+        XCTAssertTrue(starts.isEmpty)
+        await model.shutdown()
+    }
+
     func testTheChosenModeIsKeptWithTheTaskAndRestoredAfterARestart() async throws {
         var saved: [String: String] = [:]
         do {
