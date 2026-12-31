@@ -1458,6 +1458,49 @@ final class RemoteHostModelTests: XCTestCase {
         XCTAssertEqual(browser.tabID, "third")
     }
 
+    func testAPrintDialogOnTheHostIsNamedAndOnlyItsOwnDeviceCancelsIt() {
+        func watching(_ tab: String) -> (RemoteBrowserModel, () -> [(RemoteRequest, ((RemoteResponse) -> Void)?)]) {
+            let browser = RemoteBrowserModel()
+            browser.hostName = "Mac Studio"
+            var pending: [(RemoteRequest, ((RemoteResponse) -> Void)?)] = []
+            browser.send = { pending.append(($0, $1)) }
+            browser.show(taskID: "task", tabID: tab)
+            var listed = RemoteResponse(re: "watch")
+            listed.tabId = tab
+            listed.tabs = [RemoteBrowserTab(tabId: tab)]
+            pending[0].1?(listed)
+            return (browser, { pending })
+        }
+        func tabs(_ waiting: String?) -> RemoteEvent {
+            var event = RemoteEvent(.browserTabsChanged)
+            event.taskId = "task"
+            event.tabs = [RemoteBrowserTab(tabId: "page", waiting: waiting)]
+            return event
+        }
+        let notice = L10n.format("A print dialog is open on %@.", "Mac Studio")
+
+        let (own, sent) = watching("page")
+        own.input(.click(x: 10, y: 10))
+        own.receive(tabs(RemoteProtocol.printWait))
+        XCTAssertEqual(own.waitNotice(host: "Mac Studio"), notice)
+        XCTAssertEqual(own.surfaceTabs(for: "task").first?.waitNote, notice)
+        XCTAssertTrue(own.cancelsPrint, "the device whose click opened it may cancel it")
+        own.cancelPrint()
+        XCTAssertEqual(sent().last?.0, .cancelTabPrint(taskID: "task", tabID: "page"))
+        XCTAssertFalse(own.cancelsPrint)
+        own.receive(tabs(nil))
+        XCTAssertNil(own.waitNotice(host: "Mac Studio"))
+
+        let (other, otherSent) = watching("page")
+        other.receive(tabs(RemoteProtocol.printWait))
+        XCTAssertEqual(other.waitNotice(host: "Mac Studio"), notice, "a device that did not print still sees what waits")
+        XCTAssertFalse(other.cancelsPrint)
+        other.input(.click(x: 10, y: 10))
+        let refused = RemoteResponse(re: "input", ok: false, error: RemoteError(.notAllowed, "A print dialog of this tab is open"))
+        otherSent().last { if case .tabInput = $0.0 { true } else { false } }?.1?(refused)
+        XCTAssertNil(other.refusal, "the print notice already says why the page does not answer")
+    }
+
     func testScrollSendsOnTheLeadingEdgeThenFlushesCooldown() async throws {
         let browser = RemoteBrowserModel()
         var sent: [RemoteTabInput] = []

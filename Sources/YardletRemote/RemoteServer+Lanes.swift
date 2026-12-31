@@ -36,7 +36,7 @@ extension RemoteRequest {
         case .ping, .snapshot, .presence, .registerPush, .unregisterPush, .forgetDevice, .answerLink, .revealLink,
              .uploadFile, .connectorSetup, .mailCalendarState, .mailCalendarV2State: nil
         case .subscribeTask, .unsubscribeTask, .markRead, .setPinned, .itemDetail, .composerState: nil
-        case .watchTab, .unwatchTab, .tabFrameAck, .tabInput, .openTab, .closeTab, .answerTabPermission, .takeTabControl: nil
+        case .watchTab, .unwatchTab, .tabFrameAck, .tabInput, .openTab, .closeTab, .answerTabPermission, .takeTabControl, .cancelTabPrint: nil
         case .setHostAccount, .setHostHarnessRuntime, .setHostConnector, .hostConnectorAction, .hostSettings, .setHostSetting,
              .saveHostInstructions, .hostCLIUpdate: nil
         case .openTerminal, .terminalInput, .terminalResize, .terminalStatus, .closeTerminal, .terminalOutputAck: nil

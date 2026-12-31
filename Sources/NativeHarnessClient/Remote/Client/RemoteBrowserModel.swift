@@ -54,8 +54,12 @@ final class RemoteBrowserModel {
 
     private(set) var taskID: String?
     private(set) var tabs: [RemoteBrowserTab] = [] {
-        didSet { holdMayHaveEnded() }
+        didSet {
+            holdMayHaveEnded()
+            notePrints(before: oldValue)
+        }
     }
+    private(set) var ownPrintTabID: String?
     private(set) var tabID: String? {
         didSet { holdMayHaveEnded() }
     }
@@ -177,6 +181,29 @@ final class RemoteBrowserModel {
             guard let self, !response.ok else { return }
             if self.takenTabID == tabID { self.takenTabID = nil }
             guard self.taskID == taskID else { return }
+            self.refusal = Self.refusal(response.error, host: self.hostName)
+        }
+    }
+
+    var cancelsPrint: Bool {
+        guard let tabID, ownPrintTabID == tabID else { return false }
+        return watchedTab?.waiting == RemoteProtocol.printWait
+    }
+
+    private func notePrints(before: [RemoteBrowserTab]) {
+        let printing = tabs.filter { $0.waiting == RemoteProtocol.printWait }.map(\.tabId)
+        if let own = ownPrintTabID, !printing.contains(own) { ownPrintTabID = nil }
+        guard let taskID else { return }
+        for id in printing where !before.contains(where: { $0.tabId == id && $0.waiting == RemoteProtocol.printWait }) {
+            if copyPermit.wasLastHere(taskID: taskID, tabID: id) { ownPrintTabID = id }
+        }
+    }
+
+    func cancelPrint() {
+        guard let taskID, let tabID, cancelsPrint else { return }
+        ownPrintTabID = nil
+        send(.cancelTabPrint(taskID: taskID, tabID: tabID)) { [weak self] response in
+            guard let self, !response.ok, response.error?.code != .notFound, self.taskID == taskID else { return }
             self.refusal = Self.refusal(response.error, host: self.hostName)
         }
     }
@@ -668,7 +695,7 @@ final class RemoteBrowserModel {
             lostInput = refusal
             return
         }
-        if response.error?.code == .notAllowed && isAgentHolding { return }
+        if response.error?.code == .notAllowed && (isAgentHolding || watchedTab?.waiting == RemoteProtocol.printWait) { return }
         if response.error?.pageWentOn == true {
             guard response.error == .pageMoved, isNewestPress, input.kind == .click || input.action == "up" else { return }
             return send(.tabInput(taskID: taskID, tabID: tabID,

@@ -110,7 +110,8 @@ struct RemoteBrowserPanel: View {
             }
         }
         if let wait = browser.waitNotice(host: model.name) {
-            noticeBar(wait, systemImage: "hand.raised")
+            noticeBar(wait, systemImage: browser.watchedTab?.waiting == RemoteProtocol.printWait ? "printer" : "hand.raised",
+                      cancel: browser.cancelsPrint ? { browser.cancelPrint() } : nil)
         }
     }
 
@@ -121,15 +122,17 @@ struct RemoteBrowserPanel: View {
         }
     }
 
-    private func noticeBar(_ text: String, systemImage: String, close: (() -> Void)? = nil) -> some View {
+    private func noticeBar(_ text: String, systemImage: String, cancel: (() -> Void)? = nil,
+                           close: (() -> Void)? = nil) -> some View {
         HStack(spacing: 8) {
             Label(text, systemImage: systemImage)
                 .font(.callout).foregroundStyle(.secondaryText)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 4)
+            if let cancel { Button(L10n.string("Cancel"), action: cancel).controlSize(.small) }
             if let close { ParityIconButton(systemName: "xmark", help: L10n.string("Close"), action: close) }
         }
-        .padding(.leading, 10).padding(.trailing, 4).padding(.vertical, close == nil ? 8 : 3)
+        .padding(.leading, 10).padding(.trailing, cancel == nil ? 4 : 10).padding(.vertical, close == nil && cancel == nil ? 8 : 3)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(ParityTheme.subtleFill)
         .background(.background)

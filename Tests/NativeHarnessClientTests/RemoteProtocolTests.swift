@@ -167,6 +167,7 @@ final class RemoteProtocolTests: XCTestCase {
             .closeTab(taskID: "T1", tabID: "K"),
             .answerTabPermission(taskID: "T1", tabID: "K", prompt: (1 << 62) | 7, answer: .allow),
             .takeTabControl(taskID: "T1", tabID: "K"),
+            .cancelTabPrint(taskID: "T1", tabID: "K"),
             .hostSettings(watching: true),
             .hostSettings(watching: false),
             .setHostSetting(setting: "follow_up_behavior", value: "steer", confirmed: true),
@@ -446,6 +447,8 @@ final class RemoteProtocolTests: XCTestCase {
         XCTAssertNil(older.editableFocusCount)
         XCTAssertNil(older.agentDriving)
         XCTAssertNil(older.agentHolding)
+        let printing = try JSONDecoder().decode(RemoteBrowserTab.self, from: Data(#"{"tabId": "K", "waiting": "print"}"#.utf8))
+        XCTAssertEqual(printing.waiting, RemoteProtocol.printWait, "a wait a client does not know still decodes, as text")
         let held = String(decoding: try JSONEncoder().encode(RemoteBrowserTab(tabId: "K", agentDriving: true, agentHolding: true)),
                           as: UTF8.self)
         XCTAssertTrue(held.contains(#""agentHolding":true"#) && held.contains(#""agentDriving":true"#), held)

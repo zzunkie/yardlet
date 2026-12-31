@@ -1022,6 +1022,7 @@ public enum RemoteRequest: Equatable, Sendable {
     case closeTab(taskID: String, tabID: String)
     case answerTabPermission(taskID: String, tabID: String, prompt: Int, answer: RemoteTabPermissionAnswer)
     case takeTabControl(taskID: String, tabID: String)
+    case cancelTabPrint(taskID: String, tabID: String)
     case hostSettings(watching: Bool = true)
     case setHostSetting(setting: String, value: String, confirmed: Bool = false)
     case saveHostInstructions(text: String)
@@ -1132,6 +1133,7 @@ public enum RemoteRequest: Equatable, Sendable {
         case .closeTab: "closeTab"
         case .answerTabPermission: "answerTabPermission"
         case .takeTabControl: "takeTabControl"
+        case .cancelTabPrint: "cancelTabPrint"
         case .hostSettings: "hostSettings"
         case .setHostSetting: "setHostSetting"
         case .saveHostInstructions: "saveHostInstructions"
@@ -1155,7 +1157,7 @@ public enum RemoteRequest: Equatable, Sendable {
         case .writeFile: .fileWrites
         case .subtask, .cancelAccountMove: nil
         case .openTerminal, .terminalInput, .terminalResize, .terminalStatus, .terminalOutputAck, .closeTerminal: .terminal
-        case .openTab, .closeTab, .answerTabPermission, .takeTabControl: nil
+        case .openTab, .closeTab, .answerTabPermission, .takeTabControl, .cancelTabPrint: nil
         case .hostSettings: nil
         case .setHostSetting, .saveHostInstructions, .hostCLIUpdate: .settings
         case .mailCalendarState, .mailCalendarV2State: nil
@@ -1191,7 +1193,7 @@ public enum RemoteRequest: Equatable, Sendable {
              let .composerState(id), let .composerAction(id, _, _, _), let .composerCommands(id), let .runComposerCommand(id, _, _), let .editMessage(id, _, _), let .forkTask(id, _, _),
              let .watchTab(id, _, _, _, _, _, _), let .unwatchTab(id),
              let .tabFrameAck(id, _, _), let .tabInput(id, _, _), let .openTab(id, _, _), let .closeTab(id, _),
-             let .answerTabPermission(id, _, _, _), let .takeTabControl(id, _), let .openTerminal(id, _, _, _, _, _), let .terminalInput(id, _, _), let .terminalResize(id, _, _, _),
+             let .answerTabPermission(id, _, _, _), let .takeTabControl(id, _), let .cancelTabPrint(id, _), let .openTerminal(id, _, _, _, _, _), let .terminalInput(id, _, _), let .terminalResize(id, _, _, _),
              let .closeTerminal(id, _), let .terminalOutputAck(id, _, _), let .terminalStatus(id, _): id
         case .projectWorkspaceFiles, .snapshot, .ping, .createTask, .newTaskOptions, .registerPush, .unregisterPush, .forgetDevice,
              .answerLink, .uploadFile, .revealLink, .scheduledTasks, .runScheduledTask, .setScheduledTaskEnabled,
@@ -1276,7 +1278,8 @@ public enum RemoteRequest: Equatable, Sendable {
 
     public var isTabTraffic: Bool {
         switch self {
-        case .watchTab, .unwatchTab, .tabFrameAck, .tabInput, .openTab, .closeTab, .answerTabPermission, .takeTabControl: true
+        case .watchTab, .unwatchTab, .tabFrameAck, .tabInput, .openTab, .closeTab, .answerTabPermission, .takeTabControl,
+             .cancelTabPrint: true
         default: false
         }
     }
@@ -1834,6 +1837,11 @@ public struct RemoteRequestEnvelope: Equatable, Sendable {
                 return fail(.badRequest, "Missing taskId or tabId")
             }
             request = .takeTabControl(taskID: taskID, tabID: tabID)
+        case "cancelTabPrint":
+            guard let taskID = required(wire.taskId), let tabID = required(wire.tabId) else {
+                return fail(.badRequest, "Missing taskId or tabId")
+            }
+            request = .cancelTabPrint(taskID: taskID, tabID: tabID)
         case "answerTabPermission":
             guard let taskID = required(wire.taskId), let tabID = required(wire.tabId), let prompt = wire.prompt else {
                 return fail(.badRequest, "Missing taskId, tabId or prompt")
@@ -1944,7 +1952,7 @@ public struct RemoteRequestEnvelope: Equatable, Sendable {
         switch request {
         case let .openTab(taskID, tabID, address):
             wire.taskId = taskID; wire.tabId = tabID; wire.address = address
-        case let .closeTab(taskID, tabID), let .takeTabControl(taskID, tabID):
+        case let .closeTab(taskID, tabID), let .takeTabControl(taskID, tabID), let .cancelTabPrint(taskID, tabID):
             wire.taskId = taskID; wire.tabId = tabID
         case let .answerTabPermission(taskID, tabID, prompt, answer):
             wire.taskId = taskID; wire.tabId = tabID; wire.prompt = prompt; wire.answer = answer.rawValue

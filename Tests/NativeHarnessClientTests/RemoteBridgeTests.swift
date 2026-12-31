@@ -2298,6 +2298,81 @@ final class RemoteBridgeTests: XCTestCase {
         await bridge.setWatchedTabs([])
     }
 
+    func testAPrintDialogIsTheWaitOfTheTabThatOpenedItAndItsDeviceCancelsIt() async throws {
+        let task = SessionRecord(harness: .claudeCode, workspaceURL: URL(filePath: "/tmp/remote-bridge-print", directoryHint: .isDirectory),
+                                 runtimeExecutableURL: URL(filePath: "/tmp/claude"), title: "Print the invoice")
+        let model = try Self.model(sessions: [task], transcripts: [:])
+        let connection = AnsweringHostConnection()
+        let client = BrowserHostClient(idleGrace: .seconds(60), agentVisibleWindow: .milliseconds(20)) { connection }
+        let bridge = AppModelRemoteBridge(model: model, browser: RemoteTabBridge.Environment(client: { client }))
+        let tab = try client.openTab(forSession: task.id, url: "https://example.com/invoice", viewport: .offscreenDefault)
+        _ = try client.newTab(forSession: task.id, url: "https://example.com/other", viewport: .offscreenDefault, select: false)
+        let taskID = task.id.uuidString, tabID = tab.key.uuidString
+        let phone = RemoteTabPermit(), laptop = RemoteTabPermit()
+        await bridge.setWatchedTabs([RemoteTabWatch(taskID: taskID, tabID: tabID)])
+        func waits() async throws -> [String?] { try await bridge.browserTabs(taskID: taskID).get().map(\.waiting) }
+        func printDialog(_ shown: Bool) {
+            connection.eventHandler?(.chromiumWindow(isShown: shown, titles: shown ? ["Print"] : [], kinds: shown ? ["print"] : [],
+                                                     ids: shown ? [9] : [], tabs: shown ? [-1] : []))
+        }
+        func closes() -> [BrowserHostCommand] {
+            connection.sent.filter { if case .closeChromiumWindows = $0 { true } else { false } }
+        }
+
+        connection.onCall = { if $0 == "Input.dispatchMouseEvent" { connection.holdsPage = true } }
+        let clicking = Task { await bridge.tabInput(taskID: taskID, tabID: tabID, input: .click(x: 5, y: 5), permit: phone) }
+        try await waitUntil { connection.holdsPage }
+        connection.onCall = nil
+        printDialog(true)
+        let printing = try await waits()
+        XCTAssertEqual(printing, [RemoteProtocol.printWait, nil], "the tab whose input came last opened it")
+        XCTAssertNil(client.personWait(of: tab), "the Mac's own waits are unchanged")
+        let started = ContinuousClock.now
+        let typed = await bridge.tabInput(taskID: taskID, tabID: tabID, input: .text("x"), permit: phone)
+        XCTAssertEqual(typed?.code, .notAllowed, "the page answers no input while its print dialog holds it")
+        let reloaded = await bridge.tabInput(taskID: taskID, tabID: tabID, input: RemoteTabInput(kind: .navigate, action: "reload"),
+                                             permit: phone)
+        XCTAssertNil(reloaded, "the toolbar still works")
+        let addressed = await bridge.openTab(taskID: taskID, tabID: tabID, address: "https://example.com/next", permit: phone)
+        XCTAssertEqual(try? addressed.get(), tabID)
+        XCTAssertLessThan(ContinuousClock.now - started, .seconds(2), "nothing waits on the held page")
+        let byOther = await bridge.cancelTabPrint(taskID: taskID, tabID: tabID, permit: laptop)
+        XCTAssertEqual(byOther?.code, .notAllowed, "another device did not open it")
+        XCTAssertTrue(closes().isEmpty)
+        let cancelled = await bridge.cancelTabPrint(taskID: taskID, tabID: tabID, permit: phone)
+        XCTAssertNil(cancelled)
+        XCTAssertEqual(closes(), [.closeChromiumWindows(tabs: [-1])], "only windows of no tab, the print dialog's")
+        let clicked = await clicking.value
+        XCTAssertNil(clicked, "the input that opened the dialog was taken")
+        printDialog(false)
+        let closed = try await waits()
+        XCTAssertEqual(closed, [nil, nil])
+        let gone = await bridge.cancelTabPrint(taskID: taskID, tabID: tabID, permit: phone)
+        XCTAssertEqual(gone?.code, .notFound)
+
+        tab.notePersonInput()
+        printDialog(true)
+        let onTheMac = try await waits()
+        XCTAssertEqual(onTheMac, [RemoteProtocol.printWait, nil])
+        let notTheDevices = await bridge.cancelTabPrint(taskID: taskID, tabID: tabID, permit: phone)
+        XCTAssertEqual(notTheDevices?.code, .notAllowed, "printed at the Mac: the device sees it but does not cancel it")
+        printDialog(false)
+
+        let again = await bridge.tabInput(taskID: taskID, tabID: tabID, input: .click(x: 5, y: 5), permit: phone)
+        XCTAssertNil(again)
+        connection.eventHandler?(.chromiumWindow(isShown: true, titles: ["Print", "Passkey"], kinds: ["print", "passkey"],
+                                                 ids: [9, 10], tabs: [-1, -1]))
+        let besidePasskey = await bridge.cancelTabPrint(taskID: taskID, tabID: tabID, permit: phone)
+        XCTAssertEqual(besidePasskey?.code, .notAllowed, "closing windows of no tab would take the passkey window too")
+        XCTAssertEqual(closes().count, 1)
+        printDialog(false)
+        let engineless = AppModelRemoteBridge(model: model, browser: RemoteTabBridge.Environment(client: { nil }))
+        let noEngine = await engineless.cancelTabPrint(taskID: taskID, tabID: tabID, permit: phone)
+        XCTAssertEqual(noEngine?.code, .unavailable)
+        XCTAssertNil(client.printTab)
+        await bridge.setWatchedTabs([])
+    }
+
     func testTheAgentMarkOfATabAlreadyDrivenEndsOnTimeForAWatcher() async throws {
         let window = BrowserTab.agentDrivingWindow
         BrowserTab.agentDrivingWindow = .milliseconds(400)
@@ -3805,9 +3880,16 @@ final class AnsweringHostConnection: BrowserHostConnection {
     var copiedText: String?
     var screenshotData: Data?
     var answer: ((_ method: String, _ params: JSONValue) -> String?)?
+    var holdsPage = false
+    private var heldReplies: [() -> Void] = []
 
     func send(_ command: BrowserHostCommand) {
         sent.append(command)
+        if case .closeChromiumWindows = command, holdsPage {
+            holdsPage = false
+            heldReplies.forEach { $0() }
+            heldReplies = []
+        }
         guard case .devTools(let tab, let message) = command,
               let object = try? JSONDecoder().decode(JSONValue.self, from: Data(message.utf8)),
               let id = object["id"]?.integerValue, let method = object["method"]?.stringValue else { return }
@@ -3837,12 +3919,15 @@ final class AnsweringHostConnection: BrowserHostConnection {
         let answer = refuses.contains(method) ? #"{"id":\#(id),"error":{"code":-32000,"message":"refused"}}"#
             : #"{"id":\#(id),"result":\#(result)}"#
         let trusted = #"{"method":"\#(VaultPageCertificate.event)","params":{"visibleSecurityState":{"certificateSecurityState":{}}}}"#
-        DispatchQueue.main.async { [weak self] in
-            MainActor.assumeIsolated {
-                if method == "Security.enable" { self?.eventHandler?(.devTools(tab: tab, message: .text(trusted))) }
-                self?.eventHandler?(.devTools(tab: tab, message: .text(answer)))
+        let reply = { [weak self] in
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated {
+                    if method == "Security.enable" { self?.eventHandler?(.devTools(tab: tab, message: .text(trusted))) }
+                    self?.eventHandler?(.devTools(tab: tab, message: .text(answer)))
+                }
             }
         }
+        if holdsPage { heldReplies.append(reply) } else { reply() }
     }
 
     func terminate() {}

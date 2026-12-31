@@ -26,7 +26,8 @@ extension RemoteBrowserModel {
                            title: BrowserTabTitle.make(pageTitle: tab.title ?? "", address: tab.url),
                            systemName: "globe", isClosable: canControlTabs,
                            isLoading: tab.loading == true || isAskedToLoad(tab),
-                           waitNote: tab.waiting.flatMap(BrowserPersonWait.Kind.init(rawValue:)).map { Self.waitWords($0, on: tab) })
+                           waitNote: tab.waiting == RemoteProtocol.printWait ? printWords(hostName)
+                               : tab.waiting.flatMap(BrowserPersonWait.Kind.init(rawValue:)).map { Self.waitWords($0, on: tab) })
         }
     }
 
@@ -89,10 +90,15 @@ extension RemoteBrowserModel {
     }
 
     func waitNotice(host: String) -> String? {
+        if watchedTab?.waiting == RemoteProtocol.printWait { return printWords(host) }
         guard let tab = watchedTab, tab.requestId == nil,
               let waiting = tab.waiting.flatMap(BrowserPersonWait.Kind.init(rawValue:)),
               waiting != .permission || !answersPermissions || tab.permission == nil else { return nil }
         return L10n.format("%@. Answer it on %@.", Self.waitWords(waiting, on: tab), host)
+    }
+
+    private func printWords(_ host: String) -> String {
+        L10n.format("A print dialog is open on %@.", host)
     }
 
     private static func waitWords(_ kind: BrowserPersonWait.Kind, on tab: RemoteBrowserTab) -> String {

@@ -20,6 +20,7 @@ final class RemoteTabCopies {
     private var hooks: [BrowserTabID: Hook] = [:]
     private var contexts: [BrowserTabID: Set<Int64>] = [:]
     private var inputs: [BrowserTabID: (permit: RemoteTabPermit, at: ContinuousClock.Instant)] = [:]
+    private var prints: [BrowserTabID: RemoteTabPermit?] = [:]
 
     func setWatched(_ watched: Bool, tab: BrowserTab) {
         if watched {
@@ -45,6 +46,7 @@ final class RemoteTabCopies {
     func forget(_ tab: BrowserTab) {
         contexts[tab.id] = nil
         inputs[tab.id] = nil
+        prints[tab.id] = nil
         guard let hook = hooks.removeValue(forKey: tab.id) else { return }
         hook.installing?.cancel()
         tab.devTools.stopObservingEvents(hook.observer)
@@ -119,6 +121,16 @@ final class RemoteTabCopies {
 
     func noteInput(on tab: BrowserTab, permit: RemoteTabPermit) {
         inputs[tab.id] = (permit, .now)
+    }
+
+    func notePrint(_ printing: Bool, on tab: BrowserTab) {
+        guard printing else { prints[tab.id] = nil; return }
+        if prints[tab.id] == nil { prints[tab.id] = .some(devicesCopy(on: tab)) }
+    }
+
+    func openedPrint(on tab: BrowserTab, permit: RemoteTabPermit) -> Bool {
+        guard let opener = prints[tab.id] ?? nil else { return false }
+        return opener === permit && permit.isValid
     }
 
     func copy(on tab: BrowserTab, cut: Bool, permit: RemoteTabPermit) async throws {

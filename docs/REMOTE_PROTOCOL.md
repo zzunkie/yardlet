@@ -2017,8 +2017,9 @@ permission prompt in the watched tab (below); browsing outside a task stays on t
   window shows this way. A tab's fields: `tabId` (the side-panel tab; it stays when the
   tab's page is opened again in its place), `title`, `url` (only its origin while the address carries a value the
   password manager filled), `active`, `loading`, `canGoBack`, `canGoForward`, `waiting` (what the tab waits on from the
-  person, the most pressing: `handoff`, `passkey`, `signIn`, `permission`, `externalApp`, `javaScriptDialog`,
-  `fileChooser`), `requestId` and `reason` (the handoff's, §15.18), `passwordField` (the page's focused field is a
+  person, the most pressing: `print` (the print dialog this tab opened is up on the Mac, below), `handoff`, `passkey`,
+  `signIn`, `permission`, `externalApp`, `javaScriptDialog`, `fileChooser`; a client shows a value it does not know as
+  a generic wait on the Mac), `requestId` and `reason` (the handoff's, §15.18), `passwordField` (the page's focused field is a
   password field), `editableField` (the page's focused field takes text, a password field too: a phone raises its
   keyboard, as a phone's browser does when a text field takes focus, and puts it away when the field loses focus),
   `inputMode` (the keyboard that field asks for by its type or `inputmode`: `password`, `email`, `url`, `tel`,
@@ -2094,7 +2095,8 @@ permission prompt in the watched tab (below); browsing outside a task stays on t
   `notAllowed` answers by their message (`RemoteError.pageWentOn`) and shows no words for them. Not a command. Errors: `badRequest` (a field missing,
   out of range or not the kind's, an unknown key or one past its bytes), `tooLarge` (text), `notFound` (the tab closed),
   `notAllowed` (not the watched tab, or its watch ended; a passkey or site sign-in window, one whose tab Chromium does
-  not name, or a page's dialog is up, which the person answers on the Mac; the agent holds the tab, below, for any
+  not name, or a page's dialog is up, which the person answers on the Mac; the tab's print dialog is up, below, for
+  any input but `navigate`; the agent holds the tab, below, for any
   input but `navigate` and `Meta+c`; a key or button that is not taken; a `file:`
   page outside the task's files, in the page or any of its frames; the page or one of its frames moved while the input
   went), `rateLimited`, `unavailable` (the page did not answer, or a password field could not be protected, below).
@@ -2153,6 +2155,28 @@ permission prompt in the watched tab (below); browsing outside a task stays on t
   connection watches, in the order of the connection's input and under its watch, as `answerTabPermission`. Not a
   command. Errors: `badRequest` (`taskId` or `tabId` missing), `notFound` (no such task or tab), `notAllowed` (not
   the watched task or tab, or its watch ended), `rateLimited`.
+- **A print dialog:** printing in a tab (the page's `window.print()`, a print button of the PDF viewer, the panel's
+  ⌘P) opens the macOS print dialog on the Mac, a window of the browser that names no tab ([BROWSER_HOST](BROWSER_HOST.md),
+  "Printing"). The Mac takes it for the tab whose input came last, from the person on the Mac, a device or the agent,
+  at most 5 s before it appeared, and lists that tab with `waiting` `print` while it is up; with no such input it is
+  no tab's and is not listed. The page answers nothing while its dialog is up (`window.print()` returns only when it
+  closes), so the input that opened it counts as taken however long the page takes to answer it, and further `tabInput`
+  to that tab but `navigate` is `notAllowed` until it closes. A host that sends `print` answers:
+
+  ```json
+  {"id": "44", "type": "cancelTabPrint", "taskId": "4C1F…", "tabId": "9B21…"}
+  ```
+
+  Cancels the print dialog of the watched tab, as its Cancel button does on the Mac (`closeChromiumWindows`), `{"re":
+  "44", "ok": true}`, when this connection's input opened it: its click, press, key or text was the tab's last input
+  when the dialog appeared, by the rule of `tabCopied` (below). A dialog printed on the Mac, by the agent or from
+  another device is told to every watcher but cancelled only there. It reaches only the tab the connection watches,
+  under its watch, and goes at once rather than after the connection's input, which the page holds while its dialog is
+  up; it counts against the same 32 waiting inputs. Back, Forward, Reload and an address in that tab still pass, checked
+  against the tab's address alone, since the page cannot be read meanwhile. Not a command. Errors:
+  `badRequest` (`taskId` or `tabId` missing), `notFound` (no such task or tab, or no print dialog of that tab is up),
+  `notAllowed` (not the watched task or tab, or its watch ended; the dialog was not opened by this connection's input;
+  another window of no tab is up beside it), `rateLimited`, `unavailable` (no browser engine).
 - `{"event": "tabCopied", "seq": 53, "taskId": "4C1F…", "tabId": "9B21…", "text": "sk-proj-…"}`: text the watched
   tab's page copied because of this connection's own input, for the device's clipboard (hosts advertising `tabCopy`):
   the device's `Meta+c` or `Meta+x` on the page's selection, or the page's own copy (a Copy button's
@@ -2258,6 +2282,9 @@ permission prompt in the watched tab (below); browsing outside a task stays on t
     relay, each frame waits for the acknowledgement of the one before it (with `framesInFlight` 2, of the one before
     that), so a slow link means fewer frames, never a queue longer than one frame. From a host advertising
     `tabFramesInFlight`, ask for 2 and show frames in the order they came: one decoded late never replaces a newer one.
+  - With `waiting` `print` on the watched tab, say that a print dialog is open on the Mac ("A print dialog is open on
+    %@." with the host's name), and offer Cancel (`cancelTabPrint`) only when the device's own click, press, key or
+    text went to that tab at most 10 s before the wait came, the rule a device keeps for `tabCopied`.
   - With `requestId` on the watched tab, show the handoff's `reason` and its Done and Decline (`answerHandoff`, §15.18)
     above the picture, as the Mac's panel does. From a host advertising `tabPermissions`, with `permission` on the
     watched tab, show the permission bar below it (both when both are up): who asks and for what, and Block, Allow
