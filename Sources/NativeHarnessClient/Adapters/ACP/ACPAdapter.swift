@@ -66,6 +66,8 @@ actor ACPAdapter:
     private var nextRequestID: Int64 = 1
     private var promptTasks: [UUID: Task<Void, Never>] = [:]
     private var stoppingSessionIDs: Set<UUID> = []
+    private var stopLimits: [UUID: Task<Void, Never>] = [:]
+    private let stopAnswerLimit: Duration
     private var handles: [UUID: HarnessSessionHandle] = [:]
     private var localSessionIDByProviderID: [String: UUID] = [:]
     private var permissions: [PermissionKey: PermissionContext] = [:]
@@ -116,9 +118,11 @@ actor ACPAdapter:
         liveSteer: AntigravityLiveSteer? = nil,
         transportFactory: (@Sendable () -> any ACPTransport)? = nil,
         processMemoryReader: (@Sendable (Int32?) -> UInt64?)? = nil,
-        botFencing: any BotProcessFencing = BotProcessFences.current
+        botFencing: any BotProcessFencing = BotProcessFences.current,
+        stopAnswerLimit: Duration = .seconds(30)
     ) {
         self.botFencing = botFencing
+        self.stopAnswerLimit = stopAnswerLimit
         self.liveSteer = kind == .antigravityCLI ? liveSteer : nil
         self.kind = kind
         self.executableURL = executableURL.standardizedFileURL
@@ -407,7 +411,7 @@ actor ACPAdapter:
         emit(.sessionStatusChanged(.running), for: session.localSessionID)
         let id = takeRequestID()
         let transport = transport(of: session.localSessionID)
-        stoppingSessionIDs.remove(session.localSessionID)
+        endStop(of: session.localSessionID)
         promptTasks[session.localSessionID] = Task { [weak self] in
             do {
                 let result = try await transport.requestWithoutTimeout(
@@ -443,7 +447,10 @@ actor ACPAdapter:
         try requireRegistered(session)
         let stopsRunningTurn = promptTasks[session.localSessionID] != nil
         let worksByItself = agentTurnFollowers[session.localSessionID]?.isRunning == true
-        if stopsRunningTurn { stoppingSessionIDs.insert(session.localSessionID) }
+        if stopsRunningTurn {
+            stoppingSessionIDs.insert(session.localSessionID)
+            limitStop(of: session.localSessionID)
+        }
         do {
             for key in permissions.keys where key.sessionID == session.localSessionID {
                 guard let context = permissions[key] else { continue }
@@ -454,10 +461,38 @@ actor ACPAdapter:
             )
         } catch {
             if stopsRunningTurn, case HarnessAdapterError.processExited = error { return }
-            stoppingSessionIDs.remove(session.localSessionID)
+            endStop(of: session.localSessionID)
             guard worksByItself, case HarnessAdapterError.processExited = error else { throw error }
         }
         emitAgentTurnPayloads(agentTurnFollowers[session.localSessionID]?.stop() ?? [], for: session.localSessionID)
+    }
+
+    private func limitStop(of localSessionID: UUID) {
+        guard stopLimits[localSessionID] == nil else { return }
+        stopLimits[localSessionID] = Task { [weak self, stopAnswerLimit] in
+            repeat {
+                try? await Task.sleep(for: stopAnswerLimit, clock: .suspending)
+                guard !Task.isCancelled else { return }
+            } while await self?.endUnansweringProgram(of: localSessionID) == false
+        }
+    }
+
+    private func endStop(of localSessionID: UUID) {
+        stoppingSessionIDs.remove(localSessionID)
+        stopLimits.removeValue(forKey: localSessionID)?.cancel()
+    }
+
+    private func endUnansweringProgram(of localSessionID: UUID) async -> Bool {
+        guard !Task.isCancelled, promptTasks[localSessionID] != nil, let lane = laneByLocalSessionID[localSessionID],
+              let process = processes[lane] else { return true }
+        let isShared = laneByLocalSessionID.contains { id, other in
+            id != localSessionID && other == lane
+                && (promptTasks[id] != nil || agentTurnFollowers[id]?.isRunning == true)
+        }
+        guard !isShared, !openingLaneByLocalSessionID.values.contains(lane) else { return false }
+        stopLimits[localSessionID] = nil
+        await transportEnded(process.transport)
+        return true
     }
 
     func respond(
@@ -688,7 +723,7 @@ actor ACPAdapter:
         localSessionIDByProviderID.removeValue(forKey: session.providerSessionID)
         replayingProviderSessionIDs.remove(session.providerSessionID)
         promptTasks.removeValue(forKey: session.localSessionID)?.cancel()
-        stoppingSessionIDs.remove(session.localSessionID)
+        endStop(of: session.localSessionID)
         agentTurnReadTasks.removeValue(forKey: session.localSessionID)?.cancel()
         agentTurnFollowers.removeValue(forKey: session.localSessionID)
         redeliveries.removeValue(forKey: session.localSessionID)
@@ -1178,7 +1213,7 @@ actor ACPAdapter:
         guard !Task.isCancelled else { return }
         let localSessionID = session.localSessionID
         promptTasks.removeValue(forKey: localSessionID)
-        stoppingSessionIDs.remove(localSessionID)
+        endStop(of: localSessionID)
         settleSteers(of: session)
         pruneTerminalActivities(for: localSessionID)
         followAgentTurns(of: localSessionID)
@@ -1206,7 +1241,7 @@ actor ACPAdapter:
         guard !Task.isCancelled else { return }
         let localSessionID = session.localSessionID
         promptTasks.removeValue(forKey: localSessionID)
-        stoppingSessionIDs.remove(localSessionID)
+        endStop(of: localSessionID)
         settleSteers(of: session)
         pruneTerminalActivities(for: localSessionID)
         followAgentTurns(of: localSessionID)
