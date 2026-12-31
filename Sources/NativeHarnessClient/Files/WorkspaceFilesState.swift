@@ -117,7 +117,7 @@ final class WorkspaceFilesState {
         keep(draft, at: document.path)
         self.document = WorkspaceFileDocument(id: document.id, path: document.path, text: text, sourceDigest: draft.digest,
                                               encoding: draft.encoding, highlight: .later(keeping: document.highlightID))
-        if saveError != lastingError { saveError = nil }
+        if saveError != lastingError || !isDirty { saveError = nil }
         highlightLater()
     }
 
@@ -175,6 +175,9 @@ final class WorkspaceFilesState {
                 show(preferences.drafts?[path]?.text ?? result.text, of: result, in: current)
             }
         } catch {
+            if case WorkspaceFileError.changedOnDisk = error, draft.unanswered != nil, await takesOwnWrite(at: path, in: workspace) {
+                return _ = savesAgain.insert(path)
+            }
             let isAnswered = switch error {
             case WorkspaceFileError.unreached: false
             case is WorkspaceFileError: true
@@ -193,6 +196,15 @@ final class WorkspaceFilesState {
         }
     }
 
+    private func takesOwnWrite(at path: String, in workspace: URL) async -> Bool {
+        guard case let .document(file)? = try? await provider.read(.init(relativePath: path), in: workspace),
+              let digest = file.sourceDigest, let draft = preferences.drafts?[path], digest != draft.digest,
+              draft.unanswered?.contains(digest) == true else { return false }
+        keep(draft.moved(to: file), at: path)
+        if let document, document.path == path { show(draft.text, of: file, in: document) }
+        return true
+    }
+
     private func show(_ text: String, of file: WorkspaceFileDocument, in shown: WorkspaceFileDocument) {
         document = WorkspaceFileDocument(id: shown.id, path: shown.path, text: text, sourceDigest: file.sourceDigest,
                                          encoding: file.encoding, highlight: .later(keeping: shown.highlightID))
@@ -203,7 +215,7 @@ final class WorkspaceFilesState {
         guard let digest = file.sourceDigest else { return draft }
         if digest == draft.digest {
             var draft = draft
-            if !savingPaths.contains(file.path) { draft.unanswered = nil }
+            if !savingPaths.contains(file.path), draft.text.isSameText(as: draft.originalText) { draft.unanswered = nil }
             return draft
         }
         if file.text.isSameText(as: draft.text) { return nil }

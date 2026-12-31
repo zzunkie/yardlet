@@ -320,13 +320,15 @@ final class WindowsFileEditorTests: XCTestCase {
         let isLocal: Bool
         var during: @MainActor () async throws -> Void = {}
         var losesAnswers = false
+        var older: WorkspaceFileDocument?
 
         init(isLocal: Bool = true) { self.isLocal = isLocal }
 
         func index(in workspace: URL) async throws -> WorkspaceFileIndex { try await files.index(in: workspace) }
 
         func read(_ location: WorkspaceFileLocation, in workspace: URL) async throws -> WorkspaceFileContent {
-            try await files.read(location, in: workspace)
+            if let older { return .document(older) }
+            return try await files.read(location, in: workspace)
         }
 
         func save(path: String, text: String, expectedDigest: String, encoding: WorkspaceFileEncoding,
@@ -468,6 +470,77 @@ final class WindowsFileEditorTests: XCTestCase {
     }
 
     @MainActor
+    func testASaveAfterALostAnswerKnowsItsOwnFileBeforeItIsReadAgain() async throws {
+        try await inAFolder { folder in
+            for typed in ["one two", "one two three", "one"] {
+                try Data("one".utf8).write(to: folder.appending(path: "a.txt"))
+                let files = FilesDuringASave(isLocal: false), state = WorkspaceFilesState(provider: files)
+                try await open("a.txt", state, in: folder)
+                state.edit("one two")
+                files.losesAnswers = true
+                await state.save(in: folder)
+                files.losesAnswers = false
+                if typed != "one two" { state.edit(typed) }
+                await state.save(in: folder)
+                XCTAssertNil(state.saveError, typed)
+                XCTAssertFalse(state.isDirty, typed)
+                XCTAssertEqual(state.document?.text, typed)
+                XCTAssertEqual(try words(of: "a.txt", in: folder), typed)
+                state.edit("four")
+                await state.save(in: folder)
+                XCTAssertNil(state.saveError, typed)
+                XCTAssertEqual(try words(of: "a.txt", in: folder), "four")
+            }
+        }
+    }
+
+    @MainActor
+    func testAFileChangedByAnotherAfterALostAnswerIsLeftAlone() async throws {
+        try await inAFolder { folder in
+            try Data("one".utf8).write(to: folder.appending(path: "a.txt"))
+            let files = FilesDuringASave(isLocal: false), state = WorkspaceFilesState(provider: files)
+            try await open("a.txt", state, in: folder)
+            state.edit("one two")
+            files.losesAnswers = true
+            await state.save(in: folder)
+            files.losesAnswers = false
+            try Data("theirs".utf8).write(to: folder.appending(path: "a.txt"))
+            for typed in ["one two", "one two three"] {
+                state.edit(typed)
+                await state.save(in: folder)
+                XCTAssertEqual(state.saveError, WorkspaceFileError.changedOnDisk.localizedDescription)
+                XCTAssertTrue(state.isDirty)
+                XCTAssertEqual(state.document?.text, typed)
+                XCTAssertEqual(try words(of: "a.txt", in: folder), "theirs")
+            }
+        }
+    }
+
+    @MainActor
+    func testAnOldCopyReadAfterALostAnswerForgetsNothing() async throws {
+        try await inAFolder { folder in
+            try Data("one".utf8).write(to: folder.appending(path: "a.txt"))
+            let files = FilesDuringASave(isLocal: false), state = WorkspaceFilesState(provider: files)
+            try await open("a.txt", state, in: folder)
+            let before = try XCTUnwrap(state.document)
+            state.edit("one two")
+            files.losesAnswers = true
+            await state.save(in: folder)
+            files.losesAnswers = false
+            for older in [before, nil] {
+                files.older = older
+                state.readAgain(in: folder)
+                for _ in 0..<1_500 where state.isLoading { try await Task.sleep(for: .milliseconds(20)) }
+            }
+            XCTAssertNil(state.saveError)
+            state.edit("one two three")
+            await state.save(in: folder)
+            XCTAssertNil(state.saveError)
+            XCTAssertEqual(try words(of: "a.txt", in: folder), "one two three")
+        }
+    }
+
+    @MainActor
     func testTheWordsOfARefusedSaveStayWhileTypingGoesOn() async throws {
         try await inAFolder { folder in
             try Data("one".utf8).write(to: folder.appending(path: "a.txt"))
@@ -485,6 +558,9 @@ final class WindowsFileEditorTests: XCTestCase {
             await refuse(typing: "two three")
             state.edit("two three four")
             XCTAssertNotNil(state.saveError)
+            state.edit("one")
+            XCTAssertFalse(state.isDirty)
+            XCTAssertNil(state.saveError, "nothing is left to save")
             await refuse(typing: "two")
             state.edit("two three")
             XCTAssertNil(state.saveError)

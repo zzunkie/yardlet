@@ -104,6 +104,8 @@ final class WindowsRemoteFilesTests: XCTestCase {
         XCTAssertEqual(RemoteWorkspaceFiles.refusal(error, host: "Studio", connected: true).localizedDescription, error.message)
         XCTAssertEqual(RemoteWorkspaceFiles.refusal(RemoteError(.unavailable), host: "Studio", connected: true) as? WorkspaceFileError,
                        .notWritable)
+        XCTAssertNil(RemoteWorkspaceFiles.refusal(RemoteHostModel.notConnected, host: "Studio", connected: true) as? WorkspaceFileError,
+                     "an answer that got lost is none")
         XCTAssertEqual(try Data(contentsOf: file), Data("notes\n".utf8))
     }
 

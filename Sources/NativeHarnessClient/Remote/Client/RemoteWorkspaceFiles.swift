@@ -71,7 +71,8 @@ struct RemoteWorkspaceFiles: WorkspaceFiles {
         case (.notAllowed?, .fileChanged?): WorkspaceFileError.changedOnDisk
         case (.notAllowed?, nil): WorkspaceFileError.notWritable
         case (.tooLarge?, _): WorkspaceFileError.tooLarge
-        case (.unavailable?, let reason) where connected && reason != .failed: WorkspaceFileError.notWritable
+        case (.unavailable?, let reason) where connected && reason != .failed && error != RemoteHostModel.notConnected:
+            WorkspaceFileError.notWritable
         default: Refusal(RemoteHostModel.message(for: error, host: host))
         }
     }
