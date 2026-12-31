@@ -34,6 +34,7 @@ enum BotSpokenApproval {
         }
         let waiting = open.filter { $0.status == .waiting }
         let single = open.count == 1 && waiting.count == 1 && !waiting[0].tainted && !work.readsExternalContent
+            && !waiting[0].content.kind.sendsOnlyByButton
             && receivedAt > waiting[0].shownAt
         guard sendByWord, single, let draft = waiting.first else {
             return .showAgain(open.filter { $0.status != .counting }, offerSendByWord: !sendByWord && single)

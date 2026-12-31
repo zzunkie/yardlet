@@ -8,6 +8,7 @@ enum BotDraftKind: String, CaseIterable, Equatable, Sendable {
     case post
 
     var needsRecipients: Bool { self != .post }
+    var sendsOnlyByButton: Bool { self == .message }
 }
 
 struct BotDraftAttachment: Equatable, Sendable {

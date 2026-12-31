@@ -58,6 +58,8 @@ extension BotCenter {
 
     private func connect(to model: AppModel, broker: AgentToolBroker) {
         let state = services.state
+        tasks = model
+        broker.botMessaging = self
         broker.bots = BotToolService(
             store: state,
             draftGate: { [weak self] botID in await self?.gate(for: botID) },

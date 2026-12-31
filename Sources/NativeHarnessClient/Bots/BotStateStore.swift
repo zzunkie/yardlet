@@ -1,7 +1,7 @@
 import Foundation
 
 final class BotStateStore: @unchecked Sendable {
-    static let schemaVersion = 6
+    static let schemaVersion = 7
     static let fileName = "bot-state.sqlite3"
 
     let lock = NSRecursiveLock()
@@ -52,6 +52,7 @@ final class BotStateStore: @unchecked Sendable {
             try database.execute(Self.schema)
             try database.execute(Self.draftSchema)
             try database.execute(Self.proactiveSchema)
+            try database.execute(Self.callSchema)
             try database.run("DELETE FROM schema_version;")
             try database.run("INSERT INTO schema_version (version) VALUES (?);", [.int(Int64(Self.schemaVersion))])
         }
@@ -346,6 +347,8 @@ final class BotStateStore: @unchecked Sendable {
                 try database.run("UPDATE memories SET origin_bot_id = NULL WHERE bot_id IS NULL AND origin_bot_id = ?;",
                                  [.text(botID)])
             }
+            try database.run("DELETE FROM calls WHERE conversation_kind = 'bot' AND conversation_id = ?;", [.text(botID)])
+            try database.run("DELETE FROM exchange_chains WHERE chain_id = ?;", [.text("bot:" + botID)])
             try database.run("DELETE FROM bots WHERE bot_id = ?;", [.text(botID)])
         }
     }

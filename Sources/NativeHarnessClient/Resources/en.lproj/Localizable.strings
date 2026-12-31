@@ -5559,3 +5559,13 @@
 "Sent “%@” to %@" = "Sent “%@” to %@";
 "Conversation content" = "Conversation content";
 "Commands" = "Commands";
+"Other AI" = "Other AI";
+"Send this to %@?" = "Send this to %@?";
+"Asked %@: %@" = "Asked %@: %@";
+"It didn't answer." = "It didn't answer.";
+"Waits until you continue." = "Waits until you continue.";
+"Stopped." = "Stopped.";
+"They talked %lld times without you. Keep going?" = "They talked %lld times without you. Keep going?";
+"One message waits until you decide." = "One message waits until you decide.";
+"%lld messages wait until you decide." = "%lld messages wait until you decide.";
+"Sending to %@ soon" = "Sending to %@ soon";

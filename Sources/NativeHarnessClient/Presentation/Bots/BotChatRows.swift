@@ -9,6 +9,9 @@ struct BotChatRow: Identifiable, Equatable, Sendable {
         case action(BotActivity)
         case notSent(BotOutboxItem)
         case failed(String)
+        case guest(BotCallee)
+        case asked(BotCallee, String)
+        case incoming(BotParty, String)
     }
 
     var id: String
@@ -18,8 +21,8 @@ struct BotChatRow: Identifiable, Equatable, Sendable {
 
     var isNote: Bool {
         switch kind {
-        case .remembered, .promised, .action: true
-        case .person, .bot, .notSent, .failed: false
+        case .remembered, .promised, .action, .asked: true
+        case .person, .bot, .notSent, .failed, .guest, .incoming: false
         }
     }
 }
@@ -36,14 +39,25 @@ enum BotChatRows {
 
     static func build(items: [ConversationArchiveItem], memories: [BotMemory], promises: [BotPromise],
                       activity: [BotActivity], outbox: [BotOutboxItem], conversation: String,
-                      failure: (date: Date, message: String)? = nil) -> [BotChatRow] {
+                      failure: (date: Date, message: String)? = nil, calls: [BotCall] = [],
+                      botID: String? = nil) -> [BotChatRow] {
         var rows: [BotChatRow] = []
+        var echoes = echoes(of: calls, botID: botID)
         for item in items {
             guard let text = item.payload.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else {
                 continue
             }
             switch item.kind {
             case .userMessage:
+                if let message = incoming(text, calls: calls) {
+                    if let index = echoes.firstIndex(where: { $0 == message.key }) {
+                        echoes.remove(at: index)
+                        continue
+                    }
+                    rows.append(BotChatRow(id: "item-\(item.sequence)", date: item.timestamp,
+                                           kind: .incoming(message.sender, message.body), position: item.position))
+                    continue
+                }
                 guard let said = personText(text) else { continue }
                 rows.append(BotChatRow(id: "item-\(item.sequence)", date: item.timestamp, kind: .person(said),
                                        position: item.position))
@@ -67,6 +81,9 @@ enum BotChatRows {
             rows.append(BotChatRow(id: "activity-" + entry.id, date: entry.timestamp, kind: .action(entry),
                                    position: entry.source?.position))
         }
+        for call in calls {
+            rows += callRows(call, botID: botID)
+        }
         for item in outbox {
             rows.append(BotChatRow(id: "outbox-" + item.id, date: item.date, kind: .notSent(item)))
         }
@@ -76,6 +93,53 @@ enum BotChatRows {
         return rows.enumerated().sorted { left, right in
             left.element.date == right.element.date ? left.offset < right.offset : left.element.date < right.element.date
         }.map(\.element)
+    }
+
+    static func callRows(_ call: BotCall, botID: String?) -> [BotChatRow] {
+        let here = botID.map { call.conversation.kind == .bot && call.conversation.id == $0 } ?? true
+        guard here else { return [] }
+        if let caller = call.caller, !caller.sameParty(call.conversation) { return [] }
+        var rows: [BotChatRow] = []
+        if call.isFromPerson {
+            rows.append(BotChatRow(id: "call-\(call.id)-said", date: call.createdAt, kind: .person(call.text)))
+        }
+        for (slot, callee) in call.callees.enumerated() {
+            let id = "call-\(call.id)-\(callee.round)-\(slot)"
+            if !call.isFromPerson {
+                rows.append(BotChatRow(id: id + "-asked", date: call.createdAt, kind: .asked(callee, call.text)))
+            }
+            rows.append(BotChatRow(id: id, date: callee.repliedAt ?? call.createdAt, kind: .guest(callee)))
+        }
+        return rows
+    }
+
+    static func echoes(of calls: [BotCall], botID: String?) -> [String] {
+        guard let botID else { return [] }
+        return calls.flatMap { call -> [String] in
+            if call.caller?.sameParty(.bot(botID, name: "")) == true, call.conversation.id == botID {
+                return call.callees.compactMap { callee in callee.reply.map { echoKey(callee.party.id, $0) } }
+            }
+            return []
+        }
+    }
+
+    static func echoKey(_ senderID: String, _ body: String) -> String {
+        senderID + "\u{0}" + body.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    static let callSenderPrefix = "call:"
+
+    static func incoming(_ text: String, calls: [BotCall]) -> (sender: BotParty, body: String, key: String)? {
+        let message = YardletContextEnvelope.parse(text)?.message ?? text
+        guard let parsed = TaskMessage.parse(message), parsed.relation != .itself else { return nil }
+        if parsed.senderID.hasPrefix(callSenderPrefix) {
+            let id = String(parsed.senderID.dropFirst(callSenderPrefix.count))
+            guard let call = calls.first(where: { $0.id == id }) else { return nil }
+            return (call.conversation, call.text, "")
+        }
+        let kind: BotParty.Kind = UUID(uuidString: parsed.senderID) != nil ? .task : .bot
+        let sender = BotParty(kind: kind, id: parsed.senderID, name: parsed.senderName ?? "")
+        return (sender, parsed.body, echoKey(parsed.senderID, parsed.body))
     }
 
     static func personText(_ text: String) -> String? {

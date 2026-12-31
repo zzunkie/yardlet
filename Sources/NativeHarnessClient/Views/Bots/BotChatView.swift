@@ -58,6 +58,11 @@ struct BotChatView: View {
 
     private var bottom: some View {
         VStack(spacing: 9) {
+            if let bot, center.held(in: center.botParty(bot.id)) > 0 {
+                BotContinueCard(held: center.held(in: center.botParty(bot.id)),
+                                onContinue: { center.continueChain(in: center.botParty(botID)) },
+                                onStop: { center.stopChain(in: center.botParty(botID)) })
+            }
             if let proposal = center.rules[botID] {
                 BotRuleChangeCard(proposal: proposal, name: bot?.name ?? "", agent: bot?.agent, center: center,
                                   takesConfirm: center.confirmTarget(botID, composing: text) == .rule,
@@ -69,7 +74,7 @@ struct BotChatView: View {
                     text = L10n.format("Change the draft “%@”: ", card.draft.content.subject)
                 }
             }
-            BotSayComposer(name: bot?.name ?? "", text: $text, send: {
+            BotSayComposer(name: bot?.name ?? "", text: $text, center: center, botID: botID, send: {
                 center.send(text, to: botID)
                 text = ""
             })

@@ -64,6 +64,11 @@ protocol ComputerUseToolHandling: AnyObject {
 protocol SessionToolHandling: AnyObject {
     func callSessionTool(named name: String, arguments: ToolJSON, callerID: UUID) async -> AgentToolResult
     func allowsBrowserFile(_ path: String, callerID: UUID) async -> Bool
+    func sessionToolSender(_ callerID: UUID) -> (taskID: String, title: String)?
+}
+
+extension SessionToolHandling {
+    func sessionToolSender(_ callerID: UUID) -> (taskID: String, title: String)? { nil }
 }
 
 struct AgentToolCallerPolicy: Equatable, Sendable {
@@ -134,6 +139,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
     var showsWidgets = true
     weak var schedules: (any ScheduleToolHandling)?
     var bots: (any BotToolHandling)?
+    weak var botMessaging: (any BotMessaging)?
     private(set) var botSessions: [UUID: String] = [:]
     weak var approvals: (any AgentToolApprovalHandling)?
     var approvedReadServices: [UUID: Set<String>] = [:]
@@ -410,6 +416,7 @@ final class AgentToolBroker: AgentToolLaunchProviding {
         if WidgetToolCatalog.definition(named: call.tool) != nil, offersWidget(to: sessionID) {
             return await hidingCredentials(showWidget(call.arguments))
         }
+        if let routed = await routeTaskMessage(call, sessionID: sessionID) { return await hidingCredentials(routed) }
         if SessionToolCatalog.definition(named: call.tool) != nil || SettingsToolCatalog.definition(named: call.tool) != nil,
            let sessions {
             return await hidingCredentials(sessions.callSessionTool(named: call.tool, arguments: call.arguments,

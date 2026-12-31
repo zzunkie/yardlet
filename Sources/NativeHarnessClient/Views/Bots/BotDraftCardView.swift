@@ -10,7 +10,10 @@ struct BotDraftCardView: View {
 
     private var content: BotDraftContent { card.draft.content }
 
+    private var isMessage: Bool { content.kind == .message }
+
     private var who: String {
+        if isMessage { return content.subject }
         let first = content.recipients.first ?? content.channel
         return content.everyone.count > 1 ? L10n.format("%@ and %lld others", first, Int64(content.everyone.count - 1)) : first
     }
@@ -18,6 +21,8 @@ struct BotDraftCardView: View {
     private var title: String {
         switch (card.stage, content.kind) {
         case (.leaving, .invite): L10n.format("Sending the invitation to %@ soon", who)
+        case (.leaving, .message): L10n.format("Sending to %@ soon", who)
+        case (_, .message): L10n.format("Send this to %@?", who)
         case (.leaving, _): L10n.format("Sending mail to %@ soon", who)
         case (_, .invite): L10n.format("Send this invitation to %@?", who)
         default: L10n.format("Send this mail to %@?", who)
@@ -25,7 +30,7 @@ struct BotDraftCardView: View {
     }
 
     var body: some View {
-        DesignRequestPanel(symbol: content.kind == .invite ? "calendar.badge.plus" : "envelope", title: title) {
+        DesignRequestPanel(symbol: content.kind == .invite ? "calendar.badge.plus" : isMessage ? "bubble.left" : "envelope", title: title) {
             if case .leaving = card.stage {} else { well }
             if card.changed || card.problem != nil {
                 Text(card.problem ?? L10n.string("It changed since you saw it. Check it again."))
@@ -39,12 +44,14 @@ struct BotDraftCardView: View {
 
     private var well: some View {
         VStack(alignment: .leading, spacing: 8) {
-            line(L10n.string("To"), content.everyone.joined(separator: ", "),
-                 note: card.draft.firstTimeRecipients.isEmpty ? nil : L10n.string("First mail to this person"))
-            if content.everyone.count > 1 {
-                line(L10n.string("People"), L10n.format("%lld people", Int64(content.everyone.count)))
+            if !isMessage {
+                line(L10n.string("To"), content.everyone.joined(separator: ", "),
+                     note: card.draft.firstTimeRecipients.isEmpty ? nil : L10n.string("First mail to this person"))
+                if content.everyone.count > 1 {
+                    line(L10n.string("People"), L10n.format("%lld people", Int64(content.everyone.count)))
+                }
+                line(L10n.string("Subject"), content.subject)
             }
-            line(L10n.string("Subject"), content.subject)
             if !content.attachments.isEmpty {
                 line(L10n.string("Attached"), content.attachments.map(\.name).joined(separator: ", "))
             }

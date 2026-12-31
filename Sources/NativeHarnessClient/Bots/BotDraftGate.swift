@@ -93,6 +93,7 @@ actor BotDraftGate {
     func approve(_ id: String, shownFingerprint: String,
                  by approver: BotDraftApprover = .button) async throws -> BotDraftApproval {
         let checked = try owned(id).content
+        guard approver == .button || !checked.kind.sendsOnlyByButton else { throw BotDraftRefusal.needsCheck }
         guard await channelAllowed(checked) else { throw BotDraftRefusal.channelUnavailable }
         let current = try owned(id)
         guard current.content.channel == checked.channel else { throw BotDraftRefusal.channelUnavailable }

@@ -138,6 +138,10 @@ final class ComposerFileMentionSearch {
         highlightedIndex = (highlightedIndex + offset + matches.count) % matches.count
     }
 
+    func highlight(at index: Int) {
+        if matches.indices.contains(index) { highlightedIndex = index }
+    }
+
     func highlight(_ match: WorkspaceFileMatch) {
         if let index = matches.firstIndex(of: match) { highlightedIndex = index }
     }

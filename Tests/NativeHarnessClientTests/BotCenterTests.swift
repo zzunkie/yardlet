@@ -466,6 +466,166 @@ final class BotCenterTests: XCTestCase {
         try await waitUntil { relaunched.center.notSent(id).isEmpty }
         try await waitUntil { relaunched.center.rows[id]?.contains { $0.kind == .bot("ok") } == true }
     }
+
+    @MainActor private final class CallTasks: BotCallTasks {
+        var delivered: [(text: String, sender: BotParty, task: String)] = []
+        let task = BotParty.task(UUID().uuidString, name: "Release notes")
+        func botCallTaskParties() -> [BotParty] { [task] }
+        func botCallTaskParty(_ reference: String) -> BotParty? {
+            reference == task.id || reference.caseInsensitiveCompare(task.name) == .orderedSame ? task : nil
+        }
+        func botCallContext(ofTask id: String) -> [BotCallLine] { [BotCallLine(speaker: "The person", text: "Draft v2")] }
+        func botCallDeliver(_ text: String, from sender: BotParty, toTask id: String) async -> String? {
+            delivered.append((text, sender, id))
+            return nil
+        }
+        func botCallReply(ofTask id: String) async -> String? { "Task reply" }
+        func botCallLastPersonMessage(ofTask id: String) -> Date? { nil }
+    }
+
+    @MainActor private final class CallAgents: BotCallPersonalAgents {
+        let hermes = BotParty(kind: .personalAgent, id: "hermes:one", name: "Hermes")
+        let dot = BotParty(kind: .personalAgent, id: "dots:one", name: "Planner")
+        var sent: [(text: String, to: BotParty)] = []
+        func botCallParties(of provider: PersonalAgentProviderID) -> [BotParty] { provider == .hermes ? [hermes] : [dot] }
+        func botCallSend(_ text: String, to party: BotParty) async -> Bool {
+            sent.append((text, party))
+            return true
+        }
+        func botCallReply(of party: BotParty, after date: Date) async -> String? { "Hermes reply" }
+    }
+
+    private func makeBot(_ center: BotCenter, named name: String) throws -> String {
+        center.useTemplate(.talk)
+        center.sketch?.name = name
+        return try XCTUnwrap(center.create())
+    }
+
+    func testAMentionWakesOnlyTheCalledPartyAndTheOwnerReadsTheExchangeOnItsNextTurn() async throws {
+        let fixture = try fixture()
+        let center = fixture.center
+        let tasks = CallTasks()
+        let agents = CallAgents()
+        center.tasks = tasks
+        center.personalAgents = agents
+        let ana = try makeBot(center, named: "Ana")
+        let ben = try makeBot(center, named: "Ben")
+        let owner = center.botParty(ana)
+        XCTAssertEqual(center.callParties(excluding: owner).map(\.key),
+                       ["bot:" + ben, "personal-agent:hermes:one", "task:" + tasks.task.id])
+        XCTAssertFalse(center.call("@Ana talk to yourself", in: owner))
+        XCTAssertFalse(center.call("mail ben@example.com", in: owner))
+
+        XCTAssertTrue(center.call("@ben what is on today?", in: owner))
+        try await waitUntil { center.calls(in: owner).first?.callees.first?.status == .answered }
+        let call = try XCTUnwrap(center.calls(in: owner).first)
+        XCTAssertNil(call.caller)
+        XCTAssertEqual(call.callees.map(\.party.id), [ben])
+        XCTAssertEqual(call.callees.first?.reply, "ok")
+        XCTAssertEqual(fixture.runner.sent.count, 1)
+        XCTAssertTrue(fixture.runner.sent[0].text.contains("what is on today?"))
+        XCTAssertEqual(try center.services.state.calls(answeredBy: center.botParty(ben)).map(\.id), [call.id])
+        XCTAssertEqual(try center.services.state.unreadCalls(in: owner).map(\.id), [call.id])
+
+        center.send("thanks", to: ana)
+        try await waitUntil { fixture.runner.sent.count == 2 }
+        XCTAssertTrue(fixture.runner.sent[1].text.contains("Others the person called here"))
+        XCTAssertTrue(fixture.runner.sent[1].text.contains("what is on today?"))
+        try await waitUntil { (try? center.services.state.unreadCalls(in: owner))?.isEmpty == true }
+
+        XCTAssertTrue(center.call("@Release notes add the fix", in: owner))
+        try await waitUntil { center.calls(in: owner).last?.callees.first?.reply == "Task reply" }
+        XCTAssertEqual(tasks.delivered.map(\.task), [tasks.task.id])
+        XCTAssertTrue(tasks.delivered[0].text.contains("add the fix"))
+
+        XCTAssertTrue(center.call("@Hermes check the build", in: owner))
+        try await waitUntil { center.calls(in: owner).last?.callees.first?.reply == "Hermes reply" }
+        XCTAssertEqual(agents.sent.map(\.to), [agents.hermes])
+        XCTAssertNotNil(TaskMessage.parse(agents.sent[0].text))
+    }
+
+    func testBotsAndTasksMessageEachOtherAndSixExchangesWithoutThePersonPauseThemAll() async throws {
+        let fixture = try fixture()
+        let center = fixture.center
+        let tasks = CallTasks()
+        let agents = CallAgents()
+        center.tasks = tasks
+        center.personalAgents = agents
+        let ana = try makeBot(center, named: "Ana")
+        let ben = try makeBot(center, named: "Ben")
+        let cy = try makeBot(center, named: "Cy")
+        let sender = center.botParty(ana)
+        let chain = sender.key
+
+        XCTAssertNil(center.messageTarget(tasks.task.id, from: tasks.task), "task to task keeps its own path")
+        XCTAssertEqual(center.messageTarget(tasks.task.id, from: sender), tasks.task)
+        XCTAssertEqual(center.messageTarget("ben", from: tasks.task), center.botParty(ben))
+        XCTAssertEqual(center.messageTarget("Hermes", from: tasks.task)?.id, "hermes:one")
+        guard case .refused = center.message("hi", from: sender, to: sender, chainID: chain, readsExternalContent: false,
+                                             returnsReply: false) else { return XCTFail("Messaged itself") }
+        guard case .refused = center.message("hi", from: sender, to: agents.dot, chainID: chain,
+                                             readsExternalContent: false, returnsReply: false) else {
+            return XCTFail("Reached Dots without the person")
+        }
+
+        let targets = [center.botParty(ben), center.botParty(cy), tasks.task]
+        for index in 0..<BotLimits.exchangesWithoutPerson {
+            guard case .sent = center.message("step \(index)", from: sender, to: targets[index % 3], chainID: chain,
+                                              readsExternalContent: false, returnsReply: false) else {
+                return XCTFail("Held too early at \(index)")
+            }
+        }
+        guard case .held = center.message("one more", from: sender, to: center.botParty(ben), chainID: chain,
+                                          readsExternalContent: false, returnsReply: false) else {
+            return XCTFail("Seventh exchange was not held")
+        }
+        XCTAssertEqual(center.held(in: sender), 1)
+        try await waitUntil { fixture.runner.sent.count == 4 }
+        XCTAssertFalse(fixture.runner.sent.contains { $0.text.contains("one more") })
+
+        center.continueChain(in: sender)
+        XCTAssertEqual(center.held(in: sender), 0)
+        try await waitUntil { fixture.runner.sent.contains { $0.text.contains("one more") } }
+        XCTAssertEqual(try center.services.state.exchangeChain(chain)?.count, 1)
+
+        for index in 0..<BotLimits.exchangesWithoutPerson {
+            _ = center.message("again \(index)", from: sender, to: tasks.task, chainID: chain, readsExternalContent: false,
+                               returnsReply: false)
+        }
+        XCTAssertEqual(center.held(in: sender), 1)
+        center.stopChain(in: sender)
+        XCTAssertEqual(center.held(in: sender), 0)
+        XCTAssertEqual(try center.services.state.calls(in: sender).last?.callees.first?.status, .stopped)
+
+        center.send("new topic", to: ana)
+        try await waitUntil { try center.services.state.exchangeChain(chain)?.count ?? 0 == 0 }
+    }
+
+    func testABotDraftsForDotsAndOnlyAButtonSendsIt() async throws {
+        let fixture = try fixture()
+        let center = fixture.center
+        let agents = CallAgents()
+        center.personalAgents = agents
+        let ana = try makeBot(center, named: "Ana")
+        let dot = try XCTUnwrap(center.dotsAgent("Planner"))
+        guard case let .success(draft) = await center.proposeDots("Plan Friday", to: dot, botID: ana) else {
+            return XCTFail("No draft")
+        }
+        XCTAssertEqual(draft.content.kind, .message)
+        XCTAssertTrue(agents.sent.isEmpty)
+        let gate = try XCTUnwrapAsync(await center.gate(for: ana))
+        do {
+            _ = try await gate.approve(draft.id, shownFingerprint: draft.content.fingerprint, by: .word)
+            XCTFail("Approved by word")
+        } catch let refusal as BotDraftRefusal {
+            XCTAssertEqual(refusal, .needsCheck)
+        }
+        XCTAssertTrue(agents.sent.isEmpty)
+        XCTAssertTrue(center.takesDraftMessage(draft.content))
+        let sent = await center.sendDraftMessage(draft.content)
+        XCTAssertTrue(sent)
+        XCTAssertEqual(agents.sent.map(\.to), [dot])
+    }
 }
 
 @MainActor @Observable

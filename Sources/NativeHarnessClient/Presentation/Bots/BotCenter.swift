@@ -97,6 +97,11 @@ final class BotCenter {
     private(set) var rules: [String: BotRuleProposal] = [:]
     private(set) var replies: [String: Int] = [:]
     private(set) var focus: BotSourceRef?
+    var calls: [String: [BotCall]] = [:]
+    var heldCalls: [String: Int] = [:]
+    @ObservationIgnored var callRuns: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored weak var tasks: (any BotCallTasks)?
+    @ObservationIgnored weak var personalAgents: (any BotCallPersonalAgents)?
     @ObservationIgnored var outbox: BotOutbox
     @ObservationIgnored var failures: [String: (date: Date, message: String)] = [:]
     @ObservationIgnored var runtimes: [String: BotRuntime] = [:]

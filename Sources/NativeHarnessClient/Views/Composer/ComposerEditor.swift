@@ -37,6 +37,8 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
     let mentionRoots: [URL]
     let mentionSearch: (@MainActor (String) async -> WorkspaceFileSearchResult)?
     let onInsertMention: ((WorkspaceFileMatch, ComposerMentionToken) -> ComposerMentionEdit?)?
+    let mentionParties: (@MainActor () -> [BotParty])?
+    let mentionCenter: BotCenter?
     let commands: ComposerEditorCommands?
     let bashModeAvailable: Bool
     let isCommandMenuOpen: Bool
@@ -64,6 +66,8 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
         mentionRoots: [URL],
         mentionSearch: (@MainActor (String) async -> WorkspaceFileSearchResult)? = nil,
         onInsertMention: ((WorkspaceFileMatch, ComposerMentionToken) -> ComposerMentionEdit?)? = nil,
+        mentionParties: (@MainActor () -> [BotParty])? = nil,
+        mentionCenter: BotCenter? = nil,
         commands: ComposerEditorCommands?,
         bashModeAvailable: Bool = false,
         isCommandMenuOpen: Bool,
@@ -90,6 +94,8 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
         self.mentionRoots = mentionRoots
         self.mentionSearch = mentionSearch
         self.onInsertMention = onInsertMention
+        self.mentionParties = mentionParties
+        self.mentionCenter = mentionCenter
         self.commands = commands
         self.bashModeAvailable = bashModeAvailable
         self.isCommandMenuOpen = isCommandMenuOpen
@@ -121,6 +127,7 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
     @State private var fileMentions = ComposerFileMentionSearch()
     @State private var promptCaret: ComposerCaret?
     @State private var dismissedMentionText: String?
+    @State private var partyHighlight = 0
     @State private var isDropTargeted = false
     @State private var fieldContext = ComposerFieldContext()
 
@@ -158,6 +165,13 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
                     error: commands.error, highlightedIndex: commandHighlight, onSelect: commands.choose
                 )
                 .padding(.horizontal, 10).padding(.top, 8)
+            } else if let mention = typedMention, mentionParties != nil {
+                ComposerMentionMenu(choices: mentionChoices, search: fileMentions, center: mentionCenter,
+                                    showsFiles: mentionSearch != nil || !mentionRoots.isEmpty,
+                                    showsRoot: mentionRoots.count > 1,
+                                    onParty: { insertParty($0, replacing: mention) },
+                                    onFile: { insertMention($0, replacing: mention) })
+                    .padding(.horizontal, 10).padding(.top, 8)
             } else if let mention = typedMention {
                 ComposerFileMentionPicker(search: fileMentions, showsRoot: mentionRoots.count > 1) {
                     insertMention($0, replacing: mention)
@@ -204,6 +218,7 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
         .overlay { if isDropTargeted { ComposerDropHighlight() } }
         .background { ComposerWindowProbe(context: fieldContext).accessibilityHidden(true) }
         .onChange(of: typedMention?.query, initial: true) { _, query in
+            partyHighlight = 0
             fileMentions.update(query: query, roots: mentionRoots, search: mentionSearch)
         }
         .onChange(of: isFocused.wrappedValue) { _, focused in
@@ -318,6 +333,10 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
             return true
         }
         if let mention = typedMention {
+            if let party = mentionChoices.highlightedParty {
+                insertParty(party, replacing: mention)
+                return true
+            }
             let text = draft.text
             return fileMentions.press(take: { match in
                 if draft.text == text { insertMention(match, replacing: mention) }
@@ -346,8 +365,9 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
 
     private var typedMention: ComposerMentionToken? {
         ComposerTypedLists.mention(
-            in: draft.text, caret: promptCaret, offersMentions: mentionSearch != nil || input?.showsMentionControl == true,
-            hasRoots: mentionSearch != nil || !mentionRoots.isEmpty, isFocused: isFocused.wrappedValue, isMenuOpen: isMenuOpen,
+            in: draft.text, caret: promptCaret,
+            offersMentions: mentionSearch != nil || input?.showsMentionControl == true || mentionParties != nil,
+            hasRoots: mentionSearch != nil || !mentionRoots.isEmpty || mentionParties != nil, isFocused: isFocused.wrappedValue, isMenuOpen: isMenuOpen,
             isBashMode: isBashMode, showsCommands: typedCommandQuery != nil, dismissedText: dismissedMentionText)
     }
 
@@ -360,6 +380,14 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
             commandHighlight = highlight
             return true
         }
+        if typedMention != nil, mentionParties != nil, !ComposerFieldEditor.hasMarkedText {
+            var choices = mentionChoices
+            guard choices.count > 0 else { return false }
+            choices.move(by: offset)
+            partyHighlight = choices.highlight
+            if let file = choices.fileHighlight { fileMentions.highlight(at: file) }
+            return true
+        }
         guard typedMention != nil, !fileMentions.matches.isEmpty, !ComposerFieldEditor.hasMarkedText else {
             return false
         }
@@ -367,8 +395,28 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
         return true
     }
 
+    private var mentionChoices: ComposerMentionChoices {
+        guard let mentionParties, let query = typedMention?.query else {
+            return ComposerMentionChoices(parties: [], fileCount: 0)
+        }
+        let parties = ComposerMentionParties.matching(mentionParties(), query: query)
+        return ComposerMentionChoices(parties: parties, fileCount: fileMentions.matches.count,
+                                      highlight: min(partyHighlight, max(0, parties.count + fileMentions.matches.count - 1)))
+    }
+
+    private func insertParty(_ party: BotParty, replacing token: ComposerMentionToken) {
+        guard let edit = ComposerMentionParties.replacing(token, with: party, in: draft.text) else { return }
+        draft.text = edit.text
+        dismissedMentionText = draft.text
+        partyHighlight = 0
+        fileMentions.reset()
+        isFocused.wrappedValue = true
+        ComposerFieldEditor.placeCaret(at: edit.caret, in: draft, isFocused: isFocused)
+    }
+
     private var typedListTakesReturn: Bool {
-        typedCommandQuery != nil || (typedMention != nil && fileMentions.highlightedMatch != nil)
+        typedCommandQuery != nil
+            || (typedMention != nil && (fileMentions.highlightedMatch != nil || mentionChoices.highlightedParty != nil))
     }
 
     private func takeReturn(_ key: ComposerReturnKey) {
@@ -378,6 +426,10 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
             return
         } else {
             let text = draft.text
+            if let mention = typedMention, let party = mentionChoices.highlightedParty {
+                insertParty(party, replacing: mention)
+                return
+            }
             if let mention = typedMention, fileMentions.press(take: { match in
                 if draft.text == text { insertMention(match, replacing: mention) }
             }, otherwise: {

@@ -76,6 +76,31 @@ final class AgentToolApprovalTests: XCTestCase {
         XCTAssertEqual(approvals.titles.last, L10n.format("Allow this task to read from %@?", "Gmail"))
     }
 
+    func testATaskReachesDotsOnlyAfterThePersonApprovesEachSendAndOtherTasksKeepTheirPath() async throws {
+        let (broker, session, token, _, approvals) = try makeBroker(policy: nil)
+        let sessions = SenderSessions(taskID: session.uuidString)
+        let messaging = DotsMessaging()
+        broker.sessions = sessions
+        broker.botMessaging = messaging
+        func send(_ target: String) async -> AgentToolResult {
+            await broker.handle(AgentToolCall(token: token, session: session.uuidString,
+                                              tool: SessionToolCatalog.sendMessageToTask,
+                                              arguments: .object(["task_id": .string(target), "message": .string("Plan it")])))
+        }
+        _ = await send("Planner")
+        _ = await send("Planner")
+        XCTAssertEqual(approvals.titles.filter { $0 == L10n.format("Send this to %@?", "Planner") }.count, 2)
+        XCTAssertEqual(messaging.dots, ["Plan it", "Plan it"])
+        approvals.answer = false
+        _ = await send("Planner")
+        XCTAssertEqual(messaging.dots.count, 2)
+
+        let other = UUID().uuidString
+        _ = await send(other)
+        XCTAssertEqual(sessions.calls, [SessionToolCatalog.sendMessageToTask])
+        XCTAssertEqual(messaging.messages, 0)
+    }
+
     func testADeclinedCardRunsNothing() async throws {
         let (broker, session, token, connectors, _) = try makeBroker(policy: policy(), answer: false)
         let result = await direct("gmail_send", broker, session, token)
@@ -1080,5 +1105,40 @@ private final class ApprovalSimulators: SimulatorToolHandling {
     func callSimulatorTool(named name: String, arguments: ToolJSON, callerID: UUID) async -> AgentToolResult {
         calls.append(name)
         return .text("ok")
+    }
+}
+
+@MainActor
+private final class SenderSessions: SessionToolHandling {
+    let taskID: String
+    var calls: [String] = []
+    init(taskID: String) { self.taskID = taskID }
+    func callSessionTool(named name: String, arguments: ToolJSON, callerID: UUID) async -> AgentToolResult {
+        calls.append(name)
+        return .text("sent")
+    }
+    func allowsBrowserFile(_ path: String, callerID: UUID) async -> Bool { false }
+    func sessionToolSender(_ callerID: UUID) -> (taskID: String, title: String)? { (taskID, "Notes") }
+}
+
+@MainActor
+private final class DotsMessaging: BotMessaging {
+    let dot = BotParty(kind: .personalAgent, id: "dots:one", name: "Planner")
+    var dots: [String] = []
+    var messages = 0
+    func botParty(_ botID: String) -> BotParty { .bot(botID, name: botID) }
+    func messageTarget(_ reference: String, from sender: BotParty) -> BotParty? { nil }
+    func message(_ text: String, from sender: BotParty, to target: BotParty, chainID: String,
+                 readsExternalContent: Bool, returnsReply: Bool) -> BotMessageOutcome {
+        messages += 1
+        return .refused("no")
+    }
+    func dotsAgent(_ reference: String) -> BotParty? { reference == dot.name ? dot : nil }
+    func sendToDots(_ text: String, to agent: BotParty) async -> Bool {
+        dots.append(text)
+        return true
+    }
+    func proposeDots(_ text: String, to agent: BotParty, botID: String) async -> Result<BotDraft, BotDraftRefusal> {
+        .failure(.channelUnavailable)
     }
 }

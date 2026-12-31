@@ -7,6 +7,7 @@ extension BotRuntime {
         if let runID = work.scheduleRunID {
             guard let run = try? store.scheduleRun(runID), run.deliveredAt == nil, !run.abandoned else { return nil }
         }
+        if work.kind == .person { try? store.resetExchanges("bot:" + botID) }
         if let answered = await answerSpokenApproval(work) { return answered }
         let source = await log.nextPosition() ?? BotSourceRef(taskID: botID, position: nil)
         turns.begin(work, botID: botID, source: source)

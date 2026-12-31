@@ -2723,7 +2723,10 @@ struct MainWindow: View {
                 guard let identity = splits.shownPersonalAgent else { return }
                 await agentsWindow.show(identity)
             }
-            .onAppear { agentsWindow.follow(model.personalAgentWatch) }
+            .onAppear {
+                agentsWindow.follow(model.personalAgentWatch)
+                botCenter?.personalAgents = personalAgents
+            }
             .onDisappear { Task { await personalAgents.disconnect() } }
             .onChange(of: model.personalAgentReveal, initial: true) { _, reveal in
                 guard let reveal else { return }

@@ -9,8 +9,9 @@ struct BotWork: Equatable, Sendable, Identifiable {
         case missedPromises
         case event
         case schedule
+        case call
 
-        var mayStayQuiet: Bool { self != .person }
+        var mayStayQuiet: Bool { self != .person && self != .call }
     }
 
     var id = UUID().uuidString
@@ -23,6 +24,8 @@ struct BotWork: Equatable, Sendable, Identifiable {
     var receivedAt: Date?
     var bundledFiringIDs: [String] = []
     var scheduleRunID: String?
+    var chainID: String?
+    var callID: String?
 
     var firingIDs: [String] { (promiseFiringID.map { [$0] } ?? []) + bundledFiringIDs }
 
@@ -72,6 +75,13 @@ struct BotWork: Equatable, Sendable, Identifiable {
         BotWork(kind: .completedWork, text: report, senderID: taskID, senderName: name)
     }
 
+    static func call(_ text: String, from sender: BotParty, callID: String, chainID: String) -> BotWork {
+        var work = BotWork(id: "call-" + callID, kind: .call, text: text, senderID: sender.id, senderName: sender.name)
+        work.callID = callID
+        work.chainID = chainID
+        return work
+    }
+
     static func draftOutcome(_ draft: BotDraft) -> BotWork {
         BotWork(id: "draft-outcome-\(draft.id)-\(draft.status.rawValue)-\(draft.sendID)", kind: .draftOutcome,
                 text: BotDraftOutcomeText.text(draft), senderID: draft.botID, senderName: "Yardlet",
@@ -90,7 +100,7 @@ struct BotWork: Equatable, Sendable, Identifiable {
             return text
         case .promise, .draftOutcome, .missedPromises, .event, .schedule:
             return TaskMessage(senderID: senderID ?? "", senderName: senderName, body: text, relation: .itself).text(in: .yardlet)
-        case .completedWork:
+        case .completedWork, .call:
             return TaskMessage(senderID: senderID ?? "", senderName: senderName, body: text, relation: .task).text(in: .yardlet)
         }
     }

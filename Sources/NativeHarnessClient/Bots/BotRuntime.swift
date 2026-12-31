@@ -275,6 +275,7 @@ actor BotRuntime {
             try? store.markDelivered(botID: botID, taskID: link.taskID, definitionRevision: payload.marks.definitionRevision,
                                      memoryRevision: payload.marks.memoryRevision,
                                      promiseRevision: payload.marks.promiseRevision, full: payload.marks.full)
+            try? store.markCallsRead(payload.marks.callIDs)
         }
         if result.events.contains(.compacted) { try? store.markNeedsFullDelivery(botID: botID, taskID: link.taskID) }
         if result.events.contains(.sessionUnavailable) {
@@ -314,8 +315,13 @@ actor BotRuntime {
                          roleCarriedByLaunch: launchedRevision == role.revision,
                          memories: try store.memories(forBot: botID, includingForgotten: true),
                          promises: try store.promises(botID: botID), memoryRevision: try store.memoryRevision(),
-                         promiseRevision: try store.promiseRevision(), handoff: handoff)
+                         promiseRevision: try store.promiseRevision(), handoff: handoff,
+                         calls: try store.unreadCalls(in: conversation))
     }
+}
+
+extension BotRuntime {
+    nonisolated var conversation: BotParty { .bot(botID, name: "") }
 }
 
 extension BotRunnerSession {

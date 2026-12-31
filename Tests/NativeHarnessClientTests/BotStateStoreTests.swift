@@ -200,6 +200,43 @@ final class BotStateStoreTests: XCTestCase {
         XCTAssertThrowsError(try BotStateStore(url: url)) { XCTAssertEqual($0 as? BotStateStoreError, .newerVersion) }
     }
 
+    func testACallKeepsEveryCalleeAndRoundAndTheChainCountsEveryParty() throws {
+        let store = try BotStateStore(url: nil)
+        let owner = BotParty.bot("ana", name: "Ana")
+        let ben = BotParty.bot("ben", name: "Ben")
+        let task = BotParty.task(UUID().uuidString, name: "Notes")
+        let hermes = BotParty(kind: .personalAgent, id: "hermes:one", name: "Hermes")
+        let call = BotCall(conversation: owner, caller: nil, text: "@Ben @Notes look", chainID: owner.key,
+                           createdAt: Date(timeIntervalSince1970: 10),
+                           callees: [BotCallee(party: ben), BotCallee(party: task), BotCallee(party: hermes, round: 2)])
+        try store.insertCall(call)
+        try store.settleCallee(callID: call.id, party: task, status: .answered, reply: "done")
+        let read = try XCTUnwrap(try store.call(call.id))
+        XCTAssertEqual(read.callees.map(\.party), [ben, task, hermes])
+        XCTAssertEqual(read.rounds, [1, 2])
+        XCTAssertEqual(read.callees(in: 1).map(\.status), [.waiting, .answered])
+        XCTAssertEqual(read.callees[1].reply, "done")
+        XCTAssertEqual(try store.calls(answeredBy: task).map(\.id), [call.id])
+        XCTAssertEqual(try store.unreadCalls(in: owner), [], "Unread only once nobody is still answering")
+        try store.settleCallee(callID: call.id, party: ben, status: .failed)
+        try store.settleCallee(callID: call.id, party: hermes, round: 2, status: .answered, reply: "ok")
+        XCTAssertEqual(try store.unreadCalls(in: owner).map(\.id), [call.id])
+        try store.markCallsRead([call.id])
+        XCTAssertEqual(try store.unreadCalls(in: owner), [])
+
+        for count in 1...BotLimits.exchangesWithoutPerson {
+            XCTAssertEqual(try store.claimExchange(owner.key), .allowed(count: count))
+        }
+        XCTAssertEqual(try store.claimExchange(owner.key), .paused)
+        XCTAssertNotNil(try store.exchangeChain(owner.key)?.pausedAt)
+        try store.resetExchanges(owner.key)
+        XCTAssertEqual(try store.claimExchange(owner.key), .allowed(count: 1))
+
+        try store.deleteBot("ana", includingSharedMemories: true)
+        XCTAssertNil(try store.call(call.id))
+        XCTAssertNil(try store.exchangeChain(owner.key))
+    }
+
     func testDeletingABotShowsWhatGoesAndKeepsSharedMemories() throws {
         let fixture = try BotFixture()
         let created = Date(timeIntervalSince1970: 1_800_000_000)

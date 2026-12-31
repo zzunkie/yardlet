@@ -5,6 +5,7 @@ struct BotTurnContext: Equatable, Sendable {
     var kind: BotWork.Kind
     var source: BotSourceRef?
     var readExternalContent: Bool
+    var chainID: String?
     var notices: [BotMemoryNotice] = []
 
     var provenance: BotMemoryProvenance {
@@ -22,7 +23,8 @@ final class BotTurnContexts: @unchecked Sendable {
     func begin(_ work: BotWork, botID: String, source: BotSourceRef?) {
         lock.withLock {
             turns[botID] = BotTurnContext(workID: work.id, kind: work.kind, source: source,
-                                          readExternalContent: work.readsExternalContent)
+                                          readExternalContent: work.readsExternalContent,
+                                          chainID: work.chainID ?? (work.kind == .person ? "bot:" + botID : nil))
         }
     }
 
