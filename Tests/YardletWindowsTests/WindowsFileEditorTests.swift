@@ -313,6 +313,187 @@ final class WindowsFileEditorTests: XCTestCase {
     }
 
     @MainActor
+    private final class FilesDuringASave: WorkspaceFiles {
+        struct Lost: LocalizedError { var errorDescription: String? { "lost" } }
+
+        let files = LocalWorkspaceFiles()
+        let isLocal: Bool
+        var during: @MainActor () async throws -> Void = {}
+        var losesAnswers = false
+
+        init(isLocal: Bool = true) { self.isLocal = isLocal }
+
+        func index(in workspace: URL) async throws -> WorkspaceFileIndex { try await files.index(in: workspace) }
+
+        func read(_ location: WorkspaceFileLocation, in workspace: URL) async throws -> WorkspaceFileContent {
+            try await files.read(location, in: workspace)
+        }
+
+        func save(path: String, text: String, expectedDigest: String, encoding: WorkspaceFileEncoding,
+                  in workspace: URL) async throws -> WorkspaceFileDocument {
+            let act = during
+            during = {}
+            try await act()
+            let saved = try await files.save(path: path, text: text, expectedDigest: expectedDigest, encoding: encoding,
+                                             in: workspace)
+            if losesAnswers { throw Lost() }
+            return saved
+        }
+
+        func discard(_ copy: WorkspaceFileMedia) { files.discard(copy) }
+    }
+
+    @MainActor
+    private func inAFolder(_ act: (URL) async throws -> Void) async throws {
+        let folder = URL.temporaryDirectory.appending(path: "yardlet-typed-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try await act(folder)
+    }
+
+    @MainActor
+    private func open(_ name: String, _ state: WorkspaceFilesState, in folder: URL) async throws {
+        state.open(.init(relativePath: name), in: folder)
+        for _ in 0..<1_500 where state.isLoading { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertEqual(state.document?.path, name)
+    }
+
+    private func words(of name: String, in folder: URL) throws -> String {
+        String(decoding: try Data(contentsOf: folder.appending(path: name)), as: UTF8.self)
+    }
+
+    @MainActor
+    func testWhatIsTypedDuringASaveStaysToBeSaved() async throws {
+        try await inAFolder { folder in
+            for (typed, isLeft) in [("one two three", true), ("one", true), ("one two", false)] {
+                try Data("one".utf8).write(to: folder.appending(path: "a.txt"))
+                let files = FilesDuringASave(), state = WorkspaceFilesState(provider: files)
+                try await open("a.txt", state, in: folder)
+                state.edit("one two")
+                files.during = { [weak state] in state?.edit(typed) }
+                await state.save(in: folder)
+                XCTAssertNil(state.saveError)
+                XCTAssertEqual(try words(of: "a.txt", in: folder), "one two")
+                XCTAssertEqual(state.isDirty, isLeft, typed)
+                XCTAssertEqual(state.document?.text, typed)
+                guard isLeft else { continue }
+                await state.save(in: folder)
+                XCTAssertNil(state.saveError)
+                XCTAssertFalse(state.isDirty)
+                XCTAssertEqual(try words(of: "a.txt", in: folder), typed)
+            }
+        }
+    }
+
+    @MainActor
+    func testASaveAskedForDuringASaveIsMadeAfterItAlsoWhenAnotherFileIsOpenedMeanwhile() async throws {
+        try await inAFolder { folder in
+            for name in ["a.txt", "b.txt"] { try Data("one".utf8).write(to: folder.appending(path: name)) }
+            let files = FilesDuringASave(), state = WorkspaceFilesState(provider: files)
+            try await open("a.txt", state, in: folder)
+            for (typed, goes) in [("three", false), ("one", false), ("four", true)] {
+                state.edit("two")
+                files.during = { [weak state] in
+                    guard let state else { return }
+                    state.edit(typed)
+                    XCTAssertTrue(state.isDirty)
+                    await state.save(in: folder)
+                    if goes { try await self.open("b.txt", state, in: folder) }
+                }
+                await state.save(in: folder)
+                XCTAssertFalse(state.hasSaves)
+                XCTAssertNil(state.preferences.drafts)
+                XCTAssertEqual(try words(of: "a.txt", in: folder), typed)
+                XCTAssertEqual(state.document?.text, goes ? "one" : typed)
+            }
+        }
+    }
+
+    @MainActor
+    func testAnUndoDuringASaveStaysWhenAnotherFileIsOpenedMeanwhile() async throws {
+        try await inAFolder { folder in
+            for name in ["a.txt", "b.txt"] { try Data("one".utf8).write(to: folder.appending(path: name)) }
+            let files = FilesDuringASave(), state = WorkspaceFilesState(provider: files)
+            try await open("a.txt", state, in: folder)
+            state.edit("two")
+            files.during = { [weak state] in
+                guard let state else { return }
+                state.edit("one")
+                try await self.open("b.txt", state, in: folder)
+            }
+            await state.save(in: folder)
+            XCTAssertEqual(try words(of: "a.txt", in: folder), "two")
+            try await open("a.txt", state, in: folder)
+            XCTAssertEqual(state.document?.text, "one")
+            XCTAssertTrue(state.isDirty)
+            XCTAssertNil(state.saveError)
+            await state.save(in: folder)
+            XCTAssertEqual(try words(of: "a.txt", in: folder), "one")
+            XCTAssertFalse(state.isDirty)
+        }
+    }
+
+    @MainActor
+    func testTheFileOfASaveWhoseAnswerWasLostTakesWhatWasTypedSince() async throws {
+        try await inAFolder { folder in
+            for (typed, opensAnew) in [("one two three", false), ("one two three", true), ("one", false), ("one", true)] {
+                try Data("one".utf8).write(to: folder.appending(path: "a.txt"))
+                let files = FilesDuringASave(isLocal: false)
+                var state = WorkspaceFilesState(provider: files)
+                try await open("a.txt", state, in: folder)
+                state.edit("one two")
+                files.losesAnswers = true
+                await state.save(in: folder)
+                files.losesAnswers = false
+                XCTAssertEqual(state.saveError, "lost")
+                state.edit(typed)
+                XCTAssertTrue(state.isDirty)
+                if opensAnew {
+                    let kept = try JSONDecoder().decode(WorkspaceFilePreferences.self, from: JSONEncoder().encode(state.preferences))
+                    state = WorkspaceFilesState(preferences: kept, provider: files)
+                    try await open("a.txt", state, in: folder)
+                } else {
+                    state.readAgain(in: folder)
+                    for _ in 0..<1_500 where state.isLoading { try await Task.sleep(for: .milliseconds(20)) }
+                }
+                XCTAssertNil(state.saveError)
+                XCTAssertTrue(state.isDirty)
+                XCTAssertEqual(state.document?.text, typed)
+                await state.save(in: folder)
+                XCTAssertNil(state.saveError)
+                XCTAssertFalse(state.isDirty)
+                XCTAssertEqual(try words(of: "a.txt", in: folder), typed)
+            }
+        }
+    }
+
+    @MainActor
+    func testTheWordsOfARefusedSaveStayWhileTypingGoesOn() async throws {
+        try await inAFolder { folder in
+            try Data("one".utf8).write(to: folder.appending(path: "a.txt"))
+            let files = FilesDuringASave(), state = WorkspaceFilesState(provider: files)
+            try await open("a.txt", state, in: folder)
+            @MainActor func refuse(typing typed: String) async {
+                state.edit("two")
+                files.during = { [weak state] in
+                    state?.edit(typed)
+                    throw WorkspaceFileError.notWritable
+                }
+                await state.save(in: folder)
+                XCTAssertEqual(state.saveError, WorkspaceFileError.notWritable.localizedDescription)
+            }
+            await refuse(typing: "two three")
+            state.edit("two three four")
+            XCTAssertNotNil(state.saveError)
+            await refuse(typing: "two")
+            state.edit("two three")
+            XCTAssertNil(state.saveError)
+            state.edit("one")
+            XCTAssertFalse(state.isDirty, "nothing was written, so the text is the file's again")
+        }
+    }
+
+    @MainActor
     func testALineAskedForInTheOpenFileIsANewPlaceInTheSameDocument() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "yardlet-line-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }

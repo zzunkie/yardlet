@@ -88,7 +88,7 @@ final class FileEditor {
         edited()
         if document.text != text.source(from: current) {
             if let newest = latest(), newest != document.text { return true }
-            guard paint?.isComposing != true, !box.isReadOnly else {
+            guard paint?.isComposing != true else {
                 waiting = document
                 return true
             }
@@ -104,7 +104,7 @@ final class FileEditor {
 
     private func take(_ source: String) -> Bool {
         let next = EditableFileText.shown(source), change = EditableFileText.change(from: current, to: next)
-        guard !box.isReadOnly, read() == current,
+        guard read() == current,
               let place = try? box.document.getRange(Int32(change.range.lowerBound), Int32(change.range.upperBound))
         else { return false }
         isTaking = true
@@ -123,7 +123,7 @@ final class FileEditor {
     }
 
     func put(_ next: String, caret: Int) -> Bool {
-        guard !box.isReadOnly, !isTaking, !isBehind, waiting == nil, paint?.isComposing != true,
+        guard !isTaking, !isBehind, waiting == nil, paint?.isComposing != true,
               read().isSameText(as: current) else { return false }
         if !next.isSameText(as: current) {
             let change = EditableFileText.change(from: current, to: next)

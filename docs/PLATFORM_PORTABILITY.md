@@ -316,7 +316,11 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   search, as Ctrl+Shift+F does everywhere. F3 and Shift+F3 go to the next and previous match. With the keyboard in an
   open file's text, all three search that file (`WinUI/FileFind.swift`), and Ctrl+H or the find row's button opens a line
   for replacing under it while the file can be edited (`WinUI/FileReplaceRow.swift`): Enter replaces the match and goes to
-  the next, and Replace All is one step for Ctrl+Z. Ctrl+S saves the file the side panel shows, and
+  the next, and Replace All is one step for Ctrl+Z. Ctrl+S saves the file the side panel shows. Typing goes on
+  meanwhile: what comes during the save stays as an unsaved edit, and a Ctrl+S pressed then saves once more, also when
+  another file or task is shown by then. A paired computer's answer can be lost after it has written the file: the edit
+  keeps the digests of what was sent, so the file that is read next is known as our own and the edit goes on from it
+  instead of being told that the file changed on disk (`WorkspaceFilesState`).
   Ctrl+W closes its tab while the keyboard is in it. Ctrl+K opens the command palette. Ctrl+\, or Ctrl+B outside a
   message box, hides or shows the sidebar. Ctrl+1 returns to the conversation alone, Ctrl+2 opens or closes Review, Ctrl+3 the terminal, Ctrl+4 the browser and Ctrl+Alt+B the side
   panel. The keyboard goes to what such a key or its command in the palette opens, and on closing to what is still shown, as `TaskFocusTarget` says on the Mac.

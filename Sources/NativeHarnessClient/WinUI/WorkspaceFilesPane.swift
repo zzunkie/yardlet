@@ -319,7 +319,6 @@ final class WorkspaceFilesPane {
         edits = next
         fileBar.show(isDirty: next.isDirty, canSave: next.canSave, isSaving: next.isSaving,
                      away: next.isAway ? Self.awayWords : nil)
-        editor?.box.isReadOnly = next.isSaving
         problem.child = (next.error ?? next.reading).map {
             let words = ConversationStyle.prose($0, size: ConversationStyle.calloutSize, tone: .secondary)
             if next.error != nil { words.foreground = ComposerParts.red.brush }
@@ -329,16 +328,18 @@ final class WorkspaceFilesPane {
         problem.visibility = problem.child == nil ? .collapsed : .visible
     }
 
-    var canSave: Bool { !isExplorer && state.isDirty && state.canEdit }
+    var canSave: Bool { !isExplorer && state.isDirty && (state.canEdit || state.isSaving) }
 
     func keepEdits() { editor?.edited() }
 
     func save() {
         editor?.edited()
         guard !isAway || !state.isDirty else { return tellNotOpened(Self.awayWords) }
-        guard state.isDirty, edits?.canSave == true, let path = state.document?.path else { return }
+        guard state.isDirty, let path = state.document?.path, state.canEdit || state.isSaving else { return }
+        let isUnderWay = state.isSaving
         Task { [state, workspace, log] in
             await state.save(in: workspace)
+            guard !isUnderWay else { return }
             log.write("files: \(state.saveError == nil ? "saved" : "not saved") \(QAEventLog.masked(path))")
         }
     }
@@ -529,7 +530,6 @@ final class WorkspaceFilesPane {
     private func keptPage(_ document: WorkspaceFileDocument) -> UIElement? {
         guard let kept, kept.id == document.id else { return nil }
         self.kept = nil
-        kept.text.editor.box.isReadOnly = edits?.isSaving == true
         guard kept.text.editor.color(document) else { return nil }
         kept.text.comeBack(to: state.preferences.bookmarks[document.path])
         (editor, shown, find) = (kept.text.editor, kept.text, kept.find)
@@ -736,7 +736,6 @@ final class WorkspaceFilesPane {
             editor.latest = { [weak self] in self?.state.document.flatMap { $0.id == document.id ? $0.text : nil } }
             editor.onTake = { [weak self] in self?.find?.textChanged() }
             editor.onSave = { [weak self] in self?.save() }
-            editor.box.isReadOnly = edits?.isSaving == true
             editor.box.loaded.addHandler { [weak self] _, _ in self?.giveKeyboard() }
             let text = EditedFileView(editor, path: document.path, bookmark: bookmark, keep: keep)
             return fileFrame(page(text), band: reason.map { PanelBand.make($0) })

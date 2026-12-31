@@ -104,7 +104,7 @@ final class FileEditorPaint {
         var goesOn = false
         defer { if !goesOn { keepSteps() } }
         takeColors()
-        guard isLoaded, isWaiting, let wanted, colors.isRestored || (!isComposing && !keepsRedo && !box.isReadOnly),
+        guard isLoaded, isWaiting, let wanted, colors.isRestored || (!isComposing && !keepsRedo),
               let inks, let document = box.document, read().isSameText(as: wanted.shown) else { return }
         guard hasNewDefault() else { return goesOn = true }
         next?.cancel()
@@ -146,7 +146,6 @@ final class FileEditorPaint {
     }
 
     func step(back: Bool) {
-        guard !box.isReadOnly else { return }
         let before = read()
         defer { if !read().isSameText(as: before) { stepped = (read(), back) } }
         var left = Self.undoLimit

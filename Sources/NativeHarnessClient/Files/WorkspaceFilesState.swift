@@ -19,14 +19,23 @@ struct WorkspaceFileDraft: Codable, Equatable {
     var originalText: String
     var digest: String
     var encoding: WorkspaceFileEncoding
+    var unanswered: [String]? = nil
 }
 
 extension WorkspaceFileDraft {
     private enum CodingKeys: String, CodingKey {
-        case text, originalText, digest, encoding
+        case text, originalText, digest, encoding, unanswered
     }
 
     private static let mark: Unicode.Scalar = "\u{FEFF}"
+
+    func moved(to file: WorkspaceFileDocument) -> Self {
+        var draft = self
+        draft.originalText = file.text
+        draft.digest = file.sourceDigest ?? digest
+        draft.unanswered = nil
+        return draft
+    }
 
     init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -34,6 +43,7 @@ extension WorkspaceFileDraft {
         originalText = try values.decode(String.self, forKey: .originalText)
         digest = try values.decode(String.self, forKey: .digest)
         encoding = try values.decode(WorkspaceFileEncoding.self, forKey: .encoding)
+        unanswered = try values.decodeIfPresent([String].self, forKey: .unanswered)
         guard encoding == .utf8, originalText.unicodeScalars.first == Self.mark else { return }
         encoding = .utf8WithMark
         originalText.unicodeScalars.removeFirst()
@@ -47,6 +57,7 @@ extension WorkspaceFileDraft {
         try values.encode(mark + originalText, forKey: .originalText)
         try values.encode(digest, forKey: .digest)
         try values.encode(encoding == .utf8WithMark ? .utf8 : encoding, forKey: .encoding)
+        try values.encodeIfPresent(unanswered, forKey: .unanswered)
     }
 }
 
@@ -63,6 +74,8 @@ final class WorkspaceFilesState {
     var isSaving: Bool { document.map { savingPaths.contains($0.path) } ?? false }
     var hasSaves: Bool { !savingPaths.isEmpty }
     private(set) var saveError: String?
+    @ObservationIgnored private var lastingError: String?
+    @ObservationIgnored private var savesAgain: Set<String> = []
     private(set) var indexError: String?
     private(set) var fileError: String?
     private(set) var navigationID = UUID()
@@ -101,13 +114,17 @@ final class WorkspaceFilesState {
         guard let document, document.isEditable, let digest = document.sourceDigest else { return }
         var draft = preferences.drafts?[document.path] ?? .init(text: document.text, originalText: document.text, digest: digest, encoding: document.encoding)
         draft.text = text
-        var drafts = preferences.drafts ?? [:]
-        if text.isSameText(as: draft.originalText) { drafts.removeValue(forKey: document.path) } else { drafts[document.path] = draft }
-        preferences.drafts = drafts.isEmpty ? nil : drafts
+        keep(draft, at: document.path)
         self.document = WorkspaceFileDocument(id: document.id, path: document.path, text: text, sourceDigest: draft.digest,
                                               encoding: draft.encoding, highlight: .later(keeping: document.highlightID))
-        saveError = nil
+        if saveError != lastingError { saveError = nil }
         highlightLater()
+    }
+
+    private func keep(_ draft: WorkspaceFileDraft?, at path: String) {
+        var drafts = preferences.drafts ?? [:]
+        drafts[path] = draft.flatMap { $0.unanswered == nil && $0.text.isSameText(as: $0.originalText) ? nil : $0 }
+        preferences.drafts = drafts.isEmpty ? nil : drafts
     }
 
     private func highlightLater() {
@@ -126,32 +143,77 @@ final class WorkspaceFilesState {
     }
 
     func save(in workspace: URL) async {
-        guard !isSaving, let document, let draft = preferences.drafts?[document.path] else { return }
-        let path = document.path
+        guard let path = document?.path, preferences.drafts?[path] != nil else { return }
+        guard !savingPaths.contains(path) else { return _ = savesAgain.insert(path) }
         savingPaths.insert(path)
-        saveError = nil
-        saveFailures[path] = nil
         defer { savingPaths.remove(path) }
+        repeat {
+            savesAgain.remove(path)
+            await write(path, in: workspace)
+        } while savesAgain.contains(path)
+    }
+
+    private static let unansweredLimit = 8
+
+    private func write(_ path: String, in workspace: URL) async {
+        guard let draft = preferences.drafts?[path] else { return }
+        if document?.path == path { saveError = nil }
+        lastingError = nil
+        saveFailures[path] = nil
+        var sent = draft
+        if let digest = draft.encoding.data(draft.text).map(WorkspaceFileService.digest) {
+            sent.unanswered = ((draft.unanswered ?? []).filter { $0 != digest } + [digest]).suffix(Self.unansweredLimit)
+        }
+        keep(sent, at: path)
         do {
             let result = try await provider.save(path: path, text: draft.text, expectedDigest: draft.digest,
                                                  encoding: draft.encoding, in: workspace)
-            var drafts = preferences.drafts ?? [:]
-            if drafts[path]?.text.isSameText(as: draft.text) == true { drafts.removeValue(forKey: path) }
-            else if var newer = drafts[path] { newer.originalText = result.text; newer.digest = result.sourceDigest!; drafts[path] = newer }
-            preferences.drafts = drafts.isEmpty ? nil : drafts
+            let newer = preferences.drafts?[path].flatMap { $0.text.isSameText(as: draft.text) ? nil : $0 }
+            keep(newer?.moved(to: result), at: path)
             if let current = self.document, current.path == path {
-                let text = drafts[path]?.text ?? result.text
-                self.document = WorkspaceFileDocument(id: current.id, path: path, text: text, sourceDigest: result.sourceDigest,
-                                                      encoding: result.encoding, highlight: .later(keeping: current.highlightID))
-                highlightLater()
+                saveError = nil
+                show(preferences.drafts?[path]?.text ?? result.text, of: result, in: current)
             }
         } catch {
+            let isAnswered = switch error {
+            case WorkspaceFileError.unreached: false
+            case is WorkspaceFileError: true
+            default: provider.isLocal
+            }
+            if isAnswered, var kept = preferences.drafts?[path] {
+                kept.unanswered = draft.unanswered
+                keep(kept, at: path)
+            }
             if self.document?.path == path {
                 saveError = error.localizedDescription
+                if preferences.drafts?[path]?.text.isSameText(as: draft.text) == false { lastingError = saveError }
             } else {
                 saveFailures[path] = error.localizedDescription
             }
         }
+    }
+
+    private func show(_ text: String, of file: WorkspaceFileDocument, in shown: WorkspaceFileDocument) {
+        document = WorkspaceFileDocument(id: shown.id, path: shown.path, text: text, sourceDigest: file.sourceDigest,
+                                         encoding: file.encoding, highlight: .later(keeping: shown.highlightID))
+        highlightLater()
+    }
+
+    private func unsaved(_ draft: WorkspaceFileDraft, over file: WorkspaceFileDocument) -> WorkspaceFileDraft? {
+        guard let digest = file.sourceDigest else { return draft }
+        if digest == draft.digest {
+            var draft = draft
+            if !savingPaths.contains(file.path) { draft.unanswered = nil }
+            return draft
+        }
+        if file.text.isSameText(as: draft.text) { return nil }
+        return draft.unanswered?.contains(digest) == true ? draft.moved(to: file) : draft
+    }
+
+    private func words(for draft: WorkspaceFileDraft?, left: WorkspaceFileDraft?, over file: WorkspaceFileDocument) -> String? {
+        let failure = saveFailures.removeValue(forKey: file.path)
+        guard let draft, file.sourceDigest != draft.digest else { return failure }
+        return left == draft ? WorkspaceFileError.changedOnDisk.localizedDescription : nil
     }
 
     func discard(in workspace: URL) {
@@ -240,9 +302,10 @@ final class WorkspaceFilesState {
             do {
                 let content = try await provider.read(location, in: workspace)
                 try Task.checkCancellation()
-                var shown: WorkspaceFileDocument?
+                var shown: WorkspaceFileDocument?, left = draft
                 if case let .document(file) = content, let draft {
-                    shown = await Self.document(of: draft, at: file.path, isEditable: editable)
+                    left = self?.unsaved(draft, over: file)
+                    if let left { shown = await Self.document(of: left, at: file.path, isEditable: editable) }
                 }
                 guard let self, !Task.isCancelled, self.loadID == id else { return }
                 guard self.preferences.drafts?[location.relativePath] == draft else {
@@ -251,15 +314,9 @@ final class WorkspaceFilesState {
                 switch content {
                 case let .media(media): self.media = media
                 case let .document(file):
-                    let failure = self.saveFailures.removeValue(forKey: file.path)
-                    if let draft, self.dropsDraft(draft, writtenIn: file) {
-                        self.document = file
-                        self.saveError = nil
-                    } else {
-                        self.document = shown ?? file
-                        self.saveError = draft.map { file.sourceDigest != $0.digest } == true
-                            ? WorkspaceFileError.changedOnDisk.localizedDescription : failure
-                    }
+                    self.saveError = self.words(for: draft, left: left, over: file)
+                    if left != draft { self.keep(left, at: file.path) }
+                    self.document = shown ?? file
                 }
                 self.isLoading = false
             } catch {
@@ -324,27 +381,17 @@ final class WorkspaceFilesState {
         if let document {
             guard !isSaving, document.sourceDigest == digest else { return }
             showsUnreadDraft = false
-            let failure = saveFailures.removeValue(forKey: file.path)
-            if let draft = preferences.drafts?[file.path] {
-                guard dropsDraft(draft, writtenIn: file) else {
-                    saveError = file.sourceDigest == draft.digest ? failure : WorkspaceFileError.changedOnDisk.localizedDescription
-                    return
-                }
-                saveError = nil
-            } else {
-                saveError = failure
+            let draft = preferences.drafts?[file.path], left = draft.flatMap { unsaved($0, over: file) }
+            saveError = words(for: draft, left: left, over: file)
+            if left != draft { keep(left, at: file.path) }
+            if let kept = preferences.drafts?[file.path] {
+                if kept.digest != document.sourceDigest { show(kept.text, of: file, in: document) }
+                return
             }
             guard !file.isSame(as: document) else { return }
         }
         media = nil
         document = file
-    }
-
-    private func dropsDraft(_ draft: WorkspaceFileDraft, writtenIn file: WorkspaceFileDocument) -> Bool {
-        guard file.sourceDigest != draft.digest, file.text.isSameText(as: draft.text) else { return false }
-        preferences.drafts?.removeValue(forKey: file.path)
-        if preferences.drafts?.isEmpty == true { preferences.drafts = nil }
-        return true
     }
 
     private func take(_ error: any Error, for path: String) {
