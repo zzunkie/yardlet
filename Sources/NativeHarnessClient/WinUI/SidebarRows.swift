@@ -202,7 +202,9 @@ final class SidebarList {
 
     func enter(_ place: Int) {
         guard keys.indices.contains(place) else { return }
-        if Self.isShown(keys[place], chosen: chosenKey) { pickShown(keys[place]) } else { onPick(keys[place]) }
+        let key = keys[place]
+        if !Self.isShown(key, chosen: chosenKey) { onPick(key) }
+        if Self.isShown(key, chosen: chosenKey) { pickShown(key) }
     }
 
     nonisolated static func isShown(_ key: String, chosen: String?) -> Bool { key == chosen && !key.hasPrefix("family:") }
