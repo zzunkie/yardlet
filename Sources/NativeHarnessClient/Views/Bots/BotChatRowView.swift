@@ -64,6 +64,13 @@ struct BotChatRowView: View {
             .frame(maxWidth: .infinity, alignment: .trailing)
         case let .failed(message):
             BotNoted(symbol: "exclamationmark.circle", text: L10n.format("Couldn't reply: %@", message))
+        case let .guest(callee):
+            BotGuestReply(callee: callee, center: center)
+        case let .asked(callee, text):
+            BotNoted(symbol: "arrow.turn.up.right", text: L10n.format("Asked %@: %@", callee.party.name,
+                                                                       BotCallText.oneLine(text)))
+        case let .incoming(party, text):
+            BotIncomingMessage(party: party, text: text, center: center)
         }
     }
 }

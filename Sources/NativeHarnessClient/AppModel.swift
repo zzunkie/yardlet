@@ -1458,12 +1458,15 @@ final class AppModel {
             }
             await markSubmissionStarted(for: session.id)
             errorBySessionID.removeValue(forKey: session.id)
+            let calls = unreadCalls(for: session.id, before: input.text)
             var outgoing = input
-            outgoing.text = try contextualDraft(CodexComposerDraft(input.text), for: session.id).text
+            outgoing.text = try contextualDraft(CodexComposerDraft(calls?.envelope.attached(to: input.text) ?? input.text),
+                                                for: session.id).text
             try checkPlanLimit(session, allowing: approval)
             guard await followUps.handOver(message, in: session.id) else { return true }
             try await adapter.send(outgoing, to: handle)
             reachedAgent = true
+            callsWereRead(calls)
             followUps.doneSending(message.id, in: session.id)
             try await contextWasDelivered(to: session.id)
             return true
@@ -1620,6 +1623,7 @@ final class AppModel {
             }
             let runningTurn = await delivery.runningTurn(reportedRunning: followsRunningTurn)
             try checkPlanLimit(session, allowing: approval)
+            let calls = unreadCalls(for: session.id, before: draft.text)
             switch action {
             case .automatic:
                 if let runningTurn {
@@ -1630,14 +1634,14 @@ final class AppModel {
                     }
                     steersRunningTurn = true
                     guard await followUps.handOver(message, joinsRunningTurn: true, in: session.id) else { return true }
-                    try await delivery.steer(message, into: runningTurn, priority: .next)
+                    try await delivery.steer(message.withCalls(calls), into: runningTurn, priority: .next)
                 } else {
                     startedTurn = true
                     if followsRunningTurn { before = store.sessions.first { $0.id == session.id } }
                     await markSubmissionStarted(for: session.id)
                     try checkPlanLimit(session, allowing: approval)
                     guard await followUps.handOver(message, in: session.id) else { return true }
-                    try await delivery.start(draft) { try contextualDraft($0, for: session.id) }
+                    try await delivery.start(draft) { try contextualDraft(calls?.attached(to: $0) ?? $0, for: session.id) }
                 }
             case .steer:
                 guard let runningTurn else {
@@ -1646,11 +1650,12 @@ final class AppModel {
                     )
                 }
                 guard await followUps.handOver(message, joinsRunningTurn: true, in: session.id) else { return true }
-                try await delivery.steer(message, into: runningTurn, priority: .next)
+                try await delivery.steer(message.withCalls(calls), into: runningTurn, priority: .next)
             case .queue:
                 break
             }
             reachedAgent = true
+            callsWereRead(calls)
             followUps.doneSending(message.id, in: session.id)
             if startedTurn { try await contextWasDelivered(to: session.id) }
             guard store.sessions.contains(where: { $0.id == session.id }) else { return true }
@@ -1998,7 +2003,9 @@ final class AppModel {
             if !holds {
                 guard await followUps.handOver(item, joinsRunningTurn: true, in: sessionID) else { return }
             }
-            try await target.delivery.steer(item, into: target.turn, priority: priority)
+            let calls = unreadCalls(for: sessionID, before: item.draft.text)
+            try await target.delivery.steer(item.withCalls(calls), into: target.turn, priority: priority)
+            callsWereRead(calls)
             followUps.doneSending(itemID, in: sessionID)
             guard store.sessions.contains(where: { $0.id == sessionID }) else { return }
             if !item.isNotFromPerson {
@@ -2076,7 +2083,9 @@ final class AppModel {
             await markSubmissionStarted(for: session.id, isPersonTurn: isPersonTurn, priorTurnID: priorTurnID)
             try checkPlanLimit(session)
             guard await followUps.handOver(item, in: session.id) else { return }
-            try await delivery.start(item.draft) { try contextualDraft($0, for: session.id) }
+            let calls = unreadCalls(for: session.id, before: item.draft.text)
+            try await delivery.start(item.draft) { try contextualDraft(calls?.attached(to: $0) ?? $0, for: session.id) }
+            callsWereRead(calls)
             followUps.doneSending(itemID, in: session.id)
             guard store.sessions.contains(where: { $0.id == session.id }) else { return }
             if pendingStopAndSendItemBySessionID[session.id] == itemID {

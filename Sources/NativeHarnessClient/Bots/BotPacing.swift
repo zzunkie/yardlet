@@ -7,7 +7,7 @@ enum BotUsageCategory: String, CaseIterable, Equatable, Sendable {
 
     static func of(_ kind: BotWork.Kind) -> BotUsageCategory {
         switch kind {
-        case .person, .completedWork, .draftOutcome: .chat
+        case .person, .completedWork, .draftOutcome, .call: .chat
         case .promise, .missedPromises, .event, .schedule: .schedule
         }
     }

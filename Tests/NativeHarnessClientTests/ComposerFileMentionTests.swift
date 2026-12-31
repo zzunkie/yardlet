@@ -221,6 +221,29 @@ final class ComposerFileMentionTests: XCTestCase {
         search.reset()
         XCTAssertNil(search.query)
     }
+
+    func testTheUnifiedListNamesBotsThenTasksAndInsertsAName() throws {
+        let parties = [BotParty.task("t1", name: "Day plan"), .bot("b1", name: "Dayo"),
+                       BotParty(kind: .personalAgent, id: "hermes:1", name: "Hermes"), .bot("b2", name: "Ada day")]
+        let matched = ComposerMentionParties.matching(parties, query: "day")
+        XCTAssertEqual(matched.map(\.name), ["Dayo", "Ada day", "Day plan"])
+        XCTAssertEqual(ComposerMentionParties.sections(parties).map(\.section), [.bots, .tasks])
+        XCTAssertEqual(ComposerMentionSection.allCases, [.otherAI, .bots, .tasks, .files])
+        XCTAssertEqual(ComposerMentionParties.matching(parties, query: "").count, 4)
+
+        var choices = ComposerMentionChoices(parties: matched, fileCount: 2)
+        choices.move(by: -1)
+        XCTAssertEqual(choices.fileHighlight, 1)
+        choices.move(by: 1)
+        XCTAssertEqual(choices.highlightedParty?.name, "Dayo")
+
+        let token = try XCTUnwrap(ComposerMentions.token(in: "ask @da", caret: 7))
+        let edit = try XCTUnwrap(ComposerMentionParties.replacing(token, with: matched[0], in: "ask @da"))
+        XCTAssertEqual(edit.text, "ask @Dayo ")
+        XCTAssertEqual(BotMentions.callees(in: edit.text + "please", among: parties, owner: nil).map(\.id), ["b1"])
+        XCTAssertEqual(BotMentions.callees(in: "@Ada day and @Dayo", among: parties, owner: .bot("b1", name: "Dayo"))
+            .map(\.id), ["b2"])
+    }
 }
 
 private final class Counter: @unchecked Sendable {

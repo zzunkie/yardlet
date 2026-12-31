@@ -334,7 +334,8 @@ enum TranscriptConversationProjection {
             return isPromptSlot ? .prompt(sent) : .work(sent)
         case let .user(text, _) where harness == .codex && CodexAsyncQuestionReply.isSkip(text):
             return .none
-        case let .user(text, images):
+        case let .user(sent, images):
+            let text = BotCallText.withoutCalls(sent)
             let fromTask = TaskMessage.parse(text)
             let notice = fromTask == nil && harness == .claudeCode ? ClaudeTaskNotification.parse(text) : nil
             let scheduled = fromTask == nil && notice == nil ? ConversationScheduledTaskMessage.parse(text) : nil

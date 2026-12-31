@@ -61,6 +61,7 @@ extension AgentToolBroker {
             }
         }
         tools += botWebDefinitions(access).map(\.json)
+        tools += botMessageDefinitions().map(\.json)
         return tools
     }
 
@@ -76,6 +77,7 @@ extension AgentToolBroker {
         if BotToolCatalog.definition(named: call.tool) != nil {
             return await runBotTool(call, botID: botID, sessionID: sessionID)
         }
+        if Self.botMessageToolNames.contains(call.tool) { return await runBotMessageTool(call, botID: botID) }
         let listed = await botTools(for: sessionID, botID: botID)
         guard let tool = listed.first(where: { $0["name"]?.stringValue == call.tool }) else {
             return Self.notABotTool(call.tool, listed: listed)
@@ -164,7 +166,7 @@ extension AgentToolBroker {
                         details: ["tool": .string(name), "similar": .array(names.map(ToolJSON.string))])
     }
 
-    private nonisolated static func strings(in value: ToolJSON) -> [String] {
+    nonisolated static func strings(in value: ToolJSON) -> [String] {
         switch value {
         case let .string(text): [text]
         case let .array(items): items.flatMap(strings)

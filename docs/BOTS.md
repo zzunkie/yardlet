@@ -145,6 +145,8 @@ changed.
 | Drafts | Everything a bot wants to send, what the person was shown, the approval, the send ID and the outcome (see "Drafts and approval") |
 | Known recipients | Addresses Yardlet has sent to for a workspace, so a draft can say who is new |
 | Delegations | Bots and tasks a bot handed work to, and whether that turn had read outside content |
+| Calls | Each time the person or an agent called another party into a conversation: the conversation, who called (empty for the person), the text, the chain it counts toward, and when the conversation's owner read it. Every party called has its own row with a round, a status (`waiting`, `answered`, `failed`, `held`, `stopped`) and its reply, so one call can hold several parties and rounds |
+| Exchange chains | For each conversation the person last spoke in, how many messages went between agents since, and when that count paused them |
 | Turn marks | When each turn of the bot's conversation completed, its kind, its archive position and whether it read outside content |
 | Usage | Tokens each turn used, by category (`chat`, `schedule`, `tidy`) |
 | Schedule states and runs | For each schedule of the definition, the time it scans from, the last slot, failures in a row and whether it is paused; each claimed slot and how its turn ended |
@@ -601,6 +603,39 @@ The mark follows work the bot hands on. Work sent to another bot from a marked t
 bot hands work to is recorded with whether the turn was marked, and a report from a task comes back marked unless
 this bot recorded handing it work from an unmarked turn and no marked turn handed it work.
 
+## Talking with other bots and tasks
+
+Bots, tasks and personal agents reach each other in two ways. Each keeps its own model, account, permissions,
+drafts and rules; a message from another of them is not the person and approves nothing, so it cannot send a
+draft, accept a rule change or answer a permission request for the party it reaches.
+
+- **Messages.** A bot and a task each use `send_message_to_task`; its `task_id` also takes a bot's or a personal
+  agent's name. From a task, a target that is a task keeps the task path unchanged; only a bot or a personal
+  agent goes through the bot center. A bot reaches only the tasks of the projects its `projects` access names
+  ("Mail, calendars and the web"). Its message to a task that runs without asking, or from a turn that read
+  outside content, is shown to the person as a draft that only its button sends; otherwise it goes at once. A
+  bot's message to a task is recorded as a delegation ("Outside content"). The reply comes back to the sender
+  as a message. A Hermes agent is reached like a bot. A dot is never reached
+  without the person: a bot drafts with `send_message_to_dots`, and the draft is a `message` that only its
+  button sends, never a spoken "send it"; a task's message to a dot asks the person each time.
+- **Calls.** In a conversation the person may write `@` and a bot's, a Hermes agent's or a task's name. The first
+  party named, other than the conversation's owner, is called: it alone wakes, receives the recent turns of the
+  conversation with the person's words, and answers under its own name and face in that conversation and in its
+  own. The owner is not woken. Its next turn carries the exchange once, as context it has not read
+  (`<yardlet-context source="calls">`); a task receives it with the person's next message, attached only as
+  that message goes to the harness (a new turn, a steer or a queued message being sent), and the
+  conversation hides the envelope. The exchange counts as read once the harness has taken that message, so a
+  send that failed or is still waiting carries it again; the composer and the queue never hold the envelope. A task's conversation shows the calls the
+  task has not read yet, under its messages, and the earlier ones on request; a second call there also carries
+  the replies to the earlier unread ones. With a file named beside a party, the file's path goes with the call.
+- **The limit.** Messages between agents count toward the chain of the conversation the person last spoke in,
+  whichever bots and tasks they pass through. After six without the person, the next one is held and the
+  conversation shows "They talked 6 times without you. Keep going?": Continue resets the count and sends what
+  was held, Stop leaves it stopped. The card shows in the conversation that owns the chain and in any
+  conversation holding a held call. The person speaking in that conversation resets the count.
+
+The record keeps a list of called parties with rounds, though one call now reaches one party.
+
 ## Mail, calendars and the web
 
 A bot reaches mail, calendars and the web only through what its definition's `access` lists (`BotAccess`). A kind
@@ -611,7 +646,7 @@ that is not listed is not there: no tool, no account in a list, no name in an er
 | `mail` | The reading tools of the mail accounts it names (Gmail, Outlook, Mail over IMAP), and `bot_draft` for mail from them |
 | `calendar` | The reading tools of the calendar accounts it names (Google, Outlook, the Mac's calendars), and `bot_draft` for invitations from the Google and Outlook ones; the Mac's calendars cannot send invitations |
 | `web` | Yardlet's browser for reading: open, read, scroll, wait, screenshot and the tab list. Only for a bot that reads neither mail nor calendars, since a page address is a way out. A change that opens these tools, such as dropping mail from a bot that has `web`, waits for the person's approval |
-| `projects` | Nothing yet: no project or task tool reaches a bot |
+| `projects` | Which tasks the bot may message with `send_message_to_task`: a project's name, id or folder, or `all`. A task in another project is neither found nor reached. No other project or task tool reaches a bot |
 
 - **Names.** A name in `mail` or `calendar` matches an account's address or its name in Connectors, ignoring case;
   `all` or `true` takes every connected account of that kind. An account turned off in Yardlet stays off.
@@ -714,3 +749,7 @@ puts it in the environment; nothing about bots is stored on `AppModel`.
   its own composer already holds a draft, the text is added there for the person to send instead. Files go
   only with a new task: the add button is hidden and a draft holding files cannot be sent to a recipient.
 - **Command palette.** "New bot" and each bot open the same screens as the sidebar.
+- **`@` in a composer.** In a task's composer and a bot's, `@` lists, in order, bots and Hermes agents, recent
+  tasks and the folder's files (`ComposerMentionMenu`). Choosing a party writes its name; sending a message that
+  names one calls it ("Talking with other bots and tasks"). With the new design off, `@` lists files only, as
+  before. In a bot's composer a file is written as its full path.

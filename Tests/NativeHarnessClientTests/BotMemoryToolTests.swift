@@ -318,6 +318,28 @@ final class BotMemoryToolTests: XCTestCase {
         await runtime.stop()
     }
 
+    @MainActor
+    func testABotReachesDotsOnlyThroughADraftAndNeverWithASecret() async throws {
+        let broker = makeBroker()
+        broker.bots = BotToolService(store: try makeStore(), turns: BotTurnContexts())
+        let messaging = BotDotsRecorder()
+        broker.botMessaging = messaging
+        let botID = UUID()
+        let server = await broker.agentToolServer(forBot: "bot", localSessionID: botID)
+        let bot = try XCTUnwrap(server)
+        let names = try await listed(broker, bot, botID)
+        XCTAssertTrue(names.contains(SessionToolCatalog.sendMessageToDots))
+        let drafted = await broker.handle(call(bot, botID, SessionToolCatalog.sendMessageToDots,
+                                               ["agent": "Planner", "message": "Plan Friday"]))
+        XCTAssertFalse(drafted.isError, drafted.text)
+        XCTAssertEqual(messaging.proposed, ["Plan Friday"])
+        broker.noteVaultValues(["Vault-Secret-123456"])
+        let secret = await broker.handle(call(bot, botID, SessionToolCatalog.sendMessageToDots,
+                                              ["agent": "Planner", "message": "use Vault-Secret-123456"]))
+        XCTAssertTrue(secret.isError)
+        XCTAssertEqual(messaging.proposed, ["Plan Friday"])
+    }
+
     private func makeStore() throws -> BotStateStore {
         let store = try BotStateStore(url: nil)
         try store.registerBot("bot", workspaceID: "home")
@@ -375,4 +397,23 @@ private actor ToolRecordingAdapter: HarnessAdapter, HarnessAgentToolConfiguring 
     func respond(to permissionRequestID: String, decision: PermissionDecision, in session: HarnessSessionHandle) async throws {}
     func events(for session: HarnessSessionHandle) async -> AsyncStream<HarnessEventEnvelope> { AsyncStream { $0.finish() } }
     func close(_ session: HarnessSessionHandle) async {}
+}
+
+@MainActor
+private final class BotDotsRecorder: BotMessaging {
+    let dot = BotParty(kind: .personalAgent, id: "dots:one", name: "Planner")
+    var proposed: [String] = []
+    func botParty(_ botID: String) -> BotParty { .bot(botID, name: botID) }
+    func messageTarget(_ reference: String, from sender: BotParty) -> BotParty? { nil }
+    func message(_ text: String, from sender: BotParty, to target: BotParty, chainID: String,
+                 readsExternalContent: Bool, returnsReply: Bool) async -> BotMessageOutcome { .refused("no") }
+    func dotsAgent(_ reference: String) -> BotParty? { reference == dot.name ? dot : nil }
+    func sendToDots(_ text: String, to agent: BotParty) async -> Bool { false }
+    func proposeDots(_ text: String, to agent: BotParty, botID: String) async -> Result<BotDraft, BotDraftRefusal> {
+        proposed.append(text)
+        let now = Date()
+        return .success(BotDraft(id: "d", botID: botID, content: BotDraftContent(kind: .message, channel: "dots",
+                                 recipients: [agent.id], subject: agent.name, body: text),
+                                 createdAt: now, updatedAt: now, shownAt: now, sendID: "s", tainted: false))
+    }
 }

@@ -2711,20 +2711,32 @@ struct MainWindow: View {
         }
     }
 
+    private func joinBots() {
+        botCenter?.showHarnesses = { presentHarnesses() }
+        botCenter?.useAgents(personalAgents, in: ownSplits?.id)
+    }
+
     private var personalAgentHooks: some View {
         Color.clear
             .accessibilityHidden(true)
             .onChange(of: botCenter != nil, initial: true) { _, has in
                 agentsWindow.joinsBots = NewDesign.isOn && has
-                botCenter?.showHarnesses = { presentHarnesses() }
+                joinBots()
             }
+            .onChange(of: appearsActive) { _, active in if active { joinBots() } }
+            .onChange(of: ownSplits?.id) { _, _ in joinBots() }
             .task(id: agentsWindow.loadKey) { await agentsWindow.load() }
             .task(id: splits.shownPersonalAgent) {
                 guard let identity = splits.shownPersonalAgent else { return }
                 await agentsWindow.show(identity)
             }
-            .onAppear { agentsWindow.follow(model.personalAgentWatch) }
-            .onDisappear { Task { await personalAgents.disconnect() } }
+            .onAppear {
+                agentsWindow.follow(model.personalAgentWatch)
+            }
+            .onDisappear {
+                botCenter?.dropAgents(personalAgents)
+                Task { await personalAgents.disconnect() }
+            }
             .onChange(of: model.personalAgentReveal, initial: true) { _, reveal in
                 guard let reveal else { return }
                 model.personalAgentReveal = nil

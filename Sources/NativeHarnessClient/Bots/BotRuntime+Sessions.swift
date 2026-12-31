@@ -146,6 +146,7 @@ extension BotRuntime {
             return await rollBack(reason, work: work, role: role, previous: previous,
                                   failure: BotTurnResult(outcome: .failed("\(error)"), reply: ""), sent: payload.text)
         }
+        try? store.markCallsRead(payload.marks.callIDs)
         if let previous, previous != candidate { await runner.stop(previous) }
         pendingReplacement = nil
         let report = BotTurnReport(work: work, sent: payload.text, result: result, session: candidate, replacement: reason)

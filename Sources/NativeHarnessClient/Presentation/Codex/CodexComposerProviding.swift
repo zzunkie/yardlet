@@ -385,7 +385,12 @@ extension CodexUserMessageItem {
                     images.append(TranscriptImageAttachment(url: URL(filePath: path)))
                 }
             default:
-                guard let input = CodexUserInput.decode(value) else { continue }
+                guard var input = CodexUserInput.decode(value) else { continue }
+                if case let .text(text, elements) = input {
+                    let shown = BotCallText.withoutCalls(text)
+                    if shown.isEmpty { continue }
+                    input = .text(shown, textElements: elements)
+                }
                 if content.count == 1, case let .text(text, _) = input, CodexPlanImplementation.isRequest(text) {
                     return (L10n.string("Yes, implement this plan"), [])
                 }

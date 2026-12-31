@@ -17,8 +17,15 @@ extension BotCenter {
         let runtime = BotRuntime(botID: botID, store: services.state, runner: services.runner, log: log,
                                  workingFolder: folder, target: BotTarget(harnessID: agent, accountID: nil),
                                  now: services.now)
-        let gate = BotDraftGate(botID: botID, store: services.state, sender: services.draftSender(botID),
-                                now: services.now, channelAllowed: services.channelAllowed(botID),
+        let allowed = services.channelAllowed(botID)
+        let sender = BotMessageDraftSender(base: services.draftSender(botID)) { [weak self] content, sendID in
+            await self?.sendDraftMessage(content, sendID: sendID, botID: botID) ?? false
+        }
+        let gate = BotDraftGate(botID: botID, store: services.state, sender: sender, now: services.now,
+                                channelAllowed: { [weak self] content in
+                                    guard content.kind == .message else { return await allowed(content) }
+                                    return await self?.takesDraftMessage(content, botID: botID) ?? false
+                                },
                                 notify: { [weak self] notice in
                                     Task { @MainActor in self?.received(notice, botID: botID) }
                                 })
@@ -46,6 +53,7 @@ extension BotCenter {
     func send(_ text: String, to botID: String) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, let bot = bot(botID) else { return }
+        if call(text, in: botParty(botID)) { return }
         guard bot.isOnline else {
             outbox.add(BotOutboxItem(id: UUID().uuidString, botID: botID, text: text, date: services.now()))
             Task { await reload(botID) }
@@ -126,11 +134,13 @@ extension BotCenter {
         let conversation = Self.conversationID(botID)
         let items = (try? await services.archive.loadItems(for: conversation)) ?? []
         let state = services.state
+        refreshCalls(botParty(botID))
         let built = BotChatRows.build(items: items, memories: (try? state.memories(forBot: botID)) ?? [],
                                       promises: (try? state.promises(botID: botID)) ?? [],
                                       activity: (try? state.activity(botID: botID)) ?? [],
                                       outbox: outbox.items(for: botID).filter { !outboxInFlight.contains($0.id) },
-                                      conversation: conversation.uuidString, failure: failures[botID])
+                                      conversation: conversation.uuidString, failure: failures[botID],
+                                      calls: calls(in: botParty(botID)), botID: botID)
         setRows(built + stillSending(botID, besides: built), for: botID)
         if drafts[botID] == nil, let open = try? state.drafts(botID: botID).filter(\.status.isOpen), !open.isEmpty {
             setDrafts(open.compactMap(BotDraftCard.restored), for: botID)

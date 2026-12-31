@@ -118,6 +118,7 @@ struct PromptComposer: View {
     @Environment(\.claudeShellCommands) private var shellCommands
     @Environment(\.composerConnectors) private var yardletConnectors
     @Environment(\.taskAccountMove) private var accountMove
+    @Environment(\.botCenter) private var botCenter
     @AppStorage(FollowUpMode.preferenceKey) private var followUpModeValue = FollowUpMode.steer.rawValue
     @AppStorage(SendShortcut.preferenceKey) private var sendShortcut = SendShortcut.return
     @AppStorage(NextMessageSuggestionPreference.key) private var showsNextMessageSuggestions = true
@@ -287,7 +288,8 @@ struct PromptComposer: View {
                 : runningFollowUp?.returnHint(preferred: followUpMode, keys: sendShortcut)
                     ?? (sendShortcut.sendKeyName.isEmpty ? nil : L10n.format("Press %@ to send", sendShortcut.sendKeyName)),
             metrics: .task(chipsTop: showsPausedCodexQueue ? 6 : 9),
-            input: inputPolicy, mentionRoots: mentionRoots, commands: editorCommands,
+            input: inputPolicy, mentionRoots: mentionRoots, mentionParties: mentionParties, mentionCenter: botCenter,
+            commands: editorCommands,
             bashModeAvailable: bashModeAvailable,
             isCommandMenuOpen: openComposerMenu == .commands, isMenuOpen: openComposerMenu != nil,
             showsChips: !composerDraft.diffComments.isEmpty || !composerDraft.browserComments.isEmpty,
@@ -608,10 +610,33 @@ struct PromptComposer: View {
         }
     }
 
+    private var callConversation: BotParty? {
+        guard NewDesign.isOn, botCenter != nil, let session = providerSession else { return nil }
+        return .task(session.id.uuidString, name: session.title)
+    }
+
+    private var callText: String? {
+        var paths: [String] = []
+        for attachment in composerDraft.attachments {
+            guard case let .mention(_, path) = attachment else { return nil }
+            paths.append(path.nativePath)
+        }
+        return ([composerDraft.text] + paths).joined(separator: "\n")
+    }
+
+    private var mentionParties: (@MainActor () -> [BotParty])? {
+        guard let botCenter, let owner = callConversation else { return nil }
+        return { botCenter.callParties(excluding: owner) }
+    }
+
     private func submit(_ action: CodexComposerAction) {
         guard !currentDraft.isEmpty else { return }
         if isBashMode {
             runShellCommand()
+            return
+        }
+        if let owner = callConversation, let botCenter, let text = callText, botCenter.call(text, in: owner) {
+            composerDraft.clear()
             return
         }
         if composerDraft.attachments.isEmpty, let section = harnessSettingsSection(for: composerDraft.text) {

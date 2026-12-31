@@ -9,6 +9,7 @@ struct TaskDetail: View {
     @Environment(\.composerConnectors) private var composerConnectors
     @Environment(\.taskFolderMissing) private var folderMissing
     @Environment(\.taskAccountMove) private var accountMove
+    @Environment(\.botCenter) private var botCenter
     @Environment(\.simulatorPanel) private var simulatorPanel
     @AppStorage(SimulatorPreference.key) private var simulatorSwitch = true
     @AppStorage(AntigravityLiveSteer.preferenceKey) private var antigravitySteerSwitch = false
@@ -250,6 +251,11 @@ struct TaskDetail: View {
                     .padding(.top, 8)
                     .padding(.horizontal, 16)
                     .clearOfFloatingPanel()
+            }
+
+            if NewDesign.isOn, let botCenter {
+                TaskCallsBlock(center: botCenter, taskID: session.id, title: session.title)
+                    .padding(.horizontal, 24)
             }
 
             if let errorMessage, let notice = TaskErrorNotice.message(

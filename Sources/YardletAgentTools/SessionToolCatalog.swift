@@ -4,6 +4,7 @@ package enum SessionToolCatalog {
     package static let listTasks = "list_tasks"
     package static let readTask = "read_task"
     package static let sendMessageToTask = "send_message_to_task"
+    package static let sendMessageToDots = "send_message_to_dots"
     package static let waitTasks = "wait_tasks"
     package static let createTask = "create_task"
     package static let runAgent = "run_agent"
@@ -28,6 +29,19 @@ package enum SessionToolCatalog {
     package static func definition(named name: String) -> AgentToolDefinition? {
         tools.first { $0.name == name }
     }
+
+    package static let dotsTool = AgentToolDefinition(
+        name: sendMessageToDots,
+        title: "Send message to Dots",
+        description: "Send a message to one of the person's ChatGPT dots. The person reads and approves every send "
+            + "first; nothing goes otherwise. Its reply arrives in Dots, not here.",
+        inputSchema: object([
+            "agent": property("string", "An agent reference or name from list_personal_agents."),
+            "message": property("string", "The message.")
+        ], required: ["agent", "message"]),
+        readOnly: false,
+        openWorld: true
+    )
 
     private static func object(_ properties: [String: ToolJSON], required: [String] = []) -> ToolJSON {
         var schema: [String: ToolJSON] = [
@@ -124,13 +138,13 @@ package enum SessionToolCatalog {
         AgentToolDefinition(
             name: sendMessageToTask,
             title: "Send message to task",
-            description: "Send a message to another Yardlet task or a run_agent subagent, which answers with its own "
-                + "model, permissions and account. An idle one starts a turn on it; a running one reads it at its next "
-                + "step. A child task's final reply is delivered here automatically once the turn finishes (no separate "
-                + "report needed). A subagent stays open 15 minutes after it ends. No slash commands. Another project "
-                + "asks unless this task runs without asking.",
+            description: "Send a message to another Yardlet task, a bot, a personal agent or a run_agent subagent, which "
+                + "answers with its own model, permissions and account. An idle one starts a turn; a running one reads it "
+                + "at its next step. A child task's or a bot's reply comes back here. A subagent stays open 15 minutes "
+                + "after it ends. No slash commands. A dot, or another project, asks the person first.",
             inputSchema: object([
-                "task_id": property("string", "The receiving task's id from list_tasks, or an agent id from run_agent."),
+                "task_id": property("string", "The receiving task's id from list_tasks, an agent id from run_agent, or "
+                    + "a bot's or personal agent's name."),
                 "message": property("string", "The message."),
                 "person_quotes": personQuotes,
                 "quote_latest_person_message": quoteLatestPersonMessage,

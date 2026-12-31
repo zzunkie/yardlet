@@ -97,6 +97,12 @@ final class BotCenter {
     private(set) var rules: [String: BotRuleProposal] = [:]
     private(set) var replies: [String: Int] = [:]
     private(set) var focus: BotSourceRef?
+    var calls: [String: [BotCall]] = [:]
+    var heldCalls: [String: Int] = [:]
+    @ObservationIgnored var callRuns: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored weak var tasks: (any BotCallTasks)?
+    @ObservationIgnored var agentWindows: [BotAgentWindow] = []
+    @ObservationIgnored weak var firstAgents: (any BotCallPersonalAgents)?
     @ObservationIgnored var outbox: BotOutbox
     @ObservationIgnored var failures: [String: (date: Date, message: String)] = [:]
     @ObservationIgnored var runtimes: [String: BotRuntime] = [:]
@@ -296,6 +302,8 @@ final class BotCenter {
         drafts[botID] = nil
         rules[botID] = nil
         replies[botID] = nil
+        calls[BotParty.bot(botID, name: "").key] = nil
+        heldCalls[BotParty.bot(botID, name: "").key] = nil
         outbox.remove(botID: botID)
         if recipient == .bot(botID) { recipient = .newTask }
         if screen == .chat(botID) { screen = nil }
