@@ -203,7 +203,7 @@ struct DesignGlassTool: View {
 
 struct DesignSidebarToolStyle: ButtonStyle {
     var isOn = false
-    static let size = CGSize(width: 30, height: 28)
+    nonisolated static let size = CGSize(width: 30, height: 28)
 
     func makeBody(configuration: Configuration) -> some View {
         Face(isOn: isOn, configuration: configuration)
