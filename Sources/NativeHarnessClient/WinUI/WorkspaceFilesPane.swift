@@ -47,6 +47,7 @@ final class WorkspaceFilesPane {
     private static let bytesCutAtOnce = 100_000
     private var heldPage: HeldPage?
     private var kept: KeptEditor?
+    private var heldFile: HeldFile?
     private var fileHasKeyboard = false
     let fileTasks: FileTasksRow
     var fileTasksPlace: Border?
@@ -58,6 +59,12 @@ final class WorkspaceFilesPane {
         var error: String?
         var reading: String?
         var isAway = false
+    }
+
+    private struct HeldFile {
+        let path: String
+        let caret: (text: String, selected: Range<Int>)?
+        let promise: KeyboardPromise
     }
 
     private struct KeptEditor {
@@ -463,8 +470,10 @@ final class WorkspaceFilesPane {
     }
 
     private func draw(_ next: Drawn) {
-        let changed = next != drawn, readIn = changed && fileHoldsKeyboard ? fileBar.file?.path : nil
-        let caret = readIn == nil ? nil : typingPlace
+        let changed = next != drawn
+        if changed, fileHoldsKeyboard, let path = fileBar.file?.path {
+            heldFile = HeldFile(path: path, caret: typingPlace, promise: WindowKeyboard.promise())
+        }
         if changed { keepEditor(for: next.place) }
         drawn = next
         if changed {
@@ -511,17 +520,18 @@ final class WorkspaceFilesPane {
             let page = Self.notice(noPreview(words, detail: error, of: path), words)
             offerKeyboard(to: page)
             fileSlot.child = fileFrame(page)
-            if let readIn, readIn == fileBar.file?.path { takeKeyboard() }
+            if let held = takeHeldFile(fileBar.file?.path) { takeKeyboard(held.promise) }
         case let .file(_, view):
             guard changed, let document = state.document else { return }
             showOnly(fileSlot)
             log.write("files \(view.rawValue): \(QAEventLog.masked(document.path))")
+            let held = takeHeldFile(document.path)
             if view == .preview, let kind = state.previewKind {
-                if readIn == document.path { takeKeyboard() }
+                if let held { takeKeyboard(held.promise) }
                 return showPreview(document, as: kind)
             }
             fileSlot.child = keptPage(document) ?? source(document)
-            if readIn == document.path { takeKeyboard(at: caret) } else { showRequestedLine() }
+            if let held { takeKeyboard(at: held.caret, held.promise) } else { showRequestedLine() }
         }
     }
 
@@ -696,11 +706,16 @@ final class WorkspaceFilesPane {
         preview.map { $0.focusState != .unfocused } ?? false || KeptKeyboard(in: fileSlot.child) != nil
     }
 
-    private func takeKeyboard(at caret: (text: String, selected: Range<Int>)?) {
+    private func takeHeldFile(_ path: String?) -> HeldFile? {
+        defer { heldFile = nil }
+        return heldFile.flatMap { $0.path == path && WindowKeyboard.holds($0.promise) ? $0 : nil }
+    }
+
+    private func takeKeyboard(at caret: (text: String, selected: Range<Int>)?, _ promise: KeyboardPromise? = nil) {
         if let editor, let caret {
             editor.selected = EditableFileText.moved(caret.selected, from: caret.text, to: editor.current)
         }
-        takeKeyboard()
+        takeKeyboard(promise)
     }
 
     private func offerKeyboard(to control: WinUI.Control) {
