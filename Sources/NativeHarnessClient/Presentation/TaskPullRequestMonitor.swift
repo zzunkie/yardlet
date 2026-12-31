@@ -380,6 +380,7 @@ extension AppModel {
         guard canTakeAutoFix(taskID), let session = store.sessions.first(where: { $0.id == taskID }) else {
             return .refused(nil)
         }
+        continuations.unstartedByStop.remove(taskID)
         if continuations.holdUntilUsageLimitResets(HarnessUserInput(text: message), for: taskID) != nil
             || continuations.holdUntilAccountMoves(HarnessUserInput(text: message), for: taskID) { return .taken }
         if let limit = planLimit(for: session) {
@@ -393,7 +394,7 @@ extension AppModel {
         } else {
             await send(HarnessUserInput(text: message), to: session, returning: .sender)
         }
-        if isTaken { return .taken }
+        if isTaken || continuations.unstartedByStop.contains(taskID) { return .taken }
         return .failed(sendRefusal(for: session)?.message ?? errorBySessionID[taskID])
     }
 }

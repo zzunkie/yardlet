@@ -121,11 +121,13 @@ extension AppModel {
                 return await unstarted(error.localizedDescription, harness: harness, waitsForNetwork: waitsForNetwork)
             }
         }
-        if case let .started(taskID, _) = result, let task = store.sessions.first(where: { $0.id == taskID }),
-           Self.isWorking(task) {
-            scheduledTasks.runTurnStarted(for: schedule.id, in: taskID)
+        if case let .started(taskID, _) = result, let task = store.sessions.first(where: { $0.id == taskID }) {
+            let wasStopped = continuations.unstartedByStop.contains(taskID)
+            if wasStopped || Self.isWorking(task) { scheduledTasks.runTurnStarted(for: schedule.id, in: taskID) }
+            if wasStopped { scheduledTasks.turnEnded(in: taskID, at: scheduledTasks.now(), as: .stopped) }
         }
-        if trigger == .missed, let slot, case let .started(taskID, _) = result {
+        if trigger == .missed, let slot, case let .started(taskID, _) = result,
+           !continuations.unstartedByStop.contains(taskID) {
             await announceMissedRun(of: schedule, slot: slot, taskID: taskID)
         }
         return result

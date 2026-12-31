@@ -1,5 +1,9 @@
 import Foundation
 
+struct TurnStartStopped: LocalizedError, Equatable {
+    var errorDescription: String? { L10n.string("Stopped") }
+}
+
 struct TaskStartLook: Equatable {
     let status: SessionStatus
     let completionState: SessionCompletionState

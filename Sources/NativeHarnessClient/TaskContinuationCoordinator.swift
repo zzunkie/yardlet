@@ -43,6 +43,7 @@ final class TaskContinuationCoordinator {
         didSet { restartRecordMayHaveChanged() }
     }
     @ObservationIgnored var stoppedTurns = Set<UUID>()
+    @ObservationIgnored var unstartedByStop = Set<UUID>()
     @ObservationIgnored var startingShellOutput = Set<UUID>() {
         didSet { if startingShellOutput != oldValue { restartRecordMayHaveChanged() } }
     }

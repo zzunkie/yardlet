@@ -381,7 +381,10 @@ read nothing in it, whatever mode the files inside have.
   unsent message out of both the queue and the conversation. A message on its way to a harness is saved beside the queue
   until the harness has it (`OutgoingMessage`). When Yardlet ends first, the next launch puts it back at the head of the
   queue: one that was not handed over yet goes out itself in place of the continuation of the cut-off turn, and one that
-  may have arrived is shown as failed and never sent by itself. Claude Code's transcript settles that where it can. The startup error stays visible without Retry, since the
+  may have arrived is shown as failed and never sent by itself. Claude Code's transcript settles that where it can. Stop
+  pressed before the harness has the message holds it back (`TurnStartStopped`): it goes back to the message box or the
+  failed queue ("Stopped"), and another task's agent, an automatic fix or a schedule hears that the person stopped
+  it (`unstartedByStop`), so that none of them sends it again. The startup error stays visible without Retry, since the
   agent has no request to continue. Messages from another task or a schedule also offer Retry and Remove, with no Edit.
 - **Why a task lost its runtime, and what ended its turn:** `~/.yardlet/logs/task-coordination.log`, on Windows
   `%LOCALAPPDATA%\Yardlet\logs\task-coordination.log` (one JSON object a

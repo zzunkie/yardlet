@@ -41,6 +41,8 @@ struct ScheduledRunRow: Identifiable, Equatable {
                 case _? where run.taskID.flatMap({ latest[$0]?.id }) != run.id:
                     state = run.ending.map(State.init) ?? .completed
                 case .ready? where run.ending == .completed, .failed? where run.ending == .completed: state = .completed
+                case .ready? where run.ending == .stopped, .completed? where run.ending == .stopped,
+                     .failed? where run.ending == .stopped: state = .stopped
                 case .running?: state = .running
                 case .waitingForApproval?: state = .waiting
                 case .failed?: state = .failed

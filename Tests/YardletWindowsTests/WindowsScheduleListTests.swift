@@ -114,6 +114,13 @@ final class WindowsScheduleListTests: XCTestCase {
         XCTAssertEqual(state(), .completed)
         task.status = .running
         XCTAssertEqual(state(), .running)
+
+        run.ending = .stopped
+        XCTAssertEqual(state(), .running)
+        for status in [SessionStatus.ready, .completed, .failed] {
+            task.status = status
+            XCTAssertEqual(state(), .stopped)
+        }
     }
 
     func testAnEarlierRunOfATaskKeepsHowItEnded() {

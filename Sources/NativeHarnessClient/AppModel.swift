@@ -1331,7 +1331,7 @@ final class AppModel {
         let reason = error.localizedDescription, draft = composerDrafts.tasks.draft(for: id)
         if giveBack(message, to: place, in: id, reason: reason, takenOut: entryID), error is PlanLimit {
             draft.blockedAction = action
-        } else if !isToldOnACard(error, in: id) {
+        } else if !(error is TurnStartStopped), !isToldOnACard(error, in: id) {
             draft.notice = TranscriptRecoveryProjection.errorSummary(reason)
         }
     }
@@ -1348,11 +1348,28 @@ final class AppModel {
         continuations.noteSignInRefused(message, for: session.id)
     }
 
+    private func endUnstartedTurn(_ id: UUID, because error: any Error, isMessageUnsent: Bool = false) async {
+        let wasStopped = error is TurnStartStopped
+        if wasStopped {
+            continuations.stoppedByPerson.insert(id)
+            continuations.unstartedByStop.insert(id)
+        }
+        await turnEnded(id, as: wasStopped ? .ready : .failed, cause: .notStarted,
+                        notificationDetail: wasStopped ? nil : error.localizedDescription, isMessageUnsent: isMessageUnsent)
+    }
+
+    private func stopIfAskedMeanwhile(_ id: UUID) async {
+        guard continuations.stoppedByPerson.contains(id), isRunning(id), let adapter = adaptersBySessionID[id],
+              let handle = handlesBySessionID[id] else { return }
+        try? await adapter.interrupt(handle)
+    }
+
     private func turnNeverRan(_ id: UUID, before: SessionRecord?, error: any Error) async {
-        continuations.takeBackUsageLimitAutoContinue(for: id)
+        let wasStopped = error is TurnStartStopped
+        if !wasStopped { continuations.takeBackUsageLimitAutoContinue(for: id) }
         guard let before, !Self.isWorking(before), !ProviderSignIn.asksToSignIn(error.localizedDescription),
               followUps.queue(for: id).allSatisfy({ $0.state == .failed }),
-              store.sessions.first(where: { $0.id == id })?.status == .failed else { return }
+              store.sessions.first(where: { $0.id == id })?.status == (wasStopped ? .ready : .failed) else { return }
         try? await store.updateSession(id: id, status: before.status, completionState: before.completionState,
                                        updatesRecency: false)
     }
@@ -1505,6 +1522,7 @@ final class AppModel {
             outgoing.text = try contextualDraft(CodexComposerDraft(calls?.envelope.attached(to: input.text) ?? input.text),
                                                 for: session.id).text
             try checkPlanLimit(session, allowing: approval)
+            if followUps.isTurnStartStopped(session.id) { throw TurnStartStopped() }
             guard await followUps.handOver(message, in: session.id) else {
                 fileRewindTurnDidNotStart(session.id)
                 return true
@@ -1513,6 +1531,7 @@ final class AppModel {
             reachedAgent = true
             callsWereRead(calls)
             followUps.doneSending(message.id, in: session.id)
+            await stopIfAskedMeanwhile(session.id)
             try await contextWasDelivered(to: session.id)
             return true
         } catch {
@@ -1531,14 +1550,14 @@ final class AppModel {
                     if isGivenBack { builder.removeUnstartedMessage(entryID) } else { builder.markUnsent(entryID) }
                 }
             }
-            await turnEnded(session.id, as: .failed, cause: .notStarted, notificationDetail: error.localizedDescription,
-                            isMessageUnsent: isGivenBack)
-            if !isGivenBack || isToldOnACard(error, in: session.id) {
+            await endUnstartedTurn(session.id, because: error, isMessageUnsent: isGivenBack)
+            let wasStopped = error is TurnStartStopped
+            if !wasStopped, !isGivenBack || isToldOnACard(error, in: session.id) {
                 errorBySessionID[session.id] = error.localizedDescription
             }
             if isGivenBack {
                 await turnNeverRan(session.id, before: before, error: error)
-            } else {
+            } else if !wasStopped {
                 recordLocalError(error.localizedDescription, for: session.id)
             }
             return false
@@ -1686,6 +1705,7 @@ final class AppModel {
                     if followsRunningTurn { before = store.sessions.first { $0.id == session.id } }
                     await markSubmissionStarted(for: session.id)
                     try checkPlanLimit(session, allowing: approval)
+                    if followUps.isTurnStartStopped(session.id) { throw TurnStartStopped() }
                     guard await followUps.handOver(message, in: session.id) else {
                         fileRewindTurnDidNotStart(session.id)
                         return true
@@ -1706,7 +1726,10 @@ final class AppModel {
             reachedAgent = true
             callsWereRead(calls)
             followUps.doneSending(message.id, in: session.id)
-            if startedTurn { try await contextWasDelivered(to: session.id) }
+            if startedTurn {
+                await stopIfAskedMeanwhile(session.id)
+                try await contextWasDelivered(to: session.id)
+            }
             guard store.sessions.contains(where: { $0.id == session.id }) else { return true }
             errorBySessionID.removeValue(forKey: session.id)
             return true
@@ -1729,17 +1752,15 @@ final class AppModel {
             let joinsRunningTurn = steersRunningTurn
                 || (followsRunningTurn && !startedTurn && handlesBySessionID[session.id] != nil)
             let endsTurn = action == .automatic && !joinsRunningTurn
-            if endsTurn {
-                await turnEnded(session.id, as: .failed, cause: .notStarted, notificationDetail: error.localizedDescription,
-                                isMessageUnsent: isGivenBack)
-            }
-            if !isGivenBack || isToldOnACard(error, in: session.id) {
+            if endsTurn { await endUnstartedTurn(session.id, because: error, isMessageUnsent: isGivenBack) }
+            let wasStopped = error is TurnStartStopped
+            if !wasStopped, !isGivenBack || isToldOnACard(error, in: session.id) {
                 errorBySessionID[session.id] = error.localizedDescription
             }
-            if !isGivenBack {
+            if isGivenBack {
+                if endsTurn { await turnNeverRan(session.id, before: before, error: error) }
+            } else if !wasStopped {
                 recordLocalError(error.localizedDescription, for: session.id)
-            } else if endsTurn {
-                await turnNeverRan(session.id, before: before, error: error)
             }
             return false
         }
@@ -2131,6 +2152,7 @@ final class AppModel {
             followUps.startSending(item, in: session.id)
             await markSubmissionStarted(for: session.id, isPersonTurn: isPersonTurn, priorTurnID: priorTurnID)
             try checkPlanLimit(session)
+            if followUps.isTurnStartStopped(session.id) { throw TurnStartStopped() }
             guard await followUps.handOver(item, in: session.id) else {
                 fileRewindTurnDidNotStart(session.id)
                 return
@@ -2139,6 +2161,7 @@ final class AppModel {
             try await delivery.start(item.draft) { try contextualDraft(calls?.attached(to: $0) ?? $0, for: session.id) }
             callsWereRead(calls)
             followUps.doneSending(itemID, in: session.id)
+            await stopIfAskedMeanwhile(session.id)
             guard store.sessions.contains(where: { $0.id == session.id }) else { return }
             if pendingStopAndSendItemBySessionID[session.id] == itemID {
                 pendingStopAndSendItemBySessionID.removeValue(forKey: session.id)
@@ -2164,7 +2187,8 @@ final class AppModel {
             if pendingStopAndSendItemBySessionID[session.id] == itemID {
                 pendingStopAndSendItemBySessionID.removeValue(forKey: session.id)
             }
-            await turnEnded(session.id, as: .failed, cause: .notStarted, notificationDetail: error.localizedDescription)
+            await endUnstartedTurn(session.id, because: error)
+            guard !(error is TurnStartStopped) else { return }
             markFollowUpFailed(itemID, message: error.localizedDescription, in: session.id)
             noteRefusedSignIn(error, in: session)
         }
@@ -2931,6 +2955,7 @@ final class AppModel {
         }
         pendingStopAndSendItemBySessionID.removeValue(forKey: sessionID)
         continuations.stoppedByPerson.remove(sessionID)
+        continuations.unstartedByStop.remove(sessionID)
         continuations.unseenRestartResumes.removeValue(forKey: sessionID)
         idleCompactionTurnStarted(sessionID)
         endBrowserHandoffsAfterTurn(in: sessionID)
@@ -2949,12 +2974,14 @@ final class AppModel {
     func stopByPress(_ session: SessionRecord) async {
         guard let stop = presses.beginStop(session.id) else { return }
         await interrupt(session)
+        guard !followUps.isTurnStartStopped(session.id) else { return }
         presses.endStop(session.id, stop, stillRuns: isRunning(session.id) && errorBySessionID[session.id] == nil)
     }
 
     func interrupt(_ session: SessionRecord, byPerson: Bool = true) async {
         if byPerson {
             continuations.startLooks.stop(session.id)
+            followUps.stopTurnStart(session.id)
             if stopQueuedChildTask(session.id, tellsCaller: true), !isRunning(session.id) { return }
             if isRunning(session.id), handlesBySessionID[session.id] != nil {
                 continuations.stoppedByPerson.insert(session.id)
@@ -2964,7 +2991,10 @@ final class AppModel {
         await stopSessionToolWork(for: session.id)
         guard let current = store.sessions.first(where: { $0.id == session.id }),
               let adapter = adaptersBySessionID[session.id],
-              let handle = handlesBySessionID[session.id] else { return }
+              let handle = handlesBySessionID[session.id] else {
+            if followUps.isTurnStartStopped(session.id) { _ = followUps.pause(session.id) }
+            return
+        }
         continuations.personActed(on: session.id)
         let isRunning = current.status == .running || current.status == .waitingForApproval
         if isRunning {
@@ -7846,7 +7876,7 @@ final class AppModel {
             updatesRecency: !isIdleCompaction && (cause != .providerStatus || status != .ready || endsTurn)
         )
         if marksUnread { splitWindows.onUnseenUpdate(id) }
-        if endsTurn, status == .ready { markStoppedTurn(of: id, at: timestamp) }
+        if endsTurn, status == .ready, cause != .notStarted { markStoppedTurn(of: id, at: timestamp) }
         if !isRunning(id) { conversationArchive.turnEnded(id) }
         sessionTools.reportedToParent.remove(id)
         sessionTools.activePersonTurnSessionIDs.remove(id)

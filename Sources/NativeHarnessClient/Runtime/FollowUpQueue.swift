@@ -541,6 +541,7 @@ final class FollowUpQueueStore {
     @ObservationIgnored private(set) var isStopping = false
     @ObservationIgnored private var startingTurns = Set<UUID>()
     @ObservationIgnored private var heldByStart = Set<UUID>()
+    @ObservationIgnored private var stoppedStarts = Set<UUID>()
     @ObservationIgnored private var settingChanges: [UUID: WorkUnderWay] = [:]
     @ObservationIgnored private let repository: any CodexQueueRepository
     @ObservationIgnored var queueDidEmpty: (@MainActor (UUID) -> Void)?
@@ -607,7 +608,18 @@ final class FollowUpQueueStore {
     func beginTurnStart(_ sessionID: UUID) -> Bool {
         guard !waitsForTurnStart(sessionID) else { return false }
         startingTurns.insert(sessionID)
+        stoppedStarts.remove(sessionID)
         return true
+    }
+
+    func stopTurnStart(_ sessionID: UUID) {
+        guard startingTurns.contains(sessionID),
+              outgoing[sessionID]?.contains(where: { $0.handedAt != nil }) != true else { return }
+        stoppedStarts.insert(sessionID)
+    }
+
+    func isTurnStartStopped(_ sessionID: UUID) -> Bool {
+        stoppedStarts.contains(sessionID)
     }
 
     func waitsForTurnStart(_ sessionID: UUID) -> Bool {
@@ -618,6 +630,7 @@ final class FollowUpQueueStore {
 
     func endTurnStart(_ sessionID: UUID) {
         startingTurns.remove(sessionID)
+        stoppedStarts.remove(sessionID)
     }
 
     func takeHeldByStart(_ sessionID: UUID) -> Bool {

@@ -271,6 +271,34 @@ final class ScheduledTaskTests: XCTestCase {
         await model.shutdown()
     }
 
+    func testARunStoppedWhileItsTaskStartsReadsAsStopped() async throws {
+        let adapter = SuggestionRecordingAdapter(), clock = Clock(date(16, 20))
+        let model = makeModel(adapter: adapter, clock: clock)
+        let project = model.projects.ensureProject(forRoot: try folder("issues"))
+        let target = try await model.store.createSession(
+            harness: .openCode, workspaceURL: project.primaryRoot, runtimeExecutableURL: URL(filePath: "/tmp/opencode"),
+            title: "Release watch", projectID: project.id)
+        model.scheduledTasks.create(ScheduledTask(
+            name: "Heartbeat", prompt: "Any new failures since last time?",
+            trigger: .interval(hours: 2, anchor: date(16, 22), days: []),
+            destination: ScheduleDestination(mode: .continueTask, harness: .openCode, targetTaskID: target.id)))
+        await adapter.setHoldsStart(true)
+        clock.now = date(17, 0, 0, 10)
+        let looking = Task { await model.scheduledTasks.checkDue() }
+        try await waitUntil { await adapter.starting == 1 }
+        await model.interrupt(target)
+        await adapter.setHoldsStart(false)
+        _ = await looking.value
+        let schedule = try XCTUnwrap(model.scheduledTasks.schedules.first), run = try XCTUnwrap(schedule.state.runs.first)
+        XCTAssertEqual(run.outcome, .started)
+        XCTAssertEqual(run.ending, .stopped)
+        let row = ScheduledRunRow.rows(for: schedule) { id in model.store.sessions.first { $0.id == id } }.first
+        XCTAssertEqual(row?.state, .stopped)
+        let prompts = await adapter.prompts
+        XCTAssertEqual(prompts, [])
+        await model.shutdown()
+    }
+
     func testARunKeepsWhenTheTurnItStartedEnded() async throws {
         let file = root.appending(path: ".yardlet/schedules.json")
         let clock = Clock(date(16, 20))

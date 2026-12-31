@@ -1088,6 +1088,10 @@ actor SuggestionRecordingAdapter: HarnessAdapter {
     private(set) var prompts: [String] = []
     private var streams: [UUID: AsyncStream<HarnessEventEnvelope>.Continuation] = [:]
     private let startFailure: String?
+    private var holdsStart = false
+    private(set) var starting = 0
+
+    func setHoldsStart(_ holds: Bool) { holdsStart = holds }
 
     init(startFailure: String? = nil) {
         self.startFailure = startFailure
@@ -1099,6 +1103,8 @@ actor SuggestionRecordingAdapter: HarnessAdapter {
     }
     func createSession(_ request: CreateHarnessSessionRequest) async throws -> HarnessSessionHandle {
         if let startFailure { throw HarnessAdapterError.capabilityUnavailable(startFailure) }
+        starting += 1
+        while holdsStart { try await Task.sleep(for: .milliseconds(10)) }
         return HarnessSessionHandle(harness: kind, localSessionID: request.localSessionID,
                                     providerSessionID: UUID().uuidString.lowercased(), workspaceURL: request.workspaceURL)
     }

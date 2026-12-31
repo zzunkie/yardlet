@@ -768,6 +768,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
             return .afterAccountMove
         }
         if let limit = planLimit(for: target) { return .undelivered(limit.toolMessage) }
+        continuations.unstartedByStop.remove(target.id)
         let previousError = errorBySessionID[target.id]
         let steers = FollowUpPolicy(harness: target.harness)?.steers == true
         if !isRunning { sessionTools.activePersonTurnSessionIDs.remove(target.id) }
@@ -789,6 +790,10 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
             isTaken = await send(HarnessUserInput(text: text), to: target, returning: .sender)
         }
         guard isTaken else {
+            if continuations.unstartedByStop.contains(target.id) {
+                return .undelivered("the person stopped that task before the message reached it; don't send it again "
+                    + "unless they ask.")
+            }
             if let error = errorBySessionID[target.id], error != previousError { return .undelivered(error) }
             return .undelivered(sendRefusal(for: target)?.message ?? errorBySessionID[target.id]
                 ?? "that task could not take the message; try again shortly.")
@@ -1130,6 +1135,10 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         sessionTools.starting.remove(child.id)
         if let error = errorBySessionID[child.id] {
             return .error("Created task \(child.id.uuidString), but its first message failed: \(error)")
+        }
+        if continuations.unstartedByStop.contains(child.id) {
+            return .error("Created task \(child.id.uuidString), but the person stopped it before its first turn began; "
+                + "its message stays there unsent. Don't send it again unless they ask.")
         }
         if notifies {
             armTurnEndReport(for: child.id, caller: caller, priorTurnID: nil,
@@ -2004,6 +2013,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         } else if await !startHeldTask(child, text: first) {
             return
         }
+        guard !continuations.unstartedByStop.contains(start.id) else { return keepLaterMessages(of: start, tellsCaller: true) }
         for text in start.laterMessages {
             guard let current = store.sessions.first(where: { $0.id == start.id }) else { return }
             _ = await deliverMessage(.request(text), to: current)
@@ -2040,11 +2050,15 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         let id = start.id
         continuations.stoppedByPerson.insert(id)
         keepUnstartedMessage(first, attachments: [], error: L10n.string("Stopped"), for: id)
-        for text in start.laterMessages { followUps.append(QueuedFollowUp(draft: CodexComposerDraft(text)), to: id) }
+        keepLaterMessages(of: start, tellsCaller: tellsCaller)
+    }
+
+    private func keepLaterMessages(of start: SessionToolCenter.QueuedStart, tellsCaller: Bool) {
+        for text in start.laterMessages { followUps.append(QueuedFollowUp(draft: CodexComposerDraft(text)), to: start.id) }
         if tellsCaller {
-            sessionTools.noteQueuedFollowUpFailed(in: id, currentTurnID: nil)
+            sessionTools.noteQueuedFollowUpFailed(in: start.id, currentTurnID: nil)
         } else {
-            sessionTools.clearPendingTurnReport(for: id)
+            sessionTools.clearPendingTurnReport(for: start.id)
         }
     }
 
@@ -2555,6 +2569,11 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         let delivery = await deliverTaskMessage(message, to: caller)
         if case .undelivered = delivery {
             guard let current = store.sessions.first(where: { $0.id == caller.id }) else { return }
+            if continuations.unstartedByStop.contains(caller.id) {
+                var kept = reply
+                kept.waitsForPerson = true
+                return sessionTools.holdUndelivered(kept, untilChange: false)
+            }
             let turnEnded = Self.isWorking(caller) && !Self.isWorking(current)
             sessionTools.holdUndelivered(reply, untilChange: !turnEnded)
             if turnEnded { sendHeldReplies(to: caller.id) }

@@ -2808,6 +2808,141 @@ final class SessionToolTests: XCTestCase {
         await model.shutdown()
     }
 
+    func testAMessageStoppedWhileItsProgramStartsNeverReachesItAndComesBack() async throws {
+        for place in [UnsentMessagePlace.composer, .queue] {
+            let fixture = try Fixture()
+            defer { fixture.tearDown() }
+            let model = fixture.model, id = fixture.caller.id
+            let before = model.transcriptBySessionID[id]?.count ?? 0
+            await fixture.adapter.setHoldsCreation(true)
+            let sending = Task {
+                await model.send(HarnessUserInput(text: "Long job"), to: fixture.caller, returning: place)
+            }
+            try await waitUntil { await fixture.adapter.creating.count == 1 }
+            XCTAssertTrue(model.isRunning(id))
+            await model.interrupt(fixture.caller)
+            await fixture.adapter.setHoldsCreation(false)
+            let wasSent = await sending.value
+            XCTAssertFalse(wasSent)
+            var prompts = await fixture.adapter.prompts(for: id)
+            XCTAssertTrue(prompts.isEmpty, "\(prompts)")
+            XCTAssertFalse(model.isRunning(id))
+            XCTAssertNil(model.errorBySessionID[id])
+            XCTAssertEqual(model.transcriptBySessionID[id]?.count ?? 0, before)
+            let draft = model.composerDrafts.tasks.draft(for: id), waiting = model.followUps.queue(for: id)
+            XCTAssertNil(draft.notice)
+            XCTAssertEqual(draft.text, place == .composer ? "Long job" : "")
+            XCTAssertEqual(waiting.map(\.draft.text), place == .queue ? ["Long job"] : [])
+            XCTAssertEqual(waiting.map(\.state), place == .queue ? [.failed] : [])
+
+            let isNextSent = await model.send(HarnessUserInput(text: "Short job"), to: fixture.caller)
+            XCTAssertTrue(isNextSent)
+            prompts = await fixture.adapter.prompts(for: id)
+            XCTAssertEqual(prompts, ["Short job"])
+            await model.shutdown()
+        }
+    }
+
+    private func stopAtItsStart<Answer: Sendable>(_ fixture: Fixture,
+                                                  _ send: @escaping @MainActor () async -> Answer) async throws -> Answer {
+        await fixture.adapter.setHoldsCreation(true)
+        let sending = Task { await send() }
+        try await waitUntil { await fixture.adapter.creating.count == 1 }
+        await fixture.model.interrupt(fixture.caller)
+        await fixture.adapter.setHoldsCreation(false)
+        let answer = await sending.value
+        let prompts = await fixture.adapter.prompts(for: fixture.caller.id)
+        XCTAssertTrue(prompts.isEmpty, "\(prompts)")
+        return answer
+    }
+
+    func testAnotherTaskHearsThatThePersonStoppedTheTaskItWroteTo() async throws {
+        let fixture = try Fixture()
+        defer { fixture.tearDown() }
+        let model = fixture.model, caller = fixture.caller
+        let delivery = try await stopAtItsStart(fixture) {
+            await model.deliverTaskMessage(TaskMessage(senderID: "other", senderName: "Other", body: "Long job"), to: caller)
+        }
+        guard case let .undelivered(reason) = delivery else { return XCTFail("\(delivery)") }
+        XCTAssertTrue(reason.contains("the person stopped that task"), reason)
+        await model.shutdown()
+    }
+
+    func testAnAutomaticFixStoppedAtItsStartIsNotSentAgain() async throws {
+        let fixture = try Fixture()
+        defer { fixture.tearDown() }
+        let model = fixture.model, id = fixture.caller.id
+        let delivery = try await stopAtItsStart(fixture) { await model.deliverAutomatically("Fix the checks", to: id) }
+        XCTAssertEqual(delivery, .taken)
+        await model.shutdown()
+    }
+
+    func testACreatedTaskStoppedAtItsStartIsToldAsStopped() async throws {
+        let fixture = try Fixture()
+        defer { fixture.tearDown() }
+        let model = fixture.model
+        await fixture.adapter.setHoldsCreation(true)
+        let creating = Task { await self.call(model, "create_task", ["prompt": "Long job"], from: fixture.caller) }
+        try await waitUntil { await fixture.adapter.creating.count == 1 }
+        let child = try XCTUnwrap(model.store.sessions.first {
+            $0.parentTaskID == fixture.caller.id && $0.id != fixture.sibling.id
+        })
+        await model.interrupt(child)
+        await fixture.adapter.setHoldsCreation(false)
+        let answer = await creating.value
+        XCTAssertTrue(answer.isError && answer.text.contains("the person stopped it"), answer.text)
+        let prompts = await fixture.adapter.prompts(for: child.id)
+        XCTAssertTrue(prompts.isEmpty, "\(prompts)")
+        await model.shutdown()
+    }
+
+    func testAWaitingChildTaskStoppedAtItsStartIsNotStartedByItsLaterMessages() async throws {
+        let fixture = try Fixture()
+        defer { fixture.tearDown() }
+        let model = fixture.model, mac = FakeMacLoad(.busy)
+        model.sessionTools.loadReader = mac
+        for index in 0..<SessionToolPolicy.concurrentChildrenFloor {
+            _ = await call(model, "run_agent", ["harness": "claude-code", "prompt": "Job \(index)", "background": true],
+                           from: fixture.caller)
+        }
+        _ = await call(model, "create_task", ["prompt": "One more"], from: fixture.caller)
+        let child = try XCTUnwrap(model.store.sessions.first {
+            $0.parentTaskID == fixture.caller.id && $0.id != fixture.sibling.id
+        })
+        _ = await call(model, "send_message_to_task", ["task_id": child.id.uuidString, "message": "Also the docs"],
+                       from: fixture.caller)
+        await fixture.adapter.setHoldsCreation(true)
+        await model.stopAgentRun(try XCTUnwrap(model.sessionTools.runs(hostedBy: fixture.caller.id).first))
+        try await waitUntil { await fixture.adapter.creating.contains(child.id) }
+        await model.interrupt(child)
+        await fixture.adapter.setHoldsCreation(false)
+        try await waitUntil { model.followUps.queue(for: child.id).contains { $0.draft.text.contains("Also the docs") } }
+        let prompts = await fixture.adapter.prompts(for: child.id)
+        XCTAssertTrue(prompts.isEmpty, "\(prompts)")
+        XCTAssertFalse(model.isRunning(child.id))
+        await model.shutdown()
+    }
+
+    func testAMessageWrittenAfterTheStopOfAStartIsSent() async throws {
+        let fixture = try Fixture(claudeSteers: true)
+        defer { fixture.tearDown() }
+        let model = fixture.model, id = fixture.caller.id
+        await fixture.adapter.setHoldsCreation(true)
+        let sending = Task {
+            await model.send(HarnessUserInput(text: "Long job"), to: fixture.caller, returning: .composer)
+        }
+        try await waitUntil { await fixture.adapter.creating.count == 1 }
+        await model.interrupt(fixture.caller)
+        let isTaken = await model.send(HarnessUserInput(text: "Short job"), to: fixture.caller, returning: .composer)
+        XCTAssertTrue(isTaken)
+        await fixture.adapter.setHoldsCreation(false)
+        let wasSent = await sending.value
+        XCTAssertFalse(wasSent)
+        try await waitUntil { await fixture.adapter.prompts(for: id) == ["Short job"] }
+        XCTAssertEqual(model.composerDrafts.tasks.draft(for: id).text, "Long job")
+        await model.shutdown()
+    }
+
     func testACallOfAStoppedTurnStartsNoSubagentAndOneOfTheNextTurnDoes() async throws {
         let fixture = try Fixture(claudeSteers: true)
         defer { fixture.tearDown() }

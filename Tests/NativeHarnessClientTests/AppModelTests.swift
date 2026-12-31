@@ -4059,6 +4059,40 @@ final class AppModelTests: XCTestCase {
         await model.shutdown()
     }
 
+    func testACodexMessageStoppedWhileItsProgramStartsStartsNoTurn() async throws {
+        let adapter = FakeHarnessAdapter(kind: .codex)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("NativeHarnessClientTests")))
+        let session = SessionRecord(harness: .codex, workspaceURL: URL(filePath: "/tmp/stopped-start"),
+                                    runtimeExecutableURL: URL(filePath: "/tmp/codex"), title: "Stopped start",
+                                    completionState: .completed)
+        let model = AppModel(
+            store: SessionStore(sessions: [session], repository: InMemorySessionRepository(sessions: [session])),
+            runtimeSelections: RuntimeSelectionStore(defaults: defaults),
+            registry: HarnessRegistry { _, _ in adapter },
+            codexQueueRepository: UserDefaultsCodexQueueRepository(defaults: defaults, keyPrefix: "queue."),
+            preferences: defaults
+        )
+        await adapter.suspendNextCreateSession()
+        let sending = Task {
+            await model.submitCodex(CodexComposerDraft(inputs: [.text("Long job")]), action: .automatic, to: session,
+                                    returning: .composer)
+        }
+        try await waitUntil { await adapter.isCreateBlocked }
+        XCTAssertTrue(model.isRunning(session.id))
+        await model.interrupt(session)
+        await adapter.releaseSuspendedCreateSession()
+        let wasSent = await sending.value
+        XCTAssertFalse(wasSent)
+        let submissions = await adapter.codexSubmissions.count
+        XCTAssertEqual(submissions, 0)
+        XCTAssertFalse(model.isRunning(session.id))
+        XCTAssertEqual(model.store.session(session.id)?.completionState, .completed, "It looks as before the message")
+        XCTAssertNil(model.errorBySessionID[session.id])
+        XCTAssertEqual(model.composerDrafts.tasks.draft(for: session.id).text, "Long job")
+        XCTAssertTrue(model.followUps.queue(for: session.id).isEmpty)
+        await model.shutdown()
+    }
+
     func testCodexQueueDispatchesOnReadyWithoutReordering() async throws {
         let adapter = FakeHarnessAdapter(kind: .codex)
         let defaults = try XCTUnwrap(
