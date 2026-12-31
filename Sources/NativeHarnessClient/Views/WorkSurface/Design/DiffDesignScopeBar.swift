@@ -5,6 +5,7 @@ struct DiffDesignScopeBar<Pickers: View, Actions: View>: View {
     let scopes: [GitDiffScope]
     @Binding var scope: GitDiffScope
     var showsSecondRow = false
+    var onRewind: (() -> Void)? = nil
     @ViewBuilder let pickers: () -> Pickers
     @ViewBuilder let actions: () -> Actions
     @Environment(\.yardletInterfaceScale) private var interfaceScale
@@ -23,6 +24,10 @@ struct DiffDesignScopeBar<Pickers: View, Actions: View>: View {
                         .fixedSize()
                 }
                 Spacer(minLength: ParitySpace.s8)
+                if let onRewind {
+                    Button(L10n.string("Rewind…"), action: onRewind)
+                        .designButton(.quiet, height: DesignMetrics.small)
+                }
                 DesignChoice(label: L10n.string("Review scope"), options: scopes, selection: $scope, title: \.displayName)
             }
             if showsSecondRow {

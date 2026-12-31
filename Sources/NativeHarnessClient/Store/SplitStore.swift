@@ -492,7 +492,7 @@ final class SplitStore {
         if case let .remoteTask(remote) = item { offerAgain(remote) }
         guard let target = resolved(item) else { return }
         guard target != .home else { return showNewTask() }
-        if let existing = slotID(of: target) {
+        if let existing = target.isSingletonInWindow ? slots.first(where: { $0.item == target })?.id : slotID(of: target) {
             activeSlotID = existing
         } else {
             let slot = WindowTabSlot(item: target)

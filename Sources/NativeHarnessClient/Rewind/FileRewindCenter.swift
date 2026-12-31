@@ -1,12 +1,16 @@
 import Foundation
+import Observation
 
 @MainActor
+@Observable
 final class FileRewindCenter {
-    let engine: TurnSnapshotEngine
+    @ObservationIgnored let engine: TurnSnapshotEngine
     nonisolated static let contextSource = "file-rewind"
-    private var runningTurns: [UUID: (turnID: UUID, begun: Task<Void, Never>, sawActivity: Bool,
-                                      harnessTurnBefore: String?)] = [:]
-    private var pendingNotices: [UUID: [FileRewindNotice]] = [:]
+    @ObservationIgnored private var runningTurns: [UUID: (turnID: UUID, begun: Task<Void, Never>, sawActivity: Bool,
+                                                          harnessTurnBefore: String?)] = [:]
+    @ObservationIgnored private var pendingNotices: [UUID: [FileRewindNotice]] = [:]
+    @ObservationIgnored var reappliedEntries: [UUID: [FileRewindTimelineEntry]] = [:]
+    var taskStates: [UUID: FileRewindTaskState] = [:]
 
     init(engine: TurnSnapshotEngine) {
         self.engine = engine
@@ -66,7 +70,12 @@ final class FileRewindCenter {
     @discardableResult
     func turnEnded(taskID: UUID, at end: Date = Date()) -> Task<TurnSnapshotRecord?, Never>? {
         guard let turn = runningTurns.removeValue(forKey: taskID) else { return nil }
-        return finish(turn.turnID, after: turn.begun, at: end)
+        let finished = finish(turn.turnID, after: turn.begun, at: end)
+        Task { [weak self] in
+            _ = await finished.value
+            await self?.refresh(taskID)
+        }
+        return finished
     }
 
     @discardableResult
@@ -81,6 +90,8 @@ final class FileRewindCenter {
     func deleteTask(_ taskID: UUID) {
         let begun = runningTurns.removeValue(forKey: taskID)?.begun
         pendingNotices.removeValue(forKey: taskID)
+        reappliedEntries.removeValue(forKey: taskID)
+        taskStates.removeValue(forKey: taskID)
         let engine = engine
         Task {
             await begun?.value
@@ -103,6 +114,11 @@ final class FileRewindCenter {
     func apply(_ preview: TurnRewindPreview, selecting selection: Set<String>) async throws -> FileRewindOutcome {
         let outcome = try await engine.apply(preview, selecting: selection)
         record(outcome.notice, for: preview.taskID)
+        if case .reapply = preview.kind, !outcome.paths.isEmpty {
+            reappliedEntries[preview.taskID, default: []].append(
+                FileRewindTimelineEntry(id: UUID(), date: Date(), notice: outcome.notice, reapplyRecordID: nil))
+        }
+        await refresh(preview.taskID)
         return outcome
     }
 

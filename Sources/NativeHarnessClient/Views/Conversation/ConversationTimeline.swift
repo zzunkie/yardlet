@@ -207,6 +207,12 @@ struct ConversationTimeline: View {
                     .padding(.bottom, ParitySpace.s4)
                     .clearOfFloatingPanel()
             }
+            if NewDesign.isOn, placement == .task, plan == nil, dockedRequests.isEmpty, let fileRewind = actions.fileRewind {
+                FileRewindDock(actions: fileRewind)
+                    .conversationColumn()
+                    .padding(.bottom, ParitySpace.s8)
+                    .clearOfFloatingPanel()
+            }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { conversationHeight = $0 }
         .background {

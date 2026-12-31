@@ -8,6 +8,7 @@ struct DiffPane: View {
     var codexChanges: [CodexChangeHandoff] = []
     var lastTurn: ReviewLastTurn = .notOffered
     var comments: Binding<[DiffComment]>? = nil
+    var fileRewind: TaskFileRewindActions? = nil
     var reading: any GitDiffReading = GitDiffService()
     @State private var providerLastTurn: ReviewLastTurn?
     private var effectiveLastTurn: ReviewLastTurn { providerLastTurn ?? lastTurn }
@@ -32,6 +33,7 @@ struct DiffPane: View {
     @State private var fileTasks = FileTasks()
     @State private var isMutating = false
     @State private var discardRequest: GitDiscardRequest?
+    @State private var rewindRequest: FileRewindRequest?
     @FocusState private var isRefreshFocused: Bool
     @Environment(\.yardletInterfaceScale) private var interfaceScale
 
@@ -93,6 +95,10 @@ struct DiffPane: View {
             }
             .background(NewDesign.isOn ? ParityTheme.canvas : Color(ThemeSurface.review))
         }
+        .sheet(item: $rewindRequest) { request in
+            if let fileRewind { FileRewindReviewSheet(request: request, actions: fileRewind) { rewindRequest = nil } }
+        }
+        .task(id: fileRewind?.isIdle) { await fileRewind?.refresh() }
         .sheet(item: $discardRequest) { request in
             GitDiscardReviewSheet(request: request, onCancel: { discardRequest = nil }, onDiscard: {
                 discardRequest = nil
@@ -141,7 +147,8 @@ struct DiffPane: View {
 
     private var designScopeBar: some View {
         DiffDesignScopeBar(files: snapshot.files, scopes: offeredScopes, scope: $review.scope,
-                           showsSecondRow: showsRepositoryPicker || showsCommitPicker || showsMutationButtons) {
+                           showsSecondRow: showsRepositoryPicker || showsCommitPicker || showsMutationButtons,
+                           onRewind: fileRewind?.offersRewind == true ? { rewindRequest = .rewind } : nil) {
             repositoryPicker
             commitPicker
         } actions: {

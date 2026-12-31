@@ -3,9 +3,9 @@
 Rewinding a turn puts the files it changed back the way they were when the turn started. It changes files only: the
 conversation keeps every turn. Editing the last message and sending it again stays a separate action.
 
-The engine lives in `Sources/NativeHarnessClient/Rewind/` and builds on macOS, Windows and Linux. It records turns only
-while the new design is on (`NewDesign.isOn`), and no screen offers a rewind yet; with the new design off nothing is
-recorded and nothing is written.
+The engine lives in `Sources/NativeHarnessClient/Rewind/` and builds on macOS, Windows and Linux. It records turns and
+offers a rewind only while the new design is on (`NewDesign.isOn`); with the new design off nothing is recorded, nothing
+is written and no screen changes.
 
 ## Which rewind a task uses
 
@@ -82,6 +82,31 @@ queue paths attach it alongside unread task calls only when the message goes to 
 `noteNextTurnContextDelivered` drops the notices it carried. A failed or held send keeps them, and the envelope never
 appears in the composer or the person's message: the Codex message and the transcript drop a leading
 `file-rewind` envelope the same way they drop a `calls` one.
+
+## On screen
+
+Every harness shows the same button, named the same, in the same two places: **Rewind…** in the changed-files card at
+the end of the conversation and in the Changes pane's scope bar (`Views/Rewind/`, `DiffDesignScopeBar`). Both read
+`FileRewindCenter.state(of:)`, so a turn whose files a harness never reported (Cursor, Muse, a shell command) still gets
+its card from the turn record. The button is hidden while the task runs or waits for approval, and whenever the task's
+latest turn has no rewind point or no changes left (outside Git, too large, capture unfinished or out of budget).
+
+The card lists the latest turn's files with their added and removed lines (`TurnSnapshotEngine.lineCounts`, computed
+off the main thread for text files up to 1 MiB and 5,000 lines) and opens the Changes pane. Below it, each rewind since
+that turn leaves one line ("Reverted 2 files") with **Reapply** while its reapply record exists; a reapply leaves
+"Reapplied 2 files" for the rest of the session. A new turn's record replaces the card and the lines.
+
+Pressing either button always opens the preview first (`FileRewindReviewSheet`):
+
+- On Yardlet's snapshot route each file has a checkbox and says whether it was modified, added or deleted. Files with
+  an `unselectedReason` start unchecked with the reason shown, and the confirm button stays off with nothing checked.
+- On a harness's own route the list has no checkboxes, since the harness rewinds all or nothing; files it cannot
+  rewind are listed below it. Yardlet reads the listed files before and after the harness's rewind and keeps the
+  difference as a reapply record, so **Reapply** works the same way on both routes.
+- Skipped files are listed below with their reason. When the apply finds files changed since the preview, the sheet
+  stays open, names them, and offers **Review again**; nothing was written.
+
+Rewinding never touches the conversation. The notices reach the agent with the next message as described above.
 
 ## Storage and limits
 

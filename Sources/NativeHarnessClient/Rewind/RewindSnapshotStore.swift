@@ -101,6 +101,10 @@ final class RewindSnapshotStore: @unchecked Sendable {
                             from: Data(contentsOf: reappliesFolder(taskID).appending(path: id.uuidString + ".json")))
     }
 
+    func reapplyRecords(of taskID: UUID) -> [RewindReapplyRecord] {
+        read(RewindReapplyRecord.self, in: reappliesFolder(taskID)).sorted { $0.createdAt < $1.createdAt }
+    }
+
     func removeReapplyRecord(_ id: UUID, of taskID: UUID) {
         try? fileManager.removeItem(at: reappliesFolder(taskID).appending(path: id.uuidString + ".json"))
     }

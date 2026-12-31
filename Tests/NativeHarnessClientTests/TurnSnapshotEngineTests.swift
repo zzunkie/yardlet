@@ -78,6 +78,34 @@ final class TurnSnapshotEngineTests: XCTestCase {
         XCTAssertEqual(try gitState(), gitBefore)
     }
 
+    func testAHarnessRewindKeepsAReapplyRecordAndReturnsTheChangesOnReapply() async throws {
+        let record = try await turn {
+            try write("one changed\nmore\n", "a.txt")
+            try write("new\n", "c.txt")
+        }
+        XCTAssertEqual(engine.lineCounts(of: record.changes)["a.txt"], RewindLineCounts(additions: 2, deletions: 1))
+        XCTAssertEqual(engine.lineCounts(of: record.changes)["c.txt"], RewindLineCounts(additions: 1, deletions: 0))
+        let before = try await engine.currentStates(of: ["a.txt", "c.txt"], root: record.workspaceRoot)
+        try write("one\n", "a.txt")
+        try FileManager.default.removeItem(at: repo.appending(path: "c.txt"))
+        let outcome = try await engine.recordHarnessRewind(taskID: task, turnIDs: [record.id], root: record.workspaceRoot,
+                                                           before: before)
+        XCTAssertEqual(outcome.notice, FileRewindNotice(kind: .reverted, paths: ["a.txt", "c.txt"]))
+        let rewound = await engine.rewindPoints(of: task)
+        XCTAssertEqual(rewound.last?.changes, [])
+        let records = await engine.reapplyRecords(of: task)
+        XCTAssertEqual(records.map(\.id), [try XCTUnwrap(outcome.reapplyRecordID)])
+
+        let reapply = try await engine.previewReapply(taskID: task, recordID: try XCTUnwrap(outcome.reapplyRecordID))
+        _ = try await engine.apply(reapply, selecting: reapply.defaultSelection)
+        XCTAssertEqual(try read("a.txt"), "one changed\nmore\n")
+        XCTAssertEqual(try read("c.txt"), "new\n")
+        let restored = await engine.rewindPoints(of: task)
+        XCTAssertEqual(restored.last?.changes.map(\.path), ["a.txt", "c.txt"])
+        let left = await engine.reapplyRecords(of: task)
+        XCTAssertEqual(left, [])
+    }
+
     func testAChangeAfterThePreviewStopsTheRewindBeforeAnyWrite() async throws {
         let record = try await turn {
             try write("one changed\n", "a.txt")

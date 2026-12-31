@@ -39,7 +39,6 @@ struct RemoteTabTask: Equatable {
 
 struct WindowTabPlaceTitles {
     var mail: (MailThreadKey) -> String? = { _ in nil }
-    var calendar: String?
     var note: (String) -> String? = { _ in nil }
     var bot: (String) -> String? = { _ in nil }
     var unreadBots: Set<String> = []
@@ -47,7 +46,7 @@ struct WindowTabPlaceTitles {
     func title(of item: WindowItem) -> String? {
         switch item {
         case let .mail(thread): thread.flatMap(mail) ?? L10n.string("Mail")
-        case .calendar: calendar ?? L10n.string("Calendar")
+        case .calendar: L10n.string("Calendar")
         case let .notes(name): name.flatMap(note) ?? L10n.string("Notes")
         case let .bot(id): bot(id) ?? L10n.string("Bots")
         case .home, .session, .split, .personalAgent, .remoteTask: nil
