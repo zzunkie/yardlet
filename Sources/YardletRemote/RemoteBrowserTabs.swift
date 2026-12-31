@@ -15,6 +15,7 @@ extension RemoteProtocol {
     public static let maxPendingTabInputs = 32
     public static let maxTabCopyBytes = 1_048_576
     public static let tabCopyWindow: TimeInterval = 5
+    public static let printWait = "print"
 }
 
 public struct RemoteTabViewport: Codable, Hashable, Sendable {
@@ -223,6 +224,11 @@ public struct RemoteTabCopyPermit: Sendable {
 
     public mutating func note(_ input: RemoteTabInput, taskID: String, tabID: String, at now: ContinuousClock.Instant = .now) {
         if Self.mayCopy(input) { last = (taskID, tabID, now) }
+    }
+
+    public func wasLastHere(taskID: String, tabID: String, at now: ContinuousClock.Instant = .now) -> Bool {
+        guard let last else { return false }
+        return last.taskID == taskID && last.tabID == tabID && now - last.at <= Self.wait
     }
 
     public func text(of event: RemoteEvent, at now: ContinuousClock.Instant = .now) -> String? {

@@ -159,7 +159,7 @@ final class RemoteTabBridge {
         listed.loading = tab.isLoading ? true : nil
         listed.canGoBack = tab.canGoBack ? true : nil
         listed.canGoForward = tab.canGoForward ? true : nil
-        listed.waiting = client.personWait(of: tab)?.kind.rawValue
+        listed.waiting = client.printsDialog(tab) ? RemoteProtocol.printWait : client.personWait(of: tab)?.kind.rawValue
         listed.requestId = handoff?.notice
         listed.reason = handoff.flatMap { RemoteText.short($0.reason, RemoteText.requestDetailLimit) }
         listed.passwordField = tab.isPasswordFieldFocused ? true : nil
@@ -325,6 +325,7 @@ final class RemoteTabBridge {
     private func tabsChanged(_ session: UUID) {
         guard let client = followedClient else { return }
         observeTabs(of: session, in: client)
+        for tab in client.tabs(forSession: session) { copies.notePrint(client.printsDialog(tab), on: tab) }
         tellList(session)
     }
 
@@ -745,6 +746,7 @@ final class RemoteTabBridge {
             if let tabID {
                 tab = try watchedTab(taskID: taskID, tabID: tabID).get()
                 if let refusal = await stepRefusal(tab, permit, PageScope(taskID: taskID)) { return .failure(refusal) }
+                guard permit.isValid else { return .failure(RemoteError.watchEnded) }
                 guard resolve(taskID) != nil else { return .failure(RemoteError(.notFound)) }
                 tab.notePersonInput(remote: true)
                 tab.noteTypedNavigation()
@@ -805,6 +807,26 @@ final class RemoteTabBridge {
         return nil
     }
 
+    func cancelPrint(taskID: String, tabID: String, permit: RemoteTabPermit) -> RemoteError? {
+        guard permit.isValid else { return RemoteError.watchEnded }
+        guard let client = environment.client() else {
+            return RemoteError(.unavailable, "This \(HostWords.kind) has no browser engine")
+        }
+        let tab: BrowserTab
+        switch watchedTab(taskID: taskID, tabID: tabID) {
+        case let .success(found): tab = found
+        case let .failure(error): return error
+        }
+        guard client.printsDialog(tab) else { return RemoteError(.notFound, "No print dialog is open for this tab") }
+        guard copies.openedPrint(on: tab, permit: permit) else {
+            return RemoteError(.notAllowed, "The print dialog was not opened from this device")
+        }
+        guard !client.chromiumWindows.contains(where: { $0.tab == nil && $0.kind != .print }) else {
+            return RemoteError(.notAllowed, "Another window waits on the \(HostWords.kind) beside the print dialog")
+        }
+        return client.cancelPrintDialog() ? nil : RemoteError(.unavailable)
+    }
+
     func input(taskID: String, tabID: String, _ input: RemoteTabInput, permit: RemoteTabPermit) async -> RemoteError? {
         let scope = PageScope(taskID: taskID)
         let refusal = await self.input(taskID: taskID, tabID: tabID, input, permit: permit, scope: scope)
@@ -823,11 +845,12 @@ final class RemoteTabBridge {
         }
         guard permit.isValid else { return RemoteError.watchEnded }
         if let refusal = blocked(tab) { return refusal }
+        if input.kind != .navigate, environment.client()?.printsDialog(tab) == true { return Self.printing }
         if let refusal = heldFrom(tab, input) { return refusal }
         if let button = input.button, button != "left" {
             return RemoteError(.notAllowed, "Only the left button")
         }
-        if let refusal = await scope.check(tab, bridge: self) { return refusal }
+        if let refusal = await pageRefusal(tab, scope) { return refusal }
         if let refusal = heldFrom(tab, input) { return refusal }
         let point: [String: JSONValue] = [
             "x": .number(input.x ?? 0), "y": .number(input.y ?? 0), "modifiers": .integer(modifierBits(input.modifiers))
@@ -908,11 +931,13 @@ final class RemoteTabBridge {
         } catch let refusal as RemoteError {
             return refusal
         } catch {
+            if environment.client()?.printsDialog(tab) == true { return nil }
             return RemoteError(.unavailable, error.localizedDescription)
         }
     }
 
     static let inputTimeout: Duration = .seconds(5)
+    static let printing = RemoteError(.notAllowed, "A print dialog of this tab is open on the \(HostWords.kind)")
 
     static var tapSettle: Duration = .milliseconds(250)
 
@@ -936,10 +961,15 @@ final class RemoteTabBridge {
         _ = try await tab.devTools.send(method, params, timeout: Self.inputTimeout)
     }
 
+    private func pageRefusal(_ tab: BrowserTab, _ scope: PageScope) async -> RemoteError? {
+        guard environment.client()?.printsDialog(tab) == true else { return await scope.check(tab, bridge: self) }
+        return await outsideFiles(tab.currentURL, taskID: scope.taskID, in: tab)
+    }
+
     private func stepRefusal(_ tab: BrowserTab, _ permit: RemoteTabPermit, _ scope: PageScope) async -> RemoteError? {
         guard permit.isValid else { return RemoteError.watchEnded }
         if let refusal = blocked(tab) { return refusal }
-        if let refusal = await scope.check(tab, bridge: self) { return refusal }
+        if let refusal = await pageRefusal(tab, scope) { return refusal }
         guard permit.isValid else { return RemoteError.watchEnded }
         return blocked(tab)
     }
@@ -1099,6 +1129,9 @@ extension AppModelRemoteBridge {
     }
     func takeTabControl(taskID: String, tabID: String, permit: RemoteTabPermit) async -> RemoteError? {
         browser.takeControl(taskID: taskID, tabID: tabID, permit: permit)
+    }
+    func cancelTabPrint(taskID: String, tabID: String, permit: RemoteTabPermit) async -> RemoteError? {
+        browser.cancelPrint(taskID: taskID, tabID: tabID, permit: permit)
     }
     func answerTabPermission(taskID: String, tabID: String, prompt: Int, answer: RemoteTabPermissionAnswer,
                              permit: RemoteTabPermit) async -> Result<RemoteTabPermission, RemoteError> {

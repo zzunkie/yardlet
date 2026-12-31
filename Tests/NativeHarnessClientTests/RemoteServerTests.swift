@@ -1966,6 +1966,23 @@ final class RemoteServerTests: XCTestCase {
         XCTAssertEqual(reached, 1, "nothing queued behind it went on")
     }
 
+    func testCancellingAPrintDoesNotWaitBehindTheInputThePrintHolds() async throws {
+        let harness = try await ServerHarness()
+        let phone = try await harness.authenticatedPhone()
+        await harness.send(#"{"id":"w","type":"watchTab","taskId":"A"}"#, on: phone)
+        _ = try await phone.response("w")
+        await harness.bridge.setDelays(input: .seconds(3))
+        await harness.send(#"{"id":"i","type":"tabInput","taskId":"A","tabId":"T1","input":{"kind":"click","x":1,"y":1}}"#, on: phone)
+        try await waitUntilAsync { await harness.bridge.tabInputs.count == 1 }
+        await harness.send(#"{"id":"c","type":"cancelTabPrint","taskId":"A","tabId":"T1"}"#, on: phone)
+        let cancelled = try await phone.response("c")
+        XCTAssertNil(cancelled.error)
+        let cancels = await harness.bridge.printCancels
+        XCTAssertEqual(cancels, 1)
+        let finished = await harness.bridge.permitsAtEnd
+        XCTAssertEqual(finished, [], "the click was still held when the cancel went")
+    }
+
     func testConsecutiveScrollsQueuedBehindSlowInputMerge() async throws {
         let harness = try await ServerHarness()
         let phone = try await harness.authenticatedPhone()
@@ -3109,6 +3126,11 @@ actor FakeBridge: RemoteBridge {
     private var tabPermission: RemoteTabPermission? = RemoteTabPermission(prompt: 7, origin: "https://meet.google.com",
                                                                           permissions: ["camera", "microphone"])
     private(set) var permissionAnswers: [RemoteTabPermissionAnswer] = []
+    private(set) var printCancels = 0
+    func cancelTabPrint(taskID: String, tabID: String, permit: RemoteTabPermit) async -> RemoteError? {
+        printCancels += 1
+        return nil
+    }
     func answerTabPermission(taskID: String, tabID: String, prompt: Int, answer: RemoteTabPermissionAnswer,
                              permit: RemoteTabPermit) async -> Result<RemoteTabPermission, RemoteError> {
         guard taskID == "A", tabID == "T1", let asked = tabPermission, asked.prompt == prompt else {

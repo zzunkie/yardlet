@@ -45,6 +45,7 @@ final class BrowserHostClient {
     private(set) var acceleratedPaint: Bool?
     private(set) var lastTermination: String?
     private(set) var chromiumWindows: [BrowserChromiumWindow] = []
+    private(set) var printTab: BrowserTabID?
     var chromiumWindowTitles: [String] { chromiumWindows.map(\.title) }
     var onChromiumWindowsChange: (() -> Void)?
     var externalApps: any BrowserExternalApps = NoExternalApps()
@@ -705,6 +706,26 @@ final class BrowserHostClient {
         return true
     }
 
+    func printsDialog(_ tab: BrowserTab) -> Bool {
+        printTab == tab.id && tabs[tab.id] === tab
+    }
+
+    @discardableResult
+    func cancelPrintDialog() -> Bool {
+        guard printTab != nil, let connection else { return false }
+        connection.send(.closeChromiumWindows(tabs: [Self.unknownWindowTab]))
+        return true
+    }
+
+    static let unknownWindowTab: BrowserTabID = -1
+    static let printOpenerWindow: Duration = .seconds(5)
+
+    private func printOpener(at now: ContinuousClock.Instant) -> BrowserTabID? {
+        let recent = tabs.values.compactMap { tab in tab.lastInput.map { (id: tab.id, at: $0) } }
+            .filter { now - $0.at <= Self.printOpenerWindow }
+        return recent.max { $0.at < $1.at }?.id
+    }
+
     @discardableResult
     func closeChromiumWindows() -> Bool {
         guard !chromiumWindowTitles.isEmpty, let connection else { return false }
@@ -1107,9 +1128,13 @@ final class BrowserHostClient {
                 return BrowserChromiumWindow(title: titles[index], kind: value(kinds).flatMap(BrowserChromiumWindow.Kind.init) ?? .passkey,
                                              id: value(ids) ?? 0, tab: value(owners).flatMap { $0 >= 0 ? $0 : nil })
             }
+            let printedBefore = printTab
+            if !chromiumWindows.contains(where: { $0.kind == .print }) { printTab = nil }
+            else if !before.contains(where: { $0.kind == .print }) { printTab = printOpener(at: .now) }
             onChromiumWindowsChange?()
             if before != chromiumWindows {
-                let changed = Set((before + chromiumWindows).compactMap(\.tab)).compactMap { tabs[$0] }
+                let owners = (before + chromiumWindows).compactMap(\.tab) + [printedBefore, printTab].compactMap { $0 }
+                let changed = Set(owners).compactMap { tabs[$0] }
                 changed.forEach(holdChanged)
                 Set(changed.compactMap(\.session)).forEach(notifySession)
                 onPersonWaitsChange?()
@@ -1121,6 +1146,7 @@ final class BrowserHostClient {
             cookieImports.removeAll()
             releasingBrowsers.removeAll()
             chromiumWindows = []
+            printTab = nil
             onChromiumWindowsChange?()
             Set(tabs.values.compactMap(\.lentBy)).forEach(takeBackTabs)
             connection = nil
@@ -1621,6 +1647,10 @@ final class BrowserTab {
     var isDrivenByRemote: Bool {
         if let remote = lastRemoteInput { return remote == lastPersonInput }
         return remoteOpener && lastPersonInput == nil
+    }
+
+    var lastInput: ContinuousClock.Instant? {
+        [lastPersonInput, lastAgentInput].compactMap { $0 }.max()
     }
 
     var remoteInputIsLast: Bool {

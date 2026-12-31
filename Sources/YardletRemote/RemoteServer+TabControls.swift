@@ -9,7 +9,7 @@ extension RemoteServer {
             return
         }
         let watchedTabOnly: String? = switch request {
-        case let .answerTabPermission(_, tabID, _, _), let .takeTabControl(_, tabID): tabID
+        case let .answerTabPermission(_, tabID, _, _), let .takeTabControl(_, tabID), let .cancelTabPrint(_, tabID): tabID
         default: nil
         }
         if let tabID = watchedTabOnly, watch.tabID != tabID {
@@ -23,8 +23,12 @@ extension RemoteServer {
             return
         }
         tabs.pendingInputs[id, default: 0] += 1
-        let earlier = tabs.inputs[id]
         let permit = watch.permit
+        if case .cancelTabPrint = request {
+            Task { [weak self] in await self?.performTabControl(requestID, request: request, permit: permit, device: device, on: id) }
+            return
+        }
+        let earlier = tabs.inputs[id]
         tabs.inputs[id] = Task { [weak self] in
             await earlier?.value
             await self?.performTabControl(requestID, request: request, permit: permit, device: device, on: id)
@@ -50,6 +54,10 @@ extension RemoteServer {
                 }
             case let .takeTabControl(taskID, tabID):
                 if let error = await bridge.takeTabControl(taskID: taskID, tabID: tabID, permit: permit) {
+                    response = .failure(requestID, error)
+                }
+            case let .cancelTabPrint(taskID, tabID):
+                if let error = await bridge.cancelTabPrint(taskID: taskID, tabID: tabID, permit: permit) {
                     response = .failure(requestID, error)
                 }
             case let .answerTabPermission(taskID, tabID, prompt, answer):

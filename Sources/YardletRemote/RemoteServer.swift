@@ -146,6 +146,7 @@ public protocol RemoteBridge: AnyObject, Sendable {
     func openTab(taskID: String, tabID: String?, address: String, permit: RemoteTabPermit) async -> Result<String, RemoteError>
     func closeTab(taskID: String, tabID: String, permit: RemoteTabPermit) async -> RemoteError?
     func takeTabControl(taskID: String, tabID: String, permit: RemoteTabPermit) async -> RemoteError?
+    func cancelTabPrint(taskID: String, tabID: String, permit: RemoteTabPermit) async -> RemoteError?
     func answerTabPermission(taskID: String, tabID: String, prompt: Int, answer: RemoteTabPermissionAnswer,
                              permit: RemoteTabPermit) async -> Result<RemoteTabPermission, RemoteError>
     func tabInput(taskID: String, tabID: String, input: RemoteTabInput, permit: RemoteTabPermit) async -> RemoteError?
@@ -268,6 +269,9 @@ extension RemoteBridge {
         RemoteError(.unavailable)
     }
     public func takeTabControl(taskID: String, tabID: String, permit: RemoteTabPermit) async -> RemoteError? {
+        RemoteError(.unavailable)
+    }
+    public func cancelTabPrint(taskID: String, tabID: String, permit: RemoteTabPermit) async -> RemoteError? {
         RemoteError(.unavailable)
     }
     public func answerTabPermission(taskID: String, tabID: String, prompt: Int, answer: RemoteTabPermissionAnswer,
@@ -1973,7 +1977,7 @@ public actor RemoteServer {
             unwatchTab(envelope.id, taskID: taskID, on: id)
         case let .tabFrameAck(taskID, tabID, frame):
             acknowledgeTabFrame(envelope.id, taskID: taskID, tabID: tabID, frame: frame, on: id)
-        case .openTab, .closeTab, .answerTabPermission, .takeTabControl:
+        case .openTab, .closeTab, .answerTabPermission, .takeTabControl, .cancelTabPrint:
             tabControl(envelope.id, request: request, on: id)
         case let .tabInput(taskID, tabID, input):
             tabInput(envelope.id, taskID: taskID, tabID: tabID, input: input, on: id)

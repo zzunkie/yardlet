@@ -26,6 +26,8 @@ final class RemoteBrowserPane {
         var awayLine: String
         var refusal: String?
         var wait: String?
+        var cancelsPrint = false
+        var isPrint = false
         var bars: Bars
     }
 
@@ -186,13 +188,15 @@ final class RemoteBrowserPane {
         let read = reads
         let next = withObservationTracking {
             let isHere = browser.taskID == taskID, tab = isHere ? browser.watchedTab : nil
+            let isPrint = tab?.waiting == RemoteProtocol.printWait
             return Shown(host: model.name, tab: tab, mode: browser.viewportMode, note: browser.viewportNote,
                          isHolding: isHere && browser.isAgentHolding, heldPresses: browser.heldPresses,
                          isConnected: model.looksConnected, canControl: browser.canControlTabs, isHere: isHere,
                          cover: browser.cover(isConnected: model.isConnected, isShortlyAway: model.isShortlyAway,
                                               hasPicture: hasPicture || browser.standIn != nil),
                          awayLine: model.awayLine, refusal: browser.refusal,
-                         wait: isHere && browser.refusal == nil ? browser.waitNotice(host: model.name) : nil,
+                         wait: isHere && (browser.refusal == nil || isPrint) ? browser.waitNotice(host: model.name) : nil,
+                         cancelsPrint: isHere && browser.cancelsPrint, isPrint: isPrint,
                          bars: Bars(handoff: tab?.requestId, reason: tab?.reason ?? "",
                                     permission: isHere ? browser.shownPermission : nil,
                                     isAnswering: tab?.requestId.map { model.asks.waits(Self.handoffKey($0)) } == true))
@@ -234,8 +238,9 @@ final class RemoteBrowserPane {
         }
         if before?.refusal != next.refusal { drawRefusal(next.refusal) }
         if next.wait == nil && browser.refusal == nil || before?.tab?.tabId != next.tab?.tabId { closedWait = nil }
-        lateWait.show(next.wait != nil)
-        if before?.wait != next.wait, lateWait.isShown { drawWait() }
+        lateWait.show(next.wait != nil && !next.isPrint)
+        let waitChanged = before?.wait != next.wait || before?.cancelsPrint != next.cancelsPrint
+        if waitChanged, next.isPrint || before?.isPrint == true || lateWait.isShown { drawWait() }
         drawCover(next)
         enterPage()
     }
@@ -346,12 +351,19 @@ final class RemoteBrowserPane {
         let held = KeptKeyboard(in: wait)
         wait.children.clear()
         if let words = shown?.wait, words != closedWait {
-            BrowserPanelParts.append(BrowserPanelParts.bar("\u{E7C9}", words, actions: [
-                BrowserPanelParts.closeButton { [weak self] in
-                    self?.closedWait = words
-                    self?.drawWait()
-                }
-            ]), named: "wait", to: wait)
+            let cancel = shown?.cancelsPrint == true
+                ? ConversationStyle.grayButton(L10n.string("Cancel")) { [weak self] in self?.browser.cancelPrint() } : nil
+            let close = BrowserPanelParts.closeButton { [weak self] in
+                self?.closedWait = words
+                self?.drawWait()
+            }
+            var actions: [UIElement] = []
+            if let cancel { actions.append(cancel) }
+            actions.append(close)
+            BrowserPanelParts.append(BrowserPanelParts.bar(shown?.isPrint == true ? "\u{E749}" : "\u{E7C9}", words, actions: actions),
+                                     named: "wait", to: wait)
+            if let cancel { KeptKeyboard.name(cancel, "wait cancel") }
+            KeptKeyboard.name(close, "wait close")
         }
         BrowserPanelParts.giveKeyboard(back: held, in: wait) { [weak self] in self?.focusShown() }
         log.write("host page wait: \(wait.children.size == 0 ? "gone" : "shown")")

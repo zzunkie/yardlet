@@ -4330,6 +4330,7 @@
 "It is a file outside this task's folders." = "It is a file outside this task's folders.";
 "Files outside this task's folders open only on %@." = "Files outside this task's folders open only on %@.";
 "%@. Answer it on %@." = "%@. Answer it on %@.";
+"A print dialog is open on %@." = "A print dialog is open on %@.";
 "A window or dialog over this page waits on %@." = "A window or dialog over this page waits on %@.";
 "This tab is closed." = "This tab is closed.";
 "The page didn't take that." = "The page didn't take that.";
