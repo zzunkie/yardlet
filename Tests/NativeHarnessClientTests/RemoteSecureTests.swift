@@ -257,8 +257,8 @@ final class RemoteSecureTests: XCTestCase {
         try await refused.waitUntilClosed(.messageTooBig)
 
         let approved = try await PipePhone.link(server: harness.server, macStatic: harness.identity.noise, name: "Tablet").phone
-        let waiting = await harness.server.status.linkRequest
-        let answered = await harness.server.answerLink(try XCTUnwrap(waiting?.id), approve: true)
+        let waiting = try await Self.linkRequest(at: harness.server)
+        let answered = await harness.server.answerLink(waiting.id, approve: true)
         XCTAssertTrue(answered)
         _ = try await approved.event(.linked)
         let padding = String(repeating: "x", count: 2 * RemoteProtocol.maxClientFrameBytes)
@@ -317,12 +317,13 @@ final class RemoteSecureTests: XCTestCase {
         XCTAssertEqual(resolved.approved, true)
 
         let declined = try await PipePhone.link(server: harness.server, macStatic: harness.identity.noise, name: "Unknown").phone
-        let waiting = await harness.server.status.linkRequest
-        await harness.server.answerLink(try XCTUnwrap(waiting?.id), approve: false)
+        let waiting = try await Self.linkRequest(at: harness.server)
+        await harness.server.answerLink(waiting.id, approve: false)
         _ = try await declined.event(.linkRefused)
         try await declined.waitUntilClosed(.revoked)
 
         let patient = try await PipePhone.link(server: harness.server, macStatic: harness.identity.noise, name: "Patient").phone
+        _ = try await Self.linkRequest(at: harness.server)
         harness.clock.advance(by: 60)
         await harness.server.sweep()
         let stillWaiting = await harness.server.status.linkRequest
@@ -1058,6 +1059,15 @@ final class RemoteSecureTests: XCTestCase {
                                                  hosts: ["192.168.1.20:47616", "100.64.12.34:47616"],
                                                  relayURL: "wss://relay.example.test", room: identity.room).url?.absoluteString ?? ""
         ]
+    }
+
+    static func linkRequest(at server: RemoteServer) async throws -> RemoteLinkRequest {
+        let deadline = ContinuousClock.now + testWaitLimit
+        while ContinuousClock.now < deadline {
+            if let request = await server.status.linkRequest { return request }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        throw TestChannel.TimedOut(description: "No link request came")
     }
 
     static func waitUntilNoLinkRequest(_ server: RemoteServer) async throws {

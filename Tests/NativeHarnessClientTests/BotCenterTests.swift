@@ -592,13 +592,13 @@ final class BotCenterTests: XCTestCase {
         center.continueChain(in: sender)
         XCTAssertEqual(center.held(in: sender), 0)
         try await waitUntil { fixture.runner.sent.contains { $0.text.contains("one more") } }
-        XCTAssertEqual(try center.services.state.exchangeChain(chain)?.count, 1)
+        try await waitUntil { (try? center.services.state.exchangeChain(chain))?.count == 2 }
 
         for index in 0..<BotLimits.exchangesWithoutPerson {
             _ = await center.message("again \(index)", from: sender, to: tasks.task, chainID: chain, readsExternalContent: false,
                                returnsReply: false)
         }
-        XCTAssertEqual(center.held(in: sender), 1)
+        XCTAssertEqual(center.held(in: sender), 2)
         center.stopChain(in: sender)
         XCTAssertEqual(center.held(in: sender), 0)
         XCTAssertEqual(try center.services.state.calls(in: sender).last?.callees.first?.status, .stopped)

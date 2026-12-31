@@ -380,8 +380,8 @@ final class BotDraftGateTests: XCTestCase {
         try store.registerBot("bot", workspaceID: "home")
         turns.begin(.person("draft it"), botID: "bot", source: nil)
         let gate = BotDraftGate(botID: "bot", store: store, sender: sender, turns: turns, files: files,
-                                now: { [clock] in clock.now }, sleep: { _ in }, channelAllowed: { _ in true },
-                                notify: { [notices] in notices.add($0) })
+                                now: { [clock] in clock.now }, sleep: { _ in try? await Task.sleep(for: .seconds(3_600)) },
+                                channelAllowed: { _ in true }, notify: { [notices] in notices.add($0) })
         return (store, gate)
     }
 }
