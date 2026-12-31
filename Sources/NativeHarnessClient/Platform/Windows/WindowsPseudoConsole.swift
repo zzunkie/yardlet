@@ -159,7 +159,7 @@ final class WindowsPseudoConsole: @unchecked Sendable {
         var block = WindowsEnvironmentBlock.words(environment)
         var information = PROCESS_INFORMATION()
         let flags = DWORD(EXTENDED_STARTUPINFO_PRESENT) | DWORD(CREATE_UNICODE_ENVIRONMENT)
-            | (holdsTree ? DWORD(CREATE_SUSPENDED) : 0)
+            | DWORD(holdsTree ? CREATE_SUSPENDED : CREATE_DEFAULT_ERROR_MODE)
         _ = SetConsoleCtrlHandler(nil, false)
         let started = program.withCString(encodedAs: UTF16.self) { application in
             folder.withCString(encodedAs: UTF16.self) { folder in

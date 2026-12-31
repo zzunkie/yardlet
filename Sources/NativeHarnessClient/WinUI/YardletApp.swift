@@ -19,6 +19,7 @@ final class YardletApp: XamlApplication {
     }
 
     override class func willStart() {
+        WindowsErrorBoxes.leaveOut()
         WindowsRelaunch.leaveStartFolder()
         _ = WindowsComponents.stayLoaded
         let displayScale = WindowsDisplayScale.followScreens()

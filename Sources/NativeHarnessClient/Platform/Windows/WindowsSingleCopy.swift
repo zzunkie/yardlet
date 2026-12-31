@@ -32,10 +32,16 @@ enum WindowsSingleCopy {
         }
     }
 
+    enum Answer: Equatable {
+        case again, leave
+        case settled(Start)
+    }
+
     static let quietLimit = TimeInterval(WindowsAppRuntimeDeployment.startLimit + 60)
     static let deafLimit: TimeInterval = 10
     private static let pause: DWORD = 250
     private static let longestKey = 200
+    private static let triesEvery: TimeInterval = 1
 
     static var dataKey: String {
         let folder = (try? WindowsDataFolder.url())?.nativePath ?? YardletProduct.name
@@ -49,16 +55,29 @@ enum WindowsSingleCopy {
 
     static func startAsking(link: URL?, click: () -> String? = { nil }, key: String = dataKey,
                             quietLimit: TimeInterval = quietLimit, deafLimit: TimeInterval = deafLimit,
-                            triesAgain: (String) -> Bool = asksToTryAgain) -> Start {
+                            ask: (String, () -> Start?) -> Answer = askWhileTrying) -> Start {
         var argument: String?, hasRead = false
-        let click = {
+        func clickOnce() -> String? {
             if !hasRead { argument = click() }
             hasRead = true
             return argument
         }
-        var start = start(link: link, click: click, key: key, quietLimit: quietLimit, deafLimit: deafLimit)
-        while let question = start.question, triesAgain(question) {
-            start = Self.start(link: link, click: click, key: key, quietLimit: deafLimit, deafLimit: deafLimit)
+        var start = start(link: link, click: clickOnce, key: key, quietLimit: quietLimit, deafLimit: deafLimit)
+        while let question = start.question {
+            let clicked = hasRead || WindowsLinkForwarding.isListening(key: key) ? clickOnce() : nil
+            var claim: Claim?
+            let answer = ask(question) {
+                claim = claim ?? (try? Claim(key: key))
+                guard let claim, link == nil || !WindowsLinkForwarding.isListening(key: key)
+                    || WindowsLinkForwarding.forward(nil, key: key) else { return nil }
+                let start = Self.start(claim, refusal: 0, link: link, click: { clicked }, key: key, quietLimit: 0,
+                                       deafLimit: 0)
+                return start == .besideAnother ? nil : start
+            }
+            if case let .settled(settled) = answer { return settled }
+            claim?.close()
+            guard answer == .again else { break }
+            start = Self.start(link: link, click: clickOnce, key: key, quietLimit: deafLimit, deafLimit: deafLimit)
         }
         return start
     }
@@ -117,8 +136,15 @@ enum WindowsSingleCopy {
                  MB_OK | MB_ICONINFORMATION)
     }
 
-    static func asksToTryAgain(_ question: String) -> Bool {
-        show(question, MB_RETRYCANCEL | MB_ICONWARNING) == IDRETRY
+    static func askWhileTrying(_ question: String, settle: () -> Start?) -> Answer {
+        let box = StandingBox { show(question, MB_RETRYCANCEL | MB_ICONWARNING) }
+        while true {
+            if let answer = box.answer(within: triesEvery) { return answer == IDRETRY ? .again : .leave }
+            guard let start = settle() else { continue }
+            if start == .only, box.answer(within: 0) == IDCANCEL { return .leave }
+            box.close()
+            return .settled(start)
+        }
     }
 
     private static func show(_ words: String, _ kind: Int32) -> Int32 {
@@ -126,6 +152,49 @@ enum WindowsSingleCopy {
         return words.withCString(encodedAs: UTF16.self) { text in
             YardletProduct.name.withCString(encodedAs: UTF16.self) { title in
                 MessageBoxW(nil, text, title, UINT(kind | MB_SETFOREGROUND))
+            }
+        }
+    }
+
+    final class StandingBox: @unchecked Sendable {
+        private static let dialogClass = "#32770"
+        private static let closes = 20
+        private let lock = NSLock()
+        private let answered = DispatchSemaphore(value: 0)
+        private var thread: DWORD = 0
+        private var answer: Int32 = 0
+
+        init(_ show: @escaping @Sendable () -> Int32) {
+            Thread.detachNewThread { [self] in
+                lock.withLock { thread = GetCurrentThreadId() }
+                let answer = show()
+                lock.withLock { self.answer = answer }
+                answered.signal()
+            }
+        }
+
+        func answer(within seconds: TimeInterval) -> Int32? {
+            guard answered.wait(timeout: .now() + seconds) == .success else { return nil }
+            answered.signal()
+            return lock.withLock { answer }
+        }
+
+        func close() {
+            for _ in 0 ..< Self.closes {
+                for window in windows() { PostMessageW(window, UINT(WM_CLOSE), 0, 0) }
+                if answer(within: 0.1) != nil { return }
+            }
+        }
+
+        private func windows() -> [HWND] {
+            let thread = lock.withLock { self.thread }
+            return Self.dialogClass.withCString(encodedAs: UTF16.self) { name in
+                var found: [HWND] = [], last: HWND?
+                while let next = FindWindowExW(nil, last, name, nil) {
+                    if GetWindowThreadProcessId(next, nil) == thread { found.append(next) }
+                    last = next
+                }
+                return found
             }
         }
     }

@@ -1056,10 +1056,19 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   answers for four minutes, longer than a first start may take to put the Windows App Runtime in place, or the window
   is there and does not answer for ten seconds, the start never opens the data a second time: a system message box says
   that Yardlet is already running and does not answer, and that it can be ended in Task Manager. Retry waits ten
-  seconds more, Cancel ends the start; the other copy is left alone. When Windows can't make the mutex at all, only a
+  seconds more, Cancel ends the start; the other copy is left alone. While that box stands (on a thread of its own) the
+  start goes on trying every second: once the other copy answers or has ended, the box closes itself and the start goes
+  on, so a Yardlet that was opened while nobody was at the PC doesn't stay behind a question. When Windows can't make the mutex at all, only a
   copy whose window is there counts as another one, and otherwise the app opens. A copy that runs with administrator rights can't be reached from a normal start, which Windows
   refuses the mutex: if that copy doesn't end within ten seconds, the start says so in a message and ends. Copies with
   another data folder (`LOCALAPPDATA`), as the checks use, are left alone.
+- **No system error boxes.** Windows stops a program with a box of its own when a drive has no disk in it or a DLL is
+  missing, until somebody presses OK, and a program passes that on to everything it starts. An agent's command would wait
+  for a person behind such a box. The app turns those boxes off at its start (`Platform/Windows/WindowsErrorBoxes.swift`),
+  whoever opened it, so such a command ends at once with its error code (0xC0000135 for a missing DLL). Reports of
+  crashed programs stay as Windows has them. The task's terminal and a sign-in's own console start with
+  Windows' own setting (`CREATE_DEFAULT_ERROR_MODE`): the box is the only thing that names the missing DLL to the person
+  who sits there.
 - **Reading the saved tasks.** `AppModel.restoreIndex` (every platform) reads the index, the shown tasks' transcripts
   and the queues, and then lists the tasks, which is when the window appears filled. The other transcripts follow in
   small groups off the main thread. Until its turn comes, a transcript is read the moment something needs it

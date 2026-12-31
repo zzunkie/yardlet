@@ -97,6 +97,41 @@ final class WindowsSingleCopyTests: XCTestCase {
         XCTAssertEqual(none, [])
     }
 
+    func testAStartGoesOnByItselfOnceTheOtherCopyHasEndedWhileTheQuestionStands() async throws {
+        let key = key
+        let claim = try WindowsSingleCopy.Claim(key: key)
+        XCTAssertTrue(claim.take(within: 0))
+        let (standing, asked) = (expectation(description: "the question stands"), Questions())
+        async let next = Self.startAsking(key: key) { question, settle in
+            if asked.add(question) == 1 {
+                if let start = settle() { return .settled(start) }
+                standing.fulfill()
+            }
+            while true {
+                if let start = settle() { return .settled(start) }
+                Sleep(10)
+            }
+        }
+        await fulfillment(of: [standing], timeout: 20)
+        claim.close()
+        let started = await next
+        XCTAssertEqual(started, .only)
+        XCTAssertEqual(asked.count, 1)
+    }
+
+    func testAStandingQuestionTellsItsAnswerAndIsClosedOnlyWhileItStands() {
+        let mayAnswer = DispatchSemaphore(value: 0)
+        let box = WindowsSingleCopy.StandingBox {
+            mayAnswer.wait()
+            return IDRETRY
+        }
+        XCTAssertNil(box.answer(within: 0.05))
+        mayAnswer.signal()
+        XCTAssertEqual(box.answer(within: 20), IDRETRY)
+        box.close()
+        XCTAssertEqual(box.answer(within: 0), IDRETRY)
+    }
+
     func testAStartWithoutAMutexOpensOnlyWhenNoOtherCopyIsThere() async {
         let alone = await Self.startUnclaimed(key: key)
         XCTAssertEqual(alone, .unclaimed(6))
@@ -129,6 +164,16 @@ final class WindowsSingleCopyTests: XCTestCase {
         XCTAssertEqual(started, .only, "the other copy has ended")
     }
 
+    func testWindowsAsksNothingInABoxForThisProcessAndWhatItStarts() {
+        let before = GetErrorMode()
+        defer { SetErrorMode(before) }
+        SetErrorMode(UINT(SEM_NOGPFAULTERRORBOX))
+        XCTAssertFalse(WindowsErrorBoxes.areLeftOut)
+        WindowsErrorBoxes.leaveOut()
+        XCTAssertTrue(WindowsErrorBoxes.areLeftOut)
+        XCTAssertEqual(GetErrorMode() & UINT(SEM_NOGPFAULTERRORBOX), UINT(SEM_NOGPFAULTERRORBOX), "what was set stays")
+    }
+
     func testOnlyTheInstallersOwnStartsComeBeforeTheClaim() {
         XCTAssertTrue(VelopackStart.isHook(["Yardlet.exe", "--veloapp-install", "1.2.3"]))
         XCTAssertTrue(VelopackStart.isHook(["Yardlet.exe", "--veloapp-uninstall", "1.2.3"]))
@@ -159,14 +204,21 @@ final class WindowsSingleCopyTests: XCTestCase {
     }
 
     private nonisolated static func startAsking(key: String, answers: [Bool]) async -> (WindowsSingleCopy.Start, [String]) {
+        let questions = Questions()
+        let start = await startAsking(key: key) { question, _ in
+            let count = questions.add(question)
+            return count <= answers.count && answers[count - 1] ? .again : .leave
+        }
+        return (start, questions.all)
+    }
+
+    private nonisolated static func startAsking(
+        key: String, ask: @escaping @Sendable (String, () -> WindowsSingleCopy.Start?) -> WindowsSingleCopy.Answer
+    ) async -> WindowsSingleCopy.Start {
         await withCheckedContinuation { continuation in
             Thread.detachNewThread {
-                var questions: [String] = []
-                let start = WindowsSingleCopy.startAsking(link: nil, key: key, quietLimit: 0.3, deafLimit: 0.3) {
-                    questions.append($0)
-                    return questions.count <= answers.count && answers[questions.count - 1]
-                }
-                continuation.resume(returning: (start, questions))
+                continuation.resume(returning: WindowsSingleCopy.startAsking(link: nil, key: key, quietLimit: 0.3,
+                                                                             deafLimit: 0.3, ask: ask))
             }
         }
     }
@@ -192,6 +244,21 @@ final class WindowsSingleCopyTests: XCTestCase {
                                                      lpSecurityDescriptor: descriptor, bInheritHandle: false)
                 return name.withCString(encodedAs: UTF16.self) { CreateMutexW(&attributes, false, $0) }
             }
+        }
+    }
+}
+
+private final class Questions: @unchecked Sendable {
+    private let lock = NSLock()
+    private var words: [String] = []
+
+    var all: [String] { lock.withLock { words } }
+    var count: Int { all.count }
+
+    func add(_ question: String) -> Int {
+        lock.withLock {
+            words.append(question)
+            return words.count
         }
     }
 }

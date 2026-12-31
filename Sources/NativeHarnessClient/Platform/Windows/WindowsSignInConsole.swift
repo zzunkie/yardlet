@@ -60,7 +60,8 @@ final class WindowsSignInConsole {
             launch = kept
         }
         let isClosedByApp = command.operation == .disconnect && command.initialInput != nil
-        let flags = DWORD(CREATE_NEW_CONSOLE | CREATE_UNICODE_ENVIRONMENT | (isClosedByApp ? CREATE_SUSPENDED : 0))
+        let flags = DWORD(CREATE_NEW_CONSOLE | CREATE_UNICODE_ENVIRONMENT | CREATE_DEFAULT_ERROR_MODE
+            | (isClosedByApp ? CREATE_SUSPENDED : 0))
         let program = lookup.nativePath(launch.executable)
         var line = Array(WindowsCommandLine.joined([program] + launch.arguments).utf16) + [0]
         var block = WindowsEnvironmentBlock.words(environment)
