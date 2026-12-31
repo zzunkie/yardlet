@@ -85,6 +85,9 @@ final class YardletInstructionsSettings {
         editor.textWrapping = .wrap
         editor.minHeight = 220
         editor.fontSize = 13
+        fitEditor()
+        TextScale.shared.follow(self) { [weak self] in self?.fitEditor() }
+        try? ScrollViewer.setVerticalScrollBarVisibility(editor, .auto)
         ComposerParts.styleBare(editor)
         try? AutomationProperties.setName(editor, L10n.string("Yardlet Instructions"))
         editor.textChanged.addHandler { [weak self] _, _ in
@@ -118,6 +121,8 @@ final class YardletInstructionsSettings {
         }
         follow()
     }
+
+    private func fitEditor() { editor.maxHeight = (480 * TextScale.shared.value.ratio(13)).rounded() }
 
     private func follow() {
         let shown = withObservationTracking {
