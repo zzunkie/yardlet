@@ -30,7 +30,8 @@ final class LineDelimitedProcessChannel: @unchecked Sendable {
     private var isInputClosed = false
 
     init(_ launch: Launch, stderrLimit: Int, lineLimit: Int? = nil, waitingLimit: Int = 64 * 1024 * 1024,
-         drainGrace: Duration = .seconds(1)) throws {
+         drainGrace: Duration = .seconds(1), errorLineLimit: Int = 4_096,
+         onErrorLine: (@Sendable (Data) -> Void)? = nil) throws {
         let process = Process()
         let stdinPipe = Pipe.childInput()
         let stdoutPipe = Pipe.childOutput()
@@ -46,7 +47,8 @@ final class LineDelimitedProcessChannel: @unchecked Sendable {
         let (events, continuation) = AsyncStream.makeStream(of: Event.self)
         let output = Output(stdout: stdoutPipe.fileHandleForReading, stderr: stderrPipe.fileHandleForReading,
                             stderrLimit: stderrLimit, lineLimit: lineLimit, continuation: continuation,
-                            resourceOwner: launch.resourceOwner, processRegistry: launch.processRegistry)
+                            resourceOwner: launch.resourceOwner, processRegistry: launch.processRegistry,
+                            errorLineLimit: errorLineLimit, onErrorLine: onErrorLine)
         self.events = events
         self.process = process
         input = stdinPipe.fileHandleForWriting
@@ -135,7 +137,9 @@ final class LineDelimitedProcessChannel: @unchecked Sendable {
         private let continuation: AsyncStream<Event>.Continuation
         private let resourceOwner: TaskResourceOwner?
         private let processRegistry: TaskProcessRegistry
+        private let onErrorLine: (@Sendable (Data) -> Void)?
         private var lines: LineSplitter
+        private var errorLines: LineSplitter
         private var stderrTail = Data()
         private var recentErrors: LastWords
         private var exitTime: ContinuousClock.Instant?
@@ -146,12 +150,15 @@ final class LineDelimitedProcessChannel: @unchecked Sendable {
 
         init(stdout: FileHandle, stderr: FileHandle, stderrLimit: Int, lineLimit: Int?,
              continuation: AsyncStream<Event>.Continuation,
-             resourceOwner: TaskResourceOwner?, processRegistry: TaskProcessRegistry) {
+             resourceOwner: TaskResourceOwner?, processRegistry: TaskProcessRegistry,
+             errorLineLimit: Int, onErrorLine: (@Sendable (Data) -> Void)?) {
             self.stdout = stdout
             self.stderr = stderr
             self.stderrLimit = max(0, stderrLimit)
             recentErrors = LastWords(limit: self.stderrLimit)
             lines = LineSplitter(limit: lineLimit.map { max(1, $0) })
+            errorLines = LineSplitter(limit: max(1, errorLineLimit))
+            self.onErrorLine = onErrorLine
             self.continuation = continuation
             self.resourceOwner = resourceOwner
             self.processRegistry = processRegistry
@@ -215,6 +222,7 @@ final class LineDelimitedProcessChannel: @unchecked Sendable {
                 guard !finished else { return }
                 stderrTail = LastWords.tail(of: stderrTail + chunk, stderrLimit)
                 recentErrors.add(chunk, at: .now)
+                if let onErrorLine { errorLines.append(chunk).forEach(onErrorLine) }
             }
         }
 

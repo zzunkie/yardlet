@@ -163,6 +163,7 @@ enum TranscriptConversationProjection {
         }
 
         var prompt: [ConversationItem] = []
+        var notices: [ConversationItem] = []
         var plan: ConversationPlan?
         var work: [ConversationItem] = []
         var requests: [ConversationRequest] = []
@@ -207,6 +208,10 @@ enum TranscriptConversationProjection {
                 var parsed = ConversationPlan.parse(text, stepIDPrefix: entry.id.uuidString)
                 parsed.source = .transcript(entry)
                 plan = parsed
+                continue
+            case let .activity(activity, _) where activity.kind == CodexNoticeItem.itemType:
+                dropMemoEntry(entry.id)
+                notices.append(notice(activity, entry: entry, turnID: input.id))
                 continue
             case let .error(message, recoverable, _) where entry.id == outcomeID:
                 dropMemoEntry(entry.id)
@@ -302,6 +307,7 @@ enum TranscriptConversationProjection {
             requests: requests,
             outcome: outcome
         )
+        result.notices = notices
         result.hasWorkDetails = plan != nil || !arranged.work.isEmpty
         if status == .running, requests.isEmpty, !work.contains(where: \.isVisibleAgentOutput) {
             result.progress = .thinking
@@ -312,6 +318,16 @@ enum TranscriptConversationProjection {
         result.showsHeader = (result.opensFoldedWork && result.foldsWork) || showsWorkTime || offersMenu
         result.recordOrder = shown.map(\.id.uuidString)
         return result
+    }
+
+    private static func notice(_ activity: HarnessActivity, entry: TranscriptEntry, turnID: String) -> ConversationItem {
+        let notice = CodexNoticeItem(kind: .configWarning, message: activity.title, details: activity.detail,
+                                     fromModel: nil, reason: nil, path: nil)
+        let id = entry.id.uuidString
+        return ConversationItem(
+            id: id, kind: .notice(notice), phase: .completed,
+            source: .codex(CodexItemState(id: id, lifecycle: .completed, content: .notice(notice), raw: .null), turnID: turnID),
+            recordedAt: entry.recordedAt)
     }
 
     private static func projectEntry(

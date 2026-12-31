@@ -3035,6 +3035,9 @@
 "Git isn't installed on this PC. Install Git for Windows from git-scm.com, then try again." = "この PC に Git がインストールされていません。git-scm.com から Git for Windows をインストールして、もう一度お試しください。";
 "%@ runs its commands in Git Bash, which isn't on this PC. Install Git for Windows from git-scm.com first." = "%@ は Git Bash でコマンドを実行しますが、この PC には Git Bash がありません。先に git-scm.com から Git for Windows をインストールしてください。";
 "Without Git for Windows, Claude Code runs its commands in PowerShell, and hooks written for bash can fail." = "Git for Windows がない場合、Claude Code は PowerShell でコマンドを実行し、bash 用に書かれたフックは失敗することがあります。";
+"Claude Code doesn't use this project's allow rules, because this folder isn't trusted yet." = "このフォルダがまだ信頼されていないため、Claude Code はこのプロジェクトの許可ルールを使いません。";
+"Run “claude” once in a terminal in this folder and accept its question about trust." = "ターミナルでこのフォルダを開いて「claude」を一度実行し、フォルダを信頼するかどうかの確認に同意してください。";
+"This account remembers trusted folders on its own. In a terminal, set CLAUDE_CONFIG_DIR to %@, run “claude” once in this folder and accept its question about trust." = "このアカウントは、信頼したフォルダを別に記録します。ターミナルで CLAUDE_CONFIG_DIR を %@ に設定し、このフォルダを開いて「claude」を一度実行し、フォルダを信頼するかどうかの確認に同意してください。";
 "Codex skips a hook that hasn't been reviewed." = "Codex は、まだ確認されていないフック 1 件をスキップします。";
 "Codex skips %lld hooks that haven't been reviewed." = "Codex は、まだ確認されていないフック %lld 件をスキップします。";
 "Hooks are commands Codex runs by itself while it works. To review them, run “codex” in a terminal in this folder and type /hooks." = "フックは、Codex が作業中に自動で実行するコマンドです。確認するには、ターミナルでこのフォルダを開いて「codex」を実行し、/hooks と入力してください。";

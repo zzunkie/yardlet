@@ -64,7 +64,11 @@ actor ClaudeProcessTransport: ClaudeTransport {
                   environment: environment(for: configuration),
                   resourceOwner: resourceOwner,
                   processRegistry: processRegistry),
-            stderrLimit: 16 * 1024
+            stderrLimit: 16 * 1024,
+            errorLineLimit: ClaudeFolderTrust.errorLineLimit,
+            onErrorLine: { [messageContinuation] line in
+                if ClaudeFolderTrust.skipsAllowRules(line) { messageContinuation.yield(ClaudeFolderTrust.frame(line)) }
+            }
         )
         self.channel = channel
         let events = channel.events

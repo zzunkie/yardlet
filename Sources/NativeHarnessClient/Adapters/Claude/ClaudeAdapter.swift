@@ -71,6 +71,7 @@ actor ClaudeAdapter:
     private let asksForNextMessageSuggestions: @Sendable () -> Bool
     private let defaultContextLimit: @Sendable () -> UInt64?
     private let environmentOverrides: [String: String]
+    private let toldNotices: ToldNotices
     private var sessionsWithoutNextMessageSuggestions = Set<UUID>()
 
     private var nextRequestNumber: UInt64 = 1
@@ -121,6 +122,7 @@ actor ClaudeAdapter:
     private let stopAnswerLimit: Duration
     private var stopLimits: [UUID: Task<Void, Never>] = [:]
     private var endedPrograms = Set<UUID>()
+    private var untrustedFolders = Set<UUID>()
 
     private enum CutTurn: Equatable {
         case stopped, failed(HarnessAdapterError?)
@@ -138,7 +140,8 @@ actor ClaudeAdapter:
         transportFactory: (@Sendable (UUID) -> any ClaudeTransport)? = nil,
         asksForNextMessageSuggestions: @escaping @Sendable () -> Bool = { NextMessageSuggestionPreference.isOn() },
         defaultContextLimit: @escaping @Sendable () -> UInt64? = { ClaudeContextLimitPreference.tokens() },
-        stopAnswerLimit: Duration = .seconds(30)
+        stopAnswerLimit: Duration = .seconds(30),
+        toldNotices: ToldNotices = ToldNotices()
     ) {
         let executableURL = executableURL.standardizedFileURL
         self.executableURL = executableURL
@@ -146,6 +149,7 @@ actor ClaudeAdapter:
         self.asksForNextMessageSuggestions = asksForNextMessageSuggestions
         self.defaultContextLimit = defaultContextLimit
         self.stopAnswerLimit = stopAnswerLimit
+        self.toldNotices = toldNotices
         self.environmentOverrides = environmentOverrides
         self.transportFactory = transportFactory ?? { localSessionID in
             ClaudeProcessTransport(executableURL: executableURL, environmentOverrides: environmentOverrides,
@@ -340,6 +344,7 @@ actor ClaudeAdapter:
         )
         foregroundSessions.insert(session.localSessionID)
         emit(.sessionStatusChanged(.running), for: session.localSessionID)
+        tellUntrustedFolder(for: session.localSessionID)
     }
 
     func send(_ input: HarnessUserInput, to session: HarnessSessionHandle) async throws {
@@ -359,6 +364,7 @@ actor ClaudeAdapter:
         )
         foregroundSessions.insert(session.localSessionID)
         emit(.sessionStatusChanged(.running), for: session.localSessionID)
+        tellUntrustedFolder(for: session.localSessionID)
     }
 
     func continueInterruptedTurn(in session: HarnessSessionHandle, after cut: TurnCut) async throws -> Bool {
@@ -958,6 +964,7 @@ actor ClaudeAdapter:
         startupResumeMissing.removeValue(forKey: session.localSessionID)
         liftStopLimit(of: session.localSessionID)
         endedPrograms.remove(session.localSessionID)
+        untrustedFolders.remove(session.localSessionID)
         eventChannel.close(session.localSessionID)
     }
 
@@ -1082,6 +1089,7 @@ actor ClaudeAdapter:
             earlyCommandInitByLocalSessionID.removeValue(forKey: handle.localSessionID)
             newSessionIDs.removeValue(forKey: handle.localSessionID)
             endedPrograms.remove(handle.localSessionID)
+            untrustedFolders.remove(handle.localSessionID)
             eventChannel.close(handle.localSessionID)
             if drainsStartupFrames {
                 if case let HarnessAdapterError.processExited(_, message) = error,
@@ -1104,6 +1112,11 @@ actor ClaudeAdapter:
 
     private func accept(_ frame: ClaudeRawFrame, for localSessionID: UUID) async {
         let value = frame.value
+        if ClaudeFolderTrust.isFrame(value) {
+            untrustedFolders.insert(localSessionID)
+            tellUntrustedFolder(for: localSessionID)
+            return
+        }
         if value["type"]?.stringValue == "result",
            value["startup_failure_reason"]?.stringValue == "resume_target_not_found" {
             let detail = value["errors"]?.arrayValue?.first?.stringValue ?? ""
@@ -1249,6 +1262,17 @@ actor ClaudeAdapter:
             refreshContextUsage(for: localSessionID)
             refreshMCPServerStatus(for: localSessionID)
         }
+    }
+
+    private func tellUntrustedFolder(for localSessionID: UUID) {
+        guard untrustedFolders.contains(localSessionID), foregroundSessions.contains(localSessionID),
+              botPolicyByLocalSessionID[localSessionID] == nil, !historyFreeSessionIDs.contains(localSessionID),
+              !ClaudePermissionMode.isElevated(currentPermissionMode(for: localSessionID)) else { return }
+        untrustedFolders.remove(localSessionID)
+        guard toldNotices.state(of: .untrustedFolder, for: localSessionID) == nil else { return }
+        toldNotices.note("", of: .untrustedFolder, for: localSessionID)
+        emit(.activityCompleted(ClaudeFolderTrust.notice(accountFolder: environmentOverrides["CLAUDE_CONFIG_DIR"])),
+             for: localSessionID)
     }
 
     private func acceptElicitation(_ request: JSONValue, id requestID: String, for localSessionID: UUID, rawData: Data?) async {

@@ -180,6 +180,21 @@ the reason type `safetyCheck` or `subcommandResults`, and no `matched_ask_rule`.
 entrypoint. A command that one of the person's own `ask` rules names still shows its card, as do all requests in the
 other modes.
 
+Two things an agent leaves out until the person answers a question in its terminal program are told in the task, as a
+notice above the work of the turn that is running. `ToldNotices` keeps what each of the last 500 tasks and notices was
+told. Bots, side chats and `run_agent` subagents get neither.
+
+- **Codex hooks nobody reviewed.** After the first message to a thread that was started or resumed, Yardlet asks the App
+  Server's `hooks/list` for the task's folder, beside the turn and without holding it back. Enabled hooks whose
+  `trustStatus` is `untrusted` or `modified` are counted (`CodexSkippedHooks`). The notice comes again only when their
+  keys or hashes change. A Codex without the method says nothing.
+- **A project's allow rules in a folder Claude Code doesn't trust.** The CLI writes "Ignoring 2 permissions.allow entries
+  from .claude/settings.json: this workspace has not been trusted…" to stderr. `ClaudeProcessTransport` looks at each
+  stderr line, cut at 4,096 bytes, while the program runs (`ClaudeFolderTrust`). The notice comes once per task, and not
+  while the task bypasses permissions. The CLI keeps the trust in the `.claude.json` of its config folder, which
+  accounts don't share, so the notice names the folder of an added account. Yardlet doesn't write the trust into the
+  CLI's own settings.
+
 Switching accounts rechecks the binding and task state, closes that handle and resumes with the same provider session
 ID. Other tasks' handles and drafts stay. A closed ACP transport is not reused.
 

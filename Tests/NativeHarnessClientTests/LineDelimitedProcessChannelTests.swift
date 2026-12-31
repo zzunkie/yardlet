@@ -32,6 +32,30 @@ final class LineDelimitedProcessChannelTests: XCTestCase {
         XCTAssertEqual(channel.exitCode, 3)
     }
 
+    func testAnErrorLineIsReadWhileTheProgramRuns() async throws {
+        let executable = try script(#"""
+        #!/bin/sh
+        printf 'Ignoring 2 permissions.allow entries from .claude/settings.json: this workspace has ' >&2
+        sleep 0.05
+        printf 'not been trusted. Run Claude Code interactively here once\n' >&2
+        IFS= read -r request
+        exit 3
+        """#)
+        defer { try? FileManager.default.removeItem(at: executable.deletingLastPathComponent()) }
+        let told = expectation(description: "the line")
+        let channel = try LineDelimitedProcessChannel(
+            .init(executableURL: executable), stderrLimit: 1_024, drainGrace: testWaitLimit,
+            onErrorLine: { if ClaudeFolderTrust.skipsAllowRules($0) { told.fulfill() } })
+        await fulfillment(of: [told], timeout: 30)
+        XCTAssertTrue(channel.isRunning)
+        try channel.write(Data("go\n".utf8))
+        var end: Event?
+        for await event in channel.events { end = event }
+        guard case let .exited(code, words)? = end else { return XCTFail("No end") }
+        XCTAssertEqual(code, 3)
+        XCTAssertTrue(words.contains("this workspace has not been trusted"))
+    }
+
     func testLinesArriveWholeHoweverTheWritesCutThem() async throws {
         let executable = try script(#"""
         #!/bin/sh
