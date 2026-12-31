@@ -103,7 +103,7 @@ final class WindowsAttachmentCheckTests: XCTestCase {
         }
         let draft = TaskComposerDraft()
         draft.attachments = [.localImage(folder.appending(path: "gone.png"))]
-        _ = await draft.takeWhenReady(for: Self.claude) { nil }
+        _ = await draft.takeWhenReady(for: Self.claude) { nil }?.value
         XCTAssertNotNil(draft.notice)
         draft.attachFiles([note], policy: Self.claude)
         XCTAssertNil(draft.notice)
@@ -158,7 +158,7 @@ final class WindowsAttachmentCheckTests: XCTestCase {
             let sent = draft.submission
             draft.clear()
             return .codexDraft(sent, .automatic)
-        }
+        }?.value
         guard case let .codexDraft(sent, _)? = message else { return XCTFail("nothing was sent") }
         XCTAssertTrue(sent.text.contains("New words"))
         XCTAssertTrue(sent.text.contains("Keep this"))
@@ -189,7 +189,7 @@ final class WindowsAttachmentCheckTests: XCTestCase {
         let message = await draft.takeWhenReady(for: Self.claude) {
             XCTFail("nothing is taken")
             return nil
-        }
+        }?.value
         XCTAssertNil(message)
         XCTAssertEqual(draft.snapshot, before)
         XCTAssertEqual(draft.notice, L10n.format("Attachment could not be read: %@", "gone.png"))
@@ -207,7 +207,7 @@ final class WindowsAttachmentCheckTests: XCTestCase {
                 let sent = draft.submission
                 draft.clear()
                 return .codexDraft(sent, .automatic)
-            }
+            }?.value
         }
         while !draft.isCheckingFiles { await Task.yield() }
         draft.text = "first and more"
@@ -217,6 +217,50 @@ final class WindowsAttachmentCheckTests: XCTestCase {
         XCTAssertEqual(sent.imageURLs.count, 1)
         XCTAssertEqual(draft.text, "and more", "only what was typed afterwards is left")
         XCTAssertTrue(draft.attachments.isEmpty)
+    }
+
+    @MainActor
+    func testAMessageHasTheWordsAndFilesOfItsPress() async throws {
+        let folder = try folder()
+        let draft = TaskComposerDraft()
+        draft.text = "first"
+        draft.attachments = [.localImage(try file("a.png", Data(Self.png), in: folder)),
+                             .localImage(try file("b.png", Data(Self.png), in: folder))]
+        let taking = draft.takeWhenReady(for: Self.claude) {
+            let sent = draft.submission
+            draft.clear()
+            return .codexDraft(sent, .automatic)
+        }
+        XCTAssertTrue(draft.isCheckingFiles)
+        XCTAssertNil(draft.takeWhenReady(for: Self.claude) { nil }, "a second press waits for the first")
+        draft.text = "first next"
+        draft.attachments.removeLast()
+        guard case let .codexDraft(sent, _)? = await taking?.value else { return XCTFail("nothing was sent") }
+        XCTAssertEqual(sent.text, "first")
+        XCTAssertEqual(sent.imageURLs.count, 2)
+        XCTAssertEqual(draft.text, "next")
+        XCTAssertTrue(draft.attachments.isEmpty)
+        XCTAssertFalse(draft.isCheckingFiles)
+    }
+
+    @MainActor
+    func testAMessageThatWasNotSentLeavesTheNextPressFree() async {
+        let draft = TaskComposerDraft()
+        draft.text = "first"
+        let refused = await draft.takeWhenReady(for: Self.claude) { nil }?.value
+        XCTAssertNil(refused)
+        XCTAssertFalse(draft.isCheckingFiles)
+        let work = draft.attaching.begin()
+        let taking = draft.takeWhenReady(for: Self.claude) {
+            XCTFail("nothing is taken")
+            return nil
+        }
+        XCTAssertNotNil(taking)
+        Task { draft.attaching.end(work, succeeded: false) }
+        let failed = await taking?.value
+        XCTAssertNil(failed)
+        XCTAssertFalse(draft.isCheckingFiles)
+        XCTAssertEqual(draft.text, "first")
     }
 
     @MainActor
@@ -231,7 +275,7 @@ final class WindowsAttachmentCheckTests: XCTestCase {
                 let sent = draft.submission
                 draft.clear()
                 return .codexDraft(sent, .automatic)
-            }
+            }?.value
         }
         while !draft.isCheckingFiles { await Task.yield() }
         draft.attachments.removeLast()
@@ -254,7 +298,7 @@ final class WindowsAttachmentCheckTests: XCTestCase {
                 let sent = draft.submission
                 draft.clear()
                 return .codexDraft(sent, .automatic)
-            }
+            }?.value
         }
         while !draft.isCheckingFiles { await Task.yield() }
         draft.text = "/review and more"
@@ -275,7 +319,7 @@ final class WindowsAttachmentCheckTests: XCTestCase {
                     let sent = draft.submission
                     draft.clear()
                     return .codexDraft(sent, .automatic)
-                }
+                }?.value
             }
             while !draft.isCheckingFiles { await Task.yield() }
             draft.text = "look next"

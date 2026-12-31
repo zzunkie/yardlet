@@ -655,7 +655,8 @@ struct PromptComposer: View {
         }
         guard !composerDraft.isCheckingFiles else { return }
         composerDraft.notice = nil
-        Task { deliver(await composerDraft.takeWhenReady(for: options.input) { takeMessage(action) }) }
+        let taking = composerDraft.takeWhenReady(for: options.input) { takeMessage(action) }
+        Task { deliver(await taking?.value) }
     }
 
     private func takeMessage(_ action: CodexComposerAction) -> ComposerSend? {

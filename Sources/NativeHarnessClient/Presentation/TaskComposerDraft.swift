@@ -152,20 +152,30 @@ final class TaskComposerDraft {
 
     func endReadingEdit() { isReadingEdit = false }
 
-    func takeWhenReady(for policy: HarnessComposerInputPolicy, _ take: () -> ComposerSend?) async -> ComposerSend? {
+    func takeWhenReady(for policy: HarnessComposerInputPolicy,
+                       _ take: @escaping @MainActor () -> ComposerSend?) -> Task<ComposerSend?, Never>? {
         guard !isCheckingFiles else { return nil }
         isCheckingFiles = true
-        defer { isCheckingFiles = false }
         saveCommentEdits()
-        var submitted = snapshot
+        let submitted = snapshot, inputs = submission.inputs
         startSending(submitted.text.trimmingCharacters(in: .whitespacesAndNewlines))
+        return Task {
+            defer { isCheckingFiles = false }
+            return await message(of: submitted, inputs, for: policy, take)
+        }
+    }
+
+    private func message(of draft: TaskDraftSnapshot, _ held: [CodexUserInput], for policy: HarnessComposerInputPolicy,
+                         _ take: @MainActor () -> ComposerSend?) async -> ComposerSend? {
+        var submitted = draft, inputs = held
         if attaching.isUnderWay {
             guard await attaching.settled() else { return nil }
             submitted.attachments = attachments
+            inputs = submission.inputs
         }
         var ready = submitted
         do {
-            let checked = try await AttachmentCheck.ready(submission.inputs, for: policy)
+            let checked = try await AttachmentCheck.ready(inputs, for: policy)
             ready.attachments = Array(checked.filter { if case .text = $0 { false } else { true } }.prefix(submitted.attachments.count))
         } catch {
             refuseAttachment(error.localizedDescription)

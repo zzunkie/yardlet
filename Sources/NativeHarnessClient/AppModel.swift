@@ -1161,12 +1161,12 @@ final class AppModel {
         }
         guard !draft.isCheckingFiles else { return nil }
         draft.notice = nil
+        let taking = draft.takeWhenReady(for: options.input) { [weak self] in
+            guard let self, !isHeld(session, by: TaskBlocker.holdingOffActions) else { return nil }
+            return take()
+        }
         return Task {
-            let message = await draft.takeWhenReady(for: options.input) {
-                guard !isHeld(session, by: TaskBlocker.holdingOffActions) else { return nil }
-                return take()
-            }
-            guard let message else { return }
+            guard let message = await taking?.value else { return }
             taken()
             await deliver(message, to: session, allowing: approval)
         }
