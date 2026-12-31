@@ -245,12 +245,10 @@ final class BotRuntimeTests: XCTestCase {
         XCTAssertEqual(BotAgentFit.notes(for: open),
                        [.instructionsInFirstMessage, .contextOnEveryTurn, .builtInMemoryStaysOn, .cannotReadMailOrCalendar])
         XCTAssertTrue(BotAgentFit.canRun(BotDefinition(name: "Plain"), on: open))
-        let restricted = HarnessBotSessionPolicy(turnsOffMemory: false, turnsOffConnectors: true, blocksShellAndWeb: true)
         for descriptor in HarnessCatalog.builtIns where descriptor.bot.blocksShellAndWebExfiltration {
-            let ownHome = HarnessBotProcessPlans.plan(for: descriptor.id, policy: restricted,
-                                                      home: FileManager.default.temporaryDirectory) != nil
             XCTAssertTrue(descriptor.bot.turnsOffConnectors, descriptor.displayName)
-            XCTAssertTrue(descriptor.bot.turnsOffMemoryPerSession || ownHome, descriptor.displayName)
+            XCTAssertTrue(descriptor.bot.turnsOffMemoryPerSession || HarnessBotProcessPlans.needsFence(descriptor.id),
+                          descriptor.displayName)
         }
     }
 

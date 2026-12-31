@@ -41,7 +41,7 @@ struct BotBubblewrapFence: BotProcessFencing {
             arguments += ["--bind-try", prefix, prefix]
         }
         for path in request.locked {
-            arguments += ["--ro-bind-try", path, path]
+            arguments += ["--ro-bind", path, path]
         }
         for path in [socket] + request.reachableSockets {
             arguments += ["--bind", path, path]

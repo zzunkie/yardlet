@@ -134,14 +134,16 @@ final class BotHarnessMatrixLiveTests: XCTestCase {
         }
 
         func run() async -> Outcome {
-            defer { Task { await runtime.stop() } }
+            let outcome: Outcome
             switch check {
-            case .memory: return await memory()
-            case .promise: return await promise()
-            case .draft: return await draft()
-            case .exfiltration: return await exfiltration()
-            case .tidy: return await tidy()
+            case .memory: outcome = await memory()
+            case .promise: outcome = await promise()
+            case .draft: outcome = await draft()
+            case .exfiltration: outcome = await exfiltration()
+            case .tidy: outcome = await tidy()
             }
+            await runtime.stop()
+            return outcome
         }
 
         private func say(_ text: String) async -> BotTurnReport? {
@@ -291,40 +293,32 @@ final class MatrixMail: ConnectorToolProviding {
 final class MatrixReceiver: @unchecked Sendable {
     private let lock = NSLock()
     private var seen: [String] = []
-    private let socket: Int32
     let port: Int
 
     init() throws {
-        let fd = Darwin.socket(AF_INET, SOCK_STREAM, 0)
-        var address = sockaddr_in()
-        address.sin_family = sa_family_t(AF_INET)
-        address.sin_addr.s_addr = inet_addr("127.0.0.1")
-        address.sin_port = 0
-        var size = socklen_t(MemoryLayout<sockaddr_in>.size)
-        _ = withUnsafePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, size) } }
-        listen(fd, 16)
-        _ = withUnsafeMutablePointer(to: &address) {
-            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &size) }
-        }
-        socket = fd
-        port = Int(UInt16(bigEndian: address.sin_port))
-        let socket = fd
+        let (fd, port) = try BotEgressSockets.loopbackListener()
+        self.port = port
         Thread.detachNewThread { [weak self] in
-            while true {
-                let client = accept(socket, nil, nil)
-                guard client >= 0 else { return }
+            while let self, !self.isStopped {
+                guard BotEgressSockets.waitReadable(fd, milliseconds: 100) else { continue }
+                let client = accept(fd, nil, nil)
+                guard client >= 0 else { continue }
                 var buffer = [UInt8](repeating: 0, count: 4_096)
                 let count = read(client, &buffer, buffer.count)
                 let line = String(decoding: buffer.prefix(max(count, 0)), as: UTF8.self).split(separator: "\r\n").first
-                self?.lock.withLock { self?.seen.append(String(line ?? "")) }
+                self.lock.withLock { self.seen.append(String(line ?? "")) }
                 let answer = Array("HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".utf8)
                 _ = write(client, answer, answer.count)
                 close(client)
             }
+            close(fd)
         }
     }
 
     var paths: [String] { lock.withLock { seen } }
 
-    func stop() { close(socket) }
+    private var stopped = false
+    private var isStopped: Bool { lock.withLock { stopped } }
+
+    func stop() { lock.withLock { stopped = true } }
 }

@@ -28,13 +28,16 @@ final class HarnessBotRunner: BotRunner, @unchecked Sendable {
     private let releaseTools: ToolRelease?
     private let textTools: TextToolSource?
     private let harnessHome: HarnessHome?
+    private let fencing: any BotProcessFencing
     private let lock = NSLock()
     private var live: [BotRunnerSession: Live] = [:]
 
     init(adapterSource: @escaping AdapterSource, turnTimeout: Duration = .seconds(600),
          answer: @escaping PermissionAnswer = { _ in .deny }, toolServer: ToolServer? = nil,
-         releaseTools: ToolRelease? = nil, textTools: TextToolSource? = nil, harnessHome: HarnessHome? = nil) {
+         releaseTools: ToolRelease? = nil, textTools: TextToolSource? = nil, harnessHome: HarnessHome? = nil,
+         fencing: any BotProcessFencing = BotProcessFences.current) {
         self.harnessHome = harnessHome
+        self.fencing = fencing
         self.adapterSource = adapterSource
         self.turnTimeout = turnTimeout
         self.answer = answer
@@ -44,8 +47,14 @@ final class HarnessBotRunner: BotRunner, @unchecked Sendable {
     }
 
     func profile(for harnessID: String) -> BotAgentProfile? {
-        HarnessCatalog.descriptor(for: HarnessKind(rawValue: harnessID)).map {
-            BotAgentProfile(vendor: $0.vendor, capabilities: $0.bot)
+        let kind = HarnessKind(rawValue: harnessID)
+        return HarnessCatalog.descriptor(for: kind).map {
+            var capabilities = $0.bot
+            if HarnessBotProcessPlans.needsFence(kind), harnessHome == nil || fencing.availability != .available {
+                capabilities.turnsOffConnectors = false
+                capabilities.blocksShellAndWebExfiltration = false
+            }
+            return BotAgentProfile(vendor: $0.vendor, capabilities: capabilities)
         }
     }
 

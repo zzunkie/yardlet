@@ -38,10 +38,12 @@ final class BotDefinitionStore: @unchecked Sendable {
     static let folderName = "bots"
 
     let root: URL
+    let dataRoot: URL
     let state: BotStateStore
     let lock = NSLock()
 
     init(dataRoot: URL, state: BotStateStore) {
+        self.dataRoot = dataRoot
         root = dataRoot.appending(path: Self.folderName, directoryHint: .isDirectory)
         self.state = state
     }

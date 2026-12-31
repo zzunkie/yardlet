@@ -28,7 +28,7 @@ extension BotDefinitionStore {
         try lock.withLock {
             let definitionFolder = try folder(for: preview.botID)
             if let workingFolder = try state.workingFolder(botID: preview.botID) { try BotFiles.remove(workingFolder) }
-            try BotFiles.remove(BotWorkingFolders.harnessHomes(root: root, botID: preview.botID))
+            try BotFiles.remove(BotWorkingFolders.harnessHomes(root: dataRoot, botID: preview.botID))
             try BotFiles.remove(definitionFolder)
             try state.deleteBot(preview.botID, includingSharedMemories: includingSharedMemories)
         }

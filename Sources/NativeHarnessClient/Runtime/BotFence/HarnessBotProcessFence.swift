@@ -15,12 +15,15 @@ final class HarnessBotProcessFence: @unchecked Sendable {
     let home: URL
     private let fencing: any BotProcessFencing
     private let startProxy: ProxyStart
+    private let personalHome: URL
     private let lock = NSLock()
     private var proxy: (any BotEgressProxying)?
+    private var scratch: URL?
     private var sockets: [String] = []
     private var toolServer: String?
 
     init?(kind: HarnessKind, policy: HarnessBotSessionPolicy, fencing: any BotProcessFencing = BotProcessFences.current,
+          personalHome: URL = FileManager.default.homeDirectoryForCurrentUser,
           startProxy: @escaping ProxyStart = { try BotEgressProxies.start($0, socketPath: $1) }) {
         guard let home = policy.home, HarnessBotProcessPlans.plan(for: kind, policy: policy, home: home) != nil else {
             return nil
@@ -29,10 +32,15 @@ final class HarnessBotProcessFence: @unchecked Sendable {
         self.policy = policy
         self.home = home
         self.fencing = fencing
+        self.personalHome = personalHome
         self.startProxy = startProxy
     }
 
     var isAvailable: Bool { fencing.availability == .available }
+
+    var conversationRoot: URL? {
+        plan.conversationFolder.map { home.appending(path: $0, directoryHint: .isDirectory) }
+    }
 
     func attach(toolServer name: String?, socket: String?) {
         lock.withLock {
@@ -48,46 +56,86 @@ final class HarnessBotProcessFence: @unchecked Sendable {
 
     func wrap(_ launch: BotProcessLaunch) throws -> BotFencedLaunch {
         let plan = plan
-        try prepareHome(plan)
-        let temporary = home.appending(path: "tmp", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
-        let proxy = try lock.withLock {
-            if let proxy = self.proxy { return proxy }
+        let workspace = URL(filePath: launch.workspace, directoryHint: .isDirectory)
+        try prepare(plan, workspace: workspace)
+        let (proxy, temporary) = try lock.withLock { () -> (any BotEgressProxying, URL) in
+            let temporary = try scratch ?? Self.makeScratch()
+            scratch = temporary
+            if let proxy = self.proxy { return (proxy, temporary) }
             let socket = fencing.needsProxySocket
-                ? home.appending(path: "proxy.sock").path(percentEncoded: false) : nil
+                ? temporary.appending(path: "p.sock").path(percentEncoded: false) : nil
             let started = try startProxy(BotEgressPolicy(rules: plan.egress), socket)
             self.proxy = started
-            return started
+            return (started, temporary)
         }
         var environment = launch.environment
         for (key, value) in plan.environment { environment[key] = value }
-        let homePath = home.path(percentEncoded: false)
+        let locked = plan.locked.map { home.appending(path: $0).path(percentEncoded: false) }
+            + plan.lockedInWorkspace.map { workspace.appending(path: $0).path(percentEncoded: false) }
         return try fencing.fence(BotFenceRequest(
             executable: launch.executable, arguments: launch.arguments + plan.arguments, environment: environment,
             workspace: launch.workspace, temporary: temporary.path(percentEncoded: false),
-            writable: [.folder(homePath)], proxyPort: proxy.port, proxySocket: proxy.socketPath,
-            reachableSockets: lock.withLock { sockets },
-            locked: plan.locked.map { home.appending(path: $0).path(percentEncoded: false) },
+            writable: [.folder(home.path(percentEncoded: false))], proxyPort: proxy.port, proxySocket: proxy.socketPath,
+            reachableSockets: lock.withLock { sockets }, locked: locked,
             reachesItselfOverLoopback: plan.reachesItselfOverLoopback))
     }
 
     func stop() {
-        let stopping = lock.withLock { () -> (any BotEgressProxying)? in
-            defer { proxy = nil }
-            return proxy
+        let (stopping, temporary) = lock.withLock { () -> ((any BotEgressProxying)?, URL?) in
+            defer { proxy = nil; scratch = nil }
+            return (proxy, scratch)
         }
         stopping?.stop()
+        if let temporary { try? BotFiles.remove(temporary) }
     }
 
-    private func prepareHome(_ plan: HarnessBotProcessPlan) throws {
-        let manager = FileManager.default
-        try manager.createDirectory(at: home, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        for (path, text) in plan.files {
-            let url = home.appending(path: path)
-            try manager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            if (try? String(contentsOf: url, encoding: .utf8)) != text {
-                try Data(text.utf8).write(to: url, options: .atomic)
-            }
+    private static func makeScratch() throws -> URL {
+        let name = "yb-" + UUID().uuidString.prefix(8).lowercased()
+        let folder = FileManager.default.temporaryDirectory.appending(path: name, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false,
+                                                attributes: [.posixPermissions: 0o700])
+        return folder
+    }
+
+    private func prepare(_ plan: HarnessBotProcessPlan, workspace: URL) throws {
+        for folder in [home.deletingLastPathComponent(), home] where BotFiles.isLink(folder) {
+            throw BotFilesError.linked(folder.lastPathComponent)
         }
+        try FileManager.default.createDirectory(at: home, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        var files = plan.files
+        if let name = plan.instructionsFile { files[name] = personalInstructions() }
+        for (path, text) in files.sorted(by: { $0.key < $1.key }) {
+            let folder = try Self.plainFolder((path as NSString).deletingLastPathComponent, in: home)
+            try BotFiles.write(text, named: (path as NSString).lastPathComponent, in: folder, root: home)
+        }
+        for path in plan.folders { _ = try Self.plainFolder(path, in: home) }
+        for path in plan.lockedInWorkspace { _ = try Self.plainFolder(path, in: workspace) }
+    }
+
+    private func personalInstructions() -> String {
+        guard let global = HarnessCatalog.descriptor(for: kind)?.globalInstructions,
+              let path = InstructionSourceProjection.firstExisting(
+                  in: personalHome.appending(path: global.configFolder, directoryHint: .isDirectory),
+                  fileNames: global.files),
+              let data = try? Data(contentsOf: URL(filePath: path)) else { return "" }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    static func plainFolder(_ relative: String, in root: URL) throws -> URL {
+        var folder = root
+        for part in relative.split(separator: "/").map(String.init) where !part.isEmpty {
+            guard part != ".", part != ".." else { throw BotFilesError.outside(relative) }
+            folder = folder.appending(path: part, directoryHint: .isDirectory)
+            var isFolder: ObjCBool = false
+            if BotFiles.isLink(folder) || (BotFiles.exists(folder)
+                && !(FileManager.default.fileExists(atPath: folder.path(percentEncoded: false), isDirectory: &isFolder)
+                     && isFolder.boolValue)) {
+                try BotFiles.remove(folder)
+            }
+            if !BotFiles.exists(folder) { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false) }
+        }
+        try BotFiles.checkFolder(folder, in: root)
+        return folder
     }
 }

@@ -224,14 +224,14 @@ of the harness. Each is listed here with who has to act.
 
 | Harness | What is off | Why | Who changes it |
 | --- | --- | --- | --- |
-| Claude Code, Antigravity, Grok Build, Pi | Draws images | No image tool of the harness's own that a bot session can call | The harness |
+| Claude Code, Grok Build, Pi | Draws images | No image tool of the harness's own that a bot session can call | The harness |
 | Antigravity | Memory off | `agy acp` has no switch for its own memory (the terminal app's `--disable-memory` is not taken by `agy acp`). A bot's Antigravity remembers only inside the bot's own folder ("Keeping a bot in"), never in the person's | The harness: a memory switch for `agy acp` |
 | Grok Build | Compaction, memory, connectors, shell and web | Compaction is not yet checked. `grok agent stdio` takes none of the command-line switches. The same limits exist as environment variables and files (`GROK_MEMORY=0`, `GROK_SUBAGENTS=0`, `GROK_WEB_FETCH=0`, an agent profile with `tools` and `disallowedTools` through `GROK_AGENT`, `[permission]` deny rules, `GROK_SANDBOX`), but none has been tried against a signed-in session, and no switch for web search without the command line is documented | Yardlet: add Grok Build to `HarnessBotProcessPlans` and check it signed in. The harness: a web search switch that `grok agent stdio` reads |
 | Pi | Compaction, memory, connectors, shell and web | Compaction is not yet checked. Pi has `--no-builtin-tools`, `--tools`, `--no-extensions` with `-e` for Yardlet's extension, `--no-skills` and `--no-context-files`, and no web or connector tools of its own; it talks straight to the model provider the person set up, so the proxy's address list depends on that provider. Not yet checked with a signed-in Pi | Yardlet: launch Pi's bot sessions with those options in the fence, with the provider's addresses, and check them signed in |
-| OpenCode, Kiro CLI | Everything | Not yet checked: no installed copy has been available. OpenCode's per-session `permissions` (`shell`, `webfetch`, `websearch`, `subagent` and MCP tools set to `deny`) and Kiro CLI's agent file (`tools`, and only its own MCP servers) are the starting points | Yardlet |
-| Kimi Code | Everything | Instructions and compaction are not yet checked with a signed-in Kimi Code. `kimi acp` takes no agent file or tool list (its only option is `--login`); the agent file's `tools` and `disallowedTools` reach only the terminal app's `--agent-file`, so in `kimi acp` its own tools stay on | The harness: let `kimi acp` take an agent file or tool list. Yardlet: then check it signed in |
-| Muse Code | Everything | Instructions and compaction are not yet checked. Yardlet runs Muse through `muse serve`, which takes no tool server, so a bot asks for tools in writing. `muse serve` and `muse acp` have `--disable-shell`, `--disable-write` and `--sandbox-network restricted`; `muse acp` lists only HTTP tool servers, and a command-line (stdio) server given at session start was not started. Not yet checked with a signed-in Muse | Yardlet: launch Muse's bot sessions with those options in the fence and check them signed in. The harness: stdio tool servers in `muse acp` |
-| Cursor | Everything | Instructions and compaction are not yet checked. Yardlet runs Cursor as `cursor-agent --print` with streaming JSON, which takes no tool server. `cursor-agent acp` lists tool servers, and Cursor has `permissions` deny rules and `--sandbox enabled`. Not yet checked with a signed-in Cursor | Yardlet: run bot sessions on `cursor-agent acp` with those options and check them signed in |
+| OpenCode, Kiro CLI | Everything, images included | Not yet checked: no installed copy has been available. OpenCode's per-session `permissions` (`shell`, `webfetch`, `websearch`, `subagent` and MCP tools set to `deny`) and Kiro CLI's agent file (`tools`, and only its own MCP servers) are the starting points | Yardlet; images, if the harness has no image tool: the harness |
+| Kimi Code | Everything, images included | Instructions and compaction are not yet checked with a signed-in Kimi Code. `kimi acp` takes no agent file or tool list (its only option is `--login`); the agent file's `tools` and `disallowedTools` reach only the terminal app's `--agent-file`, so in `kimi acp` its own tools stay on | The harness: let `kimi acp` take an agent file or tool list. Yardlet: then check it signed in |
+| Muse Code | Everything, images included | Instructions and compaction are not yet checked. Yardlet runs Muse through `muse serve`, which takes no tool server, so a bot asks for tools in writing. `muse serve` and `muse acp` have `--disable-shell`, `--disable-write` and `--sandbox-network restricted`; `muse acp` lists only HTTP tool servers, and a command-line (stdio) server given at session start was not started. Not yet checked with a signed-in Muse | Yardlet: launch Muse's bot sessions with those options in the fence and check them signed in. The harness: stdio tool servers in `muse acp` |
+| Cursor | Everything, images included | Instructions and compaction are not yet checked. Yardlet runs Cursor as `cursor-agent --print` with streaming JSON, which takes no tool server. `cursor-agent acp` lists tool servers, and Cursor has `permissions` deny rules and `--sandbox enabled`. Not yet checked with a signed-in Cursor | Yardlet: run bot sessions on `cursor-agent acp` with those options and check them signed in |
 
 The bot session policy applies only to the bot's own sessions; ordinary tasks keep the person's memory,
 connectors and tools. On a harness that can, every bot session runs with its connectors off and its shell and web
@@ -249,7 +249,7 @@ instead of passing silently.
 | --- | --- | --- |
 | Claude Code | Auto memory, claude.ai connectors and artifacts off; `--strict-mcp-config` | `--restricted` (no code-running tools, no user, project or local settings or hooks, file tools kept to the working folder) without the permission-skipping flag, `--no-chrome`, and shell, web, remote trigger, subagent and workflow tools disallowed |
 | Codex | Memories, apps, plugins and tool suggestions off; every MCP server of the person's disabled by name, Yardlet's own kept | Shell and command tools, code mode, runtime config tools, browser, computer use, hooks, subagents (both multi-agent features and `agents`), image generation and image viewing off; web search disabled; no network in the workspace sandbox |
-| Antigravity | A settings folder of the bot's own (`--gemini-dir`), so none of the person's MCP servers, plugins, rules or memory load; telemetry and self-update off | Deny rules `command(*)`, `unsandboxed(*)`, `read_url(*)`, `execute_url(*)` and `download_url(*)`; a `PreToolUse` hook that refuses web search and the command, task, subagent, message, schedule, workflow and swarm tools; Yardlet's tool server allowed by name (`mcp(<server>/*)`), as Claude Code allows the bot's tools; the fence, with the proxy open only to Google's model and sign-in addresses. Reads and writes outside the working folder ask, and a bot session refuses every request |
+| Antigravity | A settings folder of the bot's own (`--gemini-dir`), so none of the person's MCP servers, plugins, skills, sidecars or memory load; telemetry and self-update off | A `PreToolUse` hook that refuses every tool but its file tools (`read_file`, `write_file`, `edit_file`) and Yardlet's tool server, and every tool in a session without tools; deny rules `command(*)`, `unsandboxed(*)`, `read_url(*)`, `execute_url(*)` and `download_url(*)`; Yardlet's tool server allowed by name (`mcp(<server>/*)`), as Claude Code allows the bot's tools; the fence, with the proxy open only to Google's model and sign-in addresses. Reads and writes outside the working folder ask, and a bot session refuses every request |
 
 Codex reads its settings before a bot thread starts so it can name the servers to turn off; if it cannot,
 the bot session does not start. A bot session has no one to answer a question or a form, so Codex's
@@ -285,21 +285,28 @@ off its tools, and the fence keeps the process and anything it starts to the bot
 On a harness that needs the fence (`HarnessBotProcessPlans` has a plan for it), a bot session never shares an agent
 process with the person's tasks: `ACPAdapter` gives it a lane of its own and starts it through
 `HarnessBotProcessFence`, which starts the proxy with the harness's addresses and wraps the launch in the fence. The
-proxy stops with the process.
+proxy stops with the process; the session keeps its lane, so a process started again for it is fenced again.
 
 The harness keeps its state in a home folder of the bot's own, `bot-harness/<bot>/<harness>` under Yardlet's
 storage (`BotWorkingFolders.harnessHome`), which `HarnessBotRunner` names in the session policy and deleting the bot
-removes. Before each start Yardlet writes the harness's options there, and the fence keeps the option files read-only
-to the harness (`HarnessBotProcessPlan.locked`). The person's own settings folders are never read for this or
-changed, and sign-ins are reused, never copied: Antigravity keeps its sign-in in the system keychain, so a new
-settings folder stays signed in.
+removes. Before each start Yardlet writes the harness's options there and creates the folders that could add tools
+(plugins, skills, sidecars, MCP server lists); any link it finds on the way is removed rather than followed, so
+nothing the harness left in its folder can point Yardlet's writes elsewhere. The fence keeps these option files and
+folders, and the folders in the working folder where the harness reads settings (`.agents`, `_agents`, `.gemini`),
+read-only to the harness (`HarnessBotProcessPlan.locked`). Temporary files and the proxy's socket go in a new
+private folder in the system's temporary folder for each process, outside the home, removed when the process stops.
+
+The person's own settings folders are not changed and sign-ins are reused, never copied: Antigravity keeps its
+sign-in in the system keychain, so a new settings folder stays signed in. The one file read from the person's
+folder is the global instruction file ("The person's instruction files"), copied read-only into the bot's folder
+at each start. Compaction is read from the conversations in the bot's folder.
 
 Antigravity talks to a language server of its own over `127.0.0.1`, so its fence also lets it listen and connect on
-the loopback address (`HarnessBotProcessPlan.reachesItselfOverLoopback`); with its command, URL, web and subagent
-tools refused, nothing in the session can open a loopback address of its choosing. A harness that needs the fence
-does not start a bot that reads mail, calendars or the web where the fence is not available (Windows without
-administrator rights, or Linux without `bubblewrap`): `ACPAdapter` refuses the policy and the runner stops the
-bot ("What each harness can do").
+the loopback address (`HarnessBotProcessPlan.reachesItselfOverLoopback`); with every tool but its file tools and
+Yardlet's refused, nothing in the session can open a loopback address of its choosing. Where the fence is not
+available (Windows without administrator rights, Linux without `bubblewrap` and `socat`), `HarnessBotRunner` reports
+such a harness without its connectors off or its shell and web blocked: a bot without mail, calendars or the web
+still runs on it, unfenced, and one with them is not offered it ("What each harness can do").
 
 #### The proxy
 
@@ -367,8 +374,9 @@ to follow their coding rules only when they fit the bot's work, and to put its o
 they conflict. Yardlet enforces what a bot may do, so nothing in those files widens it.
 
 Each descriptor names where its harness keeps the global file (`globalInstructions`: the config folder and
-the file names in the order the harness prefers them). `BotInstructionFiles` lists the file a bot's harness
-reads, from the account's own config folder when it has one, and prefers the paths the adapter reports for
+the file names in the order the harness prefers them). A harness that runs a bot in a settings folder of the bot's
+own gets a read-only copy of that file there at each start ("A process and a folder of the bot's own").
+`BotInstructionFiles` lists the file a bot's harness reads, from the account's own config folder when it has one, and prefers the paths the adapter reports for
 the session (`BotRunner.instructionFiles`). "About this bot" shows them on one line.
 
 ### What each turn carries

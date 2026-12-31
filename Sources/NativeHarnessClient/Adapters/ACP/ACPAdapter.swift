@@ -164,6 +164,7 @@ actor ACPAdapter:
     }
 
     func setBotSessionPolicy(_ policy: HarnessBotSessionPolicy, for localSessionID: UUID) -> Bool {
+        guard handles[localSessionID] == nil else { return false }
         botFenceByLocalSessionID.removeValue(forKey: localSessionID)?.stop()
         guard policy.restricts else { return true }
         guard let fence = HarnessBotProcessFence(kind: kind, policy: policy, fencing: botFencing), fence.isAvailable
@@ -708,6 +709,7 @@ actor ACPAdapter:
         yardletInstructionsByLocalSessionID.removeValue(forKey: session.localSessionID)
         antigravityPermissionModeByLocalSessionID.removeValue(forKey: session.localSessionID)
         antigravityModelsByLocalSessionID.removeValue(forKey: session.localSessionID)
+        botFenceByLocalSessionID.removeValue(forKey: session.localSessionID)?.stop()
         forkSourceByLocalSessionID.removeValue(forKey: session.localSessionID)
         return wasOpen
     }
@@ -1248,8 +1250,9 @@ actor ACPAdapter:
         if let previous, !previous.followsPrompt { redeliveries[localSessionID] = previous.redelivery }
         emitAgentTurnPayloads(previous?.compactions() ?? [], for: localSessionID)
         guard let conversationStore, let handle = handles[localSessionID] else { return }
+        let store = botFenceByLocalSessionID[localSessionID]?.conversationRoot.map { AntigravityConversationStore(root: $0) }
         agentTurnFollowers[localSessionID] = AntigravityAgentTurnFollower(
-            store: conversationStore,
+            store: store ?? conversationStore,
             conversationID: handle.providerSessionID,
             redelivery: duringPrompt ? AntigravityRedelivery()
                 : redeliveries.removeValue(forKey: localSessionID) ?? AntigravityRedelivery(),
@@ -1399,7 +1402,7 @@ actor ACPAdapter:
     }
 
     private func stopProcess(_ lane: ACPProcessLane) async {
-        if case let .bot(localSessionID) = lane { botFenceByLocalSessionID.removeValue(forKey: localSessionID)?.stop() }
+        if case let .bot(localSessionID) = lane { botFenceByLocalSessionID[localSessionID]?.stop() }
         guard let process = processes.removeValue(forKey: lane) else { return }
         folderTasksByLane.removeValue(forKey: lane)
         process.messageTask?.cancel()
