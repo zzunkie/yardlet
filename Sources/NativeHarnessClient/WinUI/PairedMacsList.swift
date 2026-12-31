@@ -14,10 +14,29 @@ final class PairedMacsList {
     private let log: QAEventLog
     private var shown: [RemoteSavedHost] = []
     private var removing: Set<String> = []
+    private var ages: [() -> Void] = []
+    private let clock = PageClock()
 
     init(directory: RemoteHostDirectory, log: QAEventLog) {
         self.directory = directory
         self.log = log
+        view.loaded.addHandler { [weak self] _, _ in self?.runClock() }
+        view.unloaded.addHandler { [weak self] _, _ in self?.runClock() }
+    }
+
+    private func runClock() {
+        guard view.isLoaded else { return clock.stop() }
+        showAges()
+        clock.start { [weak self] in self?.showAges() }
+    }
+
+    private func showAges() {
+        for update in ages { update() }
+    }
+
+    private static func age(of host: RemoteSavedHost) -> String {
+        host.lastConnectedAt.map { L10n.format("Last connected %@", RelativeTime.ago($0, relativeTo: Date())) }
+            ?? L10n.string("Never connected")
     }
 
     func show(_ hosts: [RemoteSavedHost], removing: Set<String>) {
@@ -27,13 +46,11 @@ final class PairedMacsList {
         let held = KeptKeyboard(in: view)
         defer { held?.restore(in: view) }
         view.children.clear()
+        ages = []
         guard !hosts.isEmpty else { return }
         view.children.append(SettingsGroup.groupTitle(L10n.string("Paired computers")))
         let group = SettingsGroup()
-        let now = Date()
         for host in hosts {
-            let seen = host.lastConnectedAt.map { L10n.format("Last connected %@", RelativeTime.ago($0, relativeTo: now)) }
-                ?? L10n.string("Never connected")
             let buttons = StackPanel()
             buttons.orientation = .horizontal
             buttons.spacing = 8
@@ -46,7 +63,8 @@ final class PairedMacsList {
             KeptKeyboard.name(open, "open \(host.id)")
             buttons.children.append(open)
             for button in [remove, open] { button.isEnabled = !removing.contains(host.id) }
-            let (row, _) = SettingsGroup.row(title: host.name, description: seen, control: buttons)
+            let (row, age) = SettingsGroup.row(title: host.name, description: Self.age(of: host), control: buttons)
+            ages.append { WholeWords.show(Self.age(of: host), in: age) }
             group.append(RemoteDeviceMark.beside(row, RemoteDeviceMark.computer))
         }
         view.children.append(group.view)

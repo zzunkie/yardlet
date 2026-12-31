@@ -10,6 +10,11 @@ struct AccountLimitWindow: Identifiable, Equatable, Sendable {
 }
 
 extension AccountLimitWindow {
+    func hasReset(since checkedAt: Date?, now: Date = Date()) -> Bool {
+        guard let resetsAt, let checkedAt else { return false }
+        return resetsAt > checkedAt && resetsAt <= now
+    }
+
     init(metric: AccountUsageMetric) {
         self.init(id: metric.id, name: metric.label,
                   remainingPercent: metric.usedFraction.map { Self.remaining(usedPercent: $0 * 100) },

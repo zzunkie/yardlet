@@ -76,7 +76,8 @@ extension AppModel {
                 runsOutAt[metric.id] = tokenUsage.pace.runsOutAt(key, now: now)
             }
             return TokenUsageLimitLine(id: account.id, account: account.name, address: account.address,
-                                       harness: account.harness, windows: account.metrics, runsOutAt: runsOutAt)
+                                       harness: account.harness, windows: account.metrics, runsOutAt: runsOutAt,
+                                       checkedAt: account.checkedAt)
         }
     }
 

@@ -109,6 +109,11 @@ struct TokenUsageLimitLine: Identifiable, Equatable, Sendable {
     let harness: HarnessKind
     var windows: [AccountUsageMetric]
     var runsOutAt: [String: Date] = [:]
+    var checkedAt: Date?
+
+    func hasReset(now: Date = Date()) -> Bool {
+        windows.contains { AccountLimitWindow(metric: $0).hasReset(since: checkedAt, now: now) }
+    }
 }
 
 struct TokenUsageOverview {

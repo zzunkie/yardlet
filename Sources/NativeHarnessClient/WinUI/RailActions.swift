@@ -12,6 +12,7 @@ struct RailActions {
     var openBrowserTab: (@MainActor (UUID) -> Void)?
     var openHostBrowser: @MainActor () -> Void = {}
     var chooseAccount: (@MainActor () -> Void)?
+    var checkUsage: (@MainActor () -> Void)?
     var chooseOption: @MainActor (_ id: String, _ value: String, _ apply: ComposerApplyPath) -> Void = { _, _, _ in }
     var compact: ContextUsageDetails.Compact?
     var setConnector: @MainActor (UUID, Bool) -> Void = { _, _ in }

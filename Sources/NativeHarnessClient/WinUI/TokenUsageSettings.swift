@@ -25,7 +25,12 @@ final class TokenUsageSettings {
     private var range = TokenUsageRange.week
     private var grouping = TokenUsageGrouping.project
     private var shown: State?
+    private var paces: [String] = []
     private var isShown = false
+    private let clock = PageClock()
+    private var askedAt = Date.distantPast
+    private var askedAfterReset: [String: Date] = [:]
+    private var isPaused = false
     private var generation = 0
 
     struct State: Equatable {
@@ -40,6 +45,7 @@ final class TokenUsageSettings {
         var countingWords: @MainActor () -> String
         var state: @MainActor () -> State
         var overview: @MainActor () -> TokenUsageOverview
+        var checkLimits: (@MainActor (AccountCheckPolicy) -> Void)?
     }
 
     convenience init(model: AppModel, log: QAEventLog, context: @escaping @MainActor () -> YardletSettingsContext) {
@@ -48,7 +54,9 @@ final class TokenUsageSettings {
             return State(isCounting: model.tokenUsage.isEnabled, days: summary?.days ?? [],
                          limits: model.tokenUsageLimitLines(), limitsCheckedAt: model.tokenUsageLimitsCheckedAt,
                          updatedAt: summary?.updatedAt)
-        }, overview: { model.tokenUsageOverview() }), rows: .app(context), log: log)
+        }, overview: { model.tokenUsageOverview() }, checkLimits: { policy in
+            Task { await model.checkUsageAccounts(policy: policy) }
+        }), rows: .app(context), log: log)
     }
 
     init(source: Source, rows: SettingRowSource, log: QAEventLog) {
@@ -88,10 +96,45 @@ final class TokenUsageSettings {
         isShown = true
         shown = nil
         follow()
+        checkLimits(.ifStale)
+        runClock()
+    }
+
+    func setPaused(_ paused: Bool) {
+        guard paused != isPaused else { return }
+        isPaused = paused
+        if isShown, !paused { tick() }
+        runClock()
+    }
+
+    private func runClock() {
+        guard isShown, !isPaused else { return clock.stop() }
+        clock.start { [weak self] in self?.tick() }
+    }
+
+    private func tick() {
+        follow()
+        guard let shown else { return }
+        let now = Date(), span = TokenUsagePace.span
+        let reset = shown.limits.filter { line in
+            line.hasReset(now: now) && now.timeIntervalSince(askedAfterReset[line.id] ?? .distantPast) >= span
+        }
+        if !reset.isEmpty {
+            for line in reset { askedAfterReset[line.id] = now }
+            checkLimits(.ifOlderThan(60))
+        } else if shown.isCounting, now.timeIntervalSince(askedAt) >= span {
+            checkLimits(.ifOlderThan(span))
+        }
+    }
+
+    private func checkLimits(_ policy: AccountCheckPolicy) {
+        askedAt = Date()
+        source.checkLimits?(policy)
     }
 
     private func disappear() {
         isShown = false
+        runClock()
         generation += 1
         breakdown.stop()
     }
@@ -109,14 +152,14 @@ final class TokenUsageSettings {
             }
         }
         WholeWords.show(countingWords, in: counting)
-        guard state != shown else { return }
+        guard state != shown else { return showTimes(state) }
         let before = shown
         shown = state
         setting.refresh()
         if before?.limits != state.limits || before?.limitsCheckedAt != state.limitsCheckedAt {
             drawLimits(state)
         } else {
-            limitsAge?.text = Self.age(of: state)
+            showTimes(state)
         }
         divider.visibility = state.limits.isEmpty || !state.isCounting ? .collapsed : .visible
         counting.visibility = state.isCounting && state.days.isEmpty ? .visible : .collapsed
@@ -146,7 +189,21 @@ final class TokenUsageSettings {
         state.limitsCheckedAt.map { L10n.format("Updated %@", $0.formatted(.relative(presentation: .named))) } ?? ""
     }
 
+    private static func paces(of state: State) -> [String] {
+        let now = Date()
+        return state.limits.flatMap { line in
+            line.windows.map { window in
+                line.runsOutAt[window.id].map { TokenUsageFormat.duration($0.timeIntervalSince(now)) } ?? ""
+            }
+        }
+    }
+
+    private func showTimes(_ state: State) {
+        if Self.paces(of: state) != paces { drawLimits(state) } else { limitsAge?.text = Self.age(of: state) }
+    }
+
     private func drawLimits(_ state: State) {
+        paces = Self.paces(of: state)
         limits.children.clear()
         limits.visibility = state.limits.isEmpty ? .collapsed : .visible
         guard !state.limits.isEmpty else { return }

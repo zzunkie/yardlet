@@ -42,6 +42,8 @@ final class RemoteSettingsPane {
     private var copiedNote: TextBlock?
     private var shownDevices: [String]?
     private var permissionSwitches: [RemotePermissionKey: ToggleSwitch] = [:]
+    private var deviceLines: [String: TextBlock] = [:]
+    private let clock = PageClock()
     private var accessControls: [String: (choice: RemoteAccessChoice, detail: TextBlock)] = [:]
     private var pairedChoice: RemoteAccessChoice?
     private var restrictedDevices: Set<String> = []
@@ -100,10 +102,20 @@ final class RemoteSettingsPane {
         pairingCard = SettingsGroup([pairingPanel]).view
         view.children.append(pairingCard)
         view.children.append(devicesPanel)
-        view.loaded.addHandler { [weak self] _, _ in self?.runCountdown() }
-        view.unloaded.addHandler { [weak self] _, _ in self?.runCountdown() }
+        view.loaded.addHandler { [weak self] _, _ in self?.runClocks() }
+        view.unloaded.addHandler { [weak self] _, _ in self?.runClocks() }
         follow()
         followSwitches()
+    }
+
+    private func runClocks() {
+        runCountdown()
+        guard view.isLoaded else { return clock.stop() }
+        showDevices(deviceRows())
+        clock.start { [weak self] in
+            guard let self else { return }
+            self.showDevices(self.deviceRows())
+        }
     }
 
     var places: [String: FrameworkElement] {
@@ -538,12 +550,13 @@ final class RemoteSettingsPane {
 
     private func showDevices(_ rows: [DeviceRow]) {
         let layout = rows.map { row in
-            [row.device?.id ?? "", row.device?.name ?? "", row.detail, row.removing ? "removing" : ""]
+            [row.device?.id ?? "", row.device?.name ?? "", row.removing ? "removing" : ""]
                 .joined(separator: "\n") + "\n" + row.errors.joined(separator: "\n") + (row.canRetry ? "\nretry" : "")
         }
         if layout == shownDevices {
             for row in rows {
                 guard let device = row.device else { continue }
+                if let line = deviceLines[device.id] { WholeWords.show(row.detail, in: line) }
                 for (permission, isOn) in zip(RemoteDevicePermission.allCases, row.permissions) {
                     let toggle = permissionSwitches[RemotePermissionKey(deviceID: device.id, permission: permission)]
                     if toggle?.isOn != isOn { toggle?.isOn = isOn }
@@ -558,6 +571,7 @@ final class RemoteSettingsPane {
         shownDevices = layout
         permissionSwitches = [:]
         accessControls = [:]
+        deviceLines = [:]
         let held = KeptKeyboard(in: devicesPanel)
         defer { held?.restore(in: devicesPanel) }
         devicesPanel.children.clear()
@@ -585,7 +599,8 @@ final class RemoteSettingsPane {
             let remove = SettingsGroup.button(L10n.string("Remove")) { [weak self] in self?.confirmRemoval(of: device) }
             remove.isEnabled = !row.removing
             try? AutomationProperties.setName(remove, L10n.format("Remove %@", device.name))
-            let (header, _) = SettingsGroup.row(title: device.name, description: row.detail, control: remove)
+            let (header, line) = SettingsGroup.row(title: device.name, description: row.detail, control: remove)
+            deviceLines[device.id] = line
             let content = StackPanel()
             content.spacing = 12
             content.children.append(RemoteDeviceMark.beside(header, RemoteDeviceMark.glyph(for: device.platform)))

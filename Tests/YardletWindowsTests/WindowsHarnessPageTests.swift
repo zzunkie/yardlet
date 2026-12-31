@@ -100,6 +100,22 @@ final class WindowsHarnessPageTests: XCTestCase {
                        ["Weekly 42% used", "Weekly 99% used", "Weekly 100% used", "Weekly 100% used"])
     }
 
+    func testALimitThatHasResetSinceItWasReadIsAskedForAgain() {
+        let read = Date(timeIntervalSince1970: 1_800_000_000), reset = read.addingTimeInterval(600)
+        XCTAssertFalse(window(resetsAt: reset).hasReset(since: read, now: reset.addingTimeInterval(-1)))
+        XCTAssertTrue(window(resetsAt: reset).hasReset(since: read, now: reset))
+        XCTAssertFalse(window(resetsAt: reset).hasReset(since: reset, now: reset.addingTimeInterval(60)))
+        XCTAssertFalse(window(resetsAt: nil).hasReset(since: read, now: reset))
+        XCTAssertFalse(window(resetsAt: reset).hasReset(since: nil, now: reset))
+        let metric = AccountUsageMetric(id: "weekly", label: "Weekly", usedFraction: 1, detail: "", resetsAt: reset,
+                                        evidence: .exactQuota)
+        var line = TokenUsageLimitLine(id: "one", account: "One", address: "", harness: .codex, windows: [metric])
+        XCTAssertFalse(line.hasReset(now: reset))
+        line.checkedAt = read
+        XCTAssertTrue(line.hasReset(now: reset))
+        XCTAssertFalse(line.hasReset(now: read))
+    }
+
     private func window(resetsAt: Date?) -> AccountLimitWindow {
         AccountLimitWindow(id: "weekly", name: "Weekly", remainingPercent: 20, resetsAt: resetsAt, evidence: .exactQuota)
     }

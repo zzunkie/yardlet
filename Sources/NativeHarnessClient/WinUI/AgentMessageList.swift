@@ -30,6 +30,7 @@ final class AgentMessageList {
 
     func read(_ messages: [PersonalAgentMessage], in conversation: PersonalAgentConversation, from agent: PersonalAgent,
               isInThread: Bool = false) -> [AgentMessage] {
+        _ = CurrentDay.shared.start
         var rows = AgentMessage.rows(of: messages, from: agent, look: AgentAvatar.Look(agent, in: center).version,
                                      showsDays: !isInThread)
         let replies = conversation.replies

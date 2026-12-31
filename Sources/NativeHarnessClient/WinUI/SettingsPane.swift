@@ -217,6 +217,7 @@ final class SettingsPane {
     func setPaused(_ paused: Bool) {
         remote?.isPaused = paused
         passwords?.setPaused(paused)
+        usage.setPaused(paused)
     }
 
     func windowBecameActive() {

@@ -350,6 +350,15 @@ struct RailCards {
             update()
             ticks.add(eachSecond: false, update)
             list.children.append(label)
+            if let checkUsage = actions.checkUsage {
+                var askedAt = Date.distantPast
+                ticks.add(eachSecond: false) {
+                    guard Date().timeIntervalSince(askedAt) >= TokenUsagePace.span,
+                          account.windows.contains(where: { $0.hasReset(since: checkedAt) }) else { return }
+                    askedAt = Date()
+                    checkUsage()
+                }
+            }
         }
         return list
     }

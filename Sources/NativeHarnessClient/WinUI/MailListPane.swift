@@ -308,6 +308,7 @@ final class MailListPane {
     }
 
     private func read() -> Drawing {
+        _ = CurrentDay.shared.start
         let mailbox = window.mailbox, folder = center.folder(mailbox), results = window.searchResults
         let showsFolders = window.showsFolders
         let showsAccount = mailbox == .allInboxes && center.accounts.count > 1

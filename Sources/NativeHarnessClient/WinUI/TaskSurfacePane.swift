@@ -370,6 +370,10 @@ final class TaskSurfacePane {
         if TaskAccountSwitch.supports(session.harness) {
             actions.chooseAccount = { [weak self] in self?.window.actions()?.chooseAccount(session.id) }
         }
+        actions.checkUsage = { [weak self] in
+            guard let model = self?.model else { return }
+            Task { await model.checkUsageAccounts(policy: .ifOlderThan(60)) }
+        }
         actions.chooseOption = { [weak self] id, value, apply in self?.composer.choose(id, value, apply) }
         actions.compact = composer.compact(reading.options, isRunning: AppModel.isWorking(session),
                                            isAttached: reading.isAttached, isEditing: reading.isEditing)

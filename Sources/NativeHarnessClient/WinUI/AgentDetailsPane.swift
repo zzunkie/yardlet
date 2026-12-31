@@ -125,6 +125,8 @@ final class AgentDetailsPane {
     private var startedOutputs: ObjectIdentifier?
     private var isFollowing = false
     private var reads = 0
+    private let ages = [RailTicks(), RailTicks(), RailTicks()]
+    private let clock = PageClock()
 
     private var center: PersonalAgentCenter { agents.center }
 
@@ -165,6 +167,12 @@ final class AgentDetailsPane {
         isFollowing = true
         avatar.isPaused = false
         follow()
+        showAges()
+        clock.start { [weak self] in self?.showAges() }
+    }
+
+    private func showAges() {
+        for ticks in ages { for update in ticks.everyHalfMinute { update() } }
     }
 
     func focus() {
@@ -175,6 +183,7 @@ final class AgentDetailsPane {
     func hide() {
         reads += 1
         isFollowing = false
+        clock.stop()
         avatar.isPaused = true
     }
 
@@ -308,9 +317,13 @@ final class AgentDetailsPane {
         return line
     }
 
-    private static func ago(_ date: Date?) -> [TextBlock] {
+    private static func ago(_ date: Date?, _ ticks: RailTicks) -> [TextBlock] {
         guard let date else { return [] }
-        return [RailCards.words(RelativeTime.ago(date, relativeTo: Date(), named: true), color: WindowsTheme.tertiaryText)]
+        let label = RailCards.words("", color: WindowsTheme.tertiaryText)
+        let update = { label.text = RelativeTime.ago(date, relativeTo: Date(), named: true) }
+        update()
+        ticks.add(eachSecond: false, update)
+        return [label]
     }
 
     private static func note(_ words: String, offersWhole: Bool = true) -> Grid {
@@ -358,14 +371,16 @@ final class AgentDetailsPane {
     }
 
     private func rows(of reading: Activity) -> UIElement? {
-        part(reading.items, empty: L10n.string("No activity yet")) { items in
+        let ticks = ages[0]
+        ticks.clear()
+        return part(reading.items, empty: L10n.string("No activity yet")) { items in
             guard !items.isEmpty else { return nil }
             if let before = activityBefore, let new = items.first(where: { !before.contains($0.id) }) {
                 activityBefore = nil
                 activity.next = Self.key(new)
             }
             let stack = RailCards.stack(items.map { item in
-                let line = RailCards.row(AgentParts.glyph(item), item.title, trailing: Self.ago(item.updatedAt),
+                let line = RailCards.row(AgentParts.glyph(item), item.title, trailing: Self.ago(item.updatedAt, ticks),
                                          offersWhole: false)
                 let button = Self.opening(line, name: item.title,
                              help: item.preview ?? item.title, status: [PersonalAgentDetailWords.status(item)],
@@ -403,6 +418,7 @@ final class AgentDetailsPane {
     }
 
     private func rows(of reading: Tasks) -> UIElement? {
+        ages[1].clear()
         if reading.threads == .loading { return nil }
         return part(reading.threads) { threads in
             let tasks = threads.filter { $0.kind == .task }
@@ -414,8 +430,8 @@ final class AgentDetailsPane {
     private func row(_ thread: PersonalAgentThread, _ reading: Tasks) -> UIElement {
         let activity = thread.activity
         let place = PersonalAgentThreadPlace(thread, computers: reading.computers)?.text
-        let line = Self.line(AgentParts.glyph(activity), thread.displayTitle, below: place, trailing: Self.ago(activity.updatedAt),
-                             offersWhole: false)
+        let line = Self.line(AgentParts.glyph(activity), thread.displayTitle, below: place,
+                             trailing: Self.ago(activity.updatedAt, ages[1]), offersWhole: false)
         let button = Self.opening(line, name: thread.displayTitle, help: thread.preview ?? thread.displayTitle,
                                   status: [place, PersonalAgentDetailWords.status(activity)],
                                   isOpened: thread.id == reading.opened, room: 2) { [center] in center.openThread(thread.id) }
@@ -492,11 +508,13 @@ final class AgentDetailsPane {
     }
 
     private func rows(of reading: Outputs) -> UIElement? {
+        ages[2].clear()
         let failedAt = reading.items.firstIndex { $0.id == reading.failed?.id }
         let count = max(reading.count, failedAt.map { $0 + 1 } ?? 0)
         let stack = RailCards.stack()
         for output in reading.items.prefix(count) {
-            let line = RailCards.row(Self.glyph(output), output.title, trailing: Self.ago(output.producedAt), offersWhole: false)
+            let line = RailCards.row(Self.glyph(output), output.title, trailing: Self.ago(output.producedAt, ages[2]),
+                                     offersWhole: false)
             let origin = PersonalAgentDetailWords.origin(output)
             let button = Self.opening(line, name: output.title, help: "\(output.title)\n\(origin)", status: [origin], isOpened: false) { [weak self] in
                 self?.open(output)
