@@ -49,7 +49,7 @@ enum FileTable {
         return (step, max(1, min(step, cellsAtOnce / columns)))
     }
 
-    nonisolated static func rowsInPart(columns: Int) -> Int { max(1, min(rowsInStep, cellsInPart / columns)) }
+    nonisolated static func rowsInPart(columns: Int) -> Int { max(2, min(rowsInStep, cellsInPart / columns)) }
 
     nonisolated static func place(of row: Int, inPart size: Int) -> (part: Int, row: Int) { (row / size, row % size) }
 

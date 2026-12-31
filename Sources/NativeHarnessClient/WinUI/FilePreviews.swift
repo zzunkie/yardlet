@@ -6,6 +6,7 @@ import WinUI
 @MainActor
 enum FilePreviews {
     static let entriesAtOnce = 200
+    private static let entriesInPart = 40
     static let blocksAtOnce = 20
 
     static func loading() -> FrameworkElement {
@@ -125,10 +126,16 @@ enum FilePreviews {
         if !file.frontMatter.isEmpty { page.children.append(frontMatter(file.frontMatter)) }
         let entries = StackPanel()
         page.children.append(entries)
+        var part = StackPanel()
         extend(page, by: entriesAtOnce, of: file.entries.count) { index in
+            if index.isMultiple(of: entriesInPart) {
+                part = StackPanel()
+                ScreenReader.gather(part)
+                entries.children.append(part)
+            }
             let element = MarkdownView.pageElement(file.entries[index], links: links)
             element?.margin = Thickness(left: 0, top: index == 0 ? 0 : spacing(before: index, in: file.entries), right: 0, bottom: 0)
-            if let element { entries.children.append(element) }
+            if let element { part.children.append(element) }
         }
         let ground = Grid()
         ground.children.append(page)

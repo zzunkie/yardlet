@@ -4,7 +4,10 @@ import WinUI
 
 @MainActor
 final class MarkdownStack {
+    private static let blocksInPart = 40
+
     let view = StackPanel()
+    private var parts: [StackPanel] = []
     private let tone: ConversationStyle.Tone
     private let place: MarkdownView.Place
     private var shown: [(block: TranscriptMarkdownBlock, drawn: MarkdownView.Drawn)] = []
@@ -22,15 +25,37 @@ final class MarkdownStack {
             same += 1
         }
         if same < shown.count {
-            for old in shown[same...] where old.drawn.element != nil { view.children.removeAtEnd() }
-            shown.removeSubrange(same...)
+            while shown.count > same { removeLast() }
             place.texts?.remove(under: place.path, from: same)
         }
         for (index, block) in blocks.enumerated().dropFirst(same) {
             let drawn = MarkdownView.drawn(block, tone: tone, at: place.inside(index))
-            if let element = drawn.element { view.children.append(element) }
+            if let element = drawn.element { panel(for: index).children.append(element) }
             shown.append((block, drawn))
         }
+    }
+
+    private func removeLast() {
+        guard let last = shown.popLast() else { return }
+        if last.drawn.element != nil { panel(for: shown.count).children.removeAtEnd() }
+        while parts.count > max(0, shown.count - 1) / Self.blocksInPart {
+            parts.removeLast()
+            view.children.removeAtEnd()
+        }
+    }
+
+    private func panel(for index: Int) -> StackPanel {
+        let part = index / Self.blocksInPart
+        guard part > 0 else { return view }
+        while part > parts.count {
+            let next = StackPanel()
+            next.spacing = view.spacing
+            if parts.isEmpty { ScreenReader.gather(view) }
+            ScreenReader.gather(next)
+            parts.append(next)
+            view.children.append(next)
+        }
+        return parts[part - 1]
     }
 }
 
