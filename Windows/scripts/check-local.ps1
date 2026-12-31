@@ -316,6 +316,7 @@ if (-not $diffLine) { Finish 'the file change did not open to its diff' }
 $summary.fileChange = "$($diffLine.Current.Name)"
 $summary.sidePanels = Check-SidePanels $main
 if ($summary.sidePanels -ne 'review and files') { Finish "side panels: $($summary.sidePanels)" }
+Start-Sleep -Seconds 3
 $process.Kill()
 $process.WaitForExit()
 
@@ -325,6 +326,8 @@ $kept = Wait-For { Read-Events | Where-Object { $_ -like 'answer: Done. I update
 $summary.kept = "$kept"
 Save-Screen 'again'
 if (-not $kept) { Finish 'the answer was not kept' }
+$summary.panelStayedClosed = -not (Find-Named $main 'Close panel' $Types::Button)
+if (-not $summary.panelStayedClosed) { Finish 'the closed panel came back after the restart' }
 
 $standIn = Join-Path $env:APPDATA 'npm\node_modules\yardlet-fake-harness'
 $cancels = Join-Path $standIn 'cancels.log'
