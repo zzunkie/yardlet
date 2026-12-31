@@ -19,32 +19,63 @@ struct BotEgressRequest: Equatable, Sendable {
     }
 
     static func parse(_ head: Data) -> BotEgressRequest? {
-        guard let text = String(data: head, encoding: .utf8) else { return nil }
-        var lines = text.components(separatedBy: "\r\n")
-        while lines.last?.isEmpty == true { lines.removeLast() }
-        guard let requestLine = lines.first else { return nil }
+        guard !head.contains(0), let text = String(data: head, encoding: .utf8), text.hasSuffix("\r\n\r\n") else {
+            return nil
+        }
+        guard let body = String(data: head.dropLast(4), encoding: .utf8) else { return nil }
+        let lines = body.components(separatedBy: "\r\n")
+        guard !lines.contains(where: { $0.unicodeScalars.contains { $0 == "\r" || $0 == "\n" } }),
+              let requestLine = lines.first else { return nil }
         let parts = requestLine.split(separator: " ", omittingEmptySubsequences: false).map(String.init)
-        guard parts.count == 3, parts[2].hasPrefix("HTTP/1.") else { return nil }
+        guard parts.count == 3, parts[2] == "HTTP/1.1" || parts[2] == "HTTP/1.0" else { return nil }
         let method = parts[0]
-        guard !method.isEmpty, method.allSatisfy({ $0.isLetter && $0.isASCII && $0.isUppercase }) else { return nil }
+        guard !method.isEmpty, method.allSatisfy({ $0.isASCII && $0.isLetter && $0.isUppercase }) else { return nil }
+        var headers: [(name: String, line: String)] = []
+        for line in lines.dropFirst() {
+            guard let colon = line.firstIndex(of: ":") else { return nil }
+            let name = String(line[..<colon])
+            guard !name.isEmpty, name.unicodeScalars.allSatisfy(isToken) else { return nil }
+            headers.append((name.lowercased(), line))
+        }
         if method == "CONNECT" {
             guard let (host, port) = authority(parts[1], defaultPort: nil) else { return nil }
             return BotEgressRequest(kind: .tunnel, host: host, port: port)
         }
         guard let components = URLComponents(string: parts[1]), components.scheme?.lowercased() == "http",
-              let host = components.host, !host.isEmpty, components.user == nil, components.password == nil
+              let encodedHost = components.percentEncodedHost, !encodedHost.isEmpty, !encodedHost.contains("%"),
+              let host = components.host, components.user == nil, components.password == nil
         else { return nil }
         let port = components.port ?? 80
+        let named = { (wanted: String) in headers.filter { $0.name == wanted } }
+        let hosts = named("host")
+        guard hosts.count <= 1, named("content-length").count <= 1,
+              named("content-length").isEmpty || named("transfer-encoding").isEmpty else { return nil }
+        if let given = hosts.first.map({ value(of: $0.line) }) {
+            guard let (givenHost, givenPort) = authority(given, defaultPort: 80),
+                  BotEgressPolicy.normalized(givenHost) == BotEgressPolicy.normalized(host), givenPort == port
+            else { return nil }
+        }
+        var dropped: Set<String> = ["proxy-connection", "proxy-authorization", "connection", "keep-alive", "host"]
+        for connection in named("connection") {
+            for token in value(of: connection.line).split(separator: ",") {
+                dropped.insert(token.trimmingCharacters(in: .whitespaces).lowercased())
+            }
+        }
         var target = components.percentEncodedPath.isEmpty ? "/" : components.percentEncodedPath
         if let query = components.percentEncodedQuery { target += "?" + query }
-        let dropped: Set<String> = ["proxy-connection", "proxy-authorization", "connection", "keep-alive"]
-        var headers = lines.dropFirst().filter { line in
-            let name = line.split(separator: ":", maxSplits: 1).first.map { $0.trimmingCharacters(in: .whitespaces) }
-            return !dropped.contains(name?.lowercased() ?? "")
-        }
-        headers.append("Connection: close")
-        let rewritten = (["\(method) \(target) \(parts[2])"] + headers).joined(separator: "\r\n") + "\r\n\r\n"
+        let authority = host.contains(":") ? "[\(host)]" : host
+        let kept = headers.filter { !dropped.contains($0.name) }.map(\.line)
+        let rewritten = (["\(method) \(target) \(parts[2])", "Host: " + (port == 80 ? authority : "\(authority):\(port)")]
+            + kept + ["Connection: close"]).joined(separator: "\r\n") + "\r\n\r\n"
         return BotEgressRequest(kind: .forward, host: host, port: port, forwardedHead: Data(rewritten.utf8))
+    }
+
+    private static func value(of line: String) -> String {
+        line.split(separator: ":", maxSplits: 1).dropFirst().first.map { $0.trimmingCharacters(in: .whitespaces) } ?? ""
+    }
+
+    private static func isToken(_ scalar: Unicode.Scalar) -> Bool {
+        scalar.isASCII && (CharacterSet.alphanumerics.contains(scalar) || "!#$%&'*+-.^_`|~".unicodeScalars.contains(scalar))
     }
 
     static func authority(_ text: String, defaultPort: Int?) -> (String, Int)? {

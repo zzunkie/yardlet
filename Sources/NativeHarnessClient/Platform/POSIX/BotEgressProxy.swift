@@ -41,11 +41,10 @@ final class POSIXBotEgressProxy: BotEgressProxying, @unchecked Sendable {
     var openConnections: Int { lock.withLock { connections.count } }
 
     func stop() {
-        let open: Set<Int32> = lock.withLock {
+        lock.withLock {
             stopped = true
-            return connections
+            connections.forEach(BotEgressSockets.shutdownBoth)
         }
-        open.forEach(BotEgressSockets.shutdownBoth)
         _ = workers.wait(timeout: .now() + Self.stopPatience)
         if let socketPath { unlink(socketPath) }
     }

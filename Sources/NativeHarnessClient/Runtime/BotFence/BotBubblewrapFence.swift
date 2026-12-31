@@ -3,6 +3,10 @@ import Foundation
 struct BotBubblewrapFence: BotProcessFencing {
     static let bridgeName = "socat"
     static let fenceName = "bwrap"
+    static let bridge = "port=$1; socat=$2; socket=$3; shift 3; "
+        + "\"$socat\" \"TCP-LISTEN:$port,bind=127.0.0.1,fork,reuseaddr\" \"UNIX-CONNECT:$socket\" & "
+        + "tries=0; while [ $tries -lt 50 ] && ! grep -qi \":$(printf '%04X' \"$port\") 00000000:0000 0A\" "
+        + "/proc/net/tcp 2>/dev/null; do tries=$((tries + 1)); sleep 0.02; done; exec \"$@\""
 
     var find: @Sendable (String) -> String? = BotBubblewrapFence.onSearchPath
 
@@ -20,6 +24,8 @@ struct BotBubblewrapFence: BotProcessFencing {
         guard let socket = request.proxySocket else {
             throw BotFenceError.unavailable(.unsupported("The bot's proxy has no socket to carry into the fence."))
         }
+        guard (1...65_535).contains(request.proxyPort) else { throw BotFenceError.unsafePath("port \(request.proxyPort)") }
+        guard !socket.contains(where: { $0 == "," || $0 == ":" || $0 == "\\" }) else { throw BotFenceError.unsafePath(socket) }
         let paths = [request.executable, socket] + request.writable.map(\.path) + request.writableFolders
             + request.reachableSockets
         if let unsafe = paths.first(where: { !BotFenceEnvironment.isSafe($0) }) { throw BotFenceError.unsafePath(unsafe) }
@@ -35,11 +41,11 @@ struct BotBubblewrapFence: BotProcessFencing {
         for path in [socket] + request.reachableSockets {
             arguments += ["--bind", path, path]
         }
-        let bridge = "\(socat) TCP-LISTEN:\(request.proxyPort),bind=127.0.0.1,fork,reuseaddr UNIX-CONNECT:\"$0\" & "
-            + "exec \"$@\""
-        arguments += ["--", "/bin/sh", "-c", bridge, socket, request.executable] + request.arguments
+        arguments += ["--", "/bin/sh", "-c", Self.bridge, "yardlet-fence", String(request.proxyPort), socat, socket,
+                      request.executable] + request.arguments
         return BotFencedLaunch(executable: bwrap, arguments: arguments,
-                               environment: BotFenceEnvironment.proxied(request.environment, port: request.proxyPort))
+                               environment: BotFenceEnvironment.fenced(request.environment, port: request.proxyPort,
+                                                                       temporary: request.temporary))
     }
 
     static func onSearchPath(_ name: String) -> String? {

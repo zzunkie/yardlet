@@ -61,6 +61,15 @@ protocol BotProcessFencing: Sendable {
 enum BotFenceEnvironment {
     static let proxyNames = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"]
 
+    static let temporaryNames = ["TMPDIR", "TMP", "TEMP"]
+
+    static func fenced(_ environment: [String: String], port: Int, temporary: String) -> [String: String] {
+        var environment = proxied(environment, port: port)
+        environment["TMPDIR"] = temporary
+        for name in temporaryNames.dropFirst() where environment[name] != nil { environment[name] = temporary }
+        return environment
+    }
+
     static func proxied(_ environment: [String: String], port: Int) -> [String: String] {
         var environment = environment
         let address = "http://127.0.0.1:\(port)"

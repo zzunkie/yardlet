@@ -94,12 +94,16 @@ final class HarnessBotRunner: BotRunner, @unchecked Sendable {
             message = current.codec.guide(tools.tools) + "\n\n" + text
             lock.withLock { live[session]?.guided = true }
         }
-        let first = await exchange(message, in: session, current: current, compacted: compacted)
+        let first = await exchange(message, in: session, current: current, compacted: false)
         let loop = BotTextToolLoop(codec: current.codec, tools: tools) { [self] followUp in
             await exchange(followUp, in: session, current: current, compacted: false)
         }
-        let result = await loop.finish(first)
-        if result.events.contains(.compacted) { lock.withLock { live[session]?.guided = false } }
+        var result = await loop.finish(first)
+        if result.events.contains(.compacted) {
+            lock.withLock { live[session]?.guided = false }
+        } else if compacted {
+            result.events.append(.compacted)
+        }
         return result
     }
 

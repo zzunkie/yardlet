@@ -34,7 +34,7 @@ struct BotTextToolCodec: Equatable, Sendable {
         let trimmed = reply.trimmingCharacters(in: .whitespacesAndNewlines)
         let barePrefix = "<\(Self.requestTag)"
         guard trimmed.hasSuffix(closing) else {
-            guard let start = trimmed.range(of: opening, options: .backwards) else { return .reply(trimmed) }
+            guard let start = trimmed.range(of: opening) else { return .reply(trimmed) }
             return .malformed(visible: Self.visible(trimmed[..<start.lowerBound]),
                               reason: "The request block must be the very last thing in your reply, closed with \(closing).")
         }
@@ -42,7 +42,12 @@ struct BotTextToolCodec: Equatable, Sendable {
         guard let start = beforeClosing.range(of: barePrefix, options: .backwards) else {
             return .malformed(visible: Self.visible(beforeClosing), reason: "The block has no opening \(opening) line.")
         }
-        let visible = Self.visible(trimmed[..<start.lowerBound])
+        let before = trimmed[..<start.lowerBound]
+        if let earlier = before.range(of: barePrefix, options: .caseInsensitive) {
+            return .malformed(visible: Self.visible(before[..<earlier.lowerBound]),
+                              reason: "End your reply with a single request block; put several calls in one JSON array.")
+        }
+        let visible = Self.visible(before)
         let block = beforeClosing[start.lowerBound...]
         guard block.hasPrefix(opening) else {
             return .malformed(visible: visible, reason: "Open the block with exactly \(opening).")
@@ -119,10 +124,10 @@ struct BotTextToolCodec: Equatable, Sendable {
     }
 
     static func neutral(_ text: String) -> String {
-        text.replacingOccurrences(of: "<\(requestTag)", with: "&lt;\(requestTag)")
-            .replacingOccurrences(of: "</\(requestTag)", with: "&lt;/\(requestTag)")
-            .replacingOccurrences(of: "<\(resultTag)", with: "&lt;\(resultTag)")
-            .replacingOccurrences(of: "</\(resultTag)", with: "&lt;/\(resultTag)")
+        [requestTag, resultTag].reduce(text) { text, tag in
+            text.replacingOccurrences(of: "<" + tag, with: "&lt;" + tag, options: .caseInsensitive)
+                .replacingOccurrences(of: "</" + tag, with: "&lt;/" + tag, options: .caseInsensitive)
+        }
     }
 
     private static func visible(_ text: Substring) -> String {

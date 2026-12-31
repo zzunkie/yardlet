@@ -28,9 +28,16 @@ enum BotEgressSockets {
         _ = fcntl(fd, F_SETFD, FD_CLOEXEC)
     }
 
+    static let connectTimeoutSeconds = 10
+
     static func setReceiveTimeout(_ fd: Int32, seconds: Int) {
         var time = timeval(tv_sec: seconds, tv_usec: 0)
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &time, socklen_t(MemoryLayout<timeval>.size))
+        setSendTimeout(fd, seconds: seconds)
+    }
+
+    static func setSendTimeout(_ fd: Int32, seconds: Int) {
+        var time = timeval(tv_sec: seconds, tv_usec: 0)
         setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &time, socklen_t(MemoryLayout<timeval>.size))
     }
 
@@ -120,6 +127,7 @@ enum BotEgressSockets {
         let fd = socket(Int32(storage.ss_family), stream, 0)
         guard fd >= 0 else { return nil }
         prepare(fd)
+        setSendTimeout(fd, seconds: connectTimeoutSeconds)
         let connected = withUnsafePointer(to: &storage) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Glue.connect(fd, $0, address.length) }
         }
@@ -127,6 +135,7 @@ enum BotEgressSockets {
             close(fd)
             return nil
         }
+        setSendTimeout(fd, seconds: 0)
         return fd
     }
 

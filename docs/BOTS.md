@@ -244,10 +244,13 @@ later one only where an earlier one does not reach.
    settings files are never changed.
 2. **A fence around the process.** The harness and every process it starts run inside an operating-system fence:
    they write only to the bot's folder, a temporary folder and the harness's own state folders, and they connect
-   only to Yardlet's proxy (and to sockets Yardlet names, such as its tool endpoint). On macOS the fence is
-   `sandbox-exec` (`MacBotFence`), which also denies DNS lookups and the services that open URLs or download on a
-   process's behalf. On Linux it is `bubblewrap` with its own network namespace, joined to the proxy by `socat`
-   through a Unix socket (`BotBubblewrapFence`); without either tool the fence reports what to install. Windows has
+   only to Yardlet's proxy (and to sockets Yardlet names, such as its tool endpoint). Their temporary folder
+   (`TMPDIR`, and `TMP` and `TEMP` where set) is the fence's own. On macOS the fence is `sandbox-exec`
+   (`MacBotFence`), which also denies DNS lookups, Apple events and the services that open URLs or download on a
+   process's behalf; paths are resolved, through the nearest existing folder for one not made yet, before they go
+   into the profile, and a path that is unsafe before or after resolving is refused. On Linux it is `bubblewrap` with
+   its own network namespace, joined to the proxy by `socat` through a Unix socket, which the fence waits for before
+   starting the harness (`BotBubblewrapFence`); without either tool the fence reports what to install. Windows has
    no such fence without administrator rights (`BotFenceWithoutAdmin`), so there a harness relies on its own options.
    The fence cannot stop features that run on the provider's servers, such as server-side web search or connectors;
    those have to be turned off with the harness's options.
@@ -262,9 +265,13 @@ No harness in the tables above uses the fence yet: Claude Code and Codex keep a 
 fence sets `HTTP_PROXY`, `HTTPS_PROXY` and `ALL_PROXY` (and their lower-case forms) to it and empties `NO_PROXY`. It
 takes `CONNECT` tunnels and plain `http://` requests, and lets through only the host names and ports on its list
 (`BotEgressPolicy`): a harness's model and sign-in addresses, so that refreshing a sign-in is never cut off. It
-answers `403` without connecting for any other host, for an address written as a number (IPv4 in any form, IPv6),
-and for a listed name that resolves to a loopback, private, link-local, carrier-grade, multicast or unspecified
-address, IPv4-mapped and 6to4 forms included. It connects to the address it checked rather than resolving again,
+answers `403` without connecting for any other host, for anything that is not a plain ASCII host name (a NUL or a
+percent sign in the name included), for an address written as a number (IPv4 in any form, IPv6), and for a listed
+name that resolves to a loopback, private, link-local, site-local, carrier-grade, multicast, documentation, Teredo
+or unspecified address, IPv4-mapped, NAT64 and 6to4 forms of a non-public address included. A request head must be
+strict HTTP/1.0 or 1.1 with well-formed header names and no stray line breaks. A plain request is sent on with a
+`Host` header Yardlet writes from the address it checked; one whose own `Host` names another host, that has two,
+or that has both `Content-Length` and `Transfer-Encoding` is refused. It connects to the address it checked rather than resolving again,
 so a name cannot be rebound in between. `stop` closes every connection, waits for them to end and removes the
 socket.
 
@@ -285,9 +292,9 @@ format (`BotTextToolCodec`). To use tools the bot ends its reply with one block:
 ```
 
 The key is random for each session, and the block may hold an array of up to four calls. `BotTextToolLoop` runs it
-and sends the results in the next message, as data, with any request or result tags inside them defused. Only a
+and sends the results in the next message, as data, with any request or result tags inside them defused, in any letter case. Only a
 block at the very end of the bot's own reply counts; a block anywhere else, one with another key, and anything in
-mail, pages or tool results is never run. The person sees the reply without the block. A reply gets at most six
+mail, pages or tool results is never run, and a reply with more than one block is sent back to be rewritten as one. The person sees the reply without the block. A reply gets at most six
 rounds (`BotLimits.textToolRounds`); a block that cannot be read gets one request to write it again, and a second
 bad block, or a seventh round, ends the turn as failed rather than pretending a tool ran. The usage of every round
 counts toward the turn.
