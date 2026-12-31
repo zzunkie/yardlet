@@ -3035,6 +3035,9 @@
 "Git isn't installed on this PC. Install Git for Windows from git-scm.com, then try again." = "这台电脑上没有安装 Git。请从 git-scm.com 安装 Git for Windows，然后重试。";
 "%@ runs its commands in Git Bash, which isn't on this PC. Install Git for Windows from git-scm.com first." = "%@ 在 Git Bash 中运行命令，但这台电脑上没有 Git Bash。请先从 git-scm.com 安装 Git for Windows。";
 "Without Git for Windows, Claude Code runs its commands in PowerShell, and hooks written for bash can fail." = "如果没有 Git for Windows，Claude Code 会在 PowerShell 中运行命令，为 bash 编写的 Hook 可能会失败。";
+"Codex skips a hook that hasn't been reviewed." = "Codex 会跳过 1 个尚未审核的 Hook。";
+"Codex skips %lld hooks that haven't been reviewed." = "Codex 会跳过 %lld 个尚未审核的 Hook。";
+"Hooks are commands Codex runs by itself while it works. To review them, run “codex” in a terminal in this folder and type /hooks." = "Hook 是 Codex 在工作时自动运行的命令。要审核它们，请在终端中进入此文件夹，运行“codex”，然后输入 /hooks。";
 "The terminal couldn't start." = "终端无法启动。";
 "Another Git command is working in this repository, or one that stopped left “%@” behind. If no Git command is running, delete that file, then try again." = "此仓库中有另一个 Git 命令正在运行，或某个中断的 Git 命令留下了“%@”。如果没有正在运行的 Git 命令，请删除该文件，然后重试。";
 "Git isn't installed on this computer. Install it, then try again." = "这台电脑上没有安装 Git。请安装后重试。";

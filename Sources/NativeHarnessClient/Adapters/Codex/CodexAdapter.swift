@@ -93,6 +93,11 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         var timeoutTask: Task<Void, Never>?
     }
 
+    private let saysSkippedHooks: Bool
+    private let toldNotices: ToldNotices
+    private var sessionsAskedForHooks = Set<UUID>()
+    private var skippedHooksToNote: [UUID: String] = [:]
+
     private let predictsNextMessages: Bool
     private let asksForNextMessageSuggestions: @Sendable () -> Bool
     private var appServerVersion: String?
@@ -130,6 +135,8 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         now: @escaping @Sendable () -> Date = Date.init,
         namesNewThreads: Bool = false,
         predictsNextMessages: Bool = false,
+        saysSkippedHooks: Bool = false,
+        toldNotices: ToldNotices = ToldNotices(),
         asksForNextMessageSuggestions: @escaping @Sendable () -> Bool = { NextMessageSuggestionPreference.isOn() },
         resourceOwner: TaskResourceOwner? = nil,
         visualizationFolders: CodexVisualizationFolders? = nil
@@ -143,6 +150,8 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         self.now = now
         self.namesNewThreads = namesNewThreads
         self.predictsNextMessages = predictsNextMessages
+        self.saysSkippedHooks = saysSkippedHooks
+        self.toldNotices = toldNotices
         self.asksForNextMessageSuggestions = asksForNextMessageSuggestions
         if let transportFactory {
             makeTransport = transportFactory
@@ -496,7 +505,7 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
             ? visualizationFolders?.prepare(threadID: session.providerSessionID) : nil
         if let visualization { visualizationFoldersMadeByLocalSessionID[localSessionID] = visualization.made }
         do {
-            return try await transport.request(CodexProtocol.startTurn(
+            let response = try await transport.request(CodexProtocol.startTurn(
                 id: takeRequestID(), threadID: session.providerSessionID, input: input,
                 collaborationPreset: collaborationPresetByLocalSessionID[localSessionID],
                 runLocation: runLocation,
@@ -505,10 +514,36 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
                 runtimeWorkspaceRoots: visualization.map {
                     [session.workspaceURL] + (additionalRootsByLocalSessionID[localSessionID] ?? []) + [$0.folder]
                 }))
+            askForSkippedHooks(in: session)
+            return response
         } catch {
             finishVisualizationFolders(for: localSessionID)
             throw error
         }
+    }
+
+    private func askForSkippedHooks(in session: HarnessSessionHandle) {
+        let localSessionID = session.localSessionID
+        guard saysSkippedHooks, botPolicyByLocalSessionID[localSessionID] == nil,
+              !historyFreeSessionIDs.contains(localSessionID),
+              sessionsAskedForHooks.insert(localSessionID).inserted else { return }
+        Task { [weak self] in await self?.saySkippedHooks(in: session) }
+    }
+
+    private func saySkippedHooks(in session: HarnessSessionHandle) async {
+        let localSessionID = session.localSessionID
+        let response = try? await transport.request(
+            CodexProtocol.listHooks(id: takeRequestID(), workspaceURL: session.workspaceURL))
+        guard handles[localSessionID] == session, let skipped = CodexSkippedHooks(response?.result),
+              toldNotices.state(of: .skippedHooks, for: localSessionID) != skipped.mark else { return }
+        skippedHooksToNote[localSessionID] = skipped.mark
+        applyRuntimeNotice(method: "configWarning", params: skipped.notice, to: session)
+    }
+
+    private func noteSkippedHooks(shownIn state: CodexTaskState, for localSessionID: UUID) {
+        guard state.thread != nil, state.pendingNotices.isEmpty,
+              let mark = skippedHooksToNote.removeValue(forKey: localSessionID) else { return }
+        toldNotices.note(mark, of: .skippedHooks, for: localSessionID)
     }
 
     private func finishVisualizationFolders(for localSessionID: UUID) {
@@ -1672,6 +1707,8 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         agentToolServerByLocalSessionID.removeValue(forKey: session.localSessionID)
         yardletInstructionsByLocalSessionID.removeValue(forKey: session.localSessionID)
         historyFreeSessionIDs.remove(session.localSessionID)
+        sessionsAskedForHooks.remove(session.localSessionID)
+        skippedHooksToNote.removeValue(forKey: session.localSessionID)
         botPolicyByLocalSessionID.removeValue(forKey: session.localSessionID)
         unseenSinceBySessionID.removeValue(forKey: session.localSessionID)
         instructionSourcesByLocalSessionID.removeValue(forKey: session.localSessionID)
@@ -2118,6 +2155,7 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
 
     private func register(_ handle: HarnessSessionHandle) {
         handles[handle.localSessionID] = handle
+        sessionsAskedForHooks.remove(handle.localSessionID)
         localSessionIDByThreadID[handle.providerSessionID] = handle.localSessionID
         let notices = runtimeNoticesAwaitingTask
         runtimeNoticesAwaitingTask = []
@@ -2259,6 +2297,7 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         within delay: Duration? = nil
     ) {
         presentationStateByLocalSessionID[localSessionID] = state
+        noteSkippedHooks(shownIn: state, for: localSessionID)
         guard let delay else {
             pendingPresentationPublicationByLocalSessionID.removeValue(forKey: localSessionID)
             presentationFlushes.removeValue(forKey: localSessionID)?.task.cancel()

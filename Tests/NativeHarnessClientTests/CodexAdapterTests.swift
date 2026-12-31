@@ -986,6 +986,37 @@ final class CodexAdapterTests: XCTestCase {
         XCTAssertEqual(state.pendingNotices, [])
     }
 
+    func testHooksNobodyReviewedAreToldInTheTurn() async throws {
+        let suite = "skipped-hooks-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        func hook(_ key: String, _ trust: String) -> JSONValue {
+            .object(["key": .string(key), "trustStatus": .string(trust), "enabled": .bool(true), "currentHash": .string("h")])
+        }
+        let hooks: [JSONValue] = [hook("a", "untrusted"), hook("b", "modified"), hook("c", "trusted")]
+        let transport = FakeCodexTransport(responses: [
+            "initialize": [.object(["platformOs": .string("macos")])],
+            "thread/start": [threadResult("thread-hooks")],
+            "turn/start": [.object(["turn": .object(["id": .string("turn-1")])])],
+            "hooks/list": [.object(["data": .array([.object(["cwd": .string("/tmp/workspace"), "hooks": .array(hooks)])])])]
+        ])
+        let adapter = CodexAdapter(executableURL: URL(filePath: "/tmp/fake-codex"), transport: transport,
+                                   saysSkippedHooks: true, toldNotices: ToldNotices(defaults: defaults))
+        let handle = try await adapter.createSession(CreateHarnessSessionRequest(
+            localSessionID: UUID(), workspaceURL: URL(filePath: "/tmp/workspace"), initialPrompt: nil))
+        await transport.emit(method: "turn/started", params: .object([
+            "threadId": .string("thread-hooks"),
+            "turn": .object(["id": .string("turn-1"), "status": .string("inProgress"), "items": .array([])])
+        ]))
+        try await adapter.send("Build it", to: handle)
+        let expected = L10n.format("Codex skips %lld hooks that haven't been reviewed.", Int64(2))
+        try await waitUntil {
+            let items = try? await adapter.presentationState(for: handle).thread?.turns.last?.items
+            return (items ?? []).contains { if case let .notice(notice) = $0.content { notice.message == expected } else { false } }
+        }
+        XCTAssertNotNil(ToldNotices(defaults: defaults).state(of: .skippedHooks, for: handle.localSessionID))
+    }
+
     func testPublicationsCoalesceTextAndACardWithTheNextButKeepFinalState() async throws {
         let transport = FakeCodexTransport(responses: [
             "initialize": [.object(["platformOs": .string("macos")])],

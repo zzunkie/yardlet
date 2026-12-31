@@ -175,6 +175,7 @@ actor HarnessRegistry {
                 environmentScope: environmentScope,
                 namesNewThreads: true,
                 predictsNextMessages: true,
+                saysSkippedHooks: true,
                 resourceOwner: .codexAppServer(CodexAppServerIdentity(connection: connection,
                                                                       environmentScope: environmentScope)),
                 visualizationFolders: CodexVisualizationFolders(paths: environmentManager.paths, scope: environmentScope)

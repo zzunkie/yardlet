@@ -19,6 +19,11 @@ enum CodexProtocol {
         return CodexRPCRequest(id: id, method: "config/read", params: .object(params))
     }
 
+    static func listHooks(id: Int64, workspaceURL: URL) -> CodexRPCRequest {
+        let folder = folderPath(workspaceURL, posixPath: workspaceURL.standardizedFileURL.path(percentEncoded: false))
+        return CodexRPCRequest(id: id, method: "hooks/list", params: .object(["cwds": .array([.string(folder)])]))
+    }
+
     static func accountRateLimits(id: Int64) -> CodexRPCRequest {
         CodexRPCRequest(id: id, method: "account/rateLimits/read", params: .null)
     }

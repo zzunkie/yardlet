@@ -3035,6 +3035,9 @@
 "Git isn't installed on this PC. Install Git for Windows from git-scm.com, then try again." = "この PC に Git がインストールされていません。git-scm.com から Git for Windows をインストールして、もう一度お試しください。";
 "%@ runs its commands in Git Bash, which isn't on this PC. Install Git for Windows from git-scm.com first." = "%@ は Git Bash でコマンドを実行しますが、この PC には Git Bash がありません。先に git-scm.com から Git for Windows をインストールしてください。";
 "Without Git for Windows, Claude Code runs its commands in PowerShell, and hooks written for bash can fail." = "Git for Windows がない場合、Claude Code は PowerShell でコマンドを実行し、bash 用に書かれたフックは失敗することがあります。";
+"Codex skips a hook that hasn't been reviewed." = "Codex は、まだ確認されていないフック 1 件をスキップします。";
+"Codex skips %lld hooks that haven't been reviewed." = "Codex は、まだ確認されていないフック %lld 件をスキップします。";
+"Hooks are commands Codex runs by itself while it works. To review them, run “codex” in a terminal in this folder and type /hooks." = "フックは、Codex が作業中に自動で実行するコマンドです。確認するには、ターミナルでこのフォルダを開いて「codex」を実行し、/hooks と入力してください。";
 "The terminal couldn't start." = "ターミナルを起動できませんでした。";
 "Another Git command is working in this repository, or one that stopped left “%@” behind. If no Git command is running, delete that file, then try again." = "このリポジトリで別の Git コマンドが動作中か、中断した Git コマンドが「%@」を残しています。動作中の Git コマンドがなければ、このファイルを削除してからもう一度お試しください。";
 "Git isn't installed on this computer. Install it, then try again." = "このコンピュータに Git がインストールされていません。インストールして、もう一度お試しください。";
