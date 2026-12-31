@@ -101,14 +101,14 @@ final class TitleBarHistoryRenderingTests: XCTestCase {
 
     func testInTheNextDesignOneBackLeavesNotesAndBackFromANewNoteClosesIt() async throws {
         NewDesign.isOn = true
-        let (model, sessions) = try makeModel()
-        model.splits.activate(.session(sessions[0].id))
         let notes = FileManager.default.temporaryDirectory.appending(path: "yardlet-history-notes-\(UUID().uuidString)")
         addTeardownBlock { try? FileManager.default.removeItem(at: notes) }
         try FileManager.default.createDirectory(at: notes, withIntermediateDirectories: true)
         try "# Meeting notes\n".write(to: notes.appending(path: "meeting.md"), atomically: true, encoding: .utf8)
         let size = NSSize(width: 1180, height: 640)
         for remembers in [true, false] {
+            let (model, sessions) = try makeModel()
+            model.splits.activate(.session(sessions[0].id))
             let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("HistoryNotes-\(UUID().uuidString)")))
             NoteFolder.remember(notes, in: defaults)
             if remembers { defaults.set("meeting.md", forKey: NoteBook.shownKey) }
