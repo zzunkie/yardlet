@@ -57,6 +57,7 @@ enum HostWords {
     static var antigravitySignInOwner: String { L10n.string("Windows Credential Manager (Antigravity CLI)") }
 
     static let passwordStore = "its password store, which opens with Windows Hello"
+    static let printWindow = "the browser's print preview"
 
     static var passwordUnreadable: String {
         L10n.string("Yardlet could not open this sign-in. Try again and confirm with Windows Hello.")
@@ -135,6 +136,7 @@ enum HostWords {
     static var antigravitySignInOwner: String { L10n.string("macOS Keychain (Antigravity CLI)") }
 
     static let passwordStore = "the keychain"
+    static let printWindow = "the system's print dialog"
 
     static var passwordUnreadable: String { L10n.string("Yardlet could not read this sign-in from the keychain.") }
 

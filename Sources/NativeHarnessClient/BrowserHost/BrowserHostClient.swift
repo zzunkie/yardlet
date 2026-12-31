@@ -701,19 +701,29 @@ final class BrowserHostClient {
     @discardableResult
     func closeChromiumWindows(forSession session: UUID) -> Bool {
         let windows = chromiumWindows(forSession: session)
-        guard !windows.isEmpty, let connection else { return false }
-        connection.send(.closeChromiumWindows(tabs: Array(Set(windows.compactMap(\.tab))).sorted()))
+        let closing = Set(windows.compactMap(\.tab)).subtracting(windows.filter(\.isPersons).compactMap(\.tab))
+        guard !closing.isEmpty, let connection else { return false }
+        connection.send(.closeChromiumWindows(tabs: closing.sorted()))
         return true
     }
 
+    private func isPersonsPrint(_ window: BrowserChromiumWindow, before: [BrowserChromiumWindow]) -> Bool {
+        guard window.kind == .print, let tab = window.tab.flatMap({ tabs[$0] }) else { return false }
+        return before.first { $0.id == window.id && $0.tab == window.tab }?.isPersons ?? !tab.agentActedLast
+    }
+
     func printsDialog(_ tab: BrowserTab) -> Bool {
-        printTab == tab.id && tabs[tab.id] === tab
+        tabs[tab.id] === tab && (printTab == tab.id || namesPrintDialog(tab))
+    }
+
+    func namesPrintDialog(_ tab: BrowserTab) -> Bool {
+        chromiumWindows.contains { $0.kind == .print && $0.tab == tab.id }
     }
 
     @discardableResult
-    func cancelPrintDialog() -> Bool {
-        guard printTab != nil, let connection else { return false }
-        connection.send(.closeChromiumWindows(tabs: [Self.unknownWindowTab]))
+    func cancelPrintDialog(of tab: BrowserTab) -> Bool {
+        guard printsDialog(tab), let connection else { return false }
+        connection.send(.closeChromiumWindows(tabs: [namesPrintDialog(tab) ? tab.id : Self.unknownWindowTab]))
         return true
     }
 
@@ -1125,13 +1135,21 @@ final class BrowserHostClient {
             let before = chromiumWindows
             chromiumWindows = titles.indices.map { index in
                 func value<T>(_ list: [T]?) -> T? { list.flatMap { $0.indices.contains(index) ? $0[index] : nil } }
-                return BrowserChromiumWindow(title: titles[index], kind: value(kinds).flatMap(BrowserChromiumWindow.Kind.init) ?? .passkey,
-                                             id: value(ids) ?? 0, tab: value(owners).flatMap { $0 >= 0 ? $0 : nil })
+                var window = BrowserChromiumWindow(title: titles[index],
+                                                   kind: value(kinds).flatMap(BrowserChromiumWindow.Kind.init) ?? .passkey,
+                                                   id: value(ids) ?? 0, tab: value(owners).flatMap { $0 >= 0 ? $0 : nil })
+                window.isPersons = isPersonsPrint(window, before: before)
+                return window
             }
             let printedBefore = printTab
-            if !chromiumWindows.contains(where: { $0.kind == .print }) { printTab = nil }
-            else if !before.contains(where: { $0.kind == .print }) { printTab = printOpener(at: .now) }
+            func hasUnnamedPrint(_ windows: [BrowserChromiumWindow]) -> Bool { windows.contains { $0.kind == .print && $0.tab == nil } }
+            if !hasUnnamedPrint(chromiumWindows) { printTab = nil }
+            else if !hasUnnamedPrint(before) { printTab = printOpener(at: .now) }
             onChromiumWindowsChange?()
+            for window in chromiumWindows where window.kind == .print && !window.isPersons
+                && !before.contains(where: { $0.id == window.id && $0.tab == window.tab }) {
+                window.tab.flatMap { tabs[$0] }?.receive(event)
+            }
             if before != chromiumWindows {
                 let owners = (before + chromiumWindows).compactMap(\.tab) + [printedBefore, printTab].compactMap { $0 }
                 let changed = Set(owners).compactMap { tabs[$0] }
@@ -1673,6 +1691,8 @@ final class BrowserTab {
         if let agentOpened, lastAgentInput.map({ agentOpened.at >= $0 }) ?? true { return agentOpened.address }
         return currentURL
     }
+
+    var agentActedLast: Bool { agentOpened != nil || downloadsAreAgents }
 
     var downloadsAreAgents: Bool {
         if let agent = lastAgentInput { return lastPersonInput.map { agent > $0 } ?? true }
@@ -2488,6 +2508,7 @@ struct BrowserChromiumWindow: Equatable, Sendable {
     var kind: Kind
     var id: Int = 0
     var tab: BrowserTabID?
+    var isPersons = false
 }
 
 struct BrowserRememberedTabs: Equatable, Sendable {

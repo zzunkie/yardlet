@@ -4172,6 +4172,7 @@
 "It is a file outside this task's folders." = "这是一个位于此任务文件夹之外的文件。";
 "Files outside this task's folders open only on %@." = "位于此任务文件夹之外的文件只能在 %@ 上打开。";
 "%@. Answer it on %@." = "%@。请在 %@ 上回应。";
+"A print dialog is open on %@." = "%@ 上打开了打印对话框。";
 "A window or dialog over this page waits on %@." = "此页面上方有一个窗口或对话框正在 %@ 上等待处理。";
 "This tab is closed." = "此标签页已关闭。";
 "The page didn't take that." = "页面未接受该操作。";

@@ -821,10 +821,10 @@ final class RemoteTabBridge {
         guard copies.openedPrint(on: tab, permit: permit) else {
             return RemoteError(.notAllowed, "The print dialog was not opened from this device")
         }
-        guard !client.chromiumWindows.contains(where: { $0.tab == nil && $0.kind != .print }) else {
+        guard client.namesPrintDialog(tab) || !client.chromiumWindows.contains(where: { $0.tab == nil && $0.kind != .print }) else {
             return RemoteError(.notAllowed, "Another window waits on the \(HostWords.kind) beside the print dialog")
         }
-        return client.cancelPrintDialog() ? nil : RemoteError(.unavailable)
+        return client.cancelPrintDialog(of: tab) ? nil : RemoteError(.unavailable)
     }
 
     func input(taskID: String, tabID: String, _ input: RemoteTabInput, permit: RemoteTabPermit) async -> RemoteError? {

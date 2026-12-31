@@ -4172,6 +4172,7 @@
 "It is a file outside this task's folders." = "이 작업의 폴더 밖에 있는 파일입니다.";
 "Files outside this task's folders open only on %@." = "작업 폴더 밖의 파일은 %@에서만 열 수 있습니다.";
 "%@. Answer it on %@." = "%@. %@에서 답하세요.";
+"A print dialog is open on %@." = "%@에서 인쇄 대화상자가 열려 있습니다.";
 "A window or dialog over this page waits on %@." = "이 페이지 위의 창이나 대화상자가 %@에서 답을 기다립니다.";
 "This tab is closed." = "이 탭은 닫혔습니다.";
 "The page didn't take that." = "페이지가 이 입력을 받지 않았습니다.";

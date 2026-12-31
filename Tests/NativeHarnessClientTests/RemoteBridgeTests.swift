@@ -2366,6 +2366,17 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(besidePasskey?.code, .notAllowed, "closing windows of no tab would take the passkey window too")
         XCTAssertEqual(closes().count, 1)
         printDialog(false)
+
+        let onceMore = await bridge.tabInput(taskID: taskID, tabID: tabID, input: .click(x: 5, y: 5), permit: phone)
+        XCTAssertNil(onceMore)
+        connection.eventHandler?(.chromiumWindow(isShown: true, titles: ["Print", "Passkey"], kinds: ["print", "passkey"],
+                                                 ids: [11, 12], tabs: [tab.id, -1]))
+        let named = try await waits()
+        XCTAssertEqual(named, [RemoteProtocol.printWait, nil])
+        let namedCancelled = await bridge.cancelTabPrint(taskID: taskID, tabID: tabID, permit: phone)
+        XCTAssertNil(namedCancelled, "a print window that names its tab is closed alone")
+        XCTAssertEqual(closes().last, .closeChromiumWindows(tabs: [tab.id]))
+        printDialog(false)
         let engineless = AppModelRemoteBridge(model: model, browser: RemoteTabBridge.Environment(client: { nil }))
         let noEngine = await engineless.cancelTabPrint(taskID: taskID, tabID: tabID, permit: phone)
         XCTAssertEqual(noEngine?.code, .unavailable)

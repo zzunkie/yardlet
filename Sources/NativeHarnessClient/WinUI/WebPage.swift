@@ -23,6 +23,8 @@ protocol WebPageOwner: AnyObject {
     func allow(_ certificate: WebPageCertificate)
     func hasAllowed(_ site: String, in profile: String) -> Bool
     func browserEnded(_ reason: String)
+    func printTargetChanged(_ event: String, _ params: String)
+    func stoppedFollowingPrints()
 }
 
 @MainActor
@@ -49,13 +51,23 @@ final class WebPage {
         didSet {
             followWatch()
             followChoosers()
+            followPrints()
             fitSight()
         }
     }
+    var printAsked: ContinuousClock.Instant?
+    var isPrinting = false {
+        didSet {
+            guard isPrinting != oldValue else { return }
+            followPrints()
+            fitSight()
+        }
+    }
+    private(set) var followsPrints = false
     private var isResting = false
     private var hasKeyboard = false
     private var focusPromise: KeyboardPromise?
-    private var lastUse: ContinuousClock.Instant?
+    private(set) var lastUse: ContinuousClock.Instant?
     private var toldRest: String?
 
     private var navigation: UInt64 = 0
@@ -184,7 +196,10 @@ final class WebPage {
         return BrowserViewport(width: view.actualWidth / text, height: view.actualHeight / text, scale: scale)
     }
 
-    func takeShares(of opener: WebPage) { openedShares = opener.openedShares }
+    func open(from opener: WebPage) {
+        openedShares = opener.openedShares
+        lastUse = .now
+    }
 
     private func noteOpened(_ address: String) {
         if let share = WebPageRules.share(of: address) { openedShares.insert(share) }
@@ -251,7 +266,7 @@ final class WebPage {
     private func restNow(_ core: CoreWebView2) -> WebPageRest {
         WebPageRest(isWatched: isWatched, isUsed: WebPageRest.isUsed(at: lastUse), isPlaying: core.isDocumentPlayingAudio,
                     isCapturing: signals.isCapturing, isLoading: isLoading, isDownloading: !downloads.isEmpty,
-                    hasQuestion: dialog != nil || !permissions.isEmpty || !signIns.isEmpty || chooser != nil,
+                    hasQuestion: dialog != nil || !permissions.isEmpty || !signIns.isEmpty || chooser != nil || isPrinting,
                     hasKeyboard: hasKeyboard || view.focusState != .unfocused, isFullScreen: core.containsFullScreenElement,
                     hasCover: cover.isHeld, hasDevTools: openedDevTools)
     }
@@ -291,6 +306,7 @@ final class WebPage {
         view.allowDrop = true
         followWatch()
         followChoosers()
+        followPrints()
     }
 
     private func followWatch() {
@@ -342,7 +358,9 @@ final class WebPage {
         case .find(_, let text, let forward, let matchCase, let findNext):
             find(core, text, forward: forward, matchCase: matchCase, next: findNext)
         case .stopFinding: stopFinding()
-        case .print: try? core.showPrintUI(.browser)
+        case .print:
+            if !isPrinting { printAsked = .now }
+            try? core.showPrintUI(.browser)
         case .showDevTools:
             openedDevTools = true
             try? core.openDevToolsWindow()
@@ -1040,7 +1058,12 @@ extension WebPage {
     }
 }
 
+extension WebPage: WebPagePrinting {}
+
 extension WebPage {
+    private static let printCloseTries = 10
+    private static let printClosePause: Duration = .milliseconds(400)
+
     private static let devToolsEvents = [
         "Page.frameNavigated", "Page.frameStartedNavigating", "Page.frameStoppedLoading", "Page.loadEventFired",
         "Page.frameAttached", "Page.frameDetached", "Page.navigatedWithinDocument", "Page.fileChooserOpened",
@@ -1053,12 +1076,16 @@ extension WebPage {
     ]
 
     private func followDevTools(_ core: CoreWebView2) throws {
-        for name in Self.devToolsEvents {
+        for name in Self.devToolsEvents + WebPagePrintWindow.events {
             guard let receiver = try core.getDevToolsProtocolEventReceiver(name) else { continue }
             let events: WebViewABI.ICoreWebView2DevToolsProtocolEventReceiver = try WebViewCalls.interface(of: receiver)
             _ = try events.add_DevToolsProtocolEventReceived { [weak self] _, args in
                 guard let self, let args else { return }
                 if name == WebPageWatch.paintEvent { return self.watch?.painted(args.parameterObjectAsJson) ?? () }
+                if WebPagePrintWindow.events.contains(name) {
+                    self.owner?.printTargetChanged(name, args.parameterObjectAsJson)
+                    return
+                }
                 if name == "Runtime.bindingCalled", self.watch?.takesField(args.parameterObjectAsJson) == true { return }
                 self.messages.add(WebPageRules.devToolsEvent(
                     name, params: args.parameterObjectAsJson, session: args.sessionId))
@@ -1270,6 +1297,56 @@ extension WebPage {
     private func setDrivenByAgent(_ isDriven: Bool) {
         isDrivenByAgent = isDriven
         followChoosers()
+        followPrints()
+    }
+
+    private func followPrints() {
+        let follows = isDrivenByAgent || isWatched || isPrinting
+        guard let core, !isClosed, follows != followsPrints else { return }
+        followsPrints = follows
+        let call = try? core.callDevToolsProtocolMethodAsync("Target.setDiscoverTargets", WebPagePrintWindow.follow(follows))
+        Task { _ = try? await call?.get() }
+        if !follows { owner?.stoppedFollowingPrints() }
+    }
+
+    func askWhetherHeld(_ isHeld: @escaping @MainActor () -> Void) {
+        guard let core, dialog == nil else { return }
+        Task { [weak self] in
+            guard let answers = await self?.frames.answers(to: WebPagePrintWindow.heldScript, from: core),
+                  ([answers.page] + answers.frames).contains("true") else { return }
+            isHeld()
+        }
+    }
+
+    var documentTitle: String { core?.documentTitle ?? "" }
+
+    func askPrintTitle(of target: String, _ answer: @escaping @MainActor (String) -> Void) {
+        guard let core else { return }
+        let call = try? core.callDevToolsProtocolMethodAsync("Target.getTargetInfo", WebPagePrintWindow.look(target))
+        Task {
+            guard let words = try? await call?.get(), let title = WebPagePrintWindow.title(words) else { return }
+            answer(title)
+        }
+    }
+
+    func closePrint(_ target: String, isOpen: @escaping @MainActor () -> Bool) {
+        guard let core, let attaching = try? core.callDevToolsProtocolMethodAsync("Target.attachToTarget",
+                                                                                 WebPagePrintWindow.attach(target)) else { return }
+        Task {
+            guard let answer = try? await attaching.get(), let session = WebPageRules.session(answer) else { return }
+            func press(_ method: String, _ params: String) {
+                let call = try? core.callDevToolsProtocolMethodForSessionAsync(session, method, params)
+                Task { _ = try? await call?.get() }
+            }
+            for _ in 0..<Self.printCloseTries where isOpen() {
+                press("Runtime.evaluate", WebPagePrintWindow.close)
+                try? await Task.sleep(for: Self.printClosePause)
+                guard isOpen() else { return }
+                for type in ["rawKeyDown", "keyUp"] { press("Input.dispatchKeyEvent", WebPagePrintWindow.escape(type)) }
+                try? await Task.sleep(for: Self.printClosePause)
+            }
+            if isOpen() { QAEventLog.shared.write("browser: a print window did not close") }
+        }
     }
 
     private func followChoosers() {

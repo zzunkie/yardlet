@@ -240,9 +240,9 @@ final class BrowserAgentPage {
         switch event {
         case .javaScriptDialog(_, let dialog):
             self.dialog = dialog
-            let watchers = dialogWatchers.values
-            dialogWatchers = [:]
-            watchers.forEach { $0() }
+            endWaits()
+        case .chromiumWindow(true, _, let kinds?, _, let owners?):
+            if zip(kinds, owners).contains(where: { $0 == BrowserChromiumWindow.Kind.print.rawValue && $1 == tabID }) { endWaits() }
         case .javaScriptDialogReset:
             dialog = nil
         case .fileDialog(_, let dialog):
@@ -318,6 +318,12 @@ final class BrowserAgentPage {
     func guardFilledValues(_ values: [String]) {
         guard !values.isEmpty else { return }
         sendCommand(.guardFilledValues(tab: tabID, values: values))
+    }
+
+    private func endWaits() {
+        let watchers = dialogWatchers.values
+        dialogWatchers = [:]
+        watchers.forEach { $0() }
     }
 
     func watchForDialog(_ watcher: @escaping () -> Void) -> UUID {

@@ -363,7 +363,7 @@ final class BrowserAgentTools {
             let over = browserDialogs(sessionID).own.filter { $0.tab == page.tabID }
             if !over.isEmpty {
                 return .error("The \(input) was not sent to tabId \"\(page.tabID)\". " + Self.describeBrowserDialog(over)
-                    + " browser_handle_dialog with accept false closes it; " + Self.closeOutcome(over) + ".")
+                    + Self.howToClose(over))
             }
         }
         do {
@@ -398,6 +398,10 @@ final class BrowserAgentTools {
             if let note = personNote(page, sessionID: sessionID) { result.content.append(.text(note)) }
             return result
         } catch is BrowserAgentDialogOpened {
+            let prints = agentsPrints(over: page, sessionID: sessionID)
+            if page.dialog == nil, !prints.isEmpty {
+                return .text(Self.describeBrowserDialog(prints) + " It opened during \(tool)." + Self.howToClose(prints))
+            }
             let dialog = page.dialog.map(Self.describe) ?? "A JavaScript dialog opened."
             return .text("\(dialog) It opened during \(tool). The page is paused until you answer it with "
                 + "browser_handle_dialog.")
@@ -505,11 +509,15 @@ final class BrowserAgentTools {
         return directory.browserDialogs(for: sessionID)
     }
 
+    private func agentsPrints(over page: BrowserAgentPage, sessionID: UUID?) -> [BrowserChromiumWindow] {
+        browserDialogs(sessionID).own.filter { $0.kind == .print && $0.tab == page.tabID && !$0.isPersons }
+    }
+
     private func browserDialogNote(after tool: String, sessionID: UUID?) -> String {
         guard tool != AgentToolCatalog.handleDialog else { return "" }
         let (own, unknownTab) = browserDialogs(sessionID)
         var notes: [String] = []
-        if !own.isEmpty { notes.append(Self.describeBrowserDialog(own) + " browser_handle_dialog with accept false closes it.") }
+        if !own.isEmpty { notes.append(Self.describeBrowserDialog(own) + Self.howToClose(own, tellsOutcome: false)) }
         if !unknownTab.isEmpty { notes.append(Self.describeUnknownTabDialog(unknownTab)) }
         return notes.map { "\n" + $0 }.joined()
     }
@@ -546,8 +554,7 @@ final class BrowserAgentTools {
         }
         let own = browserDialogs(sessionID).own
         if !own.isEmpty, tool != AgentToolCatalog.handleDialog {
-            notices.append(Self.describeBrowserDialog(own) + " browser_handle_dialog with accept false closes it; "
-                + Self.closeOutcome(own) + ".")
+            notices.append(Self.describeBrowserDialog(own) + Self.howToClose(own))
         }
         return notices + waits(after: tool, on: page)
     }
@@ -613,6 +620,15 @@ final class BrowserAgentTools {
             + "allow it, in the bar above the page in the browser panel."
     }
 
+    static func howToClose(_ windows: [BrowserChromiumWindow], tellsOutcome: Bool = true) -> String {
+        let persons = windows.filter(\.isPersons), others = windows.filter { !$0.isPersons }
+        let closing = others.isEmpty ? "" : " browser_handle_dialog with accept false closes it"
+            + (tellsOutcome ? "; " + closeOutcome(others) : "") + "."
+        guard !persons.isEmpty else { return closing }
+        return closing + " The person opened " + name(of: .print, in: persons) + " " + over(persons)
+            + ", and only the person closes it; browser_handle_dialog does not."
+    }
+
     static func closeOutcome(_ windows: [BrowserChromiumWindow]) -> String {
         kinds(of: windows).map { kind in
             switch kind {
@@ -634,7 +650,7 @@ final class BrowserAgentTools {
         return switch kind {
         case .passkey: "Chromium's passkey dialog\(title)"
         case .signIn: "Chromium's sign-in window for the site's HTTP authentication\(title)"
-        case .print: "the system's print dialog\(title)"
+        case .print: HostWords.printWindow + title
         case .other: "a window of Chromium's own\(title)"
         }
     }
@@ -680,7 +696,7 @@ final class BrowserAgentTools {
         case AgentToolCatalog.consoleMessages: await consoleMessages(arguments, on: page)
         case AgentToolCatalog.networkRequests: try await networkRequests(arguments, on: page)
         case AgentToolCatalog.evaluate: try await evaluate(arguments, on: page, sessionID: sessionID)
-        case AgentToolCatalog.handleDialog: try handleDialog(arguments, on: page, sessionID: sessionID)
+        case AgentToolCatalog.handleDialog: try await handleDialog(arguments, on: page, sessionID: sessionID)
         case AgentToolCatalog.fileUpload: try await fileUpload(arguments, on: page)
         case AgentToolCatalog.resize: try await resize(arguments, on: page)
         case AgentToolCatalog.handoff: try await handOff(arguments, on: page, sessionID: sessionID)
@@ -2056,7 +2072,8 @@ final class BrowserAgentTools {
                 return .failure(content.compactMap { if case .text(let text) = $0 { text } else { nil } }.joined(separator: "\n"),
                                 failure)
             }
-            if page?.dialog != nil, skipped > 0 {
+            let prints = page.map { name != AgentToolCatalog.handleDialog && !agentsPrints(over: $0, sessionID: sessionID).isEmpty }
+            if page?.dialog != nil || prints == true, skipped > 0 {
                 content.append(.text("Stopped after action \(number) because a dialog is open; \(skippedText)"))
                 return AgentToolResult(content: content)
             }
@@ -2064,11 +2081,19 @@ final class BrowserAgentTools {
         return AgentToolResult(content: content)
     }
 
-    private func handleDialog(_ arguments: JSONValue, on page: BrowserAgentPage, sessionID: UUID?) throws -> AgentToolResult {
+    private static let printCloseTries = 50
+    private static let printClosePause: Duration = .milliseconds(100)
+
+    private func handleDialog(_ arguments: JSONValue, on page: BrowserAgentPage,
+                              sessionID: UUID?) async throws -> AgentToolResult {
         guard let accept = arguments["accept"]?.boolValue else {
             throw BrowserAgentToolError("browser_handle_dialog needs accept (true or false).")
         }
-        let (windows, unknownTab) = browserDialogs(sessionID)
+        let (own, unknownTab) = browserDialogs(sessionID)
+        let windows = own.filter { !$0.isPersons }
+        if page.dialog == nil, page.permissionPrompt == nil, windows.isEmpty, !own.isEmpty {
+            throw BrowserAgentToolError(Self.describeBrowserDialog(own) + Self.howToClose(own))
+        }
         if page.dialog == nil, let sessionID, !windows.isEmpty {
             guard !accept else {
                 throw BrowserAgentToolError(Self.describeBrowserDialog(windows) + " Only the person at this \(HostWords.kind) can complete it; "
@@ -2076,6 +2101,13 @@ final class BrowserAgentTools {
             }
             guard directory?.closeBrowserDialogs(for: sessionID) == true else {
                 throw BrowserAgentToolError("Chromium's window could not be closed.")
+            }
+            let prints = Set(windows.filter { $0.kind == .print }.map(\.id))
+            for _ in 0..<Self.printCloseTries where browserDialogs(sessionID).own.contains(where: { prints.contains($0.id) }) {
+                try await Task.sleep(for: Self.printClosePause)
+            }
+            guard !browserDialogs(sessionID).own.contains(where: { prints.contains($0.id) }) else {
+                throw BrowserAgentToolError(Self.describeBrowserDialog(windows) + " It was asked to close and is still open.")
             }
             let names = Self.kinds(of: windows).map { Self.name(of: $0, in: windows) }.joined(separator: " and ")
             let passkey = windows.contains { $0.kind == .passkey } ? " The site can then offer another way to sign in." : ""

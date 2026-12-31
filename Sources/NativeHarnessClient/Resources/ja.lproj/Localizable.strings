@@ -4172,6 +4172,7 @@
 "It is a file outside this task's folders." = "このタスクのフォルダ外にあるファイルです。";
 "Files outside this task's folders open only on %@." = "このタスクのフォルダ外のファイルは %@ 上でのみ開きます。";
 "%@. Answer it on %@." = "%@。%@ で応答してください。";
+"A print dialog is open on %@." = "%@ で印刷ダイアログが開いています。";
 "A window or dialog over this page waits on %@." = "このページ上のウインドウまたはダイアログが %@ で応答を待っています。";
 "This tab is closed." = "このタブは閉じられました。";
 "The page didn't take that." = "ページが入力を受け付けませんでした。";

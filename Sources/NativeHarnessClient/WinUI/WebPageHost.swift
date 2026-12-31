@@ -42,6 +42,13 @@ final class WebPageHost: BrowserHostConnection {
     private var isReadyTold = false
     private var hasEnded = false
     private static let cookieWriteTime: Duration = .seconds(40)
+    private lazy var prints = WebPagePrints { [unowned self] in
+        nextID()
+    } pages: { [unowned self] in
+        Array(pages.values)
+    } changed: { [unowned self] in
+        windowsChanged()
+    }
 
     init(folder: URL, choices: WebPageSiteChoices, downloads: URL? = nil) throws {
         guard Self.installedRuntime != nil else { throw WebPageHostError.noRuntime }
@@ -100,6 +107,8 @@ final class WebPageHost: BrowserHostConnection {
     private func remove(_ tab: BrowserTabID) {
         guard let page = pages.removeValue(forKey: tab) else { return }
         page.close()
+        prints.forget(tab)
+        stoppedFollowingPrints()
         forgetTemporary(of: page)
     }
 
@@ -141,6 +150,7 @@ final class WebPageHost: BrowserHostConnection {
             if case .releaseBrowser = command { received(.browserReleased(tab: tab)) }
         case .closeChromiumWindows(let tabs):
             for page in pages.values where tabs?.contains(page.tab) ?? true { page.forgetSignIns() }
+            for print in prints.targets(over: tabs) { closePrint(print.target, over: print.tab) }
         case .shutdown:
             end("shutdown")
         default:
@@ -168,6 +178,7 @@ final class WebPageHost: BrowserHostConnection {
     private func end(_ reason: String) {
         guard !hasEnded else { return }
         hasEnded = true
+        prints.forgetAll()
         opening = []
         let closing = pages.values
         pages = [:]
@@ -322,7 +333,7 @@ extension WebPageHost: WebPageOwner {
                 try? deferral?.complete()
             }
             page.openedFor = (opener.tab, address)
-            page.takeShares(of: opener)
+            page.open(from: opener)
             received(.popupOpened(tab: popup, opener: opener.tab, url: address, background: background))
             guard pages[popup] === page, await make(page), pages[popup] === page, let core = page.core else { return }
             do {
@@ -348,12 +359,30 @@ extension WebPageHost: WebPageOwner {
         pages.values.forEach { $0.applySiteZoom() }
     }
 
-    func signInsChanged() {
+    func signInsChanged() { windowsChanged() }
+
+    func printTargetChanged(_ event: String, _ params: String) {
+        if !hasEnded { prints.received(event, params) }
+    }
+
+    func stoppedFollowingPrints() {
+        if !pages.values.contains(where: \.followsPrints) { prints.forgetUnnamed() }
+    }
+
+    private func closePrint(_ target: String, over tab: BrowserTabID?) {
+        let page = tab.flatMap { pages[$0] } ?? pages.values.first(where: \.followsPrints)
+        page?.closePrint(target) { [weak self] in self?.prints.windows[target] != nil }
+    }
+
+    private func windowsChanged() {
         guard !hasEnded else { return }
-        let asked = pages.values.compactMap { page in page.signIn.map { (tab: page.tab, id: $0.id) } }.sorted { $0.id < $1.id }
-        received(.chromiumWindow(isShown: !asked.isEmpty, titles: asked.map { _ in L10n.string("Sign in") },
-                                 kinds: asked.map { _ in BrowserChromiumWindow.Kind.signIn.rawValue },
-                                 ids: asked.map(\.id), tabs: asked.map(\.tab)))
+        let signIns = pages.values.compactMap { page in page.signIn.map { (kind: BrowserChromiumWindow.Kind.signIn, id: $0.id, tab: page.tab) } }
+        let printing = prints.told.map { (kind: BrowserChromiumWindow.Kind.print, id: $0.id,
+                                          tab: $0.tab ?? BrowserHostClient.unknownWindowTab) }
+        let shown = (signIns + printing).sorted { $0.id < $1.id }
+        received(.chromiumWindow(isShown: !shown.isEmpty,
+                                 titles: shown.map { $0.kind == .print ? L10n.string("Print") : L10n.string("Sign in") },
+                                 kinds: shown.map(\.kind.rawValue), ids: shown.map(\.id), tabs: shown.map(\.tab)))
     }
 
     func browserEnded(_ reason: String) { end(reason) }

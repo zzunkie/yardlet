@@ -2161,7 +2161,8 @@ permission prompt in the watched tab (below); browsing outside a task stays on t
   ⌘P) opens the macOS print dialog on the Mac, a window of the browser that names no tab ([BROWSER_HOST](BROWSER_HOST.md),
   "Printing"). The Mac takes it for the tab whose input came last, from the person on the Mac, a device or the agent,
   at most 5 s before it appeared, and lists that tab with `waiting` `print` while it is up; with no such input it is
-  no tab's and is not listed. The page answers nothing while its dialog is up (`window.print()` returns only when it
+  no tab's and is not listed. On a Windows host the print preview names its tab, so it is listed there whatever came
+  before it. The page answers nothing while its dialog is up (`window.print()` returns only when it
   closes), so the input that opened it counts as taken however long the page takes to answer it, and further `tabInput`
   to that tab but `navigate` is `notAllowed` until it closes. A host that sends `print` answers:
 
@@ -2178,7 +2179,7 @@ permission prompt in the watched tab (below); browsing outside a task stays on t
   against the tab's address alone, since the page cannot be read meanwhile. Not a command. Errors:
   `badRequest` (`taskId` or `tabId` missing), `notFound` (no such task or tab, or no print dialog of that tab is up),
   `notAllowed` (not the watched task or tab, or its watch ended; the dialog was not opened by this connection's input;
-  another window of no tab is up beside it), `rateLimited`, `unavailable` (no browser engine).
+  another window of no tab is up beside a dialog that names none), `rateLimited`, `unavailable` (no browser engine).
 - `{"event": "tabCopied", "seq": 53, "taskId": "4C1F…", "tabId": "9B21…", "text": "sk-proj-…"}`: text the watched
   tab's page copied because of this connection's own input, for the device's clipboard (hosts advertising `tabCopy`):
   the device's `Meta+c` or `Meta+x` on the page's selection, or the page's own copy (a Copy button's
