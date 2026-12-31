@@ -273,7 +273,15 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   that changed its encoding shows both sides. A Markdown file can be read rendered, its added and removed blocks marked and
   the unchanged ones folded (`MarkdownReviewDiff`, `WinUI/MarkdownReviewPage.swift`). When the file changes meanwhile the
   page stays until the new one is made, which begins at the block that was being read. What is listed can be staged,
-  unstaged or, once a dialog has named the files, discarded; the service refuses when the files changed since. The
+  unstaged or, once a dialog has named the files, discarded; the service refuses when the files changed since. Git
+  itself gives up at once when another Git command holds the index, such as the agent's own commit, and after about
+  0.2 s when a program is reading a file it puts back; Windows refuses to delete a new file that is being read. The
+  service waits up to 2 s for any of them, on the Mac for the first, and tries again only when a new look says that the
+  changes are still the reviewed ones (`GitDiffService.patiently`). For *Discard changes* that means each file it has yet
+  to touch: a new file that was written to, committed or ignored meanwhile is not deleted. Without any wait, too, a new
+  file is deleted only while its size and time of writing are those from before the last look; when they differ, a new
+  look tells whether the text is still the reviewed one. Each new file has its own 2 s, also one that nobody else may
+  read; a changed file that nobody else may read can't be compared, so the discard is refused. The
   changes a Codex task reported stand folded above the diff (`WinUI/CodexChangesRow.swift`).
   Files (`WinUI/WorkspaceFilesPane.swift`) is the Mac's file panel state (`WorkspaceFilesState`, with
   `LocalWorkspaceFiles` or `RemoteWorkspaceFiles`): a search over the task's folder, every match listed

@@ -96,13 +96,126 @@ final class WindowsReviewHeldFileTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: root.appending(path: "two.txt")), Data("하나\n둘\n".utf8))
     }
 
+    func testDiscardingWaitsForAProgramThatIsJustReadingAFile() async throws {
+        try write("하나\n", to: "two.txt")
+        try git("add", "--all")
+        try git("commit", "-q", "-m", "둘")
+        for path in ["one.txt", "two.txt"] { try write("하나\n둘\n", to: path) }
+        try write("new\n", to: "free.txt")
+        let seen = try await service.load(workspaceURL: root)
+        try hold("two.txt", sharing: FILE_SHARE_READ | FILE_SHARE_WRITE)
+        let reader = Holder([UInt(bitPattern: try XCTUnwrap(held.popLast()))])
+        let patient = GitDiffService(pause: { _ in reader.letGoOfNext() })
+        try await patient.mutate(.discard, workspaceURL: root, expected: seen)
+        let left = try await service.load(workspaceURL: root)
+        XCTAssertEqual(left.files.map(\.path), [])
+        for path in ["one.txt", "two.txt"] {
+            XCTAssertEqual(try Data(contentsOf: root.appending(path: path)), Data("하나\n".utf8))
+        }
+    }
+
+    func testANewFileIsDiscardedOnceItsReaderIsDoneButNotWhenItWasWrittenTo() async throws {
+        let file = root.appending(path: "새 글.txt")
+        for isWritten in [false, true] {
+            try write("새 글\n", to: "새 글.txt")
+            let seen = try await service.load(workspaceURL: root)
+            XCTAssertEqual(seen.files.map(\.path), ["새 글.txt"])
+            try hold("새 글.txt", sharing: FILE_SHARE_READ | FILE_SHARE_WRITE)
+            let holder = Holder([UInt(bitPattern: try XCTUnwrap(held.popLast()))])
+            let patient = GitDiffService(pause: { _ in
+                if isWritten { try Data("새 글\n둘\n".utf8).write(to: file) }
+                holder.letGoOfNext()
+            })
+            do {
+                try await patient.mutate(.discard, workspaceURL: root, expected: seen)
+                XCTAssertFalse(isWritten, "What was written during the wait must stay")
+            } catch {
+                XCTAssertTrue(isWritten, "\(error)")
+                XCTAssertEqual(error as? GitDiffServiceError, .changedSinceReview)
+            }
+            XCTAssertEqual(try? Data(contentsOf: file), isWritten ? Data("새 글\n둘\n".utf8) : nil)
+        }
+    }
+
+    func testEachNewFileIsWaitedForAsLongAsTheFirst() async throws {
+        let names = (0..<10).map { "새 글 \($0).txt" }
+        for name in names { try write("새 글\n", to: name) }
+        let seen = try await service.load(workspaceURL: root)
+        for name in names { try hold(name, sharing: FILE_SHARE_READ | FILE_SHARE_WRITE) }
+        let holder = Holder(held.map { UInt(bitPattern: $0) })
+        held = []
+        let patient = GitDiffService(pause: { _ in holder.letGoOfNext() })
+        try await patient.mutate(.discard, workspaceURL: root, expected: seen)
+        let left = try await service.load(workspaceURL: root)
+        XCTAssertEqual(left.files.map(\.path), [])
+    }
+
+    func testANewFileNobodyElseMayReadIsWaitedFor() async throws {
+        let file = root.appending(path: "새 글.txt"), holder = Holder([])
+        try write("새 글\n", to: "새 글.txt")
+        let seen = try await service.load(workspaceURL: root)
+        let patient = GitDiffService(pause: { _ in holder.letGoOfNext() })
+        try await patient.mutate(.discard, workspaceURL: root, expected: seen) { try holder.takeOnce(file) }
+        XCTAssertTrue(holder.hasTaken)
+        XCTAssertNil(try? Data(contentsOf: file))
+    }
+
+    func testANewFileWrittenAgainWithTheSameTextIsDiscarded() async throws {
+        let file = root.appending(path: "새 글.txt"), then = Date(timeIntervalSinceNow: -3600)
+        try write("하나\n둘\n", to: "one.txt")
+        try write("새 글\n", to: "새 글.txt")
+        try FileManager.default.setAttributes([.modificationDate: then], ofItemAtPath: file.nativePath)
+        let seen = try await service.load(workspaceURL: root)
+        let holder = Holder([])
+        try await service.mutate(.discard, workspaceURL: root, expected: seen) {
+            guard holder.isFirst() else { return }
+            try Data("새 글\n".utf8).write(to: file)
+        }
+        let left = try await service.load(workspaceURL: root)
+        XCTAssertEqual(left.files.map(\.path), [])
+    }
+
+    private final class Holder: @unchecked Sendable {
+        private let lock = NSLock()
+        private var handles: [UInt]
+        private var hasBegun = false
+
+        init(_ handles: [UInt]) { self.handles = handles }
+
+        var hasTaken: Bool { lock.withLock { hasBegun } }
+
+        func isFirst() -> Bool {
+            lock.withLock {
+                defer { hasBegun = true }
+                return !hasBegun
+            }
+        }
+
+        func takeOnce(_ file: URL) throws {
+            guard isFirst() else { return }
+            let handle = try WindowsReviewHeldFileTests.open(file, sharing: 0)
+            lock.withLock { handles.append(UInt(bitPattern: handle)) }
+        }
+
+        func letGoOfNext() {
+            lock.withLock {
+                guard !handles.isEmpty else { return }
+                CloseHandle(HANDLE(bitPattern: handles.removeFirst()))
+            }
+        }
+    }
+
     private func hold(_ path: String, sharing: Int32 = 0) throws {
-        let handle = root.appending(path: path).nativePath.withCString(encodedAs: UTF16.self) {
+        held.append(try Self.open(root.appending(path: path), sharing: sharing))
+    }
+
+    private static func open(_ file: URL, sharing: Int32) throws -> HANDLE {
+        let handle = file.nativePath.withCString(encodedAs: UTF16.self) {
             CreateFileW($0, DWORD(GENERIC_READ), DWORD(sharing), nil, DWORD(OPEN_EXISTING), DWORD(FILE_ATTRIBUTE_NORMAL), nil)
         }
         let made = try XCTUnwrap(handle)
         XCTAssertNotEqual(made, INVALID_HANDLE_VALUE)
-        held.append(made)
+        return made
     }
 
     private func letGo() {

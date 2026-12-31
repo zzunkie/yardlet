@@ -6,6 +6,7 @@ actor GitDiffService {
     private var executableURL: URL
     private let arguments: [String]?
     private let argumentLimit: Int
+    private let pause: @Sendable (Duration) async throws -> Void
     private let parser = UnifiedDiffParser()
     private static let changeTimeout = Duration.seconds(600)
     private static let newFileLimit = 20_000
@@ -19,8 +20,10 @@ actor GitDiffService {
         processTimeout: Duration = PathRules.current.isWindows ? .seconds(30) : .seconds(10),
         executableURL: URL = GitExecutableLocator.preferredURL(),
         arguments: [String]? = nil,
-        argumentLimit: Int = PathRules.current.isWindows ? 24_000 : 500_000
+        argumentLimit: Int = PathRules.current.isWindows ? 24_000 : 500_000,
+        pause: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) {
+        self.pause = pause
         self.argumentLimit = argumentLimit
         self.processTimeout = processTimeout
         self.executableURL = executableURL
@@ -346,10 +349,12 @@ actor GitDiffService {
                 authorizing authorize: @Sendable () throws -> Void) async throws {
         guard !expected.isTruncated, !expected.isEmpty else { throw GitDiffServiceError.changedSinceReview }
         let target: GitDiffTarget = action == .unstage ? .staged : .unstaged
-        let fresh = try await load(workspaceURL: workspaceURL, target: target)
-        guard fresh == expected else { throw GitDiffServiceError.changedSinceReview }
         let deadline = ContinuousClock.now + max(processTimeout, Self.changeTimeout)
         let root = try await repositoryRoot(of: workspaceURL, deadline: deadline)
+        let written = action == .discard
+            ? Self.written(expected.files.filter { $0.oldPath != $0.newPath }.compactMap(\.newPath), in: root) : [:]
+        let fresh = try await load(workspaceURL: workspaceURL, target: target)
+        guard fresh == expected else { throw GitDiffServiceError.changedSinceReview }
         var taken = Self.spellings(of: expected.files.filter(\.isConflicted).map(\.path))
         let files = action == .discard ? expected.discardableFiles : expected.changeableFiles
         if files.isEmpty, let kept = expected.changeableFiles.first { throw GitDiffServiceError.submoduleStays(kept.path) }
@@ -369,17 +374,29 @@ actor GitDiffService {
                 }
             }
         }
+        @Sendable func isAsReviewed() async throws -> Bool {
+            try await load(workspaceURL: workspaceURL, target: target) == expected
+        }
+        @Sendable func remainAsReviewed(_ left: [String], removing new: Set<[UInt8]>) async throws -> Bool {
+            let now = try await load(workspaceURL: workspaceURL, target: target)
+            let found = Self.changes(in: now), reviewed = Self.changes(in: expected)
+            return !now.isTruncated && left.allSatisfy { path in
+                let name = Array(path.utf8)
+                return found[name].map { $0.isSubset(of: reviewed[name] ?? []) } ?? !new.contains(name)
+            }
+        }
         switch action {
         case .stage:
-            try await change(paths, with: ["add", "--all"], in: root, deadline: deadline, authorizing: authorize)
+            try await change(paths, with: ["add", "--all"], in: root, deadline: deadline, while: isAsReviewed,
+                             authorizing: authorize)
         case .unstage:
             let head = try await read(workspaceURL: root, arguments: ["rev-parse", "--verify", "HEAD"], deadline: deadline)
             if head.status == 0 {
                 try await change(paths, with: ["reset", "--quiet"], at: "HEAD", in: root,
-                                 deadline: deadline, authorizing: authorize)
+                                 deadline: deadline, while: isAsReviewed, authorizing: authorize)
             } else {
                 try await change(paths, with: ["rm", "--cached", "--force", "--quiet", "--ignore-unmatch"], in: root,
-                                 deadline: deadline, authorizing: authorize)
+                                 deadline: deadline, while: isAsReviewed, authorizing: authorize)
             }
         case .discard:
             if let path = files.lazy.compactMap({ Self.pathNowAFolder($0, in: root) }).first {
@@ -393,25 +410,45 @@ actor GitDiffService {
             let announced = tracked.intersection(Self.spellings(of: named.text.split(separator: "\0").map(String.init)))
             let leaving = try await names(["diff", "--cached", "--no-ext-diff", "--no-renames", "--name-only",
                                            "--diff-filter=D", "-z"], in: root, deadline: deadline)
-            try Self.refuseTracked(among: paths.filter { !tracked.contains(Array($0.utf8)) || announced.contains(Array($0.utf8)) },
-                                   names: indexed + leaving, in: root)
+            let new = paths.filter { !tracked.contains(Array($0.utf8)) || announced.contains(Array($0.utf8)) }
+            let removed = Self.spellings(of: new)
+            try Self.refuseTracked(among: new, names: indexed + leaving, in: root)
             if !announced.isEmpty {
                 try await change(paths.filter { announced.contains(Array($0.utf8)) },
-                                 with: ["rm", "--cached", "--force", "--quiet", "--ignore-unmatch"], in: root,
-                                 deadline: deadline, authorizing: authorize)
+                                 with: ["rm", "--cached", "--force", "--quiet", "--ignore-unmatch"], in: root, deadline: deadline,
+                                 while: { try await remainAsReviewed(paths, removing: removed) }, authorizing: authorize)
                 tracked.subtract(announced)
             }
             let trackedPaths = paths.filter { tracked.contains(Array($0.utf8)) }
             if !trackedPaths.isEmpty {
-                try await change(trackedPaths, with: ["restore", "--worktree"], in: root,
-                                 deadline: deadline, authorizing: authorize)
+                try await change(trackedPaths, with: ["restore", "--worktree"], in: root, deadline: deadline,
+                                 while: { try await remainAsReviewed(paths, removing: removed) }, authorizing: authorize)
             }
-            for path in paths where !tracked.contains(Array(path.utf8)) {
+            var left = new[...], known = written, hasWaited = false, patience = ChangePatience()
+            while let path = left.first {
                 let file = root.appending(path: path)
-                let values = try file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
-                guard values.isRegularFile == true || values.isSymbolicLink == true else { throw GitDiffServiceError.changedSinceReview }
                 try authorize()
-                try FileManager.default.removeItem(at: file)
+                do {
+                    let values = try file.resourceValues(forKeys: FileState.keys.union([.isRegularFileKey, .isSymbolicLinkKey]))
+                    guard values.isRegularFile == true || values.isSymbolicLink == true else {
+                        throw GitDiffServiceError.changedSinceReview
+                    }
+                    if !hasWaited, known[Array(path.utf8)] == FileState(values) {
+                        try FileManager.default.removeItem(at: file)
+                        left.removeFirst()
+                        patience = ChangePatience()
+                        continue
+                    }
+                } catch {
+                    guard !(error is GitDiffServiceError), PathRules.current.isWindows, let wait = patience.next() else { throw error }
+                    try await pause(wait)
+                    hasWaited = true
+                    continue
+                }
+                guard hasWaited || patience.next() != nil else { throw GitDiffServiceError.changedSinceReview }
+                hasWaited = false
+                known = Self.written(left, in: root)
+                guard try await remainAsReviewed(Array(left), removing: removed) else { throw GitDiffServiceError.changedSinceReview }
             }
         }
     }
@@ -467,23 +504,85 @@ actor GitDiffService {
     }
 
     private func change(_ paths: [String], with command: [String], at revision: String? = nil, in root: URL,
-                        deadline: ContinuousClock.Instant, authorizing authorize: @Sendable () throws -> Void) async throws {
+                        deadline: ContinuousClock.Instant, while isAsReviewed: @Sendable () async throws -> Bool,
+                        authorizing authorize: @Sendable () throws -> Void) async throws {
         let revision = revision.map { [$0] } ?? [], portions = portions(of: paths)
         if portions.count > 1 {
             let list = FileManager.default.temporaryDirectory.appending(path: "nhc-paths-\(UUID().uuidString).txt")
             defer { TemporaryItem.remove(list) }
             try Data(paths.map { $0 + "\0" }.joined().utf8).write(to: list)
             let listed = command + ["--pathspec-from-file=" + list.nativePath, "--pathspec-file-nul"]
-            try authorize()
-            let result = try await read(workspaceURL: root, arguments: listed + (revision.isEmpty ? [] : revision + ["--"]),
-                                        deadline: deadline)
+            let result = try await patiently(listed + (revision.isEmpty ? [] : revision + ["--"]), in: root, deadline: deadline,
+                                             while: isAsReviewed, authorizing: authorize)
             guard result.status == Self.unknownOption else { return try check(result, allowed: [0]) }
         }
         for portion in portions {
-            try authorize()
-            try check(try await read(workspaceURL: root, arguments: command + revision + ["--"] + portion, deadline: deadline),
-                      allowed: [0])
+            try check(try await patiently(command + revision + ["--"] + portion, in: root, deadline: deadline,
+                                          while: isAsReviewed, authorizing: authorize), allowed: [0])
         }
+    }
+
+    private func patiently(_ arguments: [String], in root: URL, deadline: ContinuousClock.Instant,
+                           while isAsReviewed: @Sendable () async throws -> Bool,
+                           authorizing authorize: @Sendable () throws -> Void) async throws -> Output {
+        var patience = ChangePatience()
+        while true {
+            try authorize()
+            let result = try await read(workspaceURL: root, arguments: arguments, deadline: deadline)
+            guard result.status != 0 else { return result }
+            let lock = GitLeftLock.path(in: result.errorText)
+            guard lock != nil || Self.isHeld(result.errorText) else { return result }
+            repeat {
+                guard let wait = patience.next() else { return result }
+                try await pause(wait)
+            } while lock.map { FileManager.default.fileExists(atPath: $0) } ?? false
+            guard try await isAsReviewed() else { throw GitDiffServiceError.changedSinceReview }
+        }
+    }
+
+    private struct ChangePatience {
+        private var waits: ArraySlice<Duration> = [50, 100, 200, 400, 400, 400, 400].map { .milliseconds($0) }[...]
+        private var end: ContinuousClock.Instant?
+
+        mutating func next() -> Duration? {
+            let now = ContinuousClock.now, last = end ?? now + .seconds(2)
+            end = last
+            return now < last ? waits.popFirst() : nil
+        }
+    }
+
+    private struct FileState: Equatable {
+        static let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
+        private let size: Int?
+        private let date: Date?
+
+        init(_ values: URLResourceValues) {
+            size = values.fileSize
+            date = values.contentModificationDate
+        }
+    }
+
+    private static func written(_ paths: some Sequence<String>, in root: URL) -> [[UInt8]: FileState] {
+        var written: [[UInt8]: FileState] = [:]
+        for path in paths {
+            guard let values = try? root.appending(path: path).resourceValues(forKeys: FileState.keys) else { continue }
+            written[Array(path.utf8)] = FileState(values)
+        }
+        return written
+    }
+
+    private static func changes(in snapshot: DiffSnapshot) -> [[UInt8]: Set<[String]>] {
+        var changes: [[UInt8]: Set<[String]>] = [:]
+        for file in snapshot.files {
+            for name in spellings(of: [file.oldPath, file.newPath].compactMap { $0 }) {
+                changes[name, default: []].insert(file.lines.map(\.text))
+            }
+        }
+        return changes
+    }
+
+    private static func isHeld(_ message: String) -> Bool {
+        PathRules.current.isWindows && message.contains("unable to unlink old")
     }
 
     private static let unknownOption: Int32 = 129

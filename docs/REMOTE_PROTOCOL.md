@@ -2325,8 +2325,9 @@ offers on the Unstaged and Staged scopes. `repository` is optional and names a r
 and discard, the `staged` diff for unstage. The request names no path, revision or Git argument. The host checks the
 repository against the same boundary as `readReview`, reads that diff again and acts only on its paths, and only when
 its hash is still `expected` and it is neither empty nor truncated; then it runs the same Git steps as its own Review,
-which refuse a path through a symbolic link and never reset or clean the repository. A success answers with no
-fields.
+which refuse a path through a symbolic link and never reset or clean the repository. While another Git command holds
+the index, or on Windows a program that is reading a file keeps it from being put back or deleted, the step waits up to
+2 s and compares the diff with the reviewed one again before each new try. A success answers with no fields.
 
 `writeReview` needs the device's `fileWrites` permission (§15.28). The server registers a live permit in the same
 actor turn as that check, and the host checks it again immediately before each step that writes; a denial or a

@@ -47,6 +47,120 @@ final class WindowsReviewTests: XCTestCase {
         XCTAssertNil(GitLeftLock.words(in: "fatal: Unable to create 'C:/a/new.txt': Permission denied"))
     }
 
+    func testAChangeWaitsForAnotherGitCommandToEnd() async throws {
+        let lock = root.appending(path: ".git/index.lock")
+        for action in [GitMutation.stage, .unstage, .discard] {
+            try write("하나\n2\n셋\n", to: "글 하나.txt")
+            if action == .unstage { try git("add", "--all") }
+            let seen = try await read(action == .unstage ? .staged : .unstaged).snapshot
+            XCTAssertEqual(seen.files.map(\.path), ["글 하나.txt"])
+            try write("", to: ".git/index.lock")
+            let waits = Waits()
+            let service = GitDiffService(pause: { _ in
+                if await waits.next() == 3 { try FileManager.default.removeItem(at: lock) }
+            })
+            try await service.mutate(action, workspaceURL: root, expected: seen)
+            let count = await waits.count
+            XCTAssertEqual(count, 3)
+            let left = try await read(.unstaged).snapshot.files.count, staged = try await read(.staged).snapshot.files.count
+            XCTAssertEqual([left, staged], action == .stage ? [0, 1] : action == .unstage ? [1, 0] : [0, 0])
+            try git("reset", "-q", "--hard")
+        }
+    }
+
+    func testAChangeMadeByTheOtherGitCommandIsNotTakenForTheReviewedOne() async throws {
+        let file = root.appending(path: "글 하나.txt"), lock = root.appending(path: ".git/index.lock")
+        try write("하나\n2\n셋\n", to: "글 하나.txt")
+        let seen = try await read(.unstaged).snapshot
+        try write("", to: ".git/index.lock")
+        let service = GitDiffService(pause: { _ in
+            try FileManager.default.removeItem(at: lock)
+            try Data("하나\n둘\n3\n".utf8).write(to: file)
+        })
+        do {
+            try await service.mutate(.stage, workspaceURL: root, expected: seen)
+            XCTFail("What nobody reviewed must not be staged")
+        } catch { XCTAssertEqual(error as? GitDiffServiceError, .changedSinceReview) }
+        let staged = try await read(.staged).snapshot
+        XCTAssertTrue(staged.isEmpty)
+    }
+
+    func testWaitingForALockThatStaysEndsAfterTwoSeconds() async throws {
+        try write("하나\n2\n셋\n", to: "글 하나.txt")
+        let seen = try await read(.unstaged).snapshot
+        try write("", to: ".git/index.lock")
+        let waits = Waits()
+        let service = GitDiffService(pause: { _ in
+            _ = await waits.next()
+            try await Task.sleep(for: .milliseconds(2_100))
+        })
+        do {
+            try await service.mutate(.stage, workspaceURL: root, expected: seen)
+            XCTFail("Git must not change an index somebody else has locked")
+        } catch { XCTAssertNotEqual(error as? GitDiffServiceError, .changedSinceReview) }
+        let count = await waits.count
+        XCTAssertEqual(count, 1)
+    }
+
+    func testANewFileTheOtherGitCommandTookIsNotDiscarded() async throws {
+        let root = self.root, lock = root.appending(path: ".git/index.lock"), new = root.appending(path: "새 글.txt")
+        let commands: [[[String]]] = [
+            [["add", "새 글.txt"]],
+            [["add", "--all"], ["commit", "-q", "-m", "다른 커밋"]],
+            [["config", "core.excludesFile", root.appending(path: ".git/hidden").path]],
+        ]
+        for (number, commands) in commands.enumerated() {
+            for isAnnounced in [true, false] where !(isAnnounced && number == 2) {
+                try write("하나\n2\n셋\n", to: "글 하나.txt")
+                try write("새 글\n", to: "새 글.txt")
+                if isAnnounced { try git("add", "--intent-to-add", "새 글.txt") }
+                let seen = try await read(.unstaged).snapshot
+                XCTAssertEqual(Set(seen.files.map(\.path)), ["글 하나.txt", "새 글.txt"])
+                try write("새 글.txt\n", to: ".git/hidden")
+                try write("", to: ".git/index.lock")
+                let service = GitDiffService(pause: { _ in
+                    try FileManager.default.removeItem(at: lock)
+                    try Data("더 새 글\n".utf8).write(to: new)
+                    for command in commands { try Self.git(command, in: root) }
+                })
+                do {
+                    try await service.mutate(.discard, workspaceURL: root, expected: seen)
+                    XCTFail("A new file that was not reviewed as it is now must stay: \(commands)")
+                } catch { XCTAssertEqual(error as? GitDiffServiceError, .changedSinceReview, "\(commands)") }
+                XCTAssertEqual(try text(of: "새 글.txt"), "더 새 글\n", "\(commands)")
+                XCTAssertEqual(try text(of: "글 하나.txt"), "하나\n2\n셋\n", "\(commands)")
+                if number == 2 { try git("config", "--unset", "core.excludesFile") }
+                try git("reset", "-q", "--hard", "HEAD")
+                try? FileManager.default.removeItem(at: new)
+                if number == 1 { try git("reset", "-q", "--hard", "HEAD~1") }
+            }
+        }
+    }
+
+    func testANewFileWrittenWhileTheOthersArePutBackIsNotDiscarded() async throws {
+        let new = root.appending(path: "Sources/새 글.txt")
+        try write("하나\n2\n셋\n", to: "글 하나.txt")
+        try write("새 글\n", to: "Sources/새 글.txt")
+        let seen = try await read(.unstaged).snapshot
+        do {
+            try await service.mutate(.discard, workspaceURL: root, expected: seen) {
+                try Data("더 새 글\n".utf8).write(to: new)
+            }
+            XCTFail("What was written after the review must stay")
+        } catch { XCTAssertEqual(error as? GitDiffServiceError, .changedSinceReview) }
+        XCTAssertEqual(try text(of: "Sources/새 글.txt"), "더 새 글\n")
+        XCTAssertEqual(try text(of: "글 하나.txt"), "하나\n둘\n셋\n")
+    }
+
+    private actor Waits {
+        private(set) var count = 0
+
+        func next() -> Int {
+            count += 1
+            return count
+        }
+    }
+
     func testACrashOfGitIsShownByItsWholeCode() {
         func words(_ code: Int32, _ message: String) -> String? {
             GitDiffServiceError.commandFailed(code: code, message: message).errorDescription
@@ -1026,6 +1140,10 @@ final class WindowsReviewTests: XCTestCase {
     }
 
     private func git(_ arguments: String..., fails: Bool = false) throws {
+        try Self.git(arguments, in: root, fails: fails)
+    }
+
+    private static func git(_ arguments: [String], in root: URL, fails: Bool = false) throws {
         let process = Process()
         process.executableURL = GitExecutableLocator.preferredURL()
         process.arguments = ["-c", "commit.gpgsign=false"] + arguments
