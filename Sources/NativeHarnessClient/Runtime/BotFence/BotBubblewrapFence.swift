@@ -10,6 +10,8 @@ struct BotBubblewrapFence: BotProcessFencing {
 
     var find: @Sendable (String) -> String? = BotBubblewrapFence.onSearchPath
 
+    var needsProxySocket: Bool { true }
+
     var availability: BotFenceAvailability {
         let missing = [Self.fenceName, Self.bridgeName].filter { find($0) == nil }
         guard !missing.isEmpty else { return .available }
@@ -27,7 +29,7 @@ struct BotBubblewrapFence: BotProcessFencing {
         guard (1...65_535).contains(request.proxyPort) else { throw BotFenceError.unsafePath("port \(request.proxyPort)") }
         guard !socket.contains(where: { $0 == "," || $0 == ":" || $0 == "\\" }) else { throw BotFenceError.unsafePath(socket) }
         let paths = [request.executable, socket] + request.writable.map(\.path) + request.writableFolders
-            + request.reachableSockets
+            + request.reachableSockets + request.locked
         if let unsafe = paths.first(where: { !BotFenceEnvironment.isSafe($0) }) { throw BotFenceError.unsafePath(unsafe) }
         var arguments = ["--die-with-parent", "--new-session", "--unshare-net", "--unshare-ipc",
                          "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"]
@@ -37,6 +39,9 @@ struct BotBubblewrapFence: BotProcessFencing {
         for entry in request.writable {
             guard case let .namesStartingWith(prefix) = entry else { continue }
             arguments += ["--bind-try", prefix, prefix]
+        }
+        for path in request.locked {
+            arguments += ["--ro-bind", path, path]
         }
         for path in [socket] + request.reachableSockets {
             arguments += ["--bind", path, path]

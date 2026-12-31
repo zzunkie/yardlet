@@ -246,7 +246,9 @@ final class BotRuntimeTests: XCTestCase {
                        [.instructionsInFirstMessage, .contextOnEveryTurn, .builtInMemoryStaysOn, .cannotReadMailOrCalendar])
         XCTAssertTrue(BotAgentFit.canRun(BotDefinition(name: "Plain"), on: open))
         for descriptor in HarnessCatalog.builtIns where descriptor.bot.blocksShellAndWebExfiltration {
-            XCTAssertTrue(descriptor.bot.turnsOffConnectors && descriptor.bot.turnsOffMemoryPerSession, descriptor.displayName)
+            XCTAssertTrue(descriptor.bot.turnsOffConnectors, descriptor.displayName)
+            XCTAssertTrue(descriptor.bot.turnsOffMemoryPerSession || HarnessBotProcessPlans.needsFence(descriptor.id),
+                          descriptor.displayName)
         }
     }
 
@@ -274,10 +276,9 @@ final class BotRuntimeTests: XCTestCase {
             XCTAssertTrue(BotAgentFit.canRun(BotDefinition(name: "Plain"), on: profile), descriptor.displayName)
             if !fenced { refused.append(descriptor.id.rawValue) }
         }
-        for kind in [HarnessKind.claudeCode, .codex] {
+        for kind in [HarnessKind.claudeCode, .codex, .antigravityCLI] {
             XCTAssertFalse(refused.contains(kind.rawValue), kind.rawValue)
         }
-        XCTAssertTrue(refused.contains(HarnessKind.antigravityCLI.rawValue))
         XCTAssertGreaterThan(refused.count, 2)
 
         let runner = FakeBotRunner(profiles)

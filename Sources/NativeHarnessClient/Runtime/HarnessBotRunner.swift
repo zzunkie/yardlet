@@ -8,6 +8,7 @@ final class HarnessBotRunner: BotRunner, @unchecked Sendable {
     typealias ToolRelease = @Sendable (_ localSessionID: UUID) async -> Void
     typealias TextToolSource = @Sendable (_ botID: String, _ localSessionID: UUID, _ harness: HarnessKind) async
         -> BotTextTools?
+    typealias HarnessHome = @Sendable (_ botID: String, _ harness: HarnessKind) -> URL?
 
     private struct Live {
         var adapter: any HarnessAdapter
@@ -26,12 +27,17 @@ final class HarnessBotRunner: BotRunner, @unchecked Sendable {
     private let toolServer: ToolServer?
     private let releaseTools: ToolRelease?
     private let textTools: TextToolSource?
+    private let harnessHome: HarnessHome?
+    private let fencing: any BotProcessFencing
     private let lock = NSLock()
     private var live: [BotRunnerSession: Live] = [:]
 
     init(adapterSource: @escaping AdapterSource, turnTimeout: Duration = .seconds(600),
          answer: @escaping PermissionAnswer = { _ in .deny }, toolServer: ToolServer? = nil,
-         releaseTools: ToolRelease? = nil, textTools: TextToolSource? = nil) {
+         releaseTools: ToolRelease? = nil, textTools: TextToolSource? = nil, harnessHome: HarnessHome? = nil,
+         fencing: any BotProcessFencing = BotProcessFences.current) {
+        self.harnessHome = harnessHome
+        self.fencing = fencing
         self.adapterSource = adapterSource
         self.turnTimeout = turnTimeout
         self.answer = answer
@@ -41,8 +47,14 @@ final class HarnessBotRunner: BotRunner, @unchecked Sendable {
     }
 
     func profile(for harnessID: String) -> BotAgentProfile? {
-        HarnessCatalog.descriptor(for: HarnessKind(rawValue: harnessID)).map {
-            BotAgentProfile(vendor: $0.vendor, capabilities: $0.bot)
+        let kind = HarnessKind(rawValue: harnessID)
+        return HarnessCatalog.descriptor(for: kind).map {
+            var capabilities = $0.bot
+            if HarnessBotProcessPlans.needsFence(kind), harnessHome == nil || fencing.availability != .available {
+                capabilities.turnsOffConnectors = false
+                capabilities.blocksShellAndWebExfiltration = false
+            }
+            return BotAgentProfile(vendor: $0.vendor, capabilities: capabilities)
         }
     }
 
@@ -171,7 +183,9 @@ final class HarnessBotRunner: BotRunner, @unchecked Sendable {
         if let instructions = launch.instructions, let configuring = adapter as? any HarnessYardletInstructionsConfiguring {
             await configuring.setYardletInstructions(YardletInstructionsDelivery(text: instructions), for: localID)
         }
-        let fenced = await (adapter as? any HarnessBotSessionConfiguring)?.setBotSessionPolicy(launch.policy, for: localID)
+        var policy = launch.policy
+        policy.home = harnessHome?(launch.botID, kind)
+        let fenced = await (adapter as? any HarnessBotSessionConfiguring)?.setBotSessionPolicy(policy, for: localID)
         let refusesToolFree = launch.withoutTools && HarnessCatalog.descriptor(for: kind)?.bot.closesEveryWayOut != true
         if refusesToolFree || (launch.policy != .unrestricted && fenced != true) {
             throw BotRunnerError.startFailed("this agent cannot keep a bot inside its limits")

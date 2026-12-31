@@ -1,4 +1,5 @@
 import Foundation
+import YardletAgentTools
 import Synchronization
 
 actor ACPAdapter:
@@ -16,7 +17,8 @@ actor ACPAdapter:
     HarnessSessionBranching,
     HarnessSessionForkOnStartConfiguring,
     HarnessReleasedSessionReopening,
-    HarnessSharedProcessRecycling {
+    HarnessSharedProcessRecycling,
+    HarnessBotSessionConfiguring {
     private struct PermissionKey: Hashable, Sendable {
         let sessionID: UUID
         let requestID: String
@@ -83,6 +85,8 @@ actor ACPAdapter:
     private var yardletInstructionsByLocalSessionID: [UUID: YardletInstructionsDelivery] = [:]
     private var antigravityPermissionModeByLocalSessionID: [UUID: String] = [:]
     private var antigravityModelsByLocalSessionID: [UUID: [ProviderCapabilityChoice]] = [:]
+    private var botFenceByLocalSessionID: [UUID: HarnessBotProcessFence] = [:]
+    private let botFencing: any BotProcessFencing
     private var replayingProviderSessionIDs: Set<String> = []
     private let conversationStore: AntigravityConversationStore?
     private let agentTurnReadInterval: Duration
@@ -111,8 +115,10 @@ actor ACPAdapter:
         agentTurnReadInterval: Duration = .seconds(2),
         liveSteer: AntigravityLiveSteer? = nil,
         transportFactory: (@Sendable () -> any ACPTransport)? = nil,
-        processMemoryReader: (@Sendable (Int32?) -> UInt64?)? = nil
+        processMemoryReader: (@Sendable (Int32?) -> UInt64?)? = nil,
+        botFencing: any BotProcessFencing = BotProcessFences.current
     ) {
+        self.botFencing = botFencing
         self.liveSteer = kind == .antigravityCLI ? liveSteer : nil
         self.kind = kind
         self.executableURL = executableURL.standardizedFileURL
@@ -155,6 +161,23 @@ actor ACPAdapter:
 
     func setYardletInstructions(_ instructions: YardletInstructionsDelivery?, for localSessionID: UUID) {
         yardletInstructionsByLocalSessionID[localSessionID] = instructions
+    }
+
+    func setBotSessionPolicy(_ policy: HarnessBotSessionPolicy, for localSessionID: UUID) -> Bool {
+        guard handles[localSessionID] == nil, openingLaneByLocalSessionID[localSessionID] == nil else { return false }
+        botFenceByLocalSessionID.removeValue(forKey: localSessionID)?.stop()
+        guard policy.restricts else { return true }
+        guard let fence = HarnessBotProcessFence(kind: kind, policy: policy, fencing: botFencing), fence.isAvailable
+        else { return false }
+        botFenceByLocalSessionID[localSessionID] = fence
+        return true
+    }
+
+    private func botLaunchWrap(for lane: ACPProcessLane) -> (@Sendable (BotProcessLaunch) throws -> BotFencedLaunch)? {
+        guard case let .bot(localSessionID) = lane, let fence = botFenceByLocalSessionID[localSessionID] else { return nil }
+        let server = agentToolServerByLocalSessionID[localSessionID]
+        fence.attach(toolServer: server?.name, socket: server?.environment[AgentToolEnvironment.endpoint])
+        return { try fence.wrap($0) }
     }
 
     private func sessionMeta(for localSessionID: UUID, loading: Bool) -> JSONValue? {
@@ -686,6 +709,7 @@ actor ACPAdapter:
         yardletInstructionsByLocalSessionID.removeValue(forKey: session.localSessionID)
         antigravityPermissionModeByLocalSessionID.removeValue(forKey: session.localSessionID)
         antigravityModelsByLocalSessionID.removeValue(forKey: session.localSessionID)
+        botFenceByLocalSessionID.removeValue(forKey: session.localSessionID)?.stop()
         forkSourceByLocalSessionID.removeValue(forKey: session.localSessionID)
         return wasOpen
     }
@@ -698,6 +722,7 @@ actor ACPAdapter:
     }
 
     private func lane(for localSessionID: UUID, in workspaceURL: URL) -> ACPProcessLane {
+        if botFenceByLocalSessionID[localSessionID] != nil { return .bot(localSessionID) }
         if kind == .antigravityCLI,
            antigravityPermissionModeByLocalSessionID[localSessionID] == AntigravityPermissionMode.bypass {
             return .approvesItself
@@ -745,7 +770,8 @@ actor ACPAdapter:
                 ACPLaunchConfiguration(
                     arguments: launchArguments(for: localSessionID) + lane.launchArguments,
                     workspaceURL: workspaceURL,
-                    environmentOverrides: launchEnvironmentOverrides
+                    environmentOverrides: launchEnvironmentOverrides,
+                    wrap: botLaunchWrap(for: lane)
                 )
             )
             let stream = await transport.messages()
@@ -1223,9 +1249,10 @@ actor ACPAdapter:
         var previous = agentTurnFollowers.removeValue(forKey: localSessionID)
         if let previous, !previous.followsPrompt { redeliveries[localSessionID] = previous.redelivery }
         emitAgentTurnPayloads(previous?.compactions() ?? [], for: localSessionID)
-        guard let conversationStore, let handle = handles[localSessionID] else { return }
+        let fenced = botFenceByLocalSessionID[localSessionID]?.conversationRoot.map { AntigravityConversationStore(root: $0) }
+        guard let store = fenced ?? conversationStore, let handle = handles[localSessionID] else { return }
         agentTurnFollowers[localSessionID] = AntigravityAgentTurnFollower(
-            store: conversationStore,
+            store: store,
             conversationID: handle.providerSessionID,
             redelivery: duringPrompt ? AntigravityRedelivery()
                 : redeliveries.removeValue(forKey: localSessionID) ?? AntigravityRedelivery(),
@@ -1375,6 +1402,7 @@ actor ACPAdapter:
     }
 
     private func stopProcess(_ lane: ACPProcessLane) async {
+        if case let .bot(localSessionID) = lane { botFenceByLocalSessionID[localSessionID]?.stop() }
         guard let process = processes.removeValue(forKey: lane) else { return }
         folderTasksByLane.removeValue(forKey: lane)
         process.messageTask?.cancel()
@@ -1489,10 +1517,11 @@ enum ACPProcessLane: Hashable, Sendable {
     case standard
     case approvesItself
     case additionalStandard(Int)
+    case bot(UUID)
 
     var launchArguments: [String] {
         switch self {
-        case .standard, .additionalStandard: []
+        case .standard, .additionalStandard, .bot: []
         case .approvesItself: ["--dangerously-skip-permissions"]
         }
     }

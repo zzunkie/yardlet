@@ -23,6 +23,9 @@ struct HarnessBotSessionPolicy: Equatable, Hashable, Sendable {
     var turnsOffConnectors: Bool
     var blocksShellAndWeb: Bool
     var withoutTools = false
+    var home: URL?
+
+    var restricts: Bool { turnsOffMemory || turnsOffConnectors || blocksShellAndWeb || withoutTools }
 
     static let unrestricted = HarnessBotSessionPolicy(turnsOffMemory: false, turnsOffConnectors: false,
                                                       blocksShellAndWeb: false)

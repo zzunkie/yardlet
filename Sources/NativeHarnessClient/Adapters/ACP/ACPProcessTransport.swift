@@ -5,15 +5,18 @@ struct ACPLaunchConfiguration: Sendable {
     let arguments: [String]
     let workspaceURL: URL
     let environmentOverrides: [String: String]
+    let wrap: (@Sendable (BotProcessLaunch) throws -> BotFencedLaunch)?
 
     init(
         arguments: [String],
         workspaceURL: URL,
-        environmentOverrides: [String: String] = [:]
+        environmentOverrides: [String: String] = [:],
+        wrap: (@Sendable (BotProcessLaunch) throws -> BotFencedLaunch)? = nil
     ) {
         self.arguments = arguments
         self.workspaceURL = workspaceURL
         self.environmentOverrides = environmentOverrides
+        self.wrap = wrap
     }
 }
 
@@ -82,11 +85,20 @@ actor ACPProcessTransport: ACPTransport {
         for (key, value) in configuration.environmentOverrides {
             environment[key] = value
         }
+        var executable = executableURL
+        var launch = BotFencedLaunch(executable: executableURL.nativePath, arguments: configuration.arguments,
+                                     environment: RuntimeProcessEnvironment.accountScoped(environment))
+        if let wrap = configuration.wrap {
+            launch = try wrap(BotProcessLaunch(executable: launch.executable, arguments: launch.arguments,
+                                               environment: launch.environment,
+                                               workspace: configuration.workspaceURL.standardizedFileURL.nativePath))
+            executable = URL(filePath: launch.executable)
+        }
         let channel = try LineDelimitedProcessChannel(
-            .init(executableURL: executableURL,
-                  arguments: configuration.arguments,
+            .init(executableURL: executable,
+                  arguments: launch.arguments,
                   currentDirectoryURL: configuration.workspaceURL.standardizedFileURL,
-                  environment: RuntimeProcessEnvironment.accountScoped(environment),
+                  environment: launch.environment,
                   resourceOwner: resourceOwner),
             stderrLimit: 64 * 1024
         )
