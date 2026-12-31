@@ -42,6 +42,7 @@ final class AgentComposer {
     private var shown: Reading?
     private var textInDraft = ""
     private let typing = DraftTyping()
+    private var adding: Task<Void, Never>?
     private var follows = 0
     private var keyboardPlace = NewPlace()
 
@@ -131,7 +132,8 @@ final class AgentComposer {
         guard let agent, let conversation else { return nil }
         let draft = conversation.draft
         return Reading(text: draft.editor.text, files: draft.files, failure: draft.failure, words: draft.editor.notice,
-                       isPending: draft.pending != nil, isSending: draft.isSending, isAddingFiles: draft.isAddingFiles,
+                       isPending: draft.pending != nil, isSending: draft.isSending,
+                       isAddingFiles: draft.isAddingFiles || draft.editor.attaching.isUnderWay,
                        waitsForUploads: draft.waitsForUploads, storageFailed: draft.storageFailed,
                        needsRecovery: draft.needsRecovery,
                        isWorking: agent.capabilities.contains(.stopTurn) && center.liveStatus.isActive,
@@ -273,6 +275,12 @@ final class AgentComposer {
 
     private func send() {
         typed()
+        if let draft, draft.editor.attaching.isUnderWay {
+            Task { [weak self] in
+                if await draft.editor.attaching.settled(), self?.draft === draft { self?.send() }
+            }
+            return
+        }
         guard let draft, !draft.isSending, !draft.isAddingFiles, !draft.storageFailed,
               hasMessage() || draft.pending != nil else { return }
         log.write("agent message: sending")
@@ -297,7 +305,7 @@ final class AgentComposer {
             } else if case let .unsaved(names) = input {
                 target.draft.editor.refuseAttachment(WindowsClipboard.unsavedNotice(names))
             } else if let png = input.png {
-                Task { await center.attachImage(to: target, encode: png) }
+                self?.add(to: target) { await center.attachImage(to: target, encode: png) }
             }
         }
     }
@@ -312,9 +320,18 @@ final class AgentComposer {
     }
 
     private func attach(_ urls: [URL], to target: PersonalAgentFileTarget) {
-        Task {
+        add(to: target) { [center] in
             let sources = Self.sources(await WindowsShortcutFiles.followed(urls, toFolders: false))
             await center.attach(sources, to: target)
+        }
+    }
+
+    private func add(to target: PersonalAgentFileTarget, _ add: @escaping @MainActor () async -> Void) {
+        let editor = target.draft.editor, work = editor.attaching.begin(), before = adding
+        adding = Task {
+            await before?.value
+            await add()
+            editor.attaching.end(work, succeeded: editor.attachmentNotice == nil)
         }
     }
 

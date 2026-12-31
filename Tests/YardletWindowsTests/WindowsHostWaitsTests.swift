@@ -911,11 +911,13 @@ final class WindowsHostWaitsTests: XCTestCase {
             form.dropUnavailableProject()
             XCTAssertEqual(form.projectID, expected)
             XCTAssertEqual(form.draft.text, "Run the tests")
+            XCTAssertEqual(form.draft.notice, NewTaskDraft.projectIsGone(now: expected))
         }
         XCTAssertTrue(form.isChat)
         form.projectID = RemoteTaskProjection.chatsProjectID
         form.dropUnavailableProject()
         XCTAssertEqual(form.projectID, RemoteTaskProjection.chatsProjectID)
+        XCTAssertNil(form.draft.notice)
     }
 
     func testAnEnterIsForgottenWhenSomethingChangesTheReadFailsOrThePageIsLeft() async throws {

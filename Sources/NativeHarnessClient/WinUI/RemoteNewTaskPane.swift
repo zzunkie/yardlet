@@ -642,6 +642,12 @@ final class RemoteNewTaskPane {
         let text = card.settle(form.draft.text, after: textInDraft)
         textInDraft = text
         if form.draft.text != text { form.draft.text = text }
+        let attaching = form.draft.attaching
+        guard attaching.isUnderWay else { return start(form) }
+        Task { if await attaching.settled() { start(form) } }
+    }
+
+    private func start(_ form: RemoteNewTaskForm) {
         guard form.canStart else { return }
         log.write("remote new task start: \(QAEventLog.masked(form.draft.text.trimmingCharacters(in: .whitespacesAndNewlines)))")
         form.draft.notice = nil

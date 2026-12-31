@@ -192,6 +192,10 @@ struct RemoteMessageEdit: Equatable {
     var previousMentions: [WorkspaceFileMatch] = []
     var text = ""
 
+    static var onlyWords: String {
+        L10n.string("Only the words of an earlier message can be changed, so files and pictures can't be added.")
+    }
+
     func kept(_ typed: String) -> String { RemoteQueuedEdit.kept(typed, of: text, behind: previousText) }
 
     @MainActor

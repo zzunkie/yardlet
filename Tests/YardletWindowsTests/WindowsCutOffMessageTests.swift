@@ -6,6 +6,42 @@ import XCTest
 final class WindowsCutOffMessageTests: XCTestCase {
     private let task = UUID()
 
+    func testAMessageWaitsForTheSettingsThatWereChangedBeforeIt() async {
+        let store = FollowUpQueueStore(repository: SavedQueues())
+        for succeeds in [true, false] {
+            let gate = WorkUnderWay(), work = gate.begin()
+            var hasBegun = false, settled: [String] = []
+            let change = Task { @MainActor in
+                await store.changeSettings(of: task) {
+                    hasBegun = true
+                    return await gate.settled()
+                }
+            }
+            while !hasBegun { await Task.yield() }
+            let messages = ["first", "second"].map { words in
+                Task { @MainActor in
+                    let areSettled = await store.settingsAreSettled(for: task)
+                    settled.append(words)
+                    return areSettled
+                }
+            }
+            for _ in 0..<20 { await Task.yield() }
+            XCTAssertEqual(settled, [])
+            let elsewhere = await store.settingsAreSettled(for: UUID())
+            XCTAssertTrue(elsewhere)
+            gate.end(work, succeeded: succeeds)
+            for message in messages {
+                let areSettled = await message.value
+                XCTAssertEqual(areSettled, succeeds)
+            }
+            let hasChanged = await change.value
+            XCTAssertEqual(hasChanged, succeeds)
+            XCTAssertEqual(settled, ["first", "second"])
+            let afterwards = await store.settingsAreSettled(for: task)
+            XCTAssertTrue(afterwards, "a failure is told once")
+        }
+    }
+
     func testAMessageNotYetHandedOverGoesOutItselfAfterTheRestart() {
         let disk = SavedQueues()
         let before = FollowUpQueueStore(repository: disk)

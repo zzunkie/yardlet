@@ -31,6 +31,23 @@ final class CodexModePreservationTests: XCTestCase {
         }
     }
 
+    func testAMessageSentWhilePlanModeIsSwitchedOnGoesInPlanMode() async throws {
+        for routed in [false, true] {
+            let fixture = try CommandFixture(routed: routed)
+            defer { fixture.cleanup() }
+            let model = fixture.model, session = try current(fixture.model, fixture.session)
+            let change = Task { await model.runCodexComposerCommand(.planMode, in: session) }
+            let message = Task {
+                await model.sendPersonsCodexDraft(.init(inputs: [.text("Plan the change")]), action: .automatic, to: session)
+            }
+            await change.value
+            await message.value
+            let start = try await lastTurnStart(fixture.transport)
+            XCTAssertEqual(start.params["collaborationMode"]?["mode"], .string("plan"), "routed: \(routed)")
+            await model.shutdown()
+        }
+    }
+
     func testTheChosenModeIsKeptWithTheTaskAndRestoredAfterARestart() async throws {
         var saved: [String: String] = [:]
         do {

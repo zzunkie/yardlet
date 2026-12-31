@@ -541,6 +541,7 @@ final class FollowUpQueueStore {
     @ObservationIgnored private(set) var isStopping = false
     @ObservationIgnored private var startingTurns = Set<UUID>()
     @ObservationIgnored private var heldByStart = Set<UUID>()
+    @ObservationIgnored private var settingChanges: [UUID: WorkUnderWay] = [:]
     @ObservationIgnored private let repository: any CodexQueueRepository
     @ObservationIgnored var queueDidEmpty: (@MainActor (UUID) -> Void)?
     @ObservationIgnored var queueDidChange: (@MainActor (UUID) -> Void)?
@@ -548,6 +549,21 @@ final class FollowUpQueueStore {
 
     init(repository: any CodexQueueRepository = UserDefaultsCodexQueueRepository()) {
         self.repository = repository
+    }
+
+    @discardableResult
+    func changeSettings(of sessionID: UUID, _ change: () async -> Bool) async -> Bool {
+        let changes = settingChanges[sessionID] ?? WorkUnderWay()
+        settingChanges[sessionID] = changes
+        let work = changes.begin()
+        let succeeded = await change()
+        changes.end(work, succeeded: succeeded)
+        if !changes.isUnderWay { settingChanges[sessionID] = nil }
+        return succeeded
+    }
+
+    func settingsAreSettled(for sessionID: UUID) async -> Bool {
+        await settingChanges[sessionID]?.settled() ?? true
     }
 
     func queue(for sessionID: UUID) -> [QueuedFollowUp] {

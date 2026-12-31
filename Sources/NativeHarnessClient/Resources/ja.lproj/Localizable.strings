@@ -5241,3 +5241,8 @@
 "There is no room for another pane here." = "ここにはペインを追加する余地がありません。";
 "“%@” was changed, so nothing was filled. Check and save it in Settings → Passwords, then try again." = "「%@」が変更されたため、何も入力されませんでした。設定 → パスワードで確認して保存してから、もう一度お試しください。";
 "Windows Hello could not confirm that it is you, so nothing was done." = "Windows Hello で本人確認ができなかったため、何も行われませんでした。";
+"Adding attachment…" = "添付を追加中…";
+"The settings could not be changed, so the message was not sent." = "設定を変更できなかったため、メッセージは送信されませんでした。";
+"The chosen project is no longer available." = "選択していたプロジェクトは使用できなくなりました。";
+"The chosen project is no longer available, so “%@” is selected." = "選択していたプロジェクトは使用できなくなったため、「%@」を選択しました。";
+"Only the words of an earlier message can be changed, so files and pictures can't be added." = "以前のメッセージはテキストだけを変更できるため、ファイルや写真は追加できません。";

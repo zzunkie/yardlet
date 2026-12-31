@@ -73,6 +73,7 @@ final class WindowsProjectRemovalTests: XCTestCase {
         XCTAssertEqual(draft.projectID, left.id)
         XCTAssertEqual(draft.workspaceURL, left.primaryRoot)
         XCTAssertFalse(draft.startsChat)
+        XCTAssertNil(draft.notice, "nothing was written yet")
     }
 
     func testATaskThatHoldsTheMessageEmptiesHome() throws {

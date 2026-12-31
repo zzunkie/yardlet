@@ -1089,6 +1089,10 @@ private struct NewTaskComposer: View {
             return
         }
         guard canCreate else { return }
+        if draft.attaching.isUnderWay {
+            Task { if await draft.attaching.settled() { create(allowing: approval) } }
+            return
+        }
         guard !draft.refusesAttachments(options: sessionOptions), !leaveUnofferedModel() else { return }
         guard let begun = draft.beginSubmission(runtimeURL: draft.harness.flatMap { runtimeSelections.selectedURL(for: $0) },
             connection: draft.harness.flatMap { connections?.selected(for: $0) },

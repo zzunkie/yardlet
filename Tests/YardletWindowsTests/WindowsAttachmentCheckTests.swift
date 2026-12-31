@@ -214,7 +214,7 @@ final class WindowsAttachmentCheckTests: XCTestCase {
         guard case let .codexDraft(sent, _)? = message else { return XCTFail("nothing was sent") }
         XCTAssertEqual(sent.text, "first")
         XCTAssertEqual(sent.imageURLs.count, 1)
-        XCTAssertEqual(draft.text, "first and more")
+        XCTAssertEqual(draft.text, "and more", "only what was typed afterwards is left")
         XCTAssertTrue(draft.attachments.isEmpty)
     }
 
@@ -259,6 +259,89 @@ final class WindowsAttachmentCheckTests: XCTestCase {
         draft.text = "/review and more"
         guard case .codexDraft? = await checking.value else { return XCTFail("nothing was sent") }
         XCTAssertEqual(draft.diffComments, [comment])
-        XCTAssertEqual(draft.text, "/review and more")
+        XCTAssertEqual(draft.text, "and more")
+    }
+
+    @MainActor
+    func testAMessageWaitsForWhatIsStillBeingAttached() async throws {
+        let folder = try folder(), picture = try file("a.png", Data(Self.png), in: folder)
+        for ending in ["attached", "refused", "given up"] {
+            let draft = TaskComposerDraft()
+            draft.text = "look"
+            let work = draft.attaching.begin()
+            let sending = Task { @MainActor in
+                await draft.takeWhenReady(for: Self.claude) {
+                    let sent = draft.submission
+                    draft.clear()
+                    return .codexDraft(sent, .automatic)
+                }
+            }
+            while !draft.isCheckingFiles { await Task.yield() }
+            draft.text = "look next"
+            switch ending {
+            case "attached":
+                draft.attachments.append(.localImage(picture))
+                draft.attaching.end(work)
+            case "refused":
+                draft.refuseAttachment("too large")
+                draft.attaching.end(work, succeeded: false)
+            default:
+                draft.attaching.giveUp()
+            }
+            let message = await sending.value
+            XCTAssertFalse(draft.isCheckingFiles, ending)
+            guard ending != "refused" else {
+                XCTAssertNil(message, ending)
+                XCTAssertEqual(draft.text, "look next", ending)
+                XCTAssertEqual(draft.notice, "too large", ending)
+                continue
+            }
+            guard case let .codexDraft(sent, _)? = message else { return XCTFail("nothing was sent, \(ending)") }
+            XCTAssertEqual(sent.text, "look", ending)
+            XCTAssertEqual(sent.imageURLs.count, ending == "attached" ? 1 : 0, ending)
+            XCTAssertEqual(draft.text, "next", ending)
+            XCTAssertTrue(draft.attachments.isEmpty, ending)
+        }
+    }
+
+    @MainActor
+    func testAPastedPictureIsUnderWayAtOnceAndCanBeGivenUp() async throws {
+        let png = Data(Self.png)
+        for draft in [TaskComposerDraft(), NewTaskDraft()] as [any ComposerDraftEditing] {
+            let pasted = draft.attachPastedImage(policy: Self.claude) { png }
+            XCTAssertTrue(draft.attaching.isUnderWay)
+            XCTAssertTrue(draft.attachments.isEmpty)
+            await pasted?.value
+            XCTAssertFalse(draft.attaching.isUnderWay)
+            guard case let .localImage(url, _)? = draft.attachments.first else { return XCTFail("not attached") }
+            addTeardownBlock { try? FileManager.default.removeItem(at: url.deletingLastPathComponent()) }
+
+            let dropped = draft.attachPastedImage(policy: Self.claude) { nil }
+            draft.attaching.giveUp()
+            await dropped?.value
+            XCTAssertEqual(draft.attachments.count, 1)
+            XCTAssertNil(draft.notice, "what was given up tells nothing")
+
+            let broken = draft.attachPastedImage(policy: Self.claude) { nil }
+            let settled = await draft.attaching.settled()
+            await broken?.value
+            XCTAssertFalse(settled)
+            XCTAssertEqual(draft.notice, L10n.string("The pasted image could not be attached."))
+        }
+    }
+
+    @MainActor
+    func testOnlyTheSentWordsLeaveTheBox() {
+        for (typed, left) in [(["go"], ""), (["go "], ""), (["go", "go on"], "on"), (["go", "gone"], "ne"),
+                              (["  go\n next"], "next"), (["g", "gone"], "gone"), (["", "go on"], "go on"), (["now go"], "now go")] {
+            let draft = TaskComposerDraft()
+            draft.text = "go"
+            draft.startSending("go")
+            for words in typed { draft.text = words }
+            XCTAssertEqual(draft.unsentText(), left, "\(typed)")
+        }
+        let draft = TaskComposerDraft()
+        draft.text = " as it is"
+        XCTAssertEqual(draft.unsentText(), " as it is")
     }
 }

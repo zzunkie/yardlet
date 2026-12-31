@@ -1154,7 +1154,7 @@ final class AppModel {
             draft.takeMessage(options: options, action: action, submitsCodexDraft: wiring.submission == .codexDraft,
                               submitsFollowUp: wiring.followUpQueue != nil)
         }
-        guard !isVisualFixture, AttachmentCheck.holdsFiles(draft.submission.inputs) else {
+        guard !isVisualFixture, draft.attaching.isUnderWay || AttachmentCheck.holdsFiles(draft.submission.inputs) else {
             guard let message = take() else { return nil }
             taken()
             return Task { await deliver(message, to: session, allowing: approval) }
@@ -1181,6 +1181,9 @@ final class AppModel {
 
     func sendPersonsMessage(_ input: HarnessUserInput, action requested: CodexComposerAction = .automatic,
                             to session: SessionRecord, allowing approval: PlanLimit? = nil, fromRemote: Bool = false) async {
+        guard await followUps.settingsAreSettled(for: session.id) else {
+            return giveBackUnsettled(Self.codexDraft(from: input), to: fromRemote ? .queue : .composer, in: session.id)
+        }
         let (action, waits) = sendingWhileWaiting(requested, text: input.text, in: session)
         noteConversationOpened(session.id)
         if action != .queue || fromRemote, let limit = planLimit(for: session, action: action), limit != approval {
@@ -1228,6 +1231,9 @@ final class AppModel {
 
     func sendPersonsCodexDraft(_ draft: CodexComposerDraft, action requested: CodexComposerAction, to session: SessionRecord,
                                allowing approval: PlanLimit? = nil, returning place: UnsentMessagePlace = .composer) async {
+        guard await followUps.settingsAreSettled(for: session.id) else {
+            return giveBackUnsettled(draft, to: place, in: session.id)
+        }
         noteConversationOpened(session.id)
         let (action, waits) = draft.isEmpty ? (requested, nil) : sendingWhileWaiting(requested, text: draft.text, in: session)
         if action != .queue, let limit = planLimit(for: session, action: action), limit != approval {
@@ -1275,6 +1281,13 @@ final class AppModel {
         followUps.append(QueuedFollowUp(draft: message, state: .failed, failureMessage: reason, unstartedEntryID: entryID),
                          to: id)
         return false
+    }
+
+    private func giveBackUnsettled(_ message: CodexComposerDraft, to place: UnsentMessagePlace, in id: UUID) {
+        guard place.isPersons, !message.isEmpty, store.sessions.contains(where: { $0.id == id }) else { return }
+        let draft = composerDrafts.tasks.draft(for: id), told = draft.notice
+        let reason = L10n.string("The settings could not be changed, so the message was not sent.")
+        if giveBack(message, to: place, in: id, reason: reason) { draft.notice = told ?? reason }
     }
 
     private func keepAtLimit(_ message: CodexComposerDraft, _ limit: PlanLimit, action: CodexComposerAction,
@@ -2133,6 +2146,7 @@ final class AppModel {
         guard followUpDrainTasks[sessionID] == nil, !followUps.queue(for: sessionID).isEmpty else { return }
         followUpDrainTasks[sessionID] = Task { [weak self] in
             defer { self?.followUpDrainTasks[sessionID] = nil }
+            _ = await self?.followUps.settingsAreSettled(for: sessionID)
             await self?.drainFollowUps(for: sessionID)
         }
     }
@@ -2740,30 +2754,9 @@ final class AppModel {
             let catalog = composerCodexCapabilities(for: matchingSession(session) ?? session).modelCatalog
             guard let selection = catalog.selectingServiceTier(catalog.serviceTier == tier ? "default" : tier) else { return }
             guard isAttached(session.id) else { return await chooseCodexModelBeforeAttach(selection, for: session) }
-            do { try await applyCodexModel(selection, for: session) }
-            catch { if matchingSession(session, allowingInitialAttachment: true) != nil { draft.notice = error.localizedDescription } }
+            await changeCodexSettings(of: session) { try await applyCodexModel(selection, for: session) }
         case .planMode:
-            var state = codexCapabilitiesBySessionID[session.id] ?? .empty
-            if state.modes.isEmpty {
-                do {
-                    let (_, provider, _) = try await codexProvider(for: session)
-                    let modes = try await provider.collaborationModes()
-                    guard let current = matchingSession(session, allowingInitialAttachment: true) else { return }
-                    if codexCapabilitiesBySessionID[session.id]?.modes.isEmpty != false {
-                        codexCapabilitiesBySessionID[session.id, default: .empty].modes = modes
-                        restoreCodexMode(in: &codexCapabilitiesBySessionID[session.id, default: .empty], from: current)
-                    }
-                    state = codexCapabilitiesBySessionID[session.id] ?? .empty
-                } catch {
-                    if matchingSession(session, allowingInitialAttachment: true) != nil { draft.notice = error.localizedDescription }
-                    return
-                }
-            }
-            let isPlan = state.modes.first { $0.id == state.selectedModeID }?.mode == "plan"
-            let preset = isPlan ? state.modes.first { $0.mode == "default" } : state.modes.first { $0.mode == "plan" }
-            guard isPlan || preset != nil else { return }
-            do { try await applyCodexMode(preset, for: session) }
-            catch { if matchingSession(session, allowingInitialAttachment: true) != nil { draft.notice = error.localizedDescription } }
+            await changeCodexSettings(of: session) { try await switchCodexPlanMode(in: session) }
         case .initialize:
             guard !isRunning, draft.editState == nil else { return }
             let instructions = session.workspaceURL.appending(path: CodexInitPrompt.fileName)
@@ -2779,6 +2772,38 @@ final class AppModel {
         case .rename, .sideChat, .model, .reasoning, .skill:
             break
         }
+    }
+
+    private func changeCodexSettings(of session: SessionRecord, _ change: () async throws -> Void) async {
+        await followUps.changeSettings(of: session.id) {
+            do {
+                try await change()
+                return true
+            } catch {
+                if matchingSession(session, allowingInitialAttachment: true) != nil {
+                    composerDrafts.tasks.draft(for: session.id).notice = error.localizedDescription
+                }
+                return false
+            }
+        }
+    }
+
+    private func switchCodexPlanMode(in session: SessionRecord) async throws {
+        var state = codexCapabilitiesBySessionID[session.id] ?? .empty
+        if state.modes.isEmpty {
+            let (_, provider, _) = try await codexProvider(for: session)
+            let modes = try await provider.collaborationModes()
+            guard let current = matchingSession(session, allowingInitialAttachment: true) else { return }
+            if codexCapabilitiesBySessionID[session.id]?.modes.isEmpty != false {
+                codexCapabilitiesBySessionID[session.id, default: .empty].modes = modes
+                restoreCodexMode(in: &codexCapabilitiesBySessionID[session.id, default: .empty], from: current)
+            }
+            state = codexCapabilitiesBySessionID[session.id] ?? .empty
+        }
+        let isPlan = state.modes.first { $0.id == state.selectedModeID }?.mode == "plan"
+        let preset = isPlan ? state.modes.first { $0.mode == "default" } : state.modes.first { $0.mode == "plan" }
+        guard isPlan || preset != nil else { return }
+        try await applyCodexMode(preset, for: session)
     }
 
     func openCodexStatus(for source: SessionRecord) async {
@@ -4066,12 +4091,18 @@ final class AppModel {
     }
 
     func selectCodexModel(_ selection: CodexModelSelection, for session: SessionRecord) async {
-        if !isAttached(session.id) {
-            await chooseCodexModelBeforeAttach(selection, for: session)
-            guard await isAttachedOnceStarted(session.id) else { return }
+        await followUps.changeSettings(of: session.id) {
+            if !isAttached(session.id) {
+                await chooseCodexModelBeforeAttach(selection, for: session)
+                guard await isAttachedOnceStarted(session.id) else { return true }
+            }
+            do { try await applyCodexModel(selection, for: session) }
+            catch {
+                updateCodexActionError(error, for: session.id)
+                return false
+            }
+            return true
         }
-        do { try await applyCodexModel(selection, for: session) }
-        catch { updateCodexActionError(error, for: session.id) }
     }
 
     private func applyCodexModel(_ selection: CodexModelSelection, for session: SessionRecord) async throws {
@@ -4093,8 +4124,14 @@ final class AppModel {
         for session: SessionRecord
     ) async {
         let preset = codexCapabilitiesBySessionID[session.id]?.modes.first { $0.id == presetID }
-        do { try await applyCodexMode(preset, for: session) }
-        catch { updateCodexActionError(error, for: session.id) }
+        await followUps.changeSettings(of: session.id) {
+            do { try await applyCodexMode(preset, for: session) }
+            catch {
+                updateCodexActionError(error, for: session.id)
+                return false
+            }
+            return true
+        }
     }
 
     private func applyCodexMode(_ preset: CodexCollaborationPreset?, for session: SessionRecord) async throws {
@@ -4180,6 +4217,10 @@ final class AppModel {
         _ location: CodexRunLocation,
         for session: SessionRecord
     ) async {
+        await followUps.changeSettings(of: session.id) { await applyCodexRunLocation(location, for: session) }
+    }
+
+    private func applyCodexRunLocation(_ location: CodexRunLocation, for session: SessionRecord) async -> Bool {
         do {
             if let value = location.storedValue {
                 try await store.updateProviderOption(id: session.id, optionID: CodexRunLocation.storageKey, value: value)
@@ -4188,13 +4229,15 @@ final class AppModel {
             }
             let (_, provider, handle) = try await codexProvider(for: session)
             try await provider.selectRunLocation(location, for: handle)
-            guard store.sessions.contains(where: { $0.id == session.id }) else { return }
+            guard store.sessions.contains(where: { $0.id == session.id }) else { return false }
             var state = codexCapabilitiesBySessionID[session.id] ?? .empty
             state.selectedRunLocation = location
             state.actionMessage = L10n.format("Permissions selected: %@", location.displayName)
             codexCapabilitiesBySessionID[session.id] = state
+            return true
         } catch {
             updateCodexActionError(error, for: session.id)
+            return false
         }
     }
 
@@ -5972,6 +6015,10 @@ final class AppModel {
             await continuations.chooseContextLimit(value, for: session)
             return true
         }
+        return await followUps.changeSettings(of: session.id) { await applyProviderOption(id, value: value, for: session) }
+    }
+
+    private func applyProviderOption(_ id: String, value: String, for session: SessionRecord) async -> Bool {
         if session.harness == .claudeCode, !isAttached(session.id),
            id == ClaudeLaunchOption.model || id == ClaudeLaunchOption.effort {
             await chooseClaudeModelBeforeAttach(id, value: value, for: session)

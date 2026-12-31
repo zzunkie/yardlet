@@ -7,7 +7,14 @@ import YardletRemote
 final class RemoteNewTaskForm {
     let model: RemoteHostModel
     let draft: TaskComposerDraft
-    var projectID: String? { didSet { keepChoices() } }
+    var projectID: String? {
+        didSet {
+            if let projectNotice, draft.notice == projectNotice { draft.notice = nil }
+            projectNotice = nil
+            keepChoices()
+        }
+    }
+    @ObservationIgnored private var projectNotice: String?
     private(set) var options: RemoteResponse?
     private(set) var harness: String? { didSet { keepChoices() } }
     private(set) var picks: [String: String] = [:] { didSet { keepChoices() } }
@@ -172,7 +179,11 @@ final class RemoteNewTaskForm {
 
     func dropUnavailableProject() {
         guard model.hasSnapshot, let projectID, !projects.contains(where: { $0.id == projectID }) else { return }
-        self.projectID = projects.first { $0.kind != .chats }?.id
+        let next = projects.first { $0.kind != .chats }
+        self.projectID = next?.id
+        guard draft.text.hasWords || !draft.attachments.isEmpty else { return }
+        projectNotice = NewTaskDraft.projectIsGone(now: next?.name)
+        draft.notice = projectNotice
     }
 
     func chooseHarness(_ id: String) {

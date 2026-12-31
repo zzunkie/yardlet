@@ -8,6 +8,7 @@ final class TaskComposerDraft {
         didSet {
             if savedSelection != nil, !text.utf16.elementsEqual(oldValue.utf16) { savedSelection = nil }
             guard text != oldValue else { return }
+            if let leaving, !text.drop(while: \.isWhitespace).hasPrefix(leaving) { self.leaving = nil }
             unansweredMessageID = nil
             if !text.isEmpty { nextMessageSuggestion = nil }
             onChange?()
@@ -23,6 +24,7 @@ final class TaskComposerDraft {
     }
     var notice: String?
     @ObservationIgnored var attachmentNotice: String?
+    let attaching = WorkUnderWay()
     var blockedAction: CodexComposerAction?
     private(set) var isCheckingFiles = false
     private(set) var isReadingEdit = false
@@ -37,6 +39,7 @@ final class TaskComposerDraft {
     @ObservationIgnored var onChange: (() -> Void)?
     @ObservationIgnored private var commentEdits: [UUID: String] = [:]
     @ObservationIgnored private var savedSelection: NSRange?
+    @ObservationIgnored private var leaving: String?
     @ObservationIgnored private var unansweredMessageID: String?
     @ObservationIgnored private var unansweredChoices: [String] = []
 
@@ -45,6 +48,14 @@ final class TaskComposerDraft {
         unansweredMessageID = id
         unansweredChoices = choices
         return id
+    }
+
+    func startSending(_ words: String) { leaving = words }
+
+    func unsentText() -> String {
+        guard let words = leaving else { return text }
+        leaving = nil
+        return String(text.drop(while: \.isWhitespace).dropFirst(words.count).drop(while: \.isWhitespace))
     }
 
     func awaitsAnswer(to messageID: String) -> Bool { unansweredMessageID == messageID }
@@ -146,7 +157,12 @@ final class TaskComposerDraft {
         isCheckingFiles = true
         defer { isCheckingFiles = false }
         saveCommentEdits()
-        let submitted = snapshot
+        var submitted = snapshot
+        startSending(submitted.text.trimmingCharacters(in: .whitespacesAndNewlines))
+        if attaching.isUnderWay {
+            guard await attaching.settled() else { return nil }
+            submitted.attachments = attachments
+        }
         var ready = submitted
         do {
             let checked = try await AttachmentCheck.ready(submission.inputs, for: policy)
@@ -161,6 +177,7 @@ final class TaskComposerDraft {
             return take()
         }
         guard typed.editState == submitted.editState, typed.isBashMode == submitted.isBashMode else { return nil }
+        let unsent = unsentText()
         apply(ready)
         let sentComments = sendsComments
         let message = take()
@@ -168,7 +185,7 @@ final class TaskComposerDraft {
         if message == nil || snapshot == ready {
             apply(typed)
         } else {
-            if typed.text != submitted.text { text = typed.text }
+            if typed.text != submitted.text { text = unsent }
             attachments = typed.attachments.filter { !submitted.attachments.contains($0) }
             diffComments = (typed.diffComments ?? []).filter { !sentComments || submitted.diffComments?.contains($0) != true }
             browserComments = (typed.browserComments ?? []).filter {

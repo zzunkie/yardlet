@@ -402,7 +402,14 @@ struct RemoteComposer: View {
         return true
     }
 
+    private func takesOnlyWords() -> Bool {
+        guard editing != nil || queuedEdit != nil else { return false }
+        draft.refuseAttachment(RemoteMessageEdit.onlyWords)
+        return true
+    }
+
     private func receive(_ input: ComposerExternalInput) {
+        guard !takesOnlyWords() else { return }
         switch input {
         case let .files(urls):
             RemoteAttachments.addDropped(urls, to: draft)
@@ -413,6 +420,7 @@ struct RemoteComposer: View {
     }
 
     private func chooseFiles() {
+        guard !takesOnlyWords() else { return }
         let panel = NSOpenPanel()
         panel.canChooseFiles = true
         panel.canChooseDirectories = false
@@ -448,13 +456,14 @@ struct RemoteComposer: View {
         if let editing { return sendEdit(editing, text: text) }
         if draft.attachments.isEmpty, draft.hostMentions.isEmpty, let command = typedCommand(text) {
             isSending = true
+            draft.startSending(text)
             Task {
                 defer { isSending = false }
                 guard await model.runComposerCommand(taskID, name: command.name, arguments: command.arguments) else {
                     draft.notice = model.refusalForDraft
                     return
                 }
-                if draft.text.trimmingCharacters(in: .whitespacesAndNewlines) == text { draft.text = "" }
+                draft.text = draft.unsentText()
                 draft.notice = nil
             }
             return
@@ -466,6 +475,7 @@ struct RemoteComposer: View {
         let followUp = mode.flatMap { RemoteFollowUpMode(rawValue: $0.rawValue) }
         let sending = RemoteFileSending(draft: draft, messageID: messageID) { model.isShowingTask(taskID) }
         isSending = true
+        draft.startSending(text)
         Task {
             defer { isSending = false }
             guard let parts = await RemoteAttachments.prepare(attachments, for: model, acceptsImages: task?.acceptsImages == true,
@@ -478,7 +488,7 @@ struct RemoteComposer: View {
                 draft.notice = model.refusalForDraft
                 return
             }
-            if draft.text.trimmingCharacters(in: .whitespacesAndNewlines) == text { draft.text = "" }
+            draft.text = draft.unsentText()
             draft.attachments.removeAll { attachments.contains($0) }
             draft.hostMentions.removeAll { hostMentions.contains($0) }
             draft.notice = nil

@@ -5241,3 +5241,8 @@
 "There is no room for another pane here." = "여기에는 구획을 더 나눌 자리가 없습니다.";
 "“%@” was changed, so nothing was filled. Check and save it in Settings → Passwords, then try again." = "“%@” 항목이 바뀌어 아무것도 채우지 않았습니다. 설정 → 비밀번호에서 확인하고 저장한 뒤 다시 시도하세요.";
 "Windows Hello could not confirm that it is you, so nothing was done." = "Windows Hello로 본인을 확인하지 못해 아무것도 하지 않았습니다.";
+"Adding attachment…" = "첨부 추가 중…";
+"The settings could not be changed, so the message was not sent." = "설정을 바꾸지 못해 메시지를 보내지 않았습니다.";
+"The chosen project is no longer available." = "선택한 프로젝트를 더 이상 쓸 수 없습니다.";
+"The chosen project is no longer available, so “%@” is selected." = "선택한 프로젝트를 더 이상 쓸 수 없어 “%@” 프로젝트를 선택했습니다.";
+"Only the words of an earlier message can be changed, so files and pictures can't be added." = "앞서 쓴 메시지는 글만 바꿀 수 있어 파일이나 사진을 추가할 수 없습니다.";

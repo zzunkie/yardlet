@@ -161,7 +161,13 @@ final class RemoteComposer {
             guard let self, let taskID = self.taskID, let shown = self.shown, shown.taskID == taskID,
                   shown.acceptsAttachments else { return nil }
             let draft = self.drafts.draft(for: taskID)
-            return self.queuedEdit == nil || !draft.attachments.isEmpty ? (draft, shown.inputPolicy) : nil
+            let isEditing = self.queuedEdit != nil || self.drafts.edits[taskID] != nil
+            return !isEditing || !draft.attachments.isEmpty ? (draft, shown.inputPolicy) : nil
+        }
+        attachments.refusal = { [weak self] in
+            guard let self, let taskID = self.taskID,
+                  self.queuedEdit != nil || self.drafts.edits[taskID] != nil else { return nil }
+            return (self.drafts.draft(for: taskID), RemoteMessageEdit.onlyWords)
         }
         let lists: ComposerKeys.Lists = { [weak self] key, otherwise in
             guard let self else { return false }
@@ -609,9 +615,32 @@ final class RemoteComposer {
         guard let taskID, let shown else { return }
         let draft = drafts.draft(for: taskID)
         settle(draft)
-        guard canSend() else { return }
         let text = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let queuedEdit {
+        guard draft.attaching.isUnderWay else {
+            guard canSend() else { return }
+            return send(text, mode, from: draft, to: shown)
+        }
+        guard shown.isConnected, !isSending else { return }
+        let editing = drafts.edits[taskID], editingQueued = queuedEdit
+        draft.startSending(text)
+        tasks.begin(taskID)
+        Task { [weak self] in
+            let isAttached = await draft.attaching.settled()
+            guard let self else { return }
+            tasks.end(taskID)
+            guard isAttached, drafts.edits[taskID] == editing, drafts.queuedEdits[taskID] == editingQueued,
+                  !text.isEmpty || !draft.attachments.isEmpty || !draft.hostMentions.isEmpty else { return }
+            send(text, mode, from: draft, to: shown)
+        }
+    }
+
+    private func send(_ text: String, _ mode: FollowUpMode?, from draft: TaskComposerDraft, to shown: Shown) {
+        let taskID = shown.taskID
+        guard draft.attachments.isEmpty || (drafts.edits[taskID] == nil && drafts.queuedEdits[taskID] == nil) else {
+            return draft.refuseAttachment(RemoteMessageEdit.onlyWords)
+        }
+        if draft.text.trimmingCharacters(in: .whitespacesAndNewlines) == text { draft.startSending(text) }
+        if let queuedEdit = drafts.queuedEdits[taskID] {
             let mentions = draft.hostMentions
             let value = RemoteComposerMentionIndex.message(text, mentions: mentions)
             log.write("remote queued edit: \(QAEventLog.masked(text))")
@@ -646,7 +675,7 @@ final class RemoteComposer {
                     Self.keepRefusal(of: model, in: draft, isShown: self?.taskID == taskID)
                     return
                 }
-                if draft.text.trimmingCharacters(in: .whitespacesAndNewlines) == text { draft.text = "" }
+                draft.text = draft.unsentText()
                 draft.notice = nil
                 if self?.taskID == taskID { self?.settle(draft) }
             }
@@ -681,7 +710,7 @@ final class RemoteComposer {
                 Self.keepRefusal(of: model, in: draft, isShown: self?.taskID == taskID)
                 return
             }
-            if draft.text.trimmingCharacters(in: .whitespacesAndNewlines) == text { draft.text = "" }
+            draft.text = draft.unsentText()
             if self?.taskID == taskID { self?.settle(draft) }
             draft.attachments.removeAll { attachments.contains($0) }
             draft.hostMentions.removeAll { hostMentions.contains($0) }

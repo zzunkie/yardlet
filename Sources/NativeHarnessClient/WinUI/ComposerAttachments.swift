@@ -8,6 +8,7 @@ final class ComposerAttachments {
     let chipRow = ScrollViewer()
     var windowHandle: () -> UInt64 = { 0 }
     var target: () -> (draft: any ComposerDraftEditing, policy: HarnessComposerInputPolicy)? = { nil }
+    var refusal: () -> (draft: any ComposerDraftEditing, words: String)? = { nil }
     var offersFolders = true
     let commandSearch: ComposerCommandSearch
     var hasDraft: () -> Bool = { false }
@@ -26,6 +27,8 @@ final class ComposerAttachments {
     private var shownMentions: [WorkspaceFileMatch] = []
     private var shownComments: [BrowserComment] = []
     private var shownReviewComments: [DiffComment] = []
+    private var shownAttaching = false
+    private lazy var attachingSign = LateSign { [weak self] _ in self?.redrawAttaching() }
     private var menuCarriesImages: Bool?
     private var searchesCommands = false
     private var opensConnectors = false
@@ -130,8 +133,10 @@ final class ComposerAttachments {
 
     func redraw(_ attachments: [CodexUserInput], mentions: [WorkspaceFileMatch] = [], comments: [BrowserComment] = [],
                 reviewComments: [DiffComment] = []) {
+        let attaching = target()?.draft.attaching, isAttaching = attachingSign.isShown && attaching?.isUnderWay == true
         guard attachments != shown || mentions != shownMentions || comments != shownComments
-            || reviewComments != shownReviewComments else { return }
+            || reviewComments != shownReviewComments || isAttaching != shownAttaching else { return }
+        shownAttaching = isAttaching
         shown = attachments
         shownMentions = mentions
         shownComments = comments
@@ -150,15 +155,33 @@ final class ComposerAttachments {
             chips.children.append(chip(comment) { [weak self] in self?.removeComment(comment.id) })
         }
         if !reviewComments.isEmpty { chips.children.append(chip(reviewComments)) }
+        if isAttaching, let attaching {
+            let name = L10n.string("Adding attachment…")
+            chips.children.append(Self.labelChip(name, glyph: ComposerParts.Glyph.attach, isBusy: true) { attaching.giveUp() })
+        }
         chipRow.visibility = chips.children.size == 0 ? .collapsed : .visible
         if let held, !held.returns(to: chips) { onLeave() }
     }
 
+    private func redrawAttaching() {
+        redraw(shown ?? [], mentions: shownMentions, comments: shownComments, reviewComments: shownReviewComments)
+    }
+
+    private func follow(_ attaching: WorkUnderWay) {
+        attachingSign.show(true)
+        Task { [attachingSign] in
+            await attaching.settled()
+            attachingSign.show(attaching.isUnderWay)
+        }
+    }
+
     func paste(_ args: TextControlPasteEventArgs?) {
-        guard let attach = receiver("pasted"),
+        let attach = receiver("pasted"), refusal = attach == nil ? refusal() : nil
+        guard attach != nil || refusal != nil,
               let clipboard = WindowsClipboard.attachment(window: windowHandle()) else { return }
         args?.handled = true
-        attach(clipboard)
+        attach?(clipboard)
+        if let refusal { refusal.draft.refuseAttachment(refusal.words) }
     }
 
     func takeDrops(on card: ComposerCard) {
@@ -168,12 +191,17 @@ final class ComposerAttachments {
     private func receiver(_ how: String) -> ComposerDrop.Receiver? {
         guard let (draft, policy) = target(), policy.showsMentionControl else { return nil }
         let takesFolders = offersFolders
-        return { [log] input in
+        return { [weak self, log] input in
+            defer { if draft.attaching.isUnderWay { self?.follow(draft.attaching) } }
             if case let .files(urls) = input {
+                let work = draft.attaching.begin()
                 Task {
                     let urls = await WindowsShortcutFiles.followed(urls)
                     let folders = await ComposerAttachmentIntake.directories(among: urls)
-                    draft.attachFiles(urls, policy: policy, takesFolders: takesFolders, isDirectory: folders.contains)
+                    guard draft.attaching.holds(work) else { return }
+                    let isAttached = draft.attachFiles(urls, policy: policy, takesFolders: takesFolders,
+                                                       isDirectory: folders.contains)
+                    draft.attaching.end(work, succeeded: isAttached)
                     log.write("\(how) files: \(QAEventLog.masked(urls.map(\.lastPathComponent).joined(separator: ", ")))")
                 }
             } else if case let .unsaved(names) = input {

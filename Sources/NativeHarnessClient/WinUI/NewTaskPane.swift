@@ -992,6 +992,10 @@ final class NewTaskPane {
         let text = card.settle(draft.text, after: textInDraft)
         textInDraft = text
         if draft.text != text { draft.text = text }
+        if draft.attaching.isUnderWay {
+            Task { if await draft.attaching.settled() { startTask(allowing: approval) } }
+            return
+        }
         guard let harness = chosenHarness, !draft.refusesAttachments(options: optionsNow()) else { return }
         guard let runtime = runtimeURL else {
             card.showNotice(L10n.format("%@ is not available in Yardlet.", harness.displayName))

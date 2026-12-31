@@ -868,8 +868,9 @@ final class TaskComposer {
     }
 
     private func allowsWaitingApproval() -> Bool {
-        guard let sessionID, let shown, shown.isRunning, !shown.isShellMode,
-              ComposerKeys.answersRequest(text: card.field.text, draft: model.composerDrafts.tasks.draft(for: sessionID).submission)
+        guard let sessionID, let shown, shown.isRunning, !shown.isShellMode else { return false }
+        let draft = model.composerDrafts.tasks.draft(for: sessionID)
+        guard !draft.attaching.isUnderWay, ComposerKeys.answersRequest(text: card.field.text, draft: draft.submission)
         else { return false }
         return !PressOnce.takes() || model.answerOldestApproval(in: sessionID, allowing: true)
     }

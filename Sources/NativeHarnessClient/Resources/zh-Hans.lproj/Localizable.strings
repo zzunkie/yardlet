@@ -5241,3 +5241,8 @@
 "There is no room for another pane here." = "这里没有空间再添加窗格。";
 "“%@” was changed, so nothing was filled. Check and save it in Settings → Passwords, then try again." = "“%@”已更改，因此未填充任何内容。请在“设置 → 密码”中检查并保存后重试。";
 "Windows Hello could not confirm that it is you, so nothing was done." = "Windows Hello 无法确认是您本人，因此未执行任何操作。";
+"Adding attachment…" = "正在添加附件…";
+"The settings could not be changed, so the message was not sent." = "无法更改设置，因此未发送消息。";
+"The chosen project is no longer available." = "所选项目已不可用。";
+"The chosen project is no longer available, so “%@” is selected." = "所选项目已不可用，因此已选择“%@”。";
+"Only the words of an earlier message can be changed, so files and pictures can't be added." = "之前的消息只能更改文字，因此无法添加文件或照片。";

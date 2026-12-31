@@ -630,7 +630,7 @@ struct PromptComposer: View {
     }
 
     private func submit(_ action: CodexComposerAction) {
-        guard !currentDraft.isEmpty else { return }
+        guard !currentDraft.isEmpty || composerDraft.attaching.isUnderWay else { return }
         if isBashMode {
             runShellCommand()
             return
@@ -648,7 +648,9 @@ struct PromptComposer: View {
             composerDraft.blockedAction = action
             return
         }
-        guard AttachmentCheck.holdsFiles(currentDraft.inputs) else { return deliver(takeMessage(action)) }
+        guard composerDraft.attaching.isUnderWay || AttachmentCheck.holdsFiles(currentDraft.inputs) else {
+            return deliver(takeMessage(action))
+        }
         guard !composerDraft.isCheckingFiles else { return }
         composerDraft.notice = nil
         Task { deliver(await composerDraft.takeWhenReady(for: options.input) { takeMessage(action) }) }

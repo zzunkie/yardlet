@@ -22,6 +22,8 @@ final class NewTaskDraft {
     }
     var notice: String?
     @ObservationIgnored var attachmentNotice: String?
+    @ObservationIgnored private var projectNotice: String?
+    let attaching = WorkUnderWay()
     var workspaceURL: URL? { didSet { if workspaceURL != oldValue { onChange?() } } }
     var projectID: UUID? { didSet { if projectID != oldValue { onChange?() } } }
     var startsChat: Bool { workspaceURL == nil && hasPreparedWorkspace }
@@ -34,12 +36,14 @@ final class NewTaskDraft {
     var parentTask: ParentTask?
 
     func choose(_ project: Project) {
+        dropProjectNotice()
         parentTask = nil
         projectID = project.id
         workspaceURL = project.primaryRoot
     }
 
     func chooseChat() {
+        dropProjectNotice()
         parentTask = nil
         workspaceURL = nil
         projectID = nil
@@ -216,6 +220,19 @@ final class NewTaskDraft {
         guard workspaceURL != nil, let projectID, !projects.contains(where: { $0.id == projectID }) else { return }
         self.workspaceURL = projects.first?.primaryRoot
         self.projectID = projects.first?.id
+        guard text.hasWords || !attachments.isEmpty else { return }
+        projectNotice = Self.projectIsGone(now: projects.first?.name)
+        notice = projectNotice
+    }
+
+    static func projectIsGone(now name: String?) -> String {
+        guard let name else { return L10n.string("The chosen project is no longer available.") }
+        return L10n.format("The chosen project is no longer available, so “%@” is selected.", name)
+    }
+
+    private func dropProjectNotice() {
+        if let projectNotice, notice == projectNotice { notice = nil }
+        projectNotice = nil
     }
 
     func prepare(defaultProject: Project?, availableHarnesses: [HarnessKind]) {
