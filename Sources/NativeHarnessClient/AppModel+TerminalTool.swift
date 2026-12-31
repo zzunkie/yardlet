@@ -31,7 +31,7 @@ extension AppModel {
         let list = tabs.enumerated().map { offset, tab in
             let title = titles[ObjectIdentifier(tab)] ?? TerminalTabTitle.defaultTitle(of: tab)
             return "\(offset + 1). \"\(title)\"\(offset == shown ? " (shown)" : ""), in "
-                + "\(ShellLaunchEnvironment.directoryPath(tab.workspaceURL)): \(Self.terminalState(of: tab))"
+                + "\(Self.terminalFolder(tab.workspaceURL)): \(Self.terminalState(of: tab))"
         }
         let tab = tabs[index]
         var lines = tab.bufferText.replacingOccurrences(of: "\0", with: " ").components(separatedBy: "\n")
@@ -44,11 +44,15 @@ extension AppModel {
             .joined(separator: "\n"))
     }
 
+    static func terminalFolder(_ folder: URL) -> String {
+        PathRules.current.nativePath(ShellLaunchEnvironment.directoryPath(folder))
+    }
+
     private static func terminalState(of tab: NativeTerminalSession) -> String {
         if tab.isRunningProgram { return "a command is running" }
         if tab.isRunning { return "at its prompt" }
         if let signal = tab.terminationSignal { return "stopped by signal \(signal)" }
-        if let code = tab.exitCode { return "exited (\(code))" }
+        if let code = tab.exitCode { return "exited (\(HarnessAdapterError.shown(code)))" }
 #if os(Windows)
         if tab.isStarting { return "starting" }
 #endif

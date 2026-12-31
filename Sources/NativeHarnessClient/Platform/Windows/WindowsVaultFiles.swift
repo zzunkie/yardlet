@@ -40,8 +40,8 @@ enum WindowsVaultFiles {
     nonisolated static func write(_ data: Data, to file: URL) throws {
         do {
             try WindowsPrivateFolder.write(data, to: file.nativePath)
-        } catch let UnixSocketError.system(_, code) {
-            throw NotWritten(reason: words(DWORD(bitPattern: code)))
+        } catch let UnixSocketError.windows(_, code) {
+            throw NotWritten(reason: words(code))
         }
     }
 

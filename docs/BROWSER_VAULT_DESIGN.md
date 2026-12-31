@@ -1195,8 +1195,8 @@ picks the item when the page points to one, and makes each refusal say what to d
   a tool's description alone may go unread. The server's instructions, which harnesses show whole, say
   that a page asking to sign in or for a two-factor code goes to `browser_fill_credential` first when the task has it,
   even when the site may ask for another step after; that a code in mail or texts the agent can read is its to type; and
-  that `browser_handoff` is for what is the person's (nothing saved, a passkey on their phone or Touch ID, a CAPTCHA, a
-  payment, a choice of theirs). The handoff tool's description and the fill tool's say the same in a sentence.
+  that `browser_handoff` is for what is the person's (nothing saved, a passkey on their phone or Touch ID, on Windows
+  Windows Hello, a CAPTCHA, a payment, a choice of theirs). The handoff tool's description and the fill tool's say the same in a sentence.
 - **Choosing among several:** a fill that names no item, on a site with several items that have what `kind` asks for,
   takes the first rule that leaves exactly one: the item whose username the form's username or email field holds
   (hidden ones too: a password step keeps the account of the step before), the one whose username the page's text

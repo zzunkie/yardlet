@@ -15,6 +15,14 @@ package enum CodeModeToolCatalog {
 #endif
     }
 
+    package static var hasSimulators: Bool {
+#if os(macOS)
+        true
+#else
+        false
+#endif
+    }
+
     package static let allToolNames: Set<String> = [searchTools, callTool, runScript]
 
     package static let tools: [AgentToolDefinition] = {
@@ -23,7 +31,8 @@ package enum CodeModeToolCatalog {
             name: searchTools,
             title: "Search Yardlet tools",
             description: "Search all Yardlet tools \u{2014} browser (21 tools: navigate, snapshot, screenshot, "
-                + "click, type, evaluate, batch, fill_credential, \u{2026}), simulator (10), session/tasks "
+                + "click, type, evaluate, batch, fill_credential, \u{2026}), "
+                + (hasSimulators ? "simulator (10), " : "") + "session/tasks "
                 + "(list_tasks, read_task, send_message_to_task, create_task, run_agent, \u{2026}), "
                 + "schedule (6), settings (2), terminal, and connected services (Gmail, Slack, \u{2026}). "
                 + "Returns JSON {count, groups, tools: [{name, category, description, inputSchema?}]}, with "
@@ -40,7 +49,7 @@ package enum CodeModeToolCatalog {
                     ]),
                     "category": .object([
                         "type": .string("string"),
-                        "description": .string("Optional prefix or service filter, such as browser, simulator, session, settings, schedule, terminal, gmail, calendar, linear, slack, or github.")
+                        "description": .string("Optional prefix or service filter, such as browser, \(hasSimulators ? "simulator, " : "")session, settings, schedule, terminal, gmail, calendar, linear, slack, or github.")
                     ]),
                     "tool": .object([
                         "type": .string("string"),

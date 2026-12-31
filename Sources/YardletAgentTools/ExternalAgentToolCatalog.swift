@@ -271,7 +271,7 @@ package struct ExternalAgentToolInvoker: AgentToolInvoking {
             return .failure("Yardlet did not answer, so whether the call took effect is unknown: check with list_tasks "
                 + "before calling it again.", .outcomeUnknown, retry: .afterChecking)
         } catch {
-            return .failure("Could not reach Yardlet: \(error)", .unreachable, retry: .later)
+            return .failure("Could not reach Yardlet: \(error)", .unreachable, retry: (error as? UnixSocketError)?.retry ?? .later)
         }
     }
 }

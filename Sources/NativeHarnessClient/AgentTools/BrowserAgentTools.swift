@@ -1233,14 +1233,16 @@ final class BrowserAgentTools {
         }
         guard let press = BrowserAgentKeyPress.parse(name, usesMacEditingCommands: usesMacEditingCommands) else {
             throw BrowserAgentToolError("Unknown key \(name). Use names like Enter, Tab, Escape, ArrowDown, "
-                + "Backspace, or one character, with modifiers joined by + (Shift+Tab, Meta+a).")
+                + "Backspace, or one character, with modifiers joined by + (Shift+Tab, ControlOrMeta+a).")
         }
         if press.pastes(usesMacEditingCommands: usesMacEditingCommands), clipboardIsConcealed() {
             throw BrowserAgentToolError("The clipboard holds what a password manager copied for the person, so Yardlet does not "
                 + "paste it for you. Fill a saved sign-in with browser_fill_credential, or type the text.")
         }
         try await dispatch(press, on: page)
-        return .text("Pressed \(name).")
+        let isWindowsKey = !usesMacEditingCommands && press.modifiers.contains(.meta)
+        return .text("Pressed \(name)." + (isWindowsKey
+            ? " Meta is the Windows key here; shortcuts use Control, or ControlOrMeta." : ""))
     }
 
     private func scroll(_ arguments: JSONValue, on page: BrowserAgentPage) async throws -> AgentToolResult {

@@ -9,7 +9,7 @@ package enum WindowsPrivateFolder {
         defer { security.free() }
         guard !security.makeFolder(folder) else { return }
         let code = GetLastError()
-        guard code == DWORD(ERROR_ALREADY_EXISTS) else { throw UnixSocketError.system("mkdir", Int32(bitPattern: code)) }
+        guard code == DWORD(ERROR_ALREADY_EXISTS) else { throw UnixSocketError.windows("mkdir", code) }
         let kind = folder.withCString(encodedAs: UTF16.self) { GetFileAttributesW($0) }
         guard kind != INVALID_FILE_ATTRIBUTES, kind & DWORD(FILE_ATTRIBUTE_DIRECTORY) != 0,
               kind & DWORD(FILE_ATTRIBUTE_REPARSE_POINT) == 0,
@@ -74,7 +74,7 @@ package enum WindowsPrivateFolder {
     }
 
     private static func failure(_ call: String) -> UnixSocketError {
-        .system(call, Int32(bitPattern: GetLastError()))
+        .windows(call, GetLastError())
     }
 
     private static func read<T>(_ path: String, _ answer: (PSECURITY_DESCRIPTOR) -> T?) -> T? {

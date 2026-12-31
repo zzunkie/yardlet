@@ -2,6 +2,8 @@
 import Darwin
 #elseif canImport(Glibc)
 import Glibc
+#elseif os(Windows)
+import WinSDK
 #endif
 import Foundation
 
@@ -9,6 +11,7 @@ package enum UnixSocketError: Error, Equatable, CustomStringConvertible {
     case pathTooLong(String)
     case unsafeDirectory(String)
     case system(String, Int32)
+    case windows(String, UInt32)
     case unsupportedPlatform
     case unexpectedPeer(String)
     case closed
@@ -18,10 +21,23 @@ package enum UnixSocketError: Error, Equatable, CustomStringConvertible {
         case .pathTooLong(let path): "The socket path is too long: \(path)"
         case .unsafeDirectory(let path): "The socket directory is not private to this user: \(path)"
         case .system(let call, let code): "\(call) failed: \(String(cString: strerror(code))) (\(code))"
+        case .windows(let call, let code): Self.windowsWords(call, code)
         case .unsupportedPlatform: "Local tool connections are not supported on this platform yet"
         case .unexpectedPeer(let path): "Another program holds Yardlet's tool endpoint: \(path)"
         case .closed: "The connection closed early"
         }
+    }
+
+    private static func windowsWords(_ call: String, _ code: UInt32) -> String {
+#if os(Windows)
+        if call == "connect", code == UInt32(ERROR_ACCESS_DENIED) {
+            return "Windows refused this program the connection (access denied). Yardlet may run as administrator, or this "
+                + "program in a sandbox or as another user"
+        }
+        return "\(call) failed: " + (WindowsNamedPipe.words(code).map { "\($0) (\(code))" } ?? "Windows error \(code)")
+#else
+        return "\(call) failed: Windows error \(code)"
+#endif
     }
 
     package var meansNothingIsListening: Bool {
@@ -31,10 +47,18 @@ package enum UnixSocketError: Error, Equatable, CustomStringConvertible {
         return false
     }
 
+    package var retry: AgentToolFailure.Retry {
+#if os(Windows)
+        if self == .windows("connect", UInt32(ERROR_ACCESS_DENIED)) { return .no }
+#endif
+        return .later
+    }
+
     package var meansTheCallWentUnanswered: Bool {
         switch self {
         case .closed: true
         case .system(let call, let code): call == "recv" && (code == EAGAIN || code == EWOULDBLOCK || code == ECONNRESET)
+        case .windows(let call, _): call == "recv"
         default: false
         }
     }
@@ -447,12 +471,15 @@ package struct UnixSocketToolInvoker: AgentToolInvoking {
         } catch let error as UnixSocketError where error.meansNothingIsListening {
             return notListening(appProcess: appProcess)
         } catch let error as UnixSocketError where error.meansTheCallWentUnanswered {
-            let what = error == .closed ? "Yardlet closed the connection before it answered"
-                : "Yardlet did not answer within \(Int(timeout)) seconds"
+            let what = switch error {
+            case .closed: "Yardlet closed the connection before it answered"
+            case .windows: "The connection to Yardlet broke before it answered"
+            default: "Yardlet did not answer within \(Int(timeout)) seconds"
+            }
             return .failure("\(what). The call may still have run there, so whether it took effect is unknown: check "
                 + "before calling it again.", .outcomeUnknown, retry: .afterChecking)
         } catch {
-            return .failure("Could not reach Yardlet: \(error)", .unreachable, retry: .later)
+            return .failure("Could not reach Yardlet: \(error)", .unreachable, retry: (error as? UnixSocketError)?.retry ?? .later)
         }
         #else
         return .error(UnixSocketError.unsupportedPlatform.description)

@@ -44,12 +44,25 @@ package enum WindowsNamedPipe {
                 guard left > 0 else { throw UnixSocketError.system("connect", ECONNREFUSED) }
                 _ = path.withCString(encodedAs: UTF16.self) { WaitNamedPipeW($0, max(1, DWORD(min(left, 1) * 1000))) }
             default:
-                throw UnixSocketError.system("connect", code)
+                throw UnixSocketError.windows("connect", DWORD(bitPattern: code))
             }
         }
     }
 
     private static let securityQualityOfService = DWORD(SECURITY_SQOS_PRESENT) | 0x0001_0000
+
+    static func words(_ code: DWORD) -> String? {
+        let english: DWORD = 0x0409
+        return words(code, language: english) ?? words(code, language: 0)
+    }
+
+    private static func words(_ code: DWORD, language: DWORD) -> String? {
+        var text = [WCHAR](repeating: 0, count: 512)
+        let flags = DWORD(FORMAT_MESSAGE_FROM_SYSTEM) | DWORD(FORMAT_MESSAGE_IGNORE_INSERTS) | DWORD(FORMAT_MESSAGE_MAX_WIDTH_MASK)
+        let count = FormatMessageW(flags, nil, code, language, &text, DWORD(text.count), nil)
+        let words = String(decoding: text.prefix(Int(count)), as: UTF16.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        return words.isEmpty ? nil : words
+    }
 
     static func currentUserSID() -> String? {
         var token: HANDLE?
@@ -154,14 +167,14 @@ final class PipeHandle: @unchecked Sendable {
     private func transfer(timeout: DWORD, call: String,
                           _ start: (UnsafeMutablePointer<OVERLAPPED>) -> Bool) throws -> DWORD {
         guard let operation = PendingOperation() else {
-            throw UnixSocketError.system(call, Int32(bitPattern: GetLastError()))
+            throw UnixSocketError.windows(call, GetLastError())
         }
         defer { operation.release() }
         var done: DWORD = 0
         if !start(operation.overlapped) {
             let code = GetLastError()
             if Self.meansHungUp(code) { throw UnixSocketError.closed }
-            guard code == DWORD(ERROR_IO_PENDING) else { throw UnixSocketError.system(call, Int32(bitPattern: code)) }
+            guard code == DWORD(ERROR_IO_PENDING) else { throw UnixSocketError.windows(call, code) }
             if WaitForSingleObject(operation.event, timeout) != 0 {
                 CancelIoEx(handle, operation.overlapped)
                 _ = GetOverlappedResult(handle, operation.overlapped, &done, true)
@@ -171,7 +184,7 @@ final class PipeHandle: @unchecked Sendable {
         guard GetOverlappedResult(handle, operation.overlapped, &done, false) else {
             let failure = GetLastError()
             if Self.meansHungUp(failure) { throw UnixSocketError.closed }
-            throw UnixSocketError.system(call, Int32(bitPattern: failure))
+            throw UnixSocketError.windows(call, failure)
         }
         return done
     }
@@ -210,13 +223,13 @@ package final class WindowsNamedPipeListener: @unchecked Sendable {
     package init(path: String, cancelsOnHangUp: Bool = false, handler: @escaping Handler) throws {
         guard path.hasPrefix(WindowsNamedPipe.namespace) else { throw UnixSocketError.pathTooLong(path) }
         guard let sid = WindowsNamedPipe.currentUserSID() else {
-            throw UnixSocketError.system("security", Int32(bitPattern: GetLastError()))
+            throw UnixSocketError.windows("security", GetLastError())
         }
         var descriptor: PSECURITY_DESCRIPTOR?
         let made = "O:\(sid)D:P(A;;GA;;;\(sid))".withCString(encodedAs: UTF16.self) {
             ConvertStringSecurityDescriptorToSecurityDescriptorW($0, 1, &descriptor, nil)
         }
-        guard made, let descriptor else { throw UnixSocketError.system("security", Int32(bitPattern: GetLastError())) }
+        guard made, let descriptor else { throw UnixSocketError.windows("security", GetLastError()) }
         let first: HANDLE
         do {
             first = try Self.makeInstance(path: path, security: descriptor, first: true)
@@ -227,7 +240,7 @@ package final class WindowsNamedPipeListener: @unchecked Sendable {
         guard let stopEvent = CreateEventW(nil, true, false, nil) else {
             CloseHandle(first)
             LocalFree(descriptor)
-            throw UnixSocketError.system("event", Int32(bitPattern: GetLastError()))
+            throw UnixSocketError.windows("event", GetLastError())
         }
         self.path = path
         self.handler = handler
@@ -268,7 +281,7 @@ package final class WindowsNamedPipeListener: @unchecked Sendable {
             CreateNamedPipeW($0, mode, pipeMode, 255, 64 * 1024, 64 * 1024, 0, &attributes)
         }
         guard let handle, handle != INVALID_HANDLE_VALUE else {
-            throw UnixSocketError.system("bind", Int32(bitPattern: GetLastError()))
+            throw UnixSocketError.windows("bind", GetLastError())
         }
         return handle
     }

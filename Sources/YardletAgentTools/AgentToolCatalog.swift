@@ -71,14 +71,22 @@ package enum AgentToolCatalog {
 
     package static let browserToolPrefix = "browser_"
 
+    package static var devicePasskeyName: String {
+#if os(Windows)
+        "Windows Hello"
+#else
+        "Touch ID"
+#endif
+    }
+
     package static func serverInstructions(services: [String], codeMode: Bool = false, computerUse: Bool = false,
                                               scriptIsSupported: Bool = CodeModeToolCatalog.scriptIsSupported) -> String {
         var text = "Browser tools act on this task's own tabs in Yardlet's browser, which the user can watch in the "
             + "task's browser panel. When a page asks you to sign in or for a two-factor code, call "
             + "browser_fill_credential first if you have it, even when the site may ask for another step after; a code "
             + "sent to mail or texts you can read is yours to type. Hand the tab to the user with browser_handoff for "
-            + "what is theirs to do: a sign-in with nothing saved, a passkey on their phone or Touch ID, a CAPTCHA, a "
-            + "payment, or a choice of theirs. spawn_task flags out-of-scope work as a chip the user may start. The "
+            + "what is theirs to do: a sign-in with nothing saved, a passkey on their phone or \(devicePasskeyName), a "
+            + "CAPTCHA, a payment, or a choice of theirs. spawn_task flags out-of-scope work as a chip the user may start. The "
             + "session tools read and message the user's other Yardlet tasks, start one, or run a subagent; the "
             + "scheduled-task tools manage the user's Yardlet schedules."
         let services = services.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
@@ -214,7 +222,8 @@ package enum AgentToolCatalog {
                 "modifiers": .object([
                     "type": .string("array"),
                     "items": enumeration(["Alt", "Control", "Meta", "Shift"], "A modifier key held during the click."),
-                    "description": .string("Modifier keys held during the click.")
+                    "description": .string("Modifier keys held during the click. Shortcuts use Meta (Command) on a Mac and "
+                        + "Control on Windows.")
                 ])
             ]),
             readOnly: false
@@ -235,7 +244,7 @@ package enum AgentToolCatalog {
             name: pressKey,
             title: "Press key",
             description: "Press a key or key combination in the focused element, such as Enter, Escape, Tab, "
-                + "ArrowDown, Backspace, Shift+Tab, or Meta+a.",
+                + "ArrowDown, Backspace, Shift+Tab, or ControlOrMeta+a (Command on a Mac, Ctrl on Windows).",
             inputSchema: pageInput([
                 "key": property("string", "A key name or a single character, with modifiers joined by +.")
             ], required: ["key"]),

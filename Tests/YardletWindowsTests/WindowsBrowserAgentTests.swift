@@ -290,6 +290,9 @@ final class WindowsBrowserAgentTests: XCTestCase {
         let pressed = await run(AgentToolCatalog.pressKey, ["key": .string("ControlOrMeta+a")])
         XCTAssertFalse(pressed.isError, pressed.text)
         XCTAssertEqual(cdp.params(of: "Input.dispatchKeyEvent").first?["key"], .string("Control"))
+        XCTAssertEqual(pressed.text, "Pressed ControlOrMeta+a.")
+        let windowsKey = await run(AgentToolCatalog.pressKey, ["key": .string("Meta+a")])
+        XCTAssertTrue(windowsKey.text.contains("Windows key"), windowsKey.text)
     }
 
     func testAToolIsAnsweredAtOnceWhenItsTabCannotOpen() async throws {
