@@ -497,6 +497,14 @@ final class WindowsSidebarTests: XCTestCase {
         XCTAssertEqual(steps.pass(Array(0..<500), made: Set(0..<60), atOnce: 15).last, 499)
     }
 
+    func testHomeAndEndLeadToTheOutermostTasksPastTheSummaries() {
+        let keys = ["family:a", "a", "b", "family:b"]
+        XCTAssertEqual(SidebarRowSteps.edge(of: keys, isLast: false), 1)
+        XCTAssertEqual(SidebarRowSteps.edge(of: keys, isLast: true), 2)
+        XCTAssertNil(SidebarRowSteps.edge(of: ["family:a"], isLast: true))
+        XCTAssertNil(SidebarRowSteps.edge(of: [], isLast: false))
+    }
+
     func testTheListMovesOnlyAsFarAsTheShownTaskNeeds() {
         func offset(_ top: Double, from offset: Double) -> Double? {
             SidebarReveal.offset(showing: top, height: 30, in: 300, from: offset)

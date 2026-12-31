@@ -22,6 +22,10 @@ enum SidebarRowSteps {
         offset > 0 ? (target.list, target.row) <= (place.list, place.row) : (target.list, target.row) >= (place.list, place.row)
     }
 
+    static func edge(of keys: [String], isLast: Bool) -> Int? {
+        isLast ? keys.lastIndex { !$0.hasPrefix("family:") } : keys.firstIndex { !$0.hasPrefix("family:") }
+    }
+
     @MainActor private static var stepped: ListViewItem?
     @MainActor private static var steppedAt: ContinuousClock.Instant?
 
@@ -42,14 +46,19 @@ enum SidebarRowSteps {
     static func follow(_ panel: UIElement, takesEnter: @escaping @MainActor () -> Bool = { true },
                        lists: @escaping @MainActor () -> [SidebarList]) {
         panel.previewKeyDown.addHandler { _, args in
-            guard let args, [.up, .down, .enter, .end].contains(args.key),
+            guard let args, [.up, .down, .enter, .home, .end, .pageUp, .pageDown].contains(args.key),
                   !TaskKeys.isControlDown, !TaskKeys.isShiftDown, !TaskKeys.isAltDown,
                   let row = args.originalSource as? ListViewItem else { return }
             let lists = lists()
             for (index, list) in lists.enumerated() {
                 guard let place = list.index(of: row) else { continue }
-                guard args.key != .end else {
-                    if index == lists.count - 1, list.makeMore(true) { try? list.view.updateLayout() }
+                guard [.up, .down, .enter].contains(args.key) else {
+                    let isAtEnd = place == edge(of: list.keys, isLast: true)
+                    if index == lists.count - 1, args.key == .end || args.key == .pageDown && isAtEnd {
+                        _ = list.makeMore(args.key == .end)
+                    }
+                    args.handled = true
+                    if let row = edge(of: list.keys, isLast: [.end, .pageDown].contains(args.key)) { list.step(to: row) }
                     return
                 }
                 guard args.key != .enter else {
