@@ -137,6 +137,7 @@ final class RemoteComposer {
             self.drafts.draft(for: taskID).hostMentions.removeAll { $0.id == match.id }
         }
         attachments.hasDraft = { [weak self] in self.map { ComposerKeys.canSend($0.card.field.text) } ?? false }
+        attachments.onLeave = { [weak self] in self?.takeKeyboard() }
         attachments.commandSearch.source = { [weak self] in self?.commandSource }
         attachments.commandSearch.prepare = { [weak self] in self?.readCommands() }
         attachments.commandSearch.choose = { [weak self] in self?.insert($0) }
@@ -225,7 +226,7 @@ final class RemoteComposer {
         _ = try? card.field.focus(.programmatic)
     }
 
-    private func takeKeyboard() {
+    func takeKeyboard() {
         guard !WindowKeyboard.waits(for: card.field, { [weak self] in self?.takeKeyboard() }) else { return }
         keyboardPlace.appear()
         _ = try? card.field.focus(.programmatic)

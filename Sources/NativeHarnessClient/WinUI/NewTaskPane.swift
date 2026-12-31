@@ -199,6 +199,9 @@ final class NewTaskPane {
             _ = try? self.card.field.focus(.programmatic)
         }
         attachments.hasDraft = { [weak self] in self.map { ComposerKeys.canSend($0.card.field.text) } ?? false }
+        attachments.onLeave = { [weak self] in
+            if let self { WindowKeyboard.give(to: self.card.field) }
+        }
         attachments.commandSearch.source = { [weak self] in self?.commandSource }
         attachments.commandSearch.prepare = { [weak self] in self?.readListedCommands(isOpening: true) }
         attachments.commandSearch.choose = commandList.choose

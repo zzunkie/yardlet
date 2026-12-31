@@ -165,6 +165,7 @@ final class TaskComposer {
             self.model.composerDrafts.tasks.draft(for: task).diffComments.removeAll { $0.id == id }
         }
         attachments.hasDraft = { [weak self] in self.map { ComposerKeys.canSend($0.card.field.text) } ?? false }
+        attachments.onLeave = { [weak self] in self?.takeKeyboard() }
         attachments.commandSearch.source = { [weak self] in self?.commandSource() }
         attachments.commandSearch.prepare = { [weak self] in self?.prepareListedCommands() }
         attachments.commandSearch.choose = { [weak self] in self?.insert($0) }

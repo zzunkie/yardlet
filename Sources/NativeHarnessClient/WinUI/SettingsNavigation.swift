@@ -151,6 +151,11 @@ final class SettingsNavigation {
         if let row = rows[.yardletAccount] { try? AutomationProperties.setItemStatus(row, words) }
     }
 
+    func focusSection() {
+        guard let row = rows[section] else { return focusSearch() }
+        WindowKeyboard.give(to: row)
+    }
+
     func focusSearch() {
         try? view.updateLayout()
         _ = try? search.focus(.programmatic)

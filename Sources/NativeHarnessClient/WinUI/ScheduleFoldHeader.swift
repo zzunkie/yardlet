@@ -22,7 +22,7 @@ enum ScheduleFoldHeader {
 
     static func make(_ section: ScheduleListSections.Section, _ entries: [ScheduleListSections.Entry], isOpen: Bool,
                      offersDeletion: Bool, deleteAll: @escaping @MainActor () -> Void,
-                     toggle: @escaping @MainActor () -> Void) -> (view: FrameworkElement, button: Button) {
+                     toggle: @escaping @MainActor () -> Void) -> (view: FrameworkElement, button: Button, more: Button?) {
         let button = Button()
         SidebarStyle.stylePlain(button)
         SidebarStyle.least(SidebarStyle.secondaryLineHeight, of: button)
@@ -48,13 +48,13 @@ enum ScheduleFoldHeader {
         row.children.append(button)
         row.pointerEntered.addHandler { _, _ in words.foreground = WindowsTheme.text.brush }
         row.pointerExited.addHandler { _, _ in words.foreground = WindowsTheme.secondaryText.brush }
-        guard offersDeletion else { return (row, button) }
+        guard offersDeletion else { return (row, button, nil) }
         button.contextFlyout = menu(deleteAll)
         let more = moreButton(section, menu(deleteAll))
         row.children.append(more)
         row.pointerEntered.addHandler { _, _ in more.opacity = 1 }
         row.pointerExited.addHandler { _, _ in more.opacity = more.focusState == .keyboard ? 1 : 0 }
-        return (row, button)
+        return (row, button, more)
     }
 
     private static func menu(_ deleteAll: @escaping @MainActor () -> Void) -> MenuFlyout {

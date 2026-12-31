@@ -38,6 +38,7 @@ final class ScheduleEditorDialog {
     private var isLooking = false
     private var isClosed = false
     private var offered: Offered?
+    private var hasMoved = false
 
     private struct Offered: Equatable {
         var harnesses: [ScheduleRunChoices.Option]
@@ -422,6 +423,8 @@ final class ScheduleEditorDialog {
 
     private func redrawEach() {
         offered = offeredNow
+        hasMoved = false
+        let held = KeptKeyboard(in: eachPanel)
         eachPanel.children.clear()
         switch draft.mode {
         case .continueTask:
@@ -457,7 +460,9 @@ final class ScheduleEditorDialog {
                 guard let self else { return }
                 let place = Self.place(from: value)
                 if self.existing == nil { self.draft.moveNew(to: place) } else { self.draft.place = place }
-                self.redrawEach()
+                self.hasMoved = true
+            } onClose: { [weak self] in
+                if self?.hasMoved == true { self?.redrawEach() }
             }))
             if desk.offersWorktree(draft.place) {
                 let options = [(value: "local", title: L10n.string("Local")),
@@ -490,6 +495,7 @@ final class ScheduleEditorDialog {
             desk.rows.show(picks)
             eachPanel.children.append(desk.rows.view)
         }
+        held?.restore(in: eachPanel)
         check()
     }
 

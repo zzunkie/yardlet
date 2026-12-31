@@ -134,7 +134,7 @@ final class ArchivedTaskList {
         statusLine.visibility = words.isEmpty ? .collapsed : .visible
 
         let focused = page.hasKeyboard ? order.enumerated().first { lines[$0.element.id.uuidString]?.hasFocus == true } : nil
-        let old = focused.flatMap { lines[$0.element.id.uuidString] }
+        let old = focused.flatMap { lines[$0.element.id.uuidString] }, keyboard = old?.keyboard ?? .programmatic
         order = shown
         if let index = shown.firstIndex(where: { $0.id == state.shown }) { limit = max(limit, index + 1) }
         let listed = shown.prefix(limit)
@@ -149,7 +149,7 @@ final class ArchivedTaskList {
         let next = lines[focused.element.id.uuidString]
             ?? (listed.isEmpty ? nil : lines[listed[min(focused.offset, listed.count - 1)].id.uuidString])
         try? page.view.updateLayout()
-        if next?.focus() != true { page.focus() }
+        if next?.focus(keyboard) != true { page.focus() }
     }
 
     private func row(_ record: ArchivedSessionRecord) -> Row {
@@ -175,8 +175,7 @@ final class ArchivedTaskList {
     }
 
     private func unarchive(_ id: String) {
-        guard let record = record(id), !state.restoring.contains(record.id) else { return }
-        if lines[id]?.hasFocus == true, lines[id]?.focus() != true { page.focus() }
+        guard let record = record(id), state.canRestore, !state.restoring.contains(record.id) else { return }
         onUnarchive(record)
     }
 
@@ -203,6 +202,7 @@ final class ArchivedTaskLine {
     private var isFocusInside = false
     private var isShown = false
     private var isRestoring = false
+    private var canRestore = true
 
     private static let inset: Double = 5
 
@@ -289,21 +289,33 @@ final class ArchivedTaskLine {
         return button
     }
 
-    var hasFocus: Bool { button?.focusState ?? .unfocused != .unfocused || unarchive.focusState != .unfocused }
+    var hasFocus: Bool { keyboard != .unfocused }
 
-    func focus() -> Bool { (try? button?.focus(.programmatic)) == true }
+    var keyboard: FocusState {
+        [button?.focusState, unarchive.focusState].compactMap(\.self).first { $0 != .unfocused } ?? .unfocused
+    }
+
+    func focus(_ state: FocusState) -> Bool {
+        if let button { return WindowKeyboard.give(to: button) }
+        guard state != .pointer else { return false }
+        unarchive.leaveOutQuickPress()
+        return WindowKeyboard.give(state, to: unarchive)
+    }
 
     func show(isShown: Bool, isRestoring: Bool, canRestore: Bool) {
-        unarchive.isEnabled = canRestore
-        guard isShown != self.isShown || isRestoring != self.isRestoring else { return }
+        guard isShown != self.isShown || isRestoring != self.isRestoring || canRestore != self.canRestore else { return }
         self.isShown = isShown
         self.isRestoring = isRestoring
+        self.canRestore = canRestore
+        let status = isRestoring ? L10n.string("In progress") : canRestore ? "" : L10n.string("Not connected")
+        try? AutomationProperties.setItemStatus(unarchive, status)
         if let button { try? AutomationProperties.setItemStatus(button, isShown ? L10n.string("Selected") : "") }
         draw()
     }
 
     private func draw() {
-        let isRevealed = (isOver || isFocusInside) && !isRestoring
+        let isRevealed = isRestoring ? isFocusInside && unarchive.focusState != .unfocused : isOver || isFocusInside
+        let isUsable = canRestore && !isRestoring
         plate.background = isShown ? WindowsTheme.selectedFill.brush : isOver ? WindowsTheme.hoverFill.brush : SidebarStyle.clear
         if isRestoring, ring == nil {
             let ring = ConversationStyle.spinner(size: 14)
@@ -313,9 +325,8 @@ final class ArchivedTaskLine {
         }
         ring?.isActive = isRestoring
         ring?.visibility = isRestoring ? .visible : .collapsed
-        unarchive.visibility = isRestoring ? .collapsed : .visible
-        unarchive.opacity = isRevealed ? 1 : 0
-        unarchive.isHitTestVisible = isRevealed
+        unarchive.opacity = isRevealed ? isUsable ? 1 : 0.5 : 0
+        unarchive.isHitTestVisible = isRevealed && isUsable
         content.margin = Thickness(left: 9, top: 0, right: Self.inset + (isRevealed ? unarchive.actualWidth + 8 : 0), bottom: 0)
     }
 }

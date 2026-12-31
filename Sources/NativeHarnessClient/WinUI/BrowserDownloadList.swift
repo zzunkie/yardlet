@@ -30,6 +30,13 @@ struct BrowserDownloadRows: Equatable {
         rows.removeAll { $0.tab == tab && $0.download.id == download }
     }
 
+    func heir(of row: Row, at index: Int) -> Row? {
+        if let same = rows.first(where: { $0.tab == row.tab && $0.download.id == row.download.id }) { return same }
+        guard !rows.isEmpty else { return nil }
+        let next = rows[min(index, rows.count - 1)]
+        return next.isRunning ? nil : next
+    }
+
     mutating func endRunning(outside open: Set<BrowserTabID>) {
         for index in rows.indices where rows[index].isRunning && !open.contains(rows[index].tab) {
             rows[index].download.state = .interrupted
@@ -44,14 +51,11 @@ final class BrowserDownloadList {
     var onLeave: @MainActor () -> Void = {}
     private var rows = BrowserDownloadRows()
     private var drawn: [BrowserDownloadRow] = []
-    private var hasKeyboard = false
 
     init() {
         view.borderBrush = WindowsTheme.separator.brush
         view.borderThickness = Thickness(left: 0, top: 1, right: 0, bottom: 0)
         view.visibility = .collapsed
-        view.gotFocus.addHandler { [weak self] _, _ in self?.hasKeyboard = true }
-        view.lostFocus.addHandler { [weak self] _, _ in self?.hasKeyboard = false }
     }
 
     func note(_ download: BrowserDownload, of tab: BrowserTabID, isShown: Bool) -> Bool {
@@ -75,8 +79,8 @@ final class BrowserDownloadList {
     private func show(_ next: BrowserDownloadRows) {
         guard next != rows else { return }
         rows = next
-        let hadKeyboard = hasKeyboard
-        let before = drawn
+        let before = drawn, held = before.firstIndex { $0.keyboard != .unfocused }
+        let state = held.map { before[$0].keyboard } ?? .unfocused
         drawn = next.rows.map { row in
             if let same = before.first(where: { $0.canShow(row) }) {
                 same.show(row)
@@ -86,13 +90,13 @@ final class BrowserDownloadList {
                                       dismiss: { [weak self] in self?.dismiss(row) })
         }
         guard !drawn.elementsEqual(before, by: ===) else { return }
-        view.children.clear()
-        for row in drawn { view.children.append(row.view) }
+        view.keepChildren(drawn.map(\.view), shown: before.map(\.view))
         view.visibility = drawn.isEmpty ? .collapsed : .visible
-        guard hadKeyboard else { return }
-        guard let row = drawn.last else { return onLeave() }
+        guard let held, !drawn.contains(where: { $0 === before[held] }) else { return }
+        guard state != .pointer, let heir = next.heir(of: before[held].shown, at: held),
+              let row = drawn.first(where: { $0.canShow(heir) }) else { return onLeave() }
         try? view.updateLayout()
-        row.focus()
+        row.takeKeyboard(state)
     }
 }
 
@@ -101,7 +105,7 @@ private final class BrowserDownloadRow {
     let view = Grid()
     private let progress = ComposerParts.label("", size: ConversationStyle.captionSize)
     private let buttons = StackPanel()
-    private var shown: BrowserDownloadRows.Row
+    private(set) var shown: BrowserDownloadRows.Row
 
     init(_ row: BrowserDownloadRows.Row, cancel: @escaping @MainActor () -> Void, dismiss: @escaping @MainActor () -> Void) {
         shown = row
@@ -144,8 +148,14 @@ private final class BrowserDownloadRow {
         progress.text = BrowserPanelText.download(row.download)
     }
 
-    func focus() {
-        _ = try? (buttons.children.first as? Button)?.focus(.programmatic)
+    var keyboard: FocusState {
+        KeptKeyboard.controls(in: buttons).map(\.focusState).first { $0 != .unfocused } ?? .unfocused
+    }
+
+    func takeKeyboard(_ state: FocusState) {
+        guard let last = KeptKeyboard.controls(in: buttons).last else { return }
+        last.leaveOutQuickPress()
+        WindowKeyboard.give(state, to: last)
     }
 
     private func add(_ glyph: String, _ name: String, _ action: @escaping @MainActor () -> Void) {

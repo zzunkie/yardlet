@@ -46,6 +46,29 @@ final class WindowsBrowserDownloadTests: XCTestCase {
         XCTAssertEqual(rows.rows.map(\.download.id), [2, 3, 4], "progress brings no row back")
     }
 
+    func testTheKeyboardGoesToTheSameRowOrToAFinishedNeighbour() {
+        var rows = BrowserDownloadRows()
+        for (id, state) in [(1, BrowserDownload.State.completed), (2, .started), (3, .completed)] {
+            _ = rows.note(file(id, state), of: 7, isShown: true)
+        }
+        let before = rows.rows
+        rows.remove(1, of: 7)
+        XCTAssertNil(rows.heir(of: before[0], at: 0), "“Cancel” of a running download is nobody's heir")
+        _ = rows.note(file(2, .completed), of: 7, isShown: true)
+        XCTAssertEqual(rows.heir(of: before[1], at: 0)?.download.state, .completed, "a row that has ended keeps the keyboard")
+        XCTAssertEqual(rows.heir(of: before[0], at: 0)?.download.id, 2)
+        rows.remove(3, of: 7)
+        XCTAssertEqual(rows.heir(of: before[2], at: 1)?.download.id, 2, "after the last row comes the one before it")
+        rows.remove(2, of: 7)
+        XCTAssertNil(rows.heir(of: before[1], at: 0))
+    }
+
+    func testAnAttachmentTakenOffHandsTheKeyboardToTheNextOne() {
+        XCTAssertEqual(ComposerAttachments.heir(of: 0, among: 2), 0)
+        XCTAssertEqual(ComposerAttachments.heir(of: 2, among: 2), 1)
+        XCTAssertNil(ComposerAttachments.heir(of: 0, among: 0))
+    }
+
     func testADownloadInANewTabIsToldBeforeTheTabCloses() throws {
         let connection = FakeConnection(), session = UUID()
         let client = BrowserHostClient(idleGrace: .seconds(60)) { connection }

@@ -799,7 +799,7 @@ final class SettingsGroup {
     }
 
     static func picker(named name: String, options: [(value: String, title: String)], selected: String, limit: Double = 220,
-                       pick: @escaping @MainActor (String) -> Void) -> Button {
+                       pick: @escaping @MainActor (String) -> Void, onClose: (@MainActor () -> Void)? = nil) -> Button {
         let (control, title) = choiceControl(named: name, title: options.first { $0.value == selected }?.title ?? "",
                                              limit: limit)
         let menu = MenuFlyout(), group = Foundation.UUID().uuidString
@@ -815,6 +815,9 @@ final class SettingsGroup {
                 pick(option.value)
             }
             menu.items.append(item)
+        }
+        if let onClose {
+            menu.closed.addHandler { _, _ in Task { @MainActor in onClose() } }
         }
         control.flyout = menu
         return control

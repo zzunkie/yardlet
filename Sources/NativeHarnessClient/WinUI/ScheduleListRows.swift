@@ -127,17 +127,23 @@ final class ScheduleListRows {
     }
 
     private func put(_ entries: [Entry]) {
-        let focused = controls.first { $0.value.focusState != .unfocused }
+        let focused = controls.first { $0.value.focusState != .unfocused }, state = focused?.value.focusState ?? .programmatic
         rows.show(entries)
-        let kept = Set(entries.map(\.id))
+        let kept = Set(entries.flatMap { [$0.id, Self.options(of: $0.id)] })
         controls = controls.filter { kept.contains($0.key) }
         guard let focused else { return }
         guard let control = controls[focused.key] else { return onLostRow() }
         if control !== focused.value, control.focusState == .unfocused {
             try? view.updateLayout()
-            WindowKeyboard.give(in: view) { [weak self] in self?.controls[focused.key] }
+            WindowKeyboard.give(focused.key.hasSuffix(Self.optionsEnding) ? state : .programmatic, in: view) { [weak self] in
+                self?.controls[focused.key]
+            }
         }
     }
+
+    private static let optionsEnding = " options"
+
+    private static func options(of entry: String) -> String { entry + optionsEnding }
 
     func control(of schedule: UUID?) -> Control? { schedule.flatMap { controls[$0.uuidString] } }
 
@@ -225,6 +231,7 @@ final class ScheduleListRows {
             let header = ScheduleFoldHeader.make(section, entries, isOpen: isOpen, offersDeletion: offersDeletion,
                                                  deleteAll: doors.deleteCompleted) { [doors] in doors.toggle(section) }
             controls[entry.id] = header.button
+            controls[Self.options(of: entry.id)] = header.more
             return header.view
         }
     }

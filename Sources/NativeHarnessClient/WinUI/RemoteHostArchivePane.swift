@@ -69,8 +69,10 @@ final class RemoteHostArchivePane {
         }
         guard isOffered else { return list.page.onBack() }
         list.page.foot.visibility = hasMore ? .visible : .collapsed
-        more.isEnabled = isLit
-        PressUnderWay.show(isReading, on: more)
+        more.opacity = isReading || !isLit ? 0.5 : 1
+        more.isHitTestVisible = !isReading && isLit
+        let status = isReading ? L10n.string("In progress") : isLit ? "" : L10n.string("Not connected")
+        try? AutomationProperties.setItemStatus(more, status)
 
         let mayHaveChanged = listedTasks.map {
             RemoteHostModel.mayChangeArchive(tasks, from: $0, archived: read.records ?? [])
@@ -120,7 +122,7 @@ final class RemoteHostArchivePane {
     }
 
     private func readMore() {
-        if !model.readingArchive { read(reset: false) }
+        if model.looksConnected, !model.readingArchive { read(reset: false) }
     }
 
     private func restore(_ record: ArchivedSessionRecord) {

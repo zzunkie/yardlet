@@ -149,7 +149,9 @@ final class RemoteHostSettingsPane {
         waitsAt = nil
         let next = wanted.flatMap { sections.contains($0) ? $0 : nil } ?? (sections.contains(section) ? section : .general)
         wanted = nil
+        let held = KeptKeyboard(in: waiting)
         draw(next, settings)
+        if held != nil { navigation.focusSection() }
     }
 
     private func showWaiting(isRefused: Bool) {

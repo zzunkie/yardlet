@@ -17,6 +17,7 @@ final class ComposerAttachments {
     var captureReplacement: (BrowserComment.ID) -> (URL) -> Void = { _ in { _ in } }
     var removeReviewComments: () -> Void = {}
     var removeReviewComment: (UUID) -> Void = { _ in }
+    var onLeave: () -> Void = {}
     let connectorList: ComposerConnectorsFlyout
 
     private let chips = StackPanel()
@@ -135,6 +136,7 @@ final class ComposerAttachments {
         shownMentions = mentions
         shownComments = comments
         shownReviewComments = reviewComments
+        let held = heldChip
         chips.children.clear()
         for match in mentions {
             chips.children.append(chip(.mention(name: match.name, path: match.url)) { [weak self] in
@@ -149,6 +151,37 @@ final class ComposerAttachments {
         }
         if !reviewComments.isEmpty { chips.children.append(chip(reviewComments)) }
         chipRow.visibility = chips.children.size == 0 ? .collapsed : .visible
+        if let held { giveKeyboard(back: held) }
+    }
+
+    private struct HeldChip {
+        let index: Int
+        let place: Int
+        let count: Int
+        let state: FocusState
+    }
+
+    private var heldChip: HeldChip? {
+        for index in 0..<Int(chips.children.size) {
+            let controls = KeptKeyboard.controls(in: chips.children.getAt(UInt32(index)))
+            guard let place = controls.firstIndex(where: { $0.focusState != .unfocused }) else { continue }
+            return HeldChip(index: index, place: place, count: controls.count, state: controls[place].focusState)
+        }
+        return nil
+    }
+
+    private func giveKeyboard(back held: HeldChip) {
+        guard held.state != .pointer else { return onLeave() }
+        guard let index = Self.heir(of: held.index, among: Int(chips.children.size)) else { return onLeave() }
+        let controls = KeptKeyboard.controls(in: chips.children.getAt(UInt32(index)))
+        guard let next = controls.count == held.count ? controls[held.place] : controls.last else { return onLeave() }
+        try? next.updateLayout()
+        next.leaveOutQuickPress()
+        WindowKeyboard.give(held.state, to: next)
+    }
+
+    nonisolated static func heir(of index: Int, among count: Int) -> Int? {
+        count == 0 ? nil : min(index, count - 1)
     }
 
     func paste(_ args: TextControlPasteEventArgs?) {

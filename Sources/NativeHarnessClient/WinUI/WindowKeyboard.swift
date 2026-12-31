@@ -104,9 +104,9 @@ enum WindowKeyboard {
         waits(for: part, isNew: isNew) { give(state, to: part) } || (try? part.focus(state)) == true
     }
 
-    static func give(in view: UIElement, to part: @escaping @MainActor () -> UIElement?) {
-        guard !waits(for: view, { give(in: view, to: part) }), let part = part() else { return }
-        _ = try? part.focus(.programmatic)
+    static func give(_ state: FocusState = .programmatic, in view: UIElement, to part: @escaping @MainActor () -> UIElement?) {
+        guard !waits(for: view, { give(state, in: view, to: part) }), let part = part() else { return }
+        _ = try? part.focus(state)
     }
 
     static func cover(_ view: UIElement, _ isCovered: Bool) {

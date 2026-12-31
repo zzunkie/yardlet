@@ -260,10 +260,14 @@ final class RemoteBrowserPane {
         let wanted: Cover = next.isHere ? .page(next.cover, away: next.cover == .away ? next.awayLine : nil) : .elsewhere
         guard wanted != drawnCover else { return }
         drawnCover = wanted
+        let held = KeptKeyboard(in: cover)
         cover.child = element(for: wanted, host: next.host)
         cover.visibility = cover.child == nil ? .collapsed : .visible
         cover.background = wanted == .page(.loading, away: nil) ? nil : WindowsTheme.canvas.brush
         log.write("host page cover: \(next.isHere ? "\(next.cover)" : "elsewhere")")
+        if let held, !held.returns(to: cover), !WindowKeyboard.waits(for: view, { [weak self] in self?.focusShown() }) {
+            focusShown()
+        }
     }
 
     private func element(for cover: Cover, host: String) -> UIElement? {
