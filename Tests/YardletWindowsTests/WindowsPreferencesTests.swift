@@ -81,6 +81,71 @@ final class WindowsPreferencesTests: XCTestCase {
         XCTAssertEqual(try written { $0["turns"] as? Int == turn - 1 } as NSDictionary, ["turns": turn - 1])
     }
 
+    func testALargeValueIsReadAtOnceAndReachesTheFile() throws {
+        let preferences = try XCTUnwrap(WindowsPreferences.open(in: folder, movingFrom: Self.earlier(["draft": Data("early".utf8)])))
+        XCTAssertEqual(preferences.data(forKey: "draft"), Data("early".utf8))
+        let large = Data((0..<300_000).map { UInt8($0 % 251) })
+        preferences.set(large, forKey: "draft")
+        XCTAssertEqual(preferences.data(forKey: "draft"), large)
+        XCTAssertEqual(preferences.dictionaryRepresentation()["draft"] as? Data, large)
+        XCTAssertEqual(try written { $0["draft"] as? Data == large } as NSDictionary, ["draft": large])
+        let later = try XCTUnwrap(WindowsPreferences.open(in: folder, movingFrom: Self.earlier([:])))
+        XCTAssertEqual(later.data(forKey: "draft"), large)
+        preferences.set(large, forKey: "draft")
+        preferences.set("words", forKey: "draft")
+        XCTAssertEqual(preferences.string(forKey: "draft"), "words")
+        XCTAssertEqual(try written { $0["draft"] as? String == "words" } as NSDictionary, ["draft": "words"])
+        preferences.set(large, forKey: "draft")
+        preferences.removeObject(forKey: "draft")
+        XCTAssertNil(preferences.data(forKey: "draft"))
+        XCTAssertEqual(try written { $0.isEmpty } as NSDictionary, [:])
+    }
+
+    func testDataSetWhileTheFileIsWrittenStays() throws {
+        let opened = try XCTUnwrap(WindowsPreferences.open(in: folder, movingFrom: Self.earlier([:])))
+        nonisolated(unsafe) let preferences = opened
+        let goesOn = NSLock(), writer = DispatchGroup(), names = ["one", "two", "three"]
+        nonisolated(unsafe) var isDone = false
+        DispatchQueue.global().async(group: writer) {
+            while !goesOn.withLock({ isDone }) { _ = preferences.synchronize() }
+        }
+        var expected: [String: Any] = [:], lost: [String] = []
+        func isSame(_ value: Any?, _ other: Any?) -> Bool {
+            switch (value, other) {
+            case (nil, nil): true
+            case let (value as Data, other as Data): value == other
+            case let (value as String, other as String): value == other
+            default: false
+            }
+        }
+        let end = ContinuousClock.now + .seconds(2)
+        var turn = 0
+        while turn < 300 || ContinuousClock.now < end {
+            for (place, name) in names.enumerated() {
+                switch (turn + place) % 3 {
+                case 0:
+                    expected[name] = nil
+                    preferences.removeObject(forKey: name)
+                case 1:
+                    expected[name] = "\(turn)"
+                    preferences.set("\(turn)", forKey: name)
+                default:
+                    let data = Data(repeating: UInt8(turn % 256), count: 20_000 + turn)
+                    expected[name] = data
+                    preferences.set(data, forKey: name)
+                }
+                if !isSame(preferences.object(forKey: name), expected[name]) { lost.append("\(name) \(turn)") }
+            }
+            if turn % 8 == 0 { Thread.sleep(forTimeInterval: 0.002) }
+            turn += 1
+        }
+        goesOn.withLock { isDone = true }
+        writer.wait()
+        XCTAssertEqual(lost, [])
+        let saved = try written { saved in names.allSatisfy { isSame(saved[$0], expected[$0]) } }
+        XCTAssertEqual(names.filter { !isSame(saved[$0], expected[$0]) }, [])
+    }
+
     func testAFileLeftHalfWrittenIsTakenFromItsCopy() throws {
         let whole = try PropertyListSerialization.data(fromPropertyList: ["theme": "dark", "size": 240], format: .xml, options: 0)
         for broken in [Data(), Data(whole.prefix(whole.count / 2))] {

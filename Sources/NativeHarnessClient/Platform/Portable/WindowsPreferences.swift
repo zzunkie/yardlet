@@ -25,6 +25,8 @@ final class WindowsPreferences: UserDefaults {
     private var willWrite = false
     private var known: [String: Any] = [:]
     private var removed: Set<String> = []
+    private var unsaved: [String: (data: Data, turn: Int)] = [:]
+    private var turn = 0
     private var copy: PreferencesCopy?
     private var isUnread = false
 
@@ -56,16 +58,21 @@ final class WindowsPreferences: UserDefaults {
 
     override func object(forKey defaultName: String) -> Any? {
         let (kept, isRemoved) = lock.withLock { (known[defaultName], removed.contains(defaultName)) }
-        return isRemoved ? nil : super.object(forKey: defaultName) ?? kept
+        guard !isRemoved else { return nil }
+        if let data = kept as? Data { return data }
+        let value = super.object(forKey: defaultName)
+        return value is Data ? kept ?? value : value ?? kept
     }
 
     override func dictionaryRepresentation() -> [String: Any] {
         let (known, removed) = lock.withLock { (known, removed) }
-        return known.merging(super.dictionaryRepresentation()) { _, current in current }.filter { !removed.contains($0.key) }
+        return known.merging(super.dictionaryRepresentation()) { kept, current in kept is Data ? kept : current }
+            .filter { !removed.contains($0.key) }
     }
 
     override func set(_ value: Any?, forKey defaultName: String) {
         guard let value else { return removeObject(forKey: defaultName) }
+        if let data = value as? Data { return hold(data, forKey: defaultName) }
         changing.withLock {
             super.set(value, forKey: defaultName)
             remember(defaultName)
@@ -84,6 +91,7 @@ final class WindowsPreferences: UserDefaults {
         changing.withLock {
             lock.withLock {
                 known[defaultName] = nil
+                unsaved[defaultName] = nil
                 removed.insert(defaultName)
             }
             super.removeObject(forKey: defaultName)
@@ -94,6 +102,7 @@ final class WindowsPreferences: UserDefaults {
     override func synchronize() -> Bool {
         saving.withLock {
             guard !isUnread, copy?.isReadable != false else { return false }
+            passOnData()
             let isWritten = super.synchronize()
             let hadLeft = changing.withLock {
                 let left = lock.withLock { removed }.filter { super.object(forKey: $0) != nil }
@@ -104,10 +113,35 @@ final class WindowsPreferences: UserDefaults {
         }
     }
 
+    private func hold(_ data: Data, forKey defaultName: String) {
+        lock.withLock {
+            turn += 1
+            unsaved[defaultName] = (data, turn)
+            known[defaultName] = data
+            removed.remove(defaultName)
+        }
+        changed()
+    }
+
+    private func passOnData() {
+        for (name, value) in lock.withLock({ unsaved }) {
+            super.set(value.data, forKey: name)
+            changing.withLock {
+                let later: Any? = lock.withLock {
+                    guard let waiting = unsaved[name] else { return removed.contains(name) ? nil : known[name] }
+                    if waiting.turn == value.turn { unsaved[name] = nil }
+                    return nil
+                }
+                if let later { super.set(later, forKey: name) }
+            }
+        }
+    }
+
     private func remember(_ defaultName: String) {
         let value = super.object(forKey: defaultName)
         lock.withLock {
             known[defaultName] = value
+            unsaved[defaultName] = nil
             removed.remove(defaultName)
         }
     }
