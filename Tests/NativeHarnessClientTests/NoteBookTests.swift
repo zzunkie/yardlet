@@ -405,6 +405,20 @@ final class NoteBookTests: XCTestCase {
         XCTAssertEqual(NoteMarkdown.imageSource("![](<Images/my pic.png>)"), "Images/my pic.png")
     }
 
+    func testReturnContinuesAListAndEndsAnEmptyItem() throws {
+        let text = "- [x] done\n3. third\n- "
+        let lines = NoteMarkdown.lines(in: text), caret = NSRange(location: 10, length: 0)
+        let task = try XCTUnwrap(NoteMarkdown.continuation(of: lines[0], in: text, caret: caret))
+        XCTAssertEqual(task.range, caret)
+        XCTAssertEqual(task.replacement, "\n- [ ] ")
+        XCTAssertEqual(NoteMarkdown.continuation(of: lines[1], in: text, caret: caret)?.replacement, "\n4. ")
+        let empty = try XCTUnwrap(NoteMarkdown.continuation(of: lines[2], in: text, caret: caret))
+        XCTAssertEqual(empty.range, lines[2].marker)
+        XCTAssertEqual(empty.replacement, "")
+        XCTAssertNil(NoteWords.status(.saved, isOpen: false))
+        XCTAssertEqual(NoteWords.status(.idle, isOpen: true), L10n.string("Saved"))
+    }
+
     func testThePaletteFindsNotesByTheirWords() {
         let note = NoteSummary(name: "Trip.md", title: "Trip", excerpt: "passport", modified: Date(),
                                searchText: "Trip\npassport\nadapter for the plug")

@@ -119,6 +119,23 @@ enum NoteMarkdown {
         return "![](\(source))"
     }
 
+    static func continuation(of line: NoteLine, in text: String, caret: NSRange) -> (range: NSRange, replacement: String)? {
+        let marker = (text as NSString).substring(with: line.marker)
+        let isEmptyItem = line.marker.length > 0 && NSMaxRange(line.range) == NSMaxRange(line.marker)
+        let next: String
+        switch line.kind {
+        case .bullet, .quote: next = marker
+        case .task: next = marker.replacingOccurrences(of: "[x]", with: "[ ]").replacingOccurrences(of: "[X]", with: "[ ]")
+        case .numbered:
+            let digits = marker.trimmingCharacters(in: .whitespaces).prefix { $0.isNumber }
+            let indent = String(marker.prefix { $0 == " " || $0 == "\t" })
+            let mark = marker.trimmingCharacters(in: .whitespaces).dropFirst(digits.count).prefix(1)
+            next = indent + "\((Int(digits) ?? 0) + 1)" + mark + " "
+        default: return nil
+        }
+        return isEmptyItem ? (line.marker, "") : (caret, "\n" + next)
+    }
+
     static func toggledTask(in text: String, at location: Int) -> (range: NSRange, replacement: String)? {
         guard let line = lines(in: text).first(where: { NSLocationInRange(location, $0.range) || location == NSMaxRange($0.range) }),
               case let .task(isDone) = line.kind, let box = line.box else { return nil }

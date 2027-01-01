@@ -149,25 +149,8 @@ struct NoteEditor: NSViewRepresentable {
             guard caret.length == 0,
                   let line = view.lines.first(where: { NSLocationInRange(caret.location, $0.range) || caret.location == NSMaxRange($0.range) })
             else { return false }
-            let string = view.string as NSString
-            let marker = string.substring(with: line.marker)
-            let isEmptyItem = line.marker.length > 0 && NSMaxRange(line.range) == NSMaxRange(line.marker)
-            let next: String
-            switch line.kind {
-            case .bullet, .quote: next = marker
-            case .task: next = marker.replacingOccurrences(of: "[x]", with: "[ ]").replacingOccurrences(of: "[X]", with: "[ ]")
-            case .numbered:
-                let digits = marker.trimmingCharacters(in: .whitespaces).prefix { $0.isNumber }
-                let indent = String(marker.prefix { $0 == " " || $0 == "\t" })
-                let mark = marker.trimmingCharacters(in: .whitespaces).dropFirst(digits.count).prefix(1)
-                next = indent + "\((Int(digits) ?? 0) + 1)" + mark + " "
-            default: return false
-            }
-            if isEmptyItem {
-                view.insertText("", replacementRange: line.marker)
-                return true
-            }
-            view.insertText("\n" + next, replacementRange: caret)
+            guard let next = NoteMarkdown.continuation(of: line, in: view.string, caret: caret) else { return false }
+            view.insertText(next.replacement, replacementRange: next.range)
             return true
         }
 

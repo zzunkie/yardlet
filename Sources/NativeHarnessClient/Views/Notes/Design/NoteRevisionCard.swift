@@ -49,10 +49,7 @@ struct NoteAskBar: View {
 
     private var isAsking: Bool { if case .asking = asking { true } else { false } }
 
-    private var prompt: String {
-        if isAsking { return L10n.string("Revising the selection…") }
-        return L10n.string(hasSelection ? "Ask to revise the selection" : "Ask about this note")
-    }
+    private var prompt: String { NoteWords.request(isAsking: isAsking, hasSelection: hasSelection) }
 
     var body: some View {
         VStack(spacing: 8) {

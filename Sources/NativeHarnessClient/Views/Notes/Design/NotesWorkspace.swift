@@ -90,14 +90,7 @@ private struct NoteTitleRow: View {
     let focus: NoteEditorFocus
     @Environment(\.yardletInterfaceScale) private var scale
 
-    private var status: String? {
-        switch book.status {
-        case .idle, .saved: book.selection == nil ? nil : L10n.string("Saved")
-        case .edited: L10n.string("Edited")
-        case .saving: L10n.string("Saving…")
-        case let .failed(message): message
-        }
-    }
+    private var status: String? { NoteWords.status(book.status, isOpen: book.selection != nil) }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -171,8 +164,7 @@ private struct NoteConflictBanner: View {
             Image(systemName: "exclamationmark.triangle")
                 .foregroundStyle(ParityTheme.statusWarning)
                 .accessibilityHidden(true)
-            Text(conflict == .changed ? L10n.string("This note changed in another app. Your edits are kept here.")
-                                      : L10n.string("This note was moved or deleted in another app. Your edits are kept here."))
+            Text(NoteWords.conflict(conflict))
                 .font(.parity(.control, scale: scale))
                 .foregroundStyle(ParityTheme.text)
                 .fixedSize(horizontal: false, vertical: true)
