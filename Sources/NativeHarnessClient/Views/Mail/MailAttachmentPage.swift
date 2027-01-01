@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MailAttachmentPage: View {
     let url: URL
+    var isDrawing = false
     var openLink: (URL) -> Void = { _ in }
     @State private var html: String?
     @State private var height: CGFloat = 0
@@ -18,9 +19,9 @@ struct MailAttachmentPage: View {
         .task(id: url) {
             html = nil
             height = 0
-            let url = url
+            let url = url, isDrawing = isDrawing
             html = await Task.detached(priority: .userInitiated) {
-                (try? Data(contentsOf: url)).map(MailHTMLDocument.html(of:)) ?? ""
+                (try? Data(contentsOf: url)).map(isDrawing ? MailHTMLDocument.drawing : MailHTMLDocument.html(of:)) ?? ""
             }.value
         }
     }

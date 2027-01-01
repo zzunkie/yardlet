@@ -3171,6 +3171,12 @@ actor FakeBridge: RemoteBridge {
     }
 
     func setDetail(_ detail: RemoteItemDetail, task: String, item: String) { details["\(task)/\(item)"] = detail }
+    private(set) var mailFileReads = 0
+    func mailAttachment(data: Data?) -> Result<RemoteMailFile, RemoteError> {
+        mailFileReads += 1
+        return .success(RemoteMailFile(name: "plan.pdf", mediaType: "application/pdf",
+                                       data: Data((0..<9_437_184).map { UInt8($0 % 251) })))
+    }
     func setFiles(_ scope: RemoteFileScope, outputs: [RemoteOutput], for taskID: String) {
         fileScopes[taskID] = scope
         self.outputs[taskID] = outputs

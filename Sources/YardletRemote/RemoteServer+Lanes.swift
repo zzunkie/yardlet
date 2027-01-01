@@ -21,6 +21,7 @@ enum RemoteRequestLane: Hashable, Sendable {
     case accounts
     case schedules
     case mail
+    case mailFiles
     case calendar
     case mailCalendar
 }
@@ -61,6 +62,7 @@ extension RemoteRequest {
         case .newTaskOptions, .suggestionOptions, .scheduledTaskOptions: .options
         case .hostAccounts, .taskAccounts, .limitAccounts, .usageReset, .useUsageReset: .accounts
         case .scheduledTasks, .saveScheduledTask, .deleteScheduledTasks, .runScheduledTask, .setScheduledTaskEnabled: .schedules
+        case .mail("attachment", _, _): .mailFiles
         case .mail: .mail
         case .calendar: .calendar
         case .mailCalendarV2: .mailCalendar

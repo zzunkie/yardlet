@@ -31,6 +31,9 @@ enum MailAttachmentFiles {
 
     static func isPicture(_ file: MailAttachment) -> Bool {
         let type = file.mimeType.lowercased()
+        guard !MailHTMLDocument.isDrawing(URL(filePath: "/" + MailAttachmentDownload.safeName(file.name)), mimeType: type) else {
+            return false
+        }
         return type.hasPrefix("image/") || type == "application/pdf" || pictureExtensions.contains(kind(of: file))
     }
 

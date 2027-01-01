@@ -3207,16 +3207,26 @@ Phones and older clients may ignore the flags and the event.
   address or a title. Reads are not written to the audit log; a refused permission is, as every refusal is.
 - `mail` (`action`, optional `data`, and for `saveDraft` optional `files`) is one call of the host's mailbox, in the
   same form as `calendar`, with the mailbox's own Codable shapes (`MailAccount`, `MailFolder`, `MailPage`,
-  `MailThread`, `MailThreadChange`, `MailChanges`) and the same permission, refusals and reasons. Each action is one of
+  `MailThread`, `MailThreadChange`, `MailChanges`, `MailSearchQuery`, `MailAttachment`, `MailFavorite`) and the same
+  permission, refusals and reasons. Each action is one of
   the mailbox's own requests of a service (docs/MAILBOX.md):
 
 | `action` | `data` | Answer |
 |---|---|---|
-| `accounts` | none | `{accounts}`: the host's mail accounts |
+| `accounts` | none | `{accounts, abilities?, favorites?}`: the host's mail accounts, what each can do here, and the favorites |
 | `folders` | `{accountID}` | the account's folders and labels |
-| `inbox`, `list`, `search` | `{accountID, pageToken?}` with `folder` for `list` and `query` for `search` | a page of threads and the next page's token |
+| `inbox`, `list`, `search` | `{accountID, pageToken?}` with `part?` for `inbox`, `folder` for `list` and `query` for `search` | a page of threads and the next page's token |
 | `thread` | `{accountID, threadID}` | the thread with its messages |
 | `change` | `{accountID, threadID, change}` | `{}` once read, starred, archived, not spam or out of the Trash on the service |
+| `changeMany` | `{accountID, threadIDs, change}` | `{done: [{threadID, undo?}], failed: [{threadID, message, gone?, signIn?}]}` |
+| `find` | `{accountID, search, pageToken?}` | a page of threads found with the search's conditions |
+| `createFolder` | `{accountID, name, parentID?}` | `{value}`: the new mailbox's ID |
+| `renameFolder`, `deleteFolder` | `{accountID, folderID}` with `name` to rename | `{}` |
+| `messageCount` | `{accountID, folderID}` | `{count}` |
+| `emptyFolder` | `{accountID, folderID}` | `{deleted, failed}` |
+| `folderWebURL` | `{accountID, folderID}` | `{value}`: the mailbox's page on the service's website, or empty |
+| `attachment` | `{accountID, messageID, attachment, limit, offset}` | a part of the file, as `readFile` answers (§15.22) |
+| `setFavorites` | `{favorites}` | `{favorites}`: the list as the host keeps it |
 | `saveDraft` | `{accountID, composition}` | `{value}`: the draft's ID on the service |
 | `sendDraft`, `discardDraft` | `{accountID, draftID}` | `{}` |
 | `draftID` | `{accountID, messageID}` | `{value}`: the draft a thread's draft message is |
@@ -3229,8 +3239,35 @@ Phones and older clients may ignore the flags and the event.
   took does (30 minutes), so a draft saved again names the same uploads. Hosts up to 0.11.37 let them go once a call
   succeeds: when a call that names an upload used before answers `notFound`, the client uploads the files again and makes
   the call once more. At most 20 files.
-- `change`, `saveDraft`, `sendDraft` and `discardDraft` are commands, audited by kind and action only, never an
-  address, a subject or a word of a message.
+- `abilities` names, for each account by its ID, what the host's mailbox can do with it: `movesThreads` (delete,
+  report spam and move), `managesFolders`, `canEmptyFolder`, `supportsPromotionsSplit`, `searchesByConditions`,
+  `folderDeletion` (`keepsMessages` or `deletesMessages`) and `readsAttachments`. A missing field is false, and a host
+  that sends no `abilities` (an older Yardlet) answers none of the actions from `changeMany` on: the client then offers
+  only what came before (read, star, archive, not spam and out of the Trash, with `change` for each thread, `search`
+  filtered by the conditions it can check itself, and files by name and size), and hides the rest. An older client
+  ignores the new fields and actions; the phone's `mailCalendarV2` requests are unchanged.
+- The host checks each call as its own window would, against the account's folders read then: `changeMany` takes 1 to
+  1,000 threads and a change the account can make, and a move only to one of the account's own mailboxes other than
+  Sent and Drafts (another is refused as another account's); `renameFolder` and `deleteFolder` only a mailbox the
+  person made; `emptyFolder` only the Trash or Spam of an account that empties them (Gmail's has no call for it, so a
+  client offers its `folderWebURL`, which is `https` only); `find`, `createFolder` and their `folderID` or `parentID`
+  only that account's. A mailbox name is checked as the host's window checks one.
+- `attachment` reads a file of a message in parts of at most 4 MiB, in `readFile`'s answer (`name`, `mediaType`, `size`,
+  `offset`, `data`) and under the same 32 MiB per 10 s for a device, with the offset in the call. `limit` is the most
+  the file may be (the host's own limits: 10 MB to preview a picture, 25 MB to show a file and 150 MB to download or
+  save one), at most 150 MiB; a file listed or found larger is refused with `tooLarge` before or while it is read,
+  whatever size the message told. The host reads the file from the service once, keeps it in memory for that
+  connection's next parts (one file at a time, let go once its last part is sent, another file is asked for, the
+  connection closes or it is a minute unused) and never writes it to disk. Its name is the host's safe name for it.
+  Reads of a file are not audited, as the mailbox's other reads are not.
+- `favorites` is the host's list of favorite mailboxes and people (`MailFavorite`: `kind` `folder` with `accountID` and
+  `folderID`, or `person` with `address`, and the `name` shown), at most 50, kept on the host
+  (docs/MAILBOX.md, "What is kept"). `setFavorites` replaces it; the host drops an entry that names none of its
+  accounts, a duplicate or an address it can't read, and tells every watching connection with `mailCalendarChanged`,
+  after which a client reads `accounts` again.
+- `change`, `changeMany`, `createFolder`, `renameFolder`, `deleteFolder`, `emptyFolder`, `setFavorites`, `saveDraft`,
+  `sendDraft` and `discardDraft` are commands, audited by kind and action only, never an address, a subject, a
+  mailbox's name or a word of a message.
 - The client keeps what it reads in memory only, as the host's own calendar and mailbox do, and an unsent message
   being written in `mail.json` (§18, "What stays on the client"). The calendars the person
   shows or hides in its window start from the host's choices and stay in that window, and where each mail account's

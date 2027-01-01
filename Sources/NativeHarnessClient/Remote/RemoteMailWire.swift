@@ -4,6 +4,100 @@ import YardletRemote
 enum RemoteMailWire {
     struct Accounts: Codable, Equatable {
         var accounts: [MailAccount]
+        var abilities: [String: Abilities]? = nil
+        var favorites: [MailFavorite]? = nil
+    }
+
+    struct Abilities: Codable, Equatable {
+        var movesThreads: Bool?
+        var managesFolders: Bool?
+        var canEmptyFolder: Bool?
+        var supportsPromotionsSplit: Bool?
+        var searchesByConditions: Bool?
+        var folderDeletion: MailFolderDeletion?
+        var readsAttachments: Bool?
+
+        init(_ abilities: MailAbilities, readsAttachments: Bool) {
+            movesThreads = abilities.movesThreads
+            managesFolders = abilities.managesFolders
+            canEmptyFolder = abilities.canEmptyFolder
+            supportsPromotionsSplit = abilities.supportsPromotionsSplit
+            searchesByConditions = abilities.searchesByConditions
+            folderDeletion = abilities.folderDeletion
+            self.readsAttachments = readsAttachments
+        }
+
+        init(from decoder: any Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            movesThreads = try? values.decodeIfPresent(Bool.self, forKey: .movesThreads)
+            managesFolders = try? values.decodeIfPresent(Bool.self, forKey: .managesFolders)
+            canEmptyFolder = try? values.decodeIfPresent(Bool.self, forKey: .canEmptyFolder)
+            supportsPromotionsSplit = try? values.decodeIfPresent(Bool.self, forKey: .supportsPromotionsSplit)
+            searchesByConditions = try? values.decodeIfPresent(Bool.self, forKey: .searchesByConditions)
+            folderDeletion = try? values.decodeIfPresent(MailFolderDeletion.self, forKey: .folderDeletion)
+            readsAttachments = try? values.decodeIfPresent(Bool.self, forKey: .readsAttachments)
+        }
+
+        var mailbox: MailAbilities {
+            MailAbilities(movesThreads: movesThreads == true, managesFolders: managesFolders == true,
+                          canEmptyFolder: canEmptyFolder == true, supportsPromotionsSplit: supportsPromotionsSplit == true,
+                          searchesByConditions: searchesByConditions == true,
+                          folderDeletion: folderDeletion ?? .deletesMessages)
+        }
+    }
+
+    struct ChangeResult: Codable, Equatable {
+        struct Done: Codable, Equatable {
+            var threadID: String
+            var undo: MailThreadChange?
+        }
+
+        struct Failed: Codable, Equatable {
+            var threadID: String
+            var gone: Bool?
+            var signIn: Bool?
+            var message: String
+        }
+
+        var done: [Done]
+        var failed: [Failed]
+
+        init(_ result: MailChangeResult) {
+            done = result.done.values.map { Done(threadID: $0.threadID, undo: $0.undo) }.sorted { $0.threadID < $1.threadID }
+            failed = result.failed.map { id, failure in
+                Failed(threadID: id, gone: failure.kind == .gone ? true : nil,
+                       signIn: failure.kind == .signInRequired ? true : nil, message: failure.message)
+            }.sorted { $0.threadID < $1.threadID }
+        }
+
+        func result(asked: [String]) -> MailChangeResult {
+            var result = MailChangeResult()
+            for item in done where asked.contains(item.threadID) {
+                result.done[item.threadID] = MailChangeResult.Done(threadID: item.threadID, undo: item.undo)
+            }
+            for item in failed where asked.contains(item.threadID) {
+                let kind: MailFailure.Kind = item.signIn == true ? .signInRequired : item.gone == true ? .gone : .unavailable
+                result.failed[item.threadID] = MailFailure(kind: kind, message: item.message)
+            }
+            let told = Set(result.done.keys).union(result.failed.keys)
+            for id in asked where !told.contains(id) {
+                result.failed[id] = MailFailure(kind: .unavailable, message: L10n.string("The mailbox's answer could not be read."))
+            }
+            return result
+        }
+    }
+
+    struct Count: Codable, Equatable {
+        var count: Int
+    }
+
+    struct Emptied: Codable, Equatable {
+        var deleted: Int
+        var failed: Int
+    }
+
+    struct Favorites: Codable, Equatable {
+        var favorites: [MailFavorite]
     }
 
     struct Composition: Codable, Equatable {
@@ -67,6 +161,16 @@ enum RemoteMailWire {
         var messageID: String? = nil
         var cursor: String? = nil
         var composition: Composition? = nil
+        var threadIDs: [String]? = nil
+        var part: MailInboxPart? = nil
+        var search: MailSearchQuery? = nil
+        var name: String? = nil
+        var folderID: String? = nil
+        var parentID: String? = nil
+        var attachment: MailAttachment? = nil
+        var limit: Int? = nil
+        var offset: Int? = nil
+        var favorites: [MailFavorite]? = nil
     }
 
     struct Value: Codable, Equatable {

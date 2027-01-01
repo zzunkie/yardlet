@@ -47,6 +47,7 @@ final class MailboxCenter {
     var promotionThreads: [MailThreadSummary] = []
     var groupsPromotions: Bool
     var recentSearches: [MailSearchQuery] = []
+    var favorites: [MailFavorite] = []
 
     @ObservationIgnored var loadingMore: Set<MailboxSelection> = []
     @ObservationIgnored var transports: [UUID: any MailAccountTransport] = [:]
@@ -66,6 +67,7 @@ final class MailboxCenter {
     @ObservationIgnored private var writers: [Writer] = []
     @ObservationIgnored var readers: [Writer] = []
     @ObservationIgnored var lastChosen: MailboxSelection?
+    @ObservationIgnored var keepsFavorites: (@MainActor ([MailFavorite]) async throws -> [MailFavorite])?
 
     struct Writer {
         weak var window: MailWindowState?
@@ -79,6 +81,7 @@ final class MailboxCenter {
         groupsPromotions = MailboxPreference.groupsPromotions(in: defaults)
         undo = MailUndoStack(timer: toastTimer)
         recentSearches = MailRecentSearches(defaults: defaults).load()
+        favorites = MailFavoritesStore(defaults: defaults).load()
     }
 
     func transport(for accountID: UUID) -> (any MailAccountTransport)? { transports[accountID] }
@@ -151,6 +154,7 @@ final class MailboxCenter {
     func forgetAccount(_ accountID: UUID) {
         pruneCursors { $0 != accountID.uuidString }
         forgetRecentSearches(of: accountID)
+        forgetFavorites(of: accountID)
         if transports[accountID] != nil {
             setAccounts(accounts.compactMap { account in
                 guard account.id != accountID, let transport = transports[account.id] else { return nil }
@@ -213,6 +217,8 @@ final class MailboxCenter {
         for writer in writers { writer.window?.forgetAccounts(keeping: []) }
         writing.forgetAccounts(except: [])
         forget()
+        keepsFavorites = nil
+        if !favorites.isEmpty { favorites = [] }
     }
 
     func summary(_ key: MailThreadKey) -> MailThreadSummary? {
