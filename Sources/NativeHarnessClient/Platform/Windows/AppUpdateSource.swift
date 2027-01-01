@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 enum AppUpdateOutcome: Equatable, Sendable {
     case none
@@ -67,10 +68,26 @@ enum AppUpdateRestart: Equatable, Sendable {
     case unattended
 }
 
+enum AppUpdateHandOver: Equatable, Sendable {
+    case nothing
+    case left(String)
+    case failed(String)
+    case handedOver(String)
+
+    static func of<Asset>(waiting: () -> Asset?, version: (Asset) -> String, over current: String, confirmed: String?,
+                          apply: (Asset) -> Bool) -> Self {
+        guard let asset = waiting() else { return .nothing }
+        let next = version(asset)
+        guard AppUpdateVersion.mayInstall(next, over: current, confirmed: confirmed) else { return .left(next) }
+        return apply(asset) ? .handedOver(next) : .failed(next)
+    }
+}
+
 protocol AppUpdateSource: AnyObject, Sendable {
     var currentVersion: String { get }
+    var pendingVersion: String? { get }
     func checkAndDownload(telling: @escaping @Sendable (AppUpdateDownload) -> Void) -> AppUpdateOutcome
-    func applyPendingAfterExit(_ restart: AppUpdateRestart) -> String?
+    func applyPendingAfterExit(_ restart: AppUpdateRestart, confirmedVersion: String?) -> AppUpdateHandOver
 }
 
 #if DEBUG
@@ -79,6 +96,7 @@ final class StandInUpdates: AppUpdateSource {
     static let secondsVariable = "YARDLET_UPDATE_QA_SECONDS"
     private let version: String
     private let seconds: Double
+    private let isDownloaded = Mutex(false)
 
     init?(environment: [String: String] = ProcessInfo.processInfo.environment) {
         guard QABackground.isOn, let version = environment[Self.variable], !version.isEmpty else { return nil }
@@ -87,7 +105,9 @@ final class StandInUpdates: AppUpdateSource {
     }
 
     let currentVersion = "0.0.1"
+    var pendingVersion: String? { isDownloaded.withLock { $0 } ? version : nil }
     func checkAndDownload(telling: @escaping @Sendable (AppUpdateDownload) -> Void) -> AppUpdateOutcome {
+        defer { isDownloaded.withLock { $0 = true } }
         guard seconds > 0 else { return .downloaded(version) }
         for percent in 0..<100 {
             telling(AppUpdateDownload(version: version, percent: percent))
@@ -95,6 +115,11 @@ final class StandInUpdates: AppUpdateSource {
         }
         return .downloaded(version)
     }
-    func applyPendingAfterExit(_ restart: AppUpdateRestart) -> String? { "\(version), stand-in, restart \(restart)" }
+    func applyPendingAfterExit(_ restart: AppUpdateRestart, confirmedVersion: String?) -> AppUpdateHandOver {
+        let handOver = AppUpdateHandOver.of(waiting: { pendingVersion }, version: { $0 }, over: currentVersion,
+                                            confirmed: confirmedVersion, apply: { _ in true })
+        guard case let .handedOver(version) = handOver else { return handOver }
+        return .handedOver("\(version), stand-in, restart \(restart)")
+    }
 }
 #endif

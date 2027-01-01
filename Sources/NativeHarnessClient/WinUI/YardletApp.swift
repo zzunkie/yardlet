@@ -34,12 +34,13 @@ final class YardletApp: XamlApplication {
             if start == .administratorsCopy { WindowsSingleCopy.tellOfAdministratorsCopy() }
             ExitProcess(0)
         }
-        VelopackStart.run(appliesWaitingUpdate: start == .only)
+        let waiting = VelopackStart.run(appliesWaitingUpdate: start == .only)
         MainActor.assumeIsolated {
             QAEventLog.shared.write(timeZone)
             QAEventLog.shared.write(displayScale)
             if left > 0 { QAEventLog.shared.write("start: left \(left) variables of an outer session") }
             if let note = start.note { QAEventLog.shared.write(note) }
+            if let waiting { QAEventLog.shared.write(waiting) }
         }
         let note = WindowsAppRuntimeDeployment.ensure(within: WindowsAppRuntimeDeployment.startLimit, showsWait: true)
         MainActor.assumeIsolated { QAEventLog.shared.write(note) }

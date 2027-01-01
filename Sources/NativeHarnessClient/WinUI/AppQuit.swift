@@ -51,22 +51,23 @@ final class AppQuit {
     }
 
     func offerUpdate() {
-        guard updater?.line != nil, updater?.isWaiting == false else { return }
-        ask({ await $0.askToUpdate() }, else: { $0.leave(.whileWatched) })
+        guard let updater, !updater.isWaiting, let offer = updater.offer else { return }
+        ask(always: offer.requiresConfirmation, { await $0.askToUpdate(offer) },
+            else: { $0.follow(.of(offer, answer: nil)) })
     }
 
-    private func ask(_ question: @escaping @MainActor (AppQuit) async -> Void,
+    private func ask(always: Bool = false, _ question: @escaping @MainActor (AppQuit) async -> Void,
                      else leave: @escaping @MainActor (AppQuit) -> Void) {
         switch stage {
         case .leaving, .ended: return
         case .asking: bringForward(asked)
         case .running:
             codexTerminals = []
-            guard !endsNothing || model.mayHaveCodexTerminals else { return leave(self) }
+            guard always || !endsNothing || model.mayHaveCodexTerminals else { return leave(self) }
             stage = .asking
             Task {
                 if model.mayHaveCodexTerminals { codexTerminals = await readCodexTerminals() }
-                guard !endsNothing else { return settle { leave(self) } }
+                guard always || !endsNothing else { return settle { leave(self) } }
                 WindowsDialogThread.cancelAll()
                 model.bringForwardFromMenuBar()
                 await question(self)
@@ -115,28 +116,25 @@ final class AppQuit {
         return dialog
     }
 
-    private func askToUpdate() async {
-        guard !model.activeLocalSessions.isEmpty else {
-            let answer = await answer(naming: "update", quitDialog)
-            guard answer == nil || answer == .primary else { return keepOpen() }
-            return settle { self.leave(.whileWatched) }
+    private func askToUpdate(_ offer: AppUpdateOffer) async {
+        let namesVersion = offer.requiresConfirmation || !model.activeLocalSessions.isEmpty
+        var choices = YardletUpdateOffer.choices(hasRunningTasks: false)
+        let answer = await answer(naming: "update", always: offer.requiresConfirmation) { active in
+            guard namesVersion else { return quitDialog(active) }
+            choices = YardletUpdateOffer.choices(hasRunningTasks: !active.isEmpty)
+            return updateDialog(active, version: offer.version, choices: choices)
         }
-        let answer = await answer(naming: "update", updateDialog)
-        guard let answer else { return settle { self.leave(.whileWatched) } }
-        switch answer {
-        case .primary: settle { self.waitForTasks() }
-        case .secondary: settle { self.leave(.whileWatched) }
-        default: keepOpen()
-        }
+        let choice: YardletUpdateOffer? = answer.map { $0 == .primary ? choices[0] : $0 == .secondary ? .installNow : .cancel }
+        settle { self.follow(.of(offer, answer: choice)) }
     }
 
-    private func updateDialog(_ active: [SessionRecord]) -> ContentDialog {
+    private func updateDialog(_ active: [SessionRecord], version: String, choices: [YardletUpdateOffer]) -> ContentDialog {
         let explanation = YardletUpdateOffer.explanation(active: active, continuing: model.tasksContinuingAfterRestart(),
                                                           background: background)
-        let dialog = Self.dialog(YardletUpdateOffer.question(version: updater?.downloaded),
+        let dialog = Self.dialog(YardletUpdateOffer.question(version: version),
                                  NotesLeaving.added(to: explanation, notes: unsavedNotes()))
-        dialog.primaryButtonText = YardletUpdateOffer.waitForTasks.title
-        dialog.secondaryButtonText = YardletUpdateOffer.installNow.title
+        dialog.primaryButtonText = choices[0].title
+        if choices.count > 2 { dialog.secondaryButtonText = choices[1].title }
         dialog.defaultButton = .primary
         return dialog
     }
@@ -152,18 +150,28 @@ final class AppQuit {
         settle { log.write("quit: kept open") }
     }
 
-    private func waitForTasks() {
+    private func follow(_ decision: AppUpdateDecision) {
+        switch decision {
+        case .keepOpen:
+            reopens = false
+            log.write("quit: kept open")
+        case let .waitForTasks(version): waitForTasks(confirming: version)
+        case let .leave(version): leave(.whileWatched, confirming: version)
+        }
+    }
+
+    private func waitForTasks(confirming version: String?) {
         updater?.waitForTasks(activeTasks: { [weak model, isSigningIn, unsavedNotes] in
             (model?.activeLocalSessions.count ?? 0)
                 + (DialogLeaving.holdsTyping || isSigningIn() || !unsavedNotes().isEmpty ? 1 : 0)
         },
-                              restart: { [weak self] in self?.leave(.unattended) })
+                              restart: { [weak self] in self?.leave(.unattended, confirming: version) })
     }
 
-    private func answer(naming name: String,
+    private func answer(naming name: String, always: Bool = false,
                         _ make: @MainActor ([SessionRecord]) -> ContentDialog) async -> ContentDialogResult? {
         defer { asked = nil }
-        while !endsNothing, let owner = owner(), let root = owner.xamlRoot {
+        while always || !endsNothing, let owner = owner(), let root = owner.xamlRoot {
             let dialog = make(model.activeLocalSessions)
             dialog.closeButtonText = L10n.string("Cancel")
             dialog.place(over: root)
@@ -187,16 +195,16 @@ final class AppQuit {
         scroller.content = ConversationStyle.prose(message, size: ConversationStyle.calloutSize)
         let dialog = ContentDialog()
         dialog.title = title
-        dialog.content = scroller
+        if !message.isEmpty { dialog.content = scroller }
         return dialog
     }
 
-    private func leave(_ restart: AppUpdateRestart = .none) {
+    private func leave(_ restart: AppUpdateRestart = .none, confirming version: String? = nil) {
         guard !isLeaving else { return }
         stage = .leaving
-        let updates = reopens && updater?.downloaded != nil
-        updater?.restart = updates ? .whileWatched : restart
-        reopens = reopens && !updates
+        let plan = AppQuitPlan(reopens: reopens, restart: restart, confirmedVersion: version, hasUpdater: updater != nil)
+        updater?.prepareToLeave(plan)
+        reopens = plan.reopens
         log.write("quit: leaving")
         onLeave()
         Task {

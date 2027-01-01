@@ -69,7 +69,8 @@ final class WindowsUpdater {
     @ObservationIgnored private var lastWord = SuspendingClock.now
     @ObservationIgnored private var waiting: Task<Void, Never>?
     @ObservationIgnored private var isApplied = false
-    @ObservationIgnored var restart = AppUpdateRestart.none
+    @ObservationIgnored private var restart = AppUpdateRestart.none
+    @ObservationIgnored private var confirmedVersion: String?
     private(set) var downloaded: String? {
         didSet { if downloaded != nil, downloaded != notInstalled { notInstalled = nil } }
     }
@@ -81,7 +82,17 @@ final class WindowsUpdater {
     private(set) var silence: String?
 
     var line: MenuBarMenu.UpdateLine? {
-        isWaiting ? .waiting : downloaded.map { .ready(build: $0) }
+        isWaiting ? .waiting : downloaded.map { .ready(build: $0, requiresConfirmation: requiresConfirmation) }
+    }
+
+    var offer: AppUpdateOffer? { downloaded.map { AppUpdateOffer(version: $0, over: manager.currentVersion) } }
+
+    var requiresConfirmation: Bool { offer?.requiresConfirmation ?? false }
+
+    var willApplyOnExit: Bool {
+        manager.pendingVersion.map {
+            AppUpdateVersion.mayInstall($0, over: manager.currentVersion, confirmed: confirmedVersion)
+        } ?? false
     }
 
     static func installed(log: @escaping @MainActor (String) -> Void) -> WindowsUpdater? {
@@ -120,6 +131,19 @@ final class WindowsUpdater {
         log("update: current \(manager.currentVersion)")
         notInstalled = record.takeNotInstalled(by: manager.currentVersion)
         if let notInstalled { log("update: \(notInstalled) was not put in place") }
+        let manager = manager
+        Task { [weak self] in
+            let pending = await Task.detached(priority: .utility) { manager.pendingVersion }.value
+            self?.takeUp(pending)
+        }
+    }
+
+    private func takeUp(_ pending: String?) {
+        if let pending, pending != notInstalled, downloaded == nil, !isApplied {
+            log("update: \(pending) was downloaded earlier")
+            downloaded = pending
+            checks?.cancel()
+        }
         checkFromTimeToTime()
     }
 
@@ -222,18 +246,24 @@ final class WindowsUpdater {
         }
     }
 
+    func prepareToLeave(_ plan: AppQuitPlan) {
+        restart = plan.restart
+        confirmedVersion = plan.confirmedVersion
+    }
+
     func applyOnExit() {
         guard !isApplied else { return }
         isApplied = true
         checks?.cancel()
         waiting?.cancel()
-        guard let version = manager.applyPendingAfterExit(restart) else {
-            leavesRestart = restart != .none
-            if leavesRestart { log("update: could not be handed over, so Yardlet opens again as it is") }
-            return
+        let handOver = manager.applyPendingAfterExit(restart, confirmedVersion: confirmedVersion)
+        if case let .handedOver(version) = handOver {
+            record.handOver(version, from: manager.currentVersion)
+            return log("update: applying \(version) once Yardlet quits")
         }
-        record.handOver(version, from: manager.currentVersion)
-        log("update: applying \(version) once Yardlet quits")
+        if case let .left(version) = handOver { log("update: \(version) is left until the person chooses it") }
+        leavesRestart = restart != .none
+        if leavesRestart { log("update: not handed over, so Yardlet opens again as it is") }
     }
 
     func waitForTasks(activeTasks: @escaping @MainActor () -> Int, now: @escaping @MainActor () -> Date = { SteadyTime.now },
@@ -277,13 +307,15 @@ final class WindowsUpdater {
 
 enum VelopackStart {
     static let appUserModelID = "velopack.YardletApp"
+    static let restartVariable = "VELOPACK_RESTART"
 
     static func isHook(_ arguments: [String]) -> Bool {
         arguments.dropFirst().first?.lowercased().hasPrefix("--veloapp-") == true
     }
 
-    static func run(appliesWaitingUpdate: Bool) {
-        guard let library = VelopackLibrary.shared else { return }
+    @discardableResult
+    static func run(appliesWaitingUpdate: Bool) -> String? {
+        guard let library = VelopackLibrary.shared else { return nil }
         library.setHookAfterInstall { _, _ in VelopackStart.deployRuntime(within: 25) }
         library.setHookAfterUpdate { _, _ in VelopackStart.deployRuntime(within: 12) }
         library.setHookBeforeUninstall { _, _ in
@@ -294,8 +326,21 @@ enum VelopackStart {
             QAEventLog.append(WindowsBrowserRegistration.remove(executableFolder: folder))
             QAEventLog.append(WindowsStartupEntry(command: "").uninstall(executable))
         }
-        library.setAutoApplyOnStartup(appliesWaitingUpdate)
+        let mayApply = appliesWaitingUpdate && !openedByUpdater()
+        library.setAutoApplyOnStartup(false)
         library.appRun(nil)
+        guard mayApply, let feed = WindowsUpdater.feed(besides: Bundle.main.executableURL),
+              let manager = VelopackManager(library: library, feed: feed) else { return nil }
+        switch manager.applyPendingAtStart(arguments: Array(CommandLine.arguments.dropFirst())) {
+        case .nothing: return nil
+        case let .left(version): return "start: \(version) is left until the person chooses it"
+        case let .failed(version): return "start: \(version) could not be handed over"
+        case .handedOver: ExitProcess(0)
+        }
+    }
+
+    static func openedByUpdater(_ environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
+        environment[restartVariable] != nil
     }
 
     private static func deployRuntime(within seconds: Int) {
@@ -335,6 +380,13 @@ final class VelopackManager: AppUpdateSource, @unchecked Sendable {
         library.string { library.getCurrentVersion(pointer, $0, $1) }
     }
 
+    var pendingVersion: String? {
+        var asset: UnsafeMutableRawPointer?
+        guard library.updatePendingRestart(pointer, &asset), let asset else { return nil }
+        defer { library.freeAsset(asset) }
+        return Self.version(of: asset)
+    }
+
     func checkAndDownload(telling: @escaping @Sendable (AppUpdateDownload) -> Void) -> AppUpdateOutcome {
         var info: UnsafeMutableRawPointer?
         if let ended = Self.outcome(ofCheck: library.checkForUpdates(pointer, &info), error: library.lastError) { return ended }
@@ -359,13 +411,35 @@ final class VelopackManager: AppUpdateSource, @unchecked Sendable {
         }
     }
 
-    func applyPendingAfterExit(_ restart: AppUpdateRestart) -> String? {
+    func applyPendingAfterExit(_ restart: AppUpdateRestart, confirmedVersion: String?) -> AppUpdateHandOver {
+        handOver(confirmed: confirmedVersion, silent: restart != .whileWatched, reopens: restart != .none)
+    }
+
+    func applyPendingAtStart(arguments: [String]) -> AppUpdateHandOver {
+        handOver(confirmed: nil, silent: false, reopens: true, arguments: arguments)
+    }
+
+    private func handOver(confirmed: String?, silent: Bool, reopens: Bool, arguments: [String] = []) -> AppUpdateHandOver {
         var asset: UnsafeMutableRawPointer?
-        guard library.updatePendingRestart(pointer, &asset), let asset else { return nil }
-        defer { library.freeAsset(asset) }
-        guard library.waitExitThenApplyUpdates(pointer, asset, restart != .whileWatched, restart != .none, nil, 0)
-        else { return nil }
-        return Self.version(of: asset)
+        defer { if let asset { library.freeAsset(asset) } }
+        return AppUpdateHandOver.of(waiting: { library.updatePendingRestart(pointer, &asset) ? asset : nil },
+                                    version: { Self.version(of: $0) }, over: currentVersion, confirmed: confirmed) { asset in
+            Self.withCStrings(arguments) { words, count in
+                library.waitExitThenApplyUpdates(pointer, asset, silent, reopens, words, count)
+            }
+        }
+    }
+
+    static func withCStrings<Result>(_ texts: [String],
+                                     _ body: (UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?, Int) -> Result) -> Result {
+        var copies = texts.map { text -> UnsafeMutablePointer<CChar>? in
+            let bytes = Array(text.utf8CString)
+            let copy = UnsafeMutablePointer<CChar>.allocate(capacity: bytes.count)
+            copy.initialize(from: bytes, count: bytes.count)
+            return copy
+        }
+        defer { for copy in copies { copy?.deallocate() } }
+        return copies.withUnsafeMutableBufferPointer { body($0.isEmpty ? nil : $0.baseAddress, $0.count) }
     }
 
     private static func version(of asset: UnsafeMutableRawPointer?) -> String {

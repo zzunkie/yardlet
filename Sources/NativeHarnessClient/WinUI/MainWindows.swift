@@ -386,7 +386,7 @@ final class MainWindows {
         for window in all { window.saveNotes() }
         if endsSession { rescueNotes() }
         model.followUps.stopForQuit()
-        model.recordWorkForRestart(trigger: updater?.downloaded == nil ? .quit : .update)
+        model.recordWorkForRestart(trigger: updater?.willApplyOnExit == true ? .update : .quit)
         model.mailbox.putWritingAside()
         directory.persistNow()
         saveWindowState()

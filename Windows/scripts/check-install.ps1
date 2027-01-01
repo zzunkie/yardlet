@@ -3,7 +3,9 @@ param(
     [Parameter(Mandatory)] [string] $OutDirectory,
     [string] $Feed = (Join-Path $env:RUNNER_TEMP 'yardlet-feed'),
     [string] $FirstVersion = '0.0.1-ci.1',
-    [string] $NextVersion = '0.0.1-ci.2'
+    [string] $NextVersion = '0.0.1-ci.2',
+    [string] $KeptVersion = '0.0.1-ci.3',
+    [string] $MajorVersion = '1.0.0-ci.1'
 )
 $ErrorActionPreference = 'Stop'
 $Binaries = (Resolve-Path $Binaries).Path
@@ -130,6 +132,8 @@ function Wait-For([scriptblock] $condition, [int] $seconds) {
 function Finish([string] $result) {
     $summary.result = $result
     if ($script:process -and -not $script:process.HasExited) { $script:process.Kill() }
+    Copy-Item (Join-Path $env:LOCALAPPDATA 'velopack\velopack_YardletApp.log') (Join-Path $OutDirectory "$Name-velopack.log") `
+        -ErrorAction SilentlyContinue
     $summary | ConvertTo-Json | Set-Content (Join-Path $OutDirectory "$Name-summary.json") -Encoding UTF8
     $summary | ConvertTo-Json
     if ($result -ne 'installed, updated and removed') { exit 1 }
@@ -310,6 +314,68 @@ if (-not (Get-Content (Join-Path $OutDirectory "$Name-updated-events.log") | Whe
     Finish "updated: not $NextVersion"
 }
 Close-Installed 'updated'
+
+Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
+function Keep-Package([string] $version) {
+    $source = @(Get-ChildItem $next -Filter '*-full.nupkg')[0].FullName
+    $made = Join-Path $env:RUNNER_TEMP "YardletApp-$version-full.nupkg"
+    Copy-Item $source $made -Force
+    $archive = [System.IO.Compression.ZipFile]::Open($made, 'Update')
+    try {
+        foreach ($entry in @($archive.Entries | Where-Object { $_.FullName -like '*.nuspec' -or $_.Name -eq 'sq.version' })) {
+            $name = $entry.FullName
+            $reader = New-Object System.IO.StreamReader $entry.Open()
+            $text = $reader.ReadToEnd()
+            $reader.Dispose()
+            $entry.Delete()
+            $writer = New-Object System.IO.StreamWriter $archive.CreateEntry($name).Open()
+            $writer.Write(($text -replace '<version>[^<]*</version>', "<version>$version</version>"))
+            $writer.Dispose()
+        }
+    } finally {
+        $archive.Dispose()
+    }
+    $kept = Join-Path $installRoot "packages\YardletApp-$version-full.nupkg"
+    Move-Item $made $kept -Force
+    return $kept
+}
+
+try {
+    $major = Keep-Package $MajorVersion
+    foreach ($label in 'major', 'major-again') {
+        $looked = Open-Installed $label
+        if ("$looked" -ne "update: $MajorVersion was downloaded earlier") { Finish "$label`: $looked" }
+        Close-Installed $label
+        $left = Get-Content (Join-Path $OutDirectory "$Name-$label-events.log") |
+            Where-Object { $_ -eq "update: $MajorVersion is left until the person chooses it" }
+        if (-not $left) { Finish "$label`: quitting did not leave $MajorVersion" }
+        Start-Sleep -Seconds 5
+        if ((Installed-Version) -ne $NextVersion) { Finish "$label`: $(Installed-Version) was put in place unasked" }
+    }
+    Remove-Item $major
+
+    [void](Keep-Package $KeptVersion)
+    $keptLog = Join-Path $OutDirectory "$Name-kept-events.log"
+    $env:YARDLET_QA_EVENT_LOG = $keptLog
+    $opened = Start-Process -FilePath $executable -WorkingDirectory (Split-Path $executable) -PassThru
+    if (-not (Wait-For { (Installed-Version) -eq $KeptVersion } 90)) { Finish "kept: still $(Installed-Version) after the next start" }
+    $script:process = Wait-For {
+        Get-Process -Name NativeHarnessClient -ErrorAction SilentlyContinue | Where-Object {
+            $_.Id -ne $opened.Id -and $_.Path -eq $executable -and $_.MainWindowHandle -ne [IntPtr]::Zero
+        } | Select-Object -First 1
+    } 90
+    if (-not $script:process) { Finish 'kept: the app did not open again' }
+    [void]$script:process.Handle
+    [void](Wait-For { (Get-Content $keptLog -ErrorAction SilentlyContinue) -contains 'ready' } 30)
+    Start-Sleep -Seconds 3
+    $summary.keptVersion = Installed-Version
+    Close-Installed 'kept'
+} finally {
+    foreach ($version in $MajorVersion, $KeptVersion) {
+        Remove-Item (Join-Path $env:RUNNER_TEMP "YardletApp-$version-full.nupkg"),
+            (Join-Path $installRoot "packages\YardletApp-$version-full.nupkg") -Force -ErrorAction SilentlyContinue
+    }
+}
 
 $looked = Open-Installed 'registered' -Medium
 if ("$looked" -ne 'update: none') { Finish "registered: $looked" }

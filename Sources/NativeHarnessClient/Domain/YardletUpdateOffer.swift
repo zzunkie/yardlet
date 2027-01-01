@@ -43,6 +43,8 @@ enum YardletUpdateOffer: Equatable {
     }
 
     static func explanation(active: [SessionRecord], continuing: Set<UUID>, background: [QuitBackgroundWork] = []) -> String {
-        canWait + "\n\n" + QuitConfirmation(active: active, continuing: continuing, background: background).message
+        guard !active.isEmpty || !background.isEmpty else { return "" }
+        let ending = QuitConfirmation(active: active, continuing: continuing, background: background).message
+        return active.isEmpty ? ending : canWait + "\n\n" + ending
     }
 }

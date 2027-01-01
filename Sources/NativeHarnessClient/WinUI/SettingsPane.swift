@@ -500,11 +500,8 @@ final class GeneralSettings {
         if updater?.line != nil { answer.forget() }
         let answered = answer.shown(isSeen: view.isLoaded && ScreenReader.isInFront(view))
         WholeWords.show(answered ?? Self.updateText(updater), in: updateLine)
-        let title = switch updater?.line {
-        case .waiting: YardletUpdateMenu.cancelWaiting.title
-        case let .ready(build): MenuBarMenu.UpdateLine.ready(build: build).title
-        case nil: L10n.string("Check for Updates")
-        }
+        let title = updater?.isWaiting == true ? YardletUpdateMenu.cancelWaiting.title
+            : updater?.line?.title ?? L10n.string("Check for Updates")
         if let checkTitle, checkTitle != title { checkPlace.appear() }
         checkTitle = title
         checkButton.content = title
@@ -520,7 +517,7 @@ final class GeneralSettings {
         }
     }
 
-    private static func updateText(_ updater: WindowsUpdater?) -> String {
+    static func updateText(_ updater: WindowsUpdater?) -> String {
         guard let updater else { return L10n.string("This copy of Yardlet was not installed, so it does not update itself.") }
         if updater.isWaiting, let help = updater.line?.help { return help }
         if let download = updater.download { return download.words }
@@ -528,7 +525,9 @@ final class GeneralSettings {
             return L10n.format("Version %@ couldn't be installed. The reason is in %@.", version, WindowsUpdater.installerLog)
         }
         if let downloaded = updater.downloaded {
-            return L10n.format("Version %@ is ready and installs when Yardlet quits.", downloaded)
+            return L10n.format(updater.requiresConfirmation
+                ? "Version %@ is ready. Yardlet won't install it until you choose to update."
+                : "Version %@ is ready and installs when Yardlet quits.", downloaded)
         }
         if let silence = updater.silence { return silence }
         return updater.checksAutomatically ? L10n.string("Yardlet checks for updates every four hours.")
