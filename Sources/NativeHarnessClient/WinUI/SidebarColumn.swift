@@ -106,9 +106,16 @@ final class SidebarColumn {
     var onShow: () -> Void = {}
     private(set) var page: SidebarPage?
     private let sidebar: TaskSidebar
+    private let tabs: SidebarTabRow?
 
-    init(_ sidebar: TaskSidebar) {
+    init(_ sidebar: TaskSidebar, tabs: SidebarTabRow? = nil) {
         self.sidebar = sidebar
+        self.tabs = tabs
+        if let tabs {
+            MailParts.rows(view, [SidebarStyle.auto, SidebarStyle.star])
+            view.children.append(tabs.view)
+            try? Grid.setRow(sidebar.view, 1)
+        }
         view.children.append(sidebar.view)
         sidebar.column = self
     }
@@ -122,6 +129,8 @@ final class SidebarColumn {
         }
         page = next
         sidebar.view.visibility = .collapsed
+        tabs?.isCovered = true
+        if tabs != nil { try? Grid.setRowSpan(next.view, 2) }
         view.children.append(next.view)
         sidebar.columnChanged()
         Task { [weak self, weak next] in
@@ -134,6 +143,7 @@ final class SidebarColumn {
         guard page === old else { return }
         let hadKeyboard = old.hasKeyboard
         remove(old)
+        tabs?.isCovered = false
         sidebar.view.visibility = .visible
         sidebar.columnChanged()
         guard hadKeyboard else { return }

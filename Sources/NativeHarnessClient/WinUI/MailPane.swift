@@ -15,6 +15,7 @@ final class MailPane {
         var windowHandle: @MainActor () -> UInt64
         var isInFront: @MainActor () -> Bool = { true }
         var openInNewTab: (@MainActor (MailThreadKey) -> Void)?
+        var sidebar: SidebarListDoors?
     }
 
     private enum Content: Equatable {
@@ -30,6 +31,7 @@ final class MailPane {
     }
 
     var view: Grid { frame.view }
+    var listView: Grid { list.view }
     let window = MailWindowState()
     private let center: MailboxCenter
     private let doors: Doors
@@ -101,8 +103,14 @@ final class MailPane {
     }
 
     func takeKeyboard() {
-        if let writing { writing.pane.takeKeyboard() } else { list.focusChosen() }
+        if let writing { writing.pane.takeKeyboard() } else { focusList() }
     }
+
+    private func focusList() {
+        if let sidebar = doors.sidebar, !sidebar.isShown() { sidebar.restKeyboard() } else { list.focusChosen() }
+    }
+
+    func writeNew() { list.writeNew() }
 
     func putAside() {
         if let writing, writing.id == window.composition?.id { writing.pane.takeTyped() }
@@ -126,13 +134,14 @@ final class MailPane {
 
     private func layOut() {
         columns.background = ComposerParts.clear
-        listColumn.width = SidebarStyle.pixels(264)
+        listColumn.width = SidebarStyle.pixels(isBesideList ? 264 : 0)
         columns.columnDefinitions.append(listColumn)
         SidebarStyle.columns(columns, [SidebarStyle.auto, SidebarStyle.star])
         let line = Border()
         line.width = 1
         line.background = WindowsTheme.separator.brush
-        for (index, part) in [list.view, line, slot].enumerated() {
+        if !isBesideList { list.view.background = SidebarStyle.clear }
+        for (index, part) in [list.view, line, slot].enumerated() where isBesideList || index == 2 {
             try? Grid.setColumn(part, Int32(index))
             columns.children.append(part)
         }
@@ -144,9 +153,11 @@ final class MailPane {
         }
     }
 
+    private var isBesideList: Bool { doors.sidebar == nil }
+
     private func fitList() {
         let width = columns.actualWidth
-        guard width > 0 else { return }
+        guard width > 0, isBesideList else { return }
         listColumn.width = SidebarStyle.pixels(frame.isShown && width < 740 ? 196 : width < 760 ? 220 : 264)
     }
 
@@ -218,7 +229,7 @@ final class MailPane {
         }
         let hadKeyboard = hasKeyboard
         clear()
-        defer { if hadKeyboard, writing == nil { list.focusChosen() } }
+        defer { if hadKeyboard, writing == nil { focusList() } }
         switch content {
         case let .writing(id):
             let pane = MailComposePane(center: center, window: window, windowHandle: doors.windowHandle)

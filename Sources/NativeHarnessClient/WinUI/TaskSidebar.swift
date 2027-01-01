@@ -75,7 +75,17 @@ enum SidebarRowKey {
 
 @MainActor
 final class TaskSidebar {
+    enum Listed: Equatable {
+        case tasks
+        case list(SidebarTab)
+        case empty(SidebarTab)
+    }
+
     let view = Grid()
+    var onShowTasks: () -> Void = {}
+    private let tasks = Grid()
+    private let hasTabs: Bool
+    private var listed = Listed.tasks
     var onChoose: (SidebarPlace) -> Void = { _ in }
     var onPressHome: () -> Void = {}
     var onPressShown: () -> Void = {}
@@ -128,7 +138,8 @@ final class TaskSidebar {
     private let activityList = SidebarActivityList()
     private(set) var isShowingActivity = false
     weak var column: SidebarColumn?
-    var showsActivity: Bool { isShowingActivity && column?.page == nil }
+    var showsTasks: Bool { column?.page == nil && listed == .tasks }
+    var showsActivity: Bool { isShowingActivity && showsTasks }
     private var activityPlaces: [UUID: TaskAttentionPlace] = [:]
     var onActivityChange: () -> Void = {}
     private let orderHold = SidebarOrderHold()
@@ -154,6 +165,7 @@ final class TaskSidebar {
         let folds = folds ?? SidebarFolds(defaults: nil)
         self.folds = folds
         disclosure = folds.projects
+        hasTabs = if case .local = source { NewDesign.shows(.sidebarTabs) } else { false }
         local = SidebarTaskBody(actions: actions, disclosure: disclosure, managesProjects: source.managesProjects)
         make(footer: footer)
         if case let .local(model) = source {
@@ -184,7 +196,10 @@ final class TaskSidebar {
 
     func toggleActivity(in splitter: SidebarSplitter) {
         let shows = !(splitter.isShown && showsActivity)
-        if shows { column?.page?.onBack() }
+        if shows {
+            column?.page?.onBack()
+            if listed != .tasks { onShowTasks() }
+        }
         activityPlaces = shows ? attentionPlaces(kept: isShowingActivity ? activityPlaces : [:]) : [:]
         isShowingActivity = shows
         if shows { splitter.show() }
@@ -192,6 +207,22 @@ final class TaskSidebar {
         follow()
         onActivityChange()
     }
+
+    func show(_ list: FrameworkElement?, as next: Listed) {
+        guard hasTabs, next != listed else { return }
+        if listed != .tasks { view.children.removeAt(0) }
+        listed = next
+        if let list { view.children.insertAt(0, list) }
+        tasks.visibility = next == .tasks ? .visible : .collapsed
+        columnChanged()
+    }
+
+    func offerTabMenu(_ menu: MenuFlyout) {
+        tasks.background = SidebarStyle.clear
+        tasks.contextFlyout = menu
+    }
+
+    func take(bell: Button) { footer?.take(bell: bell) }
 
     func columnChanged() {
         pullRequests?.rowsChanged()
@@ -276,6 +307,7 @@ final class TaskSidebar {
             guard page.search == nil else { return page.focusSearch() }
             page.onBack()
         }
+        if listed != .tasks { onShowTasks() }
         try? view.updateLayout()
         _ = try? search.focus(.programmatic)
         try? search.selectAll()
@@ -306,10 +338,11 @@ final class TaskSidebar {
     }
 
     private func make(footer: FrameworkElement) {
-        for height in [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto] {
-            let row = RowDefinition()
-            row.height = height
-            view.rowDefinitions.append(row)
+        let part = hasTabs ? tasks : view, heights = [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star]
+        MailParts.rows(part, hasTabs ? heights : heights + [SidebarStyle.auto])
+        if hasTabs {
+            MailParts.rows(view, [SidebarStyle.star, SidebarStyle.auto])
+            view.children.append(tasks)
         }
 
         let sign = NewDesign.shows(.sidebarRows) ? WindowsTheme.accent : WindowsTheme.secondaryText
@@ -336,16 +369,16 @@ final class TaskSidebar {
         }
         SidebarRowSteps.follow(places.view) { [weak self] in self.map { [$0.places] } ?? [] }
         places.view.margin = Thickness(left: 0, top: 0, right: 0, bottom: 0)
-        view.children.append(places.view)
+        part.children.append(places.view)
 
         if let agents {
             try? Grid.setRow(agents.view, 1)
-            view.children.append(agents.view)
+            part.children.append(agents.view)
         }
 
         let searchRow = makeSearch()
         try? Grid.setRow(searchRow, 2)
-        view.children.append(searchRow)
+        part.children.append(searchRow)
 
         lists.padding = Thickness(left: 0, top: 0, right: 0, bottom: 12)
         status.foreground = WindowsTheme.secondaryText.brush
@@ -402,14 +435,14 @@ final class TaskSidebar {
             self?.visibleLists ?? []
         }
         try? Grid.setRow(scroller, 3)
-        view.children.append(scroller)
+        part.children.append(scroller)
 
         let footerFrame = Border()
         footerFrame.borderBrush = WindowsTheme.separator.brush
         footerFrame.borderThickness = Thickness(left: 0, top: 1, right: 0, bottom: 0)
         footerFrame.padding = Thickness(left: 0, top: 4, right: 0, bottom: 4)
         footerFrame.child = footer
-        try? Grid.setRow(footerFrame, 4)
+        try? Grid.setRow(footerFrame, hasTabs ? 1 : 4)
         view.children.append(footerFrame)
     }
 
@@ -436,7 +469,7 @@ final class TaskSidebar {
     private static let nearEnd = 600.0
 
     private func showMoreAtEnd() {
-        guard isShowingActivity, column?.page == nil, scroller.viewportHeight > 0,
+        guard showsActivity, scroller.viewportHeight > 0,
               scroller.verticalOffset > scroller.scrollableHeight - Self.nearEnd else { return }
         activityList.showMore()
     }
@@ -746,8 +779,8 @@ final class TaskSidebar {
                 archivedParents: lists.archivedParents)
         }
         if case let .remote(host) = source { drawing.showsSchedules = host.offersSchedules }
-        drawing.showsMail = source.mailbox.isEnabled
-        drawing.showsCalendar = source.calendar.isEnabled
+        drawing.showsMail = !hasTabs && source.mailbox.isEnabled
+        drawing.showsCalendar = !hasTabs && source.calendar.isEnabled
         drawing.hasUnseenMail = drawing.showsMail && source.mailbox.hasUnseenMail
         if isShowingActivity {
             let active = TaskAttentionProjection.activityList(in: listed, details: details, shellBusy: shellBusy,
@@ -941,7 +974,7 @@ final class TaskSidebar {
 
     var drops: SidebarDrops {
         var drops = SidebarDrops(viewport: scroller, layout: unfiltered ?? layout)
-        guard source.changesTasks, column?.page == nil else { return drops }
+        guard source.changesTasks, showsTasks else { return drops }
         guard !isShowingActivity else {
             if splits != nil { drops.combining = Array(activityList.rows.values) }
             return drops
@@ -964,11 +997,11 @@ final class TaskSidebar {
     }
 
     func scroll(withDragAt point: CGPoint, in root: UIElement, seconds: Double) -> Bool {
-        source.managesTasks && column?.page == nil && dragScroll.move(at: point, in: root, seconds: seconds)
+        source.managesTasks && showsTasks && dragScroll.move(at: point, in: root, seconds: seconds)
     }
 
     private func tasksInView() -> [UUID] {
-        guard column?.page == nil else { return [] }
+        guard showsTasks else { return [] }
         let height = scroller.viewportHeight
         let rows: [SidebarTaskRow] = if isShowingActivity {
             Array(activityList.rows.values)

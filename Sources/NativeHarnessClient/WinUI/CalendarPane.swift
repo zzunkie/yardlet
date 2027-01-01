@@ -12,6 +12,7 @@ final class CalendarPane {
         var askAgent: @MainActor (String) -> Void
         var openLink: @MainActor (URL) -> Void
         var openConnectors: (@MainActor () -> Void)?
+        var sidebar: SidebarListDoors?
     }
 
     private struct Drawing: Equatable {
@@ -33,6 +34,7 @@ final class CalendarPane {
 
     let view = Grid()
     let window = CalendarWindowState()
+    var listView: ScrollViewer { rail.view }
     private let look = CalendarLook.current
     private let center: CalendarCenter
     private let doors: Doors
@@ -137,8 +139,10 @@ final class CalendarPane {
         center.stopShowing(for: window.upcomingViewer)
     }
 
-    private func closesEventWithEscape() {
-        view.keyDown.addHandler { [weak self] _, args in
+    private var isBesideList: Bool { doors.sidebar == nil }
+
+    private func closesEventWithEscape(in part: FrameworkElement) {
+        part.keyDown.addHandler { [weak self] _, args in
             guard let self, let args, args.key == .escape, !args.handled, self.window.selection != nil else { return }
             args.handled = true
             if !args.keyStatus.wasKeyDown { self.event.close() }
@@ -146,7 +150,12 @@ final class CalendarPane {
     }
 
     private func layOut() {
-        if look.isDesign { closesEventWithEscape() }
+        if look.isDesign { closesEventWithEscape(in: view) }
+        if !isBesideList {
+            if look.isDesign { closesEventWithEscape(in: rail.view) }
+            rail.view.width = .nan
+            rail.view.background = SidebarStyle.clear
+        }
         view.background = ComposerParts.clear
         MailParts.rows(view, [SidebarStyle.auto, SidebarStyle.star])
         today.verticalAlignment = .center
@@ -159,7 +168,8 @@ final class CalendarPane {
         railLine.width = 1
         railLine.background = WindowsTheme.separator.brush
         if !look.isDesign { grid.view.margin = Thickness(left: 6, top: 0, right: 12, bottom: 0) }
-        for (index, part) in ([rail.view, railLine, grid.view, side] as [FrameworkElement]).enumerated() {
+        for (index, part) in ([rail.view, railLine, grid.view, side] as [FrameworkElement]).enumerated()
+            where isBesideList || index > 1 {
             try? Grid.setColumn(part, Int32(index))
             columns.children.append(part)
         }
@@ -212,6 +222,8 @@ final class CalendarPane {
     private func fitRail() {
         let width = view.actualWidth
         guard width > 0 else { return }
+        dates.visibility = width < 520 ? .collapsed : .visible
+        guard isBesideList else { return }
         let room = width - CalendarListRail.width - (side.child == nil ? 0 : CalendarParts.sideWidth)
         let shows: Visibility = room < 320 ? .collapsed : .visible
         if rail.view.visibility != shows {
@@ -220,7 +232,6 @@ final class CalendarPane {
             railLine.visibility = shows
             if hadKeyboard { handOnKeyboard() }
         }
-        dates.visibility = width < 520 ? .collapsed : .visible
     }
 
     private func followAccounts() {

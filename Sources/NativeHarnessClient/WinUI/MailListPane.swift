@@ -108,6 +108,8 @@ final class MailListPane {
         growing = nil
     }
 
+    func writeNew() { doors.newMessage() }
+
     func focusSearch() {
         try? view.updateLayout()
         _ = try? search.focus(.programmatic)

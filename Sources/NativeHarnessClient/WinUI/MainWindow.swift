@@ -26,6 +26,7 @@ final class MainWindow {
     private let history = HistoryButtons()
     private lazy var drag = TaskDrag(root: root, log: log)
     private var activityButton: ActivityButton?
+    private var titleButtons: SidebarTitleButtons?
     private var tabsGeneration = 0
     private var showsTabs = false
     private var shownItem: WindowItem? {
@@ -78,6 +79,7 @@ final class MainWindow {
     private var calendar: CalendarPane?
     private var isShowingCalendar = false
     private let showsPlaces = NewDesign.shows(.windowPlaces)
+    private var sidebarTabs: WindowSidebarTabs?
     private lazy var mailSync = WindowMailSync(splits, in: model.splitWindows, mailbox: model.mailbox) { [weak self] in
         self?.followedMail()
     }
@@ -95,6 +97,7 @@ final class MainWindow {
             placePages()
             followRoom()
             pauseUnseen()
+            sidebarTabs?.show(shown == .place ? SidebarTab(splits.selection.section) : .tasks)
             if shown != oldValue { followTabs() }
         }
     }
@@ -222,7 +225,8 @@ final class MainWindow {
             connectAnother: { [weak self] in self?.showSettings(connecting: true) })
         self.sidebar = sidebar
         hostPicker.onPick = { [weak self] host in self?.showNewTask(on: host) }
-        let column = SidebarColumn(sidebar)
+        if showsPlaces, NewDesign.shows(.sidebarTabs) { sidebarTabs = makeSidebarTabs(sidebar) }
+        let column = SidebarColumn(sidebar, tabs: sidebarTabs?.row)
         self.column = column
         let header = makeHeader()
         self.header = header
@@ -337,6 +341,7 @@ final class MainWindow {
                 return true
             }
             if self.isShowingMail, let mail = self.mail {
+                if self.sidebarTabs != nil { self.splitter?.show() }
                 mail.focusSearch()
                 return true
             }
@@ -364,8 +369,10 @@ final class MainWindow {
         WindowsSight.shared.follow(self) { [weak self] in self?.sightChanged() }
         let bell = ActivityButton(sidebar: sidebar, splitter: splitter) { [model] in model.attentionBadgeCount > 0 }
         activityButton = bell
+        sidebar.take(bell: bell.view)
         let buttons = SidebarTitleButtons(bell: bell.view, splitter: splitter, search: { [weak keys] in keys?.openPalette(nil) },
-                                          newTask: { [weak self] in self?.startNewTask() })
+                                          newTask: { [weak self] in self?.startNew() })
+        titleButtons = buttons
         chrome.frame(window, title: YardletProduct.name, sidebar: column.view, buttons: buttons, content: root, keys: keys)
         window.activated.addHandler { [weak self] _, args in
             guard let self, !self.isEnded else { return }
@@ -472,8 +479,62 @@ final class MainWindow {
         }
     }
 
+    private func makeSidebarTabs(_ sidebar: TaskSidebar) -> WindowSidebarTabs {
+        WindowSidebarTabs(model: model, sidebar: sidebar, doors: .init(
+            choose: { [weak self] in self?.chooseTab($0) },
+            shownChanged: { [weak self] in self?.shownTabsChanged() },
+            linkChanged: { [weak self] in
+                guard let self, self.shown == .place else { return }
+                self.byItself { self.followPanes() }
+            },
+            connect: { [weak self] service in
+                self?.showSettings()
+                self?.settings?.setUpConnector(service)
+            },
+            list: { [weak self] in $0 == .calendar ? self?.calendar?.listView : self?.mail?.listView },
+            canWriteMail: { [weak self] in self?.mail.map { !$0.window.isLeaving } ?? false },
+            newActionChanged: { [weak self] in self?.titleButtons?.newAction = $0 }))
+    }
+
+    private func chooseTab(_ tab: SidebarTab) {
+        guard !isEnded else { return }
+        comeToFront()
+        guard tab == .tasks else { return openPlace(tab.section) }
+        returnToTasks()
+    }
+
+    private func returnToTasks() {
+        closeArchived()
+        let open = splits.tabs
+        let keeping = WindowTabClosing(closing: open, tabs: open, pinned: splits.pinnedTabs, shown: splits.selection)
+        splits.showSection(.tasks, fallback: .home)
+        if splits.tabs.isEmpty, !open.isEmpty, keeping.putsMailAside { mail?.putAside() }
+        showItem(splits.selection)
+    }
+
+    private func shownTabsChanged() {
+        guard let sidebarTabs, !isEnded else { return }
+        if !sidebarTabs.isShown(sidebarTabs.current) { byItself { returnToTasks() } }
+        leaveTurnedOffPlaces()
+    }
+
+    private func startNew() {
+        if titleButtons?.newAction == .mail { mail?.writeNew() } else { startNewTask() }
+    }
+
+    private var listDoors: SidebarListDoors? {
+        sidebarTabs.map { _ in
+            SidebarListDoors(isShown: { [weak self] in self?.splitter?.isShown == true },
+                             restKeyboard: { [weak self] in
+                guard let body = self?.chrome?.body else { return }
+                KeyboardRest.take(in: body)
+            })
+        }
+    }
+
     private func openPlace(_ section: ShellSection, opening item: WindowItem? = nil) {
         closeArchived()
+        if sidebarTabs != nil { splitter?.show() }
         if let item {
             splits.openInSection(item)
         } else {
@@ -491,9 +552,13 @@ final class MainWindow {
         leaveHome()
         panes.release()
         header?.show(nil)
-        let view = isCalendar ? (calendar ?? makeCalendar()).view : (mail ?? makeMail()).view
-        mailSync.show()
-        setBody(view)
+        if let sidebarTabs, !sidebarTabs.isLinked(isCalendar ? .calendar : .mail) {
+            setBody(sidebarTabs.page(for: isCalendar ? .calendar : .mail).view)
+        } else {
+            let view = isCalendar ? (calendar ?? makeCalendar()).view : (mail ?? makeMail()).view
+            mailSync.show()
+            setBody(view)
+        }
         shownItem = splits.selection
         shown = .place
         sidebar?.choose(isCalendar ? .calendar : .mail)
@@ -505,6 +570,7 @@ final class MainWindow {
     }
 
     private func leaveTurnedOffPlaces() {
+        if sidebarTabs != nil { return splits.keepPlaces(where: WindowPlacesOffered.shown(in: model.preferences).keeps) }
         let offered = WindowPlacesOffered(
             mail: model.mailbox.isEnabled || MailboxPreference.isOn(in: model.preferences),
             calendar: model.calendar.isEnabled || CalendarPreference.isOn(in: model.preferences))
@@ -821,7 +887,14 @@ final class MainWindow {
         case .newTask: newTask?.focus()
         case .agent: agentScreen?.focus()
         case .remote: shownDetail?.focus()
-        case .place: if isShowingMail { mail?.takeKeyboard() } else { calendar?.focus() }
+        case .place:
+            if isShowingMail {
+                mail?.takeKeyboard()
+            } else if isShowingCalendar || sidebarTabs == nil {
+                calendar?.focus()
+            } else if let sidebarTabs {
+                sidebarTabs.page(for: SidebarTab(splits.selection.section)).focus()
+            }
         case .other: focusPage()
         }
     }
@@ -859,7 +932,7 @@ final class MainWindow {
     }
 
     private func giveKeyboard() {
-        guard !isByItself else { return }
+        guard !isByItself, sidebarTabs?.keepsKeyboard != true else { return }
         WindowKeyboard.takeAgain(windowHandle)
         Task { @MainActor [weak self] in
             guard let self, !self.isEnded, !self.palette.isShown,
@@ -1337,7 +1410,9 @@ final class MainWindow {
         if let revealed, isFront {
             model.mailReveal = nil
             if showsPlaces {
-                (mail ?? makeMail()).select(revealed)
+                let pane = mail ?? makeMail()
+                sidebarTabs?.keeper.leaveFolder()
+                pane.select(revealed)
                 return openPlace(.mail, opening: .mail(revealed))
             }
             sidebar?.choose(.mail)
@@ -1377,9 +1452,10 @@ final class MainWindow {
             browser: { [model] in model.taskWorkspaces.mail },
             windowHandle: { [weak self] in self?.windowHandle ?? 0 },
             isInFront: { [weak self] in self?.isFront ?? false },
-            openInNewTab: newTab), log: log)
+            openInNewTab: newTab, sidebar: listDoors), log: log)
         mail = pane
         if showsPlaces { mailSync.use(pane.window) }
+        sidebarTabs?.keeper.use(pane.window)
         return pane
     }
 
@@ -1437,8 +1513,10 @@ final class MainWindow {
             openConnectors: { [weak self] in
                 self?.showSettings()
                 self?.settings?.revealConnectors(adding: false)
-            }), log: log)
+            },
+            sidebar: listDoors), log: log)
         calendar = pane
+        sidebarTabs?.keeper.use(pane.window)
         return pane
     }
 
@@ -1467,7 +1545,7 @@ final class MainWindow {
 
     private func followPets(in rows: SidebarAgents, _ splitter: SidebarSplitter) {
         rows.isInView = { [weak self] in
-            guard let self, !self.isEnded, self.splitter?.isShown == true, self.column?.page == nil else { return false }
+            guard let self, !self.isEnded, self.splitter?.isShown == true, self.sidebar?.showsTasks == true else { return false }
             return self.activity.isActive && self.activity.isInView
         }
         splitter.onApply = { [weak rows] in rows?.fitMotion() }
@@ -1999,6 +2077,7 @@ final class MainWindow {
         homeWorkspace?.end()
         for detail in hostDetails.values { detail.forget() }
         if showsPlaces { mailSync.end() }
+        sidebarTabs?.end()
         if isShowingMail { mail?.hide() }
         mail?.window.leave(model.mailbox)
         model.mailbox.setVisible(false, window: windowID)
