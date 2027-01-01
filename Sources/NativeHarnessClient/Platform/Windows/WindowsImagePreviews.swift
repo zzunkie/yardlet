@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 enum WindowsImagePreviews {
     static let largestFile = 64 * 1_048_576
@@ -15,7 +16,7 @@ enum WindowsImagePreviews {
             return InlineImageInput.image(from: url).flatMap { Data(base64Encoded: $0.base64Data) }
         }
         guard TranscriptPictureTarget.isHere(url, workspace: nil),
-              let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size <= largestFile else { return nil }
+              let size = try? url.fileValues(forKeys: [.fileSizeKey]).fileSize, size <= largestFile else { return nil }
         return try? Data(contentsOf: url)
     }
 }

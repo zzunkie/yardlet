@@ -534,7 +534,7 @@ enum GmailAttachmentFiles {
         var files: [Checked] = []
         for path in paths {
             let url = try resolve(path, roots: roots)
-            let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+            let values = try? url.fileValues(forKeys: [.isRegularFileKey, .fileSizeKey])
             guard values?.isRegularFile == true, let size = values?.fileSize else {
                 throw GmailOutgoingMessage.Problem.unattachable(path: path, reason: "it is not a file.")
             }
@@ -608,7 +608,7 @@ enum GmailAttachmentFiles {
     }
 
     private static func size(_ url: URL) -> Int? {
-        let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        let values = try? url.fileValues(forKeys: [.isRegularFileKey, .fileSizeKey])
         return values?.isRegularFile == true ? values?.fileSize : nil
     }
 

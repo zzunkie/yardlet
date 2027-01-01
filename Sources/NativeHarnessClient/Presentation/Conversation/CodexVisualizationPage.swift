@@ -72,7 +72,7 @@ struct CodexVisualizationPage: Equatable, Sendable {
     }
 
     private static func read(_ url: URL) throws -> String {
-        guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+        guard let values = try? url.fileValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
               values.isSymbolicLink != true, values.isRegularFile == true, let size = values.fileSize, size <= maximumLength,
               let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8) else {
             throw Problem.unreadable

@@ -84,7 +84,7 @@ struct BotDraftLocalFiles: BotDraftFileReading {
         }
         guard let resolved = CanonicalPath.resolve(location),
               !rules.names(resolved).contains(where: { $0.hasPrefix(".") }),
-              (try? URL(filePath: resolved).resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else {
+              (try? URL(filePath: resolved).fileValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true else {
             throw BotDraftRefusal.attachmentUnreadable(location)
         }
         return URL(filePath: resolved)

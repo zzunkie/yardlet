@@ -66,7 +66,7 @@ enum ClaudeConversationCatalog {
         let running = runningSessionIDs(configDirectory: configDirectory)
         let transcripts = files.compactMap { url -> (URL, Date)? in
             guard url.pathExtension == "jsonl", UUID(uuidString: url.deletingPathExtension().lastPathComponent) != nil,
-                  let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true else { return nil }
+                  let values = try? url.fileValues(forKeys: Set(keys)), values.isRegularFile == true else { return nil }
             return (url, values.contentModificationDate ?? .distantPast)
         }.sorted { $0.1 > $1.1 }.prefix(limit)
         return transcripts.compactMap { url, modified in
@@ -86,7 +86,7 @@ enum ClaudeConversationCatalog {
             ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys,
                 options: [.skipsHiddenFiles])) ?? []).compactMap { url -> (URL, Date)? in
                 guard url.pathExtension == "jsonl", UUID(uuidString: url.deletingPathExtension().lastPathComponent) != nil,
-                      let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true else { return nil }
+                      let values = try? url.fileValues(forKeys: Set(keys)), values.isRegularFile == true else { return nil }
                 return (url, values.contentModificationDate ?? .distantPast)
             }
         }.sorted { $0.1 > $1.1 }.prefix(limit)
@@ -118,7 +118,7 @@ enum ClaudeConversationCatalog {
             .resolvingSymlinksInPath()
             .appending(path: projectFolderName(for: workspace), directoryHint: .isDirectory)
             .appending(path: sessionID.lowercased() + ".jsonl")
-        let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+        let values = try? file.fileValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
         guard values?.isRegularFile == true, values?.isSymbolicLink != true else { return nil }
         return file
     }

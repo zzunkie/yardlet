@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 enum ClaudeDesktopSessionCatalog {
     static let maximumFileBytes = 4 * 1_048_576
@@ -206,7 +207,7 @@ enum ClaudeDesktopSessionCatalog {
         guard let transcript = ClaudeConversationCatalog.transcriptURL(
                   sessionID: session.cliSessionID, workspace: session.workspaceURL, configDirectory: configDirectory),
               let title = session.title ?? ClaudeConversationCatalog.title(of: transcript) else { return nil }
-        let modified = (try? transcript.resourceValues(forKeys: [.contentModificationDateKey]))?
+        let modified = (try? transcript.fileValues(forKeys: [.contentModificationDateKey]))?
             .contentModificationDate
         var conversation = ImportableConversation(
             harness: .claudeCode, providerSessionID: session.cliSessionID, title: title,

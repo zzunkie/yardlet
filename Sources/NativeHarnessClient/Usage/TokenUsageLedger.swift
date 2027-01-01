@@ -240,7 +240,7 @@ actor TokenUsageLedger {
             guard let enumerator = FileManager.default.enumerator(at: root, includingPropertiesForKeys: keys) else { continue }
             for case let url as URL in enumerator {
                 guard let harness = roots.harness(of: url.path),
-                      let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true,
+                      let values = try? url.fileValues(forKeys: Set(keys)), values.isRegularFile == true,
                       let modified = values.contentModificationDate, modified >= oldest else { continue }
                 found.append((url, harness, modified))
             }
@@ -249,7 +249,7 @@ actor TokenUsageLedger {
             let conversations = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
             for conversation in conversations {
                 let url = AntigravityUsageReader.transcript(in: conversation)
-                guard let values = try? url.resourceValues(forKeys: Set(keys)), values.isRegularFile == true,
+                guard let values = try? url.fileValues(forKeys: Set(keys)), values.isRegularFile == true,
                       let modified = values.contentModificationDate, modified >= oldest,
                       roots.harness(of: url.path) == .antigravityCLI else { continue }
                 found.append((url, .antigravityCLI, modified))

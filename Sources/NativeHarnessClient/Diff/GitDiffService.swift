@@ -369,7 +369,7 @@ actor GitDiffService {
             var parent = root
             for part in parts.dropLast() {
                 parent.append(path: String(part))
-                if (try? parent.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true
+                if (try? parent.fileValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true
                     || action == .discard && FileLinks.destination(at: parent.nativePath) != nil {
                     throw GitDiffServiceError.changedSinceReview
                 }
@@ -430,7 +430,7 @@ actor GitDiffService {
                 let file = root.appending(path: path)
                 try authorize()
                 do {
-                    let values = try file.resourceValues(forKeys: FileState.keys.union([.isRegularFileKey, .isSymbolicLinkKey]))
+                    let values = try file.fileValues(forKeys: FileState.keys.union([.isRegularFileKey, .isSymbolicLinkKey]))
                     guard values.isRegularFile == true || values.isSymbolicLink == true else {
                         throw GitDiffServiceError.changedSinceReview
                     }
@@ -566,7 +566,7 @@ actor GitDiffService {
     private static func written(_ paths: some Sequence<String>, in root: URL) -> [[UInt8]: FileState] {
         var written: [[UInt8]: FileState] = [:]
         for path in paths {
-            guard let values = try? root.appending(path: path).resourceValues(forKeys: FileState.keys) else { continue }
+            guard let values = try? root.appending(path: path).fileValues(forKeys: FileState.keys) else { continue }
             written[Array(path.utf8)] = FileState(values)
         }
         return written

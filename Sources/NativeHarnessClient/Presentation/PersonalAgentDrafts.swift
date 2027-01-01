@@ -1,6 +1,7 @@
 import Crypto
 import Foundation
 import Observation
+import YardletRemote
 
 struct PersonalAgentDraftFile: Identifiable, Equatable {
     enum State: Equatable {
@@ -152,7 +153,7 @@ final class PersonalAgentDraft {
         var bytes = Data()
         switch incoming {
         case let .file(source):
-            let values = try? source.url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+            let values = try? source.url.fileValues(forKeys: [.isRegularFileKey, .fileSizeKey])
             guard values?.isRegularFile == true, let size = values?.fileSize, PersonalAgentFileRules.accepts(size: size)
             else { return nil }
             name = PersonalAgentFileRules.displayName(source.url.lastPathComponent)
@@ -176,7 +177,7 @@ final class PersonalAgentDraft {
                 try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: target.path(percentEncoded: false))
             case .data: try StateFile.write(bytes, to: target, isPrivate: true)
             }
-            guard let size = try target.resourceValues(forKeys: [.fileSizeKey]).fileSize,
+            guard let size = try target.fileValues(forKeys: [.fileSizeKey]).fileSize,
                   PersonalAgentFileRules.accepts(size: size) else { throw CocoaError(.fileReadTooLarge) }
             let mimeType = PersonalAgentFileRules.mimeType(name: name, declared: declared)
             let note = folder.appending(path: noteName)

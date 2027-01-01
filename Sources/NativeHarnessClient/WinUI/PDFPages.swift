@@ -2,6 +2,7 @@ import Foundation
 import UWP
 @preconcurrency import WindowsFoundation
 import WinUI
+import YardletRemote
 
 struct PDFPagePlaces {
     static let margin = 16.0
@@ -146,7 +147,7 @@ final class PDFPages {
     }
 
     @concurrent private nonisolated static func bytes(of url: URL) async -> Data? {
-        guard let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size > 0, size <= mostKeptInMemory
+        guard let size = (try? url.fileValues(forKeys: [.fileSizeKey]))?.fileSize, size > 0, size <= mostKeptInMemory
         else { return nil }
         return try? Data(contentsOf: url)
     }

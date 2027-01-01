@@ -48,6 +48,33 @@ final class WindowsLongFilePathTests: XCTestCase {
         }
     }
 
+    func testAFileWithALongPathTellsWhatItIs() throws {
+        for letters in [200, 239, 240, 259, 260, 320, 600] {
+            let long = try file("메모.txt", "0123456789", letters: letters)
+            let values = try long.fileValues(forKeys: [.isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey, .contentModificationDateKey])
+            XCTAssertEqual(values.isRegularFile, true, "\(letters)")
+            XCTAssertEqual(values.isDirectory, false, "\(letters)")
+            XCTAssertEqual(values.isSymbolicLink, false, "\(letters)")
+            XCTAssertEqual(values.fileSize, 10, "\(letters)")
+            XCTAssertNotNil(values.contentModificationDate, "\(letters)")
+            let folder = try long.deletingLastPathComponent().fileValues(forKeys: [.isRegularFileKey, .isDirectoryKey])
+            XCTAssertEqual(folder.isDirectory, true, "\(letters)")
+            XCTAssertEqual(folder.isRegularFile, false, "\(letters)")
+            try FileManager.default.removeItem(at: long)
+            XCTAssertThrowsError(try long.fileValues(forKeys: [.isRegularFileKey]), "\(letters)")
+        }
+    }
+
+    func testAFileWithALongPathIsReadForReviewAndMail() async throws {
+        let long = try file("note.txt", "note")
+        let text = try await GitDiffService().workingText(long)
+        XCTAssertEqual(text, "note")
+        let checked = try GmailAttachmentFiles.check([long.nativePath], roots: [root])
+        XCTAssertEqual(checked.map(\.size), [4])
+        XCTAssertEqual(try GmailAttachmentFiles.load([long.nativePath], roots: [root]).map(\.data), [Data("note".utf8)])
+        XCTAssertTrue(ComposerAttachmentIntake.isDirectory(long.deletingLastPathComponent()))
+    }
+
     func testAFileWithALongPathCanBeAttachedAndSent() async throws {
         let long = try file("note.txt", "note")
         XCTAssertEqual(AttachmentFile(long)?.size, 4)

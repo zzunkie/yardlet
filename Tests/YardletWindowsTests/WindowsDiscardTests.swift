@@ -81,6 +81,21 @@ final class WindowsDiscardTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.appending(path: "Lies mich.md").nativePath))
     }
 
+    func testANewFileWithALongPathIsRemovedAndAChangedOnePutBack() async throws {
+        let folder = (1...3).map { _ in String(repeating: "d", count: 90) }.joined(separator: "/")
+        try write("old\n", to: folder + "/kept.txt")
+        try git("-c", "core.longpaths=true", "add", "--all")
+        try git("-c", "core.longpaths=true", "commit", "-q", "-m", "Deep")
+        try write("changed\n", to: folder + "/kept.txt")
+        try write("new\n", to: folder + "/new.txt")
+        XCTAssertGreaterThan(root.appending(path: folder).nativePath.utf16.count, 260)
+        let seen = try await service.load(workspaceURL: root)
+        XCTAssertEqual(Set(seen.files.map(\.path)), [folder + "/kept.txt", folder + "/new.txt"])
+        try await service.mutate(.discard, workspaceURL: root, expected: seen)
+        XCTAssertEqual(try text(of: folder + "/kept.txt"), "old\n")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: root.appending(path: folder + "/new.txt").nativePath))
+    }
+
     func testANewFileWhoseLettersAreComposedAnotherWayIsRemovedAlone() async throws {
         let decomposed = "École.txt".decomposedStringWithCanonicalMapping
         try write("mine\n", to: decomposed)

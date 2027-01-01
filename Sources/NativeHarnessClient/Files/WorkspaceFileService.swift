@@ -338,7 +338,7 @@ enum WorkspaceFileService {
     static func index(in workspace: URL, limit: Int = 20_000, last: FoldersReadLast? = nil) throws -> WorkspaceFileIndex {
         let root = workspace.standardizedFileURL.resolvingSymlinksInPath(), last = last ?? FoldersReadLast(in: root)
         let bound = min(max(1, limit), 20_000)
-        guard (try? root.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true,
+        guard (try? root.fileValues(forKeys: [.isDirectoryKey]).isDirectory) == true,
               var walk = Self.walk(root) else { throw UnreachableFolder(folder: workspace) }
         var paths: [String] = []
         var visited = 0
@@ -383,7 +383,7 @@ enum WorkspaceFileService {
 
     private static func fileInside(_ root: URL, at url: URL) -> String? {
         guard let path = try? WorkspaceFileLocation.resolve(url, in: root).relativePath,
-              (try? root.appending(path: path).resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { return nil }
+              (try? root.appending(path: path).fileValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { return nil }
         return path
     }
 

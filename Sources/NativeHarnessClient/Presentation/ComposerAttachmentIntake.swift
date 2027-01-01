@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 enum ComposerAttachmentIntake {
     struct Result: Equatable {
@@ -35,7 +36,7 @@ enum ComposerAttachmentIntake {
     }
 
     static func isDirectory(_ url: URL) -> Bool {
-        (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+        (try? url.fileValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
     }
 
     static func directories(among urls: [URL]) async -> Set<URL> {

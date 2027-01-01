@@ -1,5 +1,6 @@
 import Crypto
 import Foundation
+import YardletRemote
 
 struct LineEndRewrites: Sendable {
     let blobs: [[UInt8]: String]
@@ -24,7 +25,7 @@ struct LineEndRewrites: Sendable {
         for (path, blob) in blobs {
             let file = root.appending(path: String(decoding: path, as: UTF8.self))
             guard !Task.isCancelled,
-                  let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
+                  let values = try? file.fileValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey]),
                   values.isRegularFile == true, values.isSymbolicLink != true,
                   let size = values.fileSize, size <= Self.largestFile,
                   let data = try? Data(contentsOf: file),

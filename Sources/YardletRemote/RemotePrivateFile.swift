@@ -317,3 +317,14 @@ extension FileHandle {
         return try FileHandle(forReadingFrom: file)
     }
 }
+
+extension URL {
+    public func fileValues(forKeys keys: Set<URLResourceKey>) throws -> URLResourceValues {
+        #if os(Windows)
+        if isFileURL, PathRules.current.nativePath(of: self).utf16.count >= 240 {
+            return try URL(filePath: KeptFile.extendedPath(of: self), directoryHint: .notDirectory).resourceValues(forKeys: keys)
+        }
+        #endif
+        return try resourceValues(forKeys: keys)
+    }
+}

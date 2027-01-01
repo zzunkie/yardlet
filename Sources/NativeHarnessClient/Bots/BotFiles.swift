@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 enum BotFilesError: Error, Equatable, Sendable {
     case linked(String)
@@ -16,7 +17,7 @@ enum BotFiles {
         if (try? FileManager.default.attributesOfItem(atPath: url.nativePath))?[.type] as? FileAttributeType == .typeSymbolicLink {
             return true
         }
-        return (try? url.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true
+        return (try? url.fileValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true
     }
 
     static func exists(_ url: URL) -> Bool {

@@ -3,6 +3,7 @@ import Observation
 import UWP
 @preconcurrency import WindowsFoundation
 import WinUI
+import YardletRemote
 
 @MainActor
 private final class MailField {
@@ -389,7 +390,7 @@ final class MailComposePane {
         attachments.children.clear()
         removers = []
         for url in composition.attachments {
-            let size = DiskLook.isQuick(url) ? (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize : nil
+            let size = DiskLook.isQuick(url) ? (try? url.fileValues(forKeys: [.fileSizeKey]))?.fileSize : nil
             let line = MailParts.attachment(url.lastPathComponent, size: size)
             let name = L10n.format("Remove %@", url.lastPathComponent)
             let remove = MailParts.iconButton("\u{E711}", name: name, size: 9, side: 20) { [weak self] in

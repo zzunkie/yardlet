@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 enum ReviewLastTurn: Equatable, Sendable {
     case notOffered
@@ -42,7 +43,7 @@ extension GitDiffService: GitDiffReading {
     nonisolated var isRemote: Bool { false }
     nonisolated var mutationUnavailableReason: String? { nil }
     func workingText(_ url: URL) async throws -> String? {
-        guard let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
+        guard let values = try? url.fileValues(forKeys: [.isRegularFileKey, .fileSizeKey]),
               values.isRegularFile == true, (values.fileSize ?? 0) <= 2 * 1024 * 1024,
               let data = try? Data(contentsOf: url) else { return nil }
         return DiffLetters.file.text(data)

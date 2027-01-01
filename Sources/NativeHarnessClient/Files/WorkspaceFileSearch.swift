@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 struct WorkspaceFileMatch: Equatable, Identifiable, Sendable {
     let root: URL
@@ -67,7 +68,7 @@ enum WorkspaceFileListing {
     static func walkedFiles(in root: URL, limit: Int = fileLimit, last: FoldersReadLast? = nil) -> [String]? {
         let root = root.standardizedFileURL, last = last ?? FoldersReadLast(in: root)
         let keys: Set<URLResourceKey> = [.isDirectoryKey]
-        guard (try? root.resourceValues(forKeys: keys))?.isDirectory == true,
+        guard (try? root.fileValues(forKeys: keys))?.isDirectory == true,
               var walk = FolderWalk(root, reading: keys, options: [.skipsPackageDescendants]) else { return nil }
         var files: [String] = []
         var visited = 0
