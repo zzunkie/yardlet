@@ -9,6 +9,8 @@ struct RailAnswers {
 
 @MainActor
 final class RailRequestCards {
+    private let look = RequestLook.current
+    private let doors = RequestCardDoors(look: .current, planLook: .plan, floats: false)
     private var requests: [String: RequestCard] = [:]
     private var questions: [String: CodexQuestionCard] = [:]
 
@@ -20,14 +22,15 @@ final class RailRequestCards {
         for request in agent.requests {
             let key = agent.id + "\n" + request.id
             let respond: (ConversationRequest, ConversationRequestResponse) -> Void = { answers.respond(agent, $0, $1) }
-            let card = requests[key] ?? RequestCard(request: request, respond: respond, note: nil, workspaceURL: workspaceURL)
+            let card = requests[key] ?? RequestCard(request: request, respond: respond, note: nil, workspaceURL: workspaceURL,
+                                                    doors: doors)
             card.update(request, respond: respond, note: nil)
             requests[key] = card
             panel.children.append(card.claimed(by: panel))
         }
         guard !agent.questions.isEmpty else { return }
         let answer = answers.question(agent)
-        let card = questions[agent.id] ?? CodexQuestionCard(questions: .asked(agent.questions), onAnswer: answer)
+        let card = questions[agent.id] ?? CodexQuestionCard(questions: .asked(agent.questions), onAnswer: answer, look: look)
         card.update(questions: .asked(agent.questions), answers: nil, onAnswer: answer)
         questions[agent.id] = card
         panel.children.append(card.claimed(by: panel))

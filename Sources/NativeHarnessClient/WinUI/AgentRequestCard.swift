@@ -26,6 +26,7 @@ final class AgentRequestCard {
 
     let view = Border()
     let item: PersonalAgentInputRequest
+    private let look = RequestLook.current
     private let doors: Doors
     private let page: URL?
     private let content = StackPanel()
@@ -56,14 +57,27 @@ final class AgentRequestCard {
         self.page = page
         self.doors = doors
         content.spacing = 12
+        dress()
+        view.child = place.view
+        follow()
+        followInput()
+    }
+
+    private func dress() {
+        guard !look.isDesign else { return RequestDesignParts.dress(view, isFloating: false) }
         view.background = WindowsTheme.requestPanelFill.brush
         view.borderBrush = WindowsTheme.strongSeparator.brush
         view.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
         view.cornerRadius = ConversationStyle.corners(WindowsTheme.panelCornerRadius)
         view.padding = Thickness(left: 16, top: 16, right: 16, bottom: 16)
-        view.child = place.view
-        follow()
-        followInput()
+    }
+
+    private func plainButton(_ title: String, action: @escaping @MainActor () -> Void) -> Button {
+        look.isDesign ? DesignParts.button(title, size: .small, action: action) : ConversationStyle.grayButton(title, action: action)
+    }
+
+    private func spinner(size: Double) -> FrameworkElement {
+        look.isDesign ? DesignProgressParts.spinner() : ConversationStyle.spinner(size: size)
     }
 
     func claimed(by panel: StackPanel) -> FrameworkElement {
@@ -211,7 +225,7 @@ final class AgentRequestCard {
         if request.reason == .link, let link = PersonalAgentHandoff.url(request.link) {
             add(note(L10n.string("This request continues on a web page. Open it in your browser, finish there, then come back.")))
             add(detail(L10n.string("Site"), link.host() ?? link.absoluteString))
-            let open = ConversationStyle.grayButton(L10n.string("Open in Browser")) { [doors, linkProblem] in
+            let open = plainButton(L10n.string("Open in Browser")) { [doors, linkProblem] in
                 let words = L10n.format("Could not open %@.", link.host() ?? link.absoluteString)
                 ConnectorSetupParts.show(doors.openLink(link) ? nil : words, in: linkProblem)
             }
@@ -250,7 +264,7 @@ final class AgentRequestCard {
             }
             drawAnswers(isSending: next.phase == .sending)
         case .loading:
-            add(ConversationStyle.line(ConversationStyle.spinner(size: 12), note(L10n.string("Checking this request…"))))
+            add(ConversationStyle.line(spinner(size: 12), note(L10n.string("Checking this request…"))))
         case .unavailable: add(status(L10n.string("This request can't be answered right now."), next))
         case .unconfirmed: add(status(L10n.string("Couldn't confirm this request's status."), next))
         case .closed: break
@@ -258,6 +272,7 @@ final class AgentRequestCard {
     }
 
     private func drawAnswers(isSending: Bool) {
+        guard !look.isDesign else { return drawDesignAnswers(isSending: isSending) }
         var row: [FrameworkElement] = isSending ? [ConversationStyle.spinner(size: 14)] : []
         for answer in words.answers {
             let id = answer.id
@@ -270,6 +285,18 @@ final class AgentRequestCard {
             row.append(button)
         }
         add(RequestCard.buttonRow(row))
+    }
+
+    private func drawDesignAnswers(isSending: Bool) {
+        let items = words.answers.map { answer -> RequestAnswerRow.Item in
+            let id = answer.id
+            let button = DesignParts.button(answer.title, as: answer.isPrimary ? .primary : .plain, size: .small) { [weak self] in
+                self?.send(id)
+            }
+            buttons.append((id, button))
+            return .init(button)
+        }
+        add(RequestAnswerRow.make(leading: isSending ? spinner(size: 14) : nil, items, lastIsMain: false))
     }
 
     private func send(_ id: String) {
@@ -305,7 +332,7 @@ final class AgentRequestCard {
     }
 
     private func status(_ text: String, _ next: Reading) -> Grid {
-        let check = ConversationStyle.grayButton(L10n.string("Check status")) { [weak self] in
+        let check = plainButton(L10n.string("Check status")) { [weak self] in
             guard let self else { return }
             self.doors.check(self.item)
         }
@@ -317,7 +344,7 @@ final class AgentRequestCard {
         let words = note(text)
         words.verticalAlignment = .center
         row.children.append(words)
-        let end = ConversationStyle.row(next.isChecking ? [ConversationStyle.spinner(size: 12), check] : [check])
+        let end = ConversationStyle.row(next.isChecking ? [spinner(size: 12), check] : [check])
         try? Grid.setColumn(end, 1)
         row.children.append(end)
         return row

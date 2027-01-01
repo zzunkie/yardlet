@@ -5,6 +5,7 @@ import WinUI
 struct RequestCardDoors {
     var look = RequestLook.plain
     var planLook = RequestLook.plain
+    var floats = true
     var takesReason = false
     var modes: ConversationPlanProceed?
     var proceed: (@MainActor (ConversationRequest, String) -> Void)?

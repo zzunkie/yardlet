@@ -49,7 +49,7 @@ final class PlanPreview {
     private let scroller = ScrollViewer()
     private let limit = PlanPreview.height
 
-    init(_ plan: String, links: ConversationLinks, isWhole: Bool) {
+    init(_ plan: String, links: ConversationLinks, isWhole: Bool, on ground: EdgeFade.Ground) {
         self.isWhole = isWhole
         let words = Border()
         words.child = MarkdownView.element(plan, links: links)
@@ -57,7 +57,7 @@ final class PlanPreview {
         scroller.horizontalScrollBarVisibility = .disabled
         scroller.verticalScrollBarVisibility = .auto
         scroller.content = words
-        view = EdgeFade.area(scroller, [.bottom], length: Self.fade(of: limit), on: .raised)
+        view = EdgeFade.area(scroller, [.bottom], length: Self.fade(of: limit), on: ground)
         try? AutomationProperties.setName(view, L10n.string("Proposed plan"))
         toggle = RequestDesignParts.quietButton(title) { [weak self] in self?.turn() }
         KeptKeyboard.name(toggle, "whole plan")
@@ -114,7 +114,8 @@ extension RequestCard {
         content.children.append(RequestDesignParts.header(waitingSymbol, L10n.string("Proceed with this plan?"), isWhole: true,
                                                           behind: waitingLine(), hint: request.method))
         let preview = plan.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil
-            : PlanPreview(plan, links: links, isWhole: planPreview?.isWhole ?? false)
+            : PlanPreview(plan, links: links, isWhole: planPreview?.isWhole ?? false,
+                          on: doors.floats ? .raised : .card)
         planPreview = preview
         if let preview { content.children.append(preview.view) }
         let answers = PlanAnswers(responses)

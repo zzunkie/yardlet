@@ -6,7 +6,7 @@ extension RequestCard {
         let look = shownLook, steps = request.form?.questionSteps ?? []
         denial = nil
         content.spacing = look.gap
-        RequestDesignParts.dress(view, isFloating: true)
+        RequestDesignParts.dress(view, isFloating: doors.floats)
         if case let .planReview(plan) = request.form { return drawPlan(plan) }
         content.children.append(designHeader(steps))
         if request.descriptionHeadline == nil, steps.isEmpty, let detail = request.detail, !detail.isEmpty,
