@@ -278,12 +278,22 @@ actor StoredFiles: MailAccountTransport {
 
     nonisolated var readsAttachments: Bool { true }
 
-    func hold() { holding = true }
+    private var ignoresCancelling = false
+
+    func hold(ignoringCancel: Bool = false) {
+        holding = true
+        ignoresCancelling = ignoringCancel
+    }
+
+    func release() { holding = false }
 
     func attachment(_ file: MailAttachment, of messageID: String, limit: Int,
                     progress: @escaping @Sendable (Double) -> Void) async throws -> Data {
         limits.append(limit)
-        if holding {
+        if holding, ignoresCancelling {
+            waiting += 1
+            while holding { try? await Task.detached { try await Task.sleep(for: .milliseconds(10)) }.value }
+        } else if holding {
             waiting += 1
             do {
                 while holding { try await Task.sleep(for: .milliseconds(10)) }

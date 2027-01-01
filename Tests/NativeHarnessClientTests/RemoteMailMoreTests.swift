@@ -267,6 +267,25 @@ final class RemoteMailMoreTests: XCTestCase {
         let cancelled = await held.cancelled
         XCTAssertEqual(cancelled, 1)
 
+        let connection = try XCTUnwrap(phone.id)
+        let late = StoredFiles(contents: ["f": whole])
+        await late.hold(ignoringCancel: true)
+        model.mailbox.setAccounts([(account, late)])
+        await send(0, id: "late")
+        try await waitUntil { await late.waiting == 1 }
+        model.mailbox.forgetAccount(account.id)
+        await late.release()
+        let lateAnswer = try await phone.response("late")
+        XCTAssertEqual(lateAnswer.error?.code, .notFound, "A file the service gives after its account was removed is not sent")
+        XCTAssertNil(lateAnswer.data)
+        let lateReads = await late.reads
+        XCTAssertEqual(lateReads, ["f"], "The service did give the file, late")
+        var heldFile = await harness.server.connections[connection]?.mailFile
+        XCTAssertNil(heldFile)
+        model.mailbox.setAccounts([(account, late)])
+        heldFile = await harness.server.connections[connection]?.mailFile
+        XCTAssertNil(heldFile, "Nor is it held for when the account comes back")
+
         let stored = StoredFiles(contents: ["f": whole])
         model.mailbox.setAccounts([(account, stored)])
         let first = try await ask(0, id: "first")
@@ -339,6 +358,14 @@ final class RemoteMailMoreTests: XCTestCase {
         XCTAssertTrue(afresh.ok)
         let readAgain = await harness.bridge.mailFileReads
         XCTAssertEqual(readAgain, 4, "Nothing was held, so the file is read from the service again")
+        await harness.bridge.changeMailFilesWhileReading()
+        let changed = try await ask(0, limit: MailAttachmentFiles.largest, id: "changed")
+        XCTAssertEqual(changed.error?.code, .notFound, "A file read while the mailbox changed is neither sent nor held")
+        XCTAssertNil(changed.data)
+        let changedReads = await harness.bridge.mailFileReads
+        XCTAssertEqual(changedReads, 5)
+        let heldFile = await harness.server.connections[try XCTUnwrap(phone.id)]?.mailFile
+        XCTAssertNil(heldFile)
         let small = try await ask(0, limit: 1_048_576, id: "small")
         XCTAssertEqual(small.error?.code, .tooLarge)
         let past = try await ask(0, limit: MailAttachmentFiles.largest + 1, id: "past")
