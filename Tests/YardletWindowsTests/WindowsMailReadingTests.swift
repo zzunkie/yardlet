@@ -8,11 +8,13 @@ private struct StubbornMailbox: MailAccountTransport {
     var abilities = MailAbilities.basic
     var refused: Set<String> = []
     var readsAttachments = false
+    var gate: Gate?
 
     func folders() async throws -> [MailFolder] {
-        [("INBOX", MailFolderRole.inbox), ("TRASH", .trash), ("SPAM", .spam)].map {
+        let own = await gate?.folders ?? []
+        return [("INBOX", MailFolderRole.inbox), ("TRASH", .trash), ("SPAM", .spam)].map {
             MailFolder(id: $0.0, name: $0.0, role: $0.1, unreadCount: nil)
-        }
+        } + own.map { MailFolder(id: $0, name: $0, role: .label, unreadCount: nil) }
     }
     func inbox(pageToken: String?) async throws -> MailPage { MailPage(threads: rows, nextPageToken: nil) }
     func list(_ folder: MailFolder, pageToken: String?) async throws -> MailPage { MailPage(threads: rows, nextPageToken: nil) }
@@ -20,7 +22,18 @@ private struct StubbornMailbox: MailAccountTransport {
     func thread(_ threadID: String) async throws -> MailThread { throw MailFailure(kind: .unavailable, message: threadID) }
     func change(_ threadID: String, _ change: MailThreadChange) async throws {
         if refused.contains(threadID) { throw MailFailure(kind: .unavailable, message: "The service said no.") }
+        await gate?.pass(threadID)
     }
+    func change(_ threadIDs: [String], _ change: MailThreadChange) async -> MailChangeResult {
+        guard abilities.allows(change) else { return .failing(threadIDs, .unsupported) }
+        return await MailBatch.each(threadIDs) { id in
+            try await self.change(id, change)
+            let undo: MailThreadChange? = change == .archived ? .moved(from: "ALL", to: "INBOX") : change.plainUndo
+            return MailChangeResult.Done(threadID: id, undo: undo)
+        }
+    }
+    func renameFolder(_ folderID: String, to name: String) async throws { await gate?.rename(folderID, to: name) }
+    func deleteFolder(_ folderID: String) async throws { await gate?.rename(folderID, to: nil) }
     func saveDraft(_ composition: MailComposition) async throws -> String { "draft" }
     func sendDraft(_ draftID: String) async throws -> MailSentDraft { MailSentDraft(draftKept: false) }
     func discardDraft(_ draftID: String) async throws {}
@@ -33,6 +46,29 @@ private struct StubbornMailbox: MailAccountTransport {
 
 private final class Told: @unchecked Sendable {
     var count = 0
+}
+
+@MainActor
+private final class Gate {
+    var folders: [String] = []
+    var held: Set<String> = []
+    var asked: [String] = []
+    private var waiting: [String: CheckedContinuation<Void, Never>] = [:]
+
+    func pass(_ id: String) async {
+        asked.append(id)
+        if held.contains(id) { await withCheckedContinuation { waiting[id] = $0 } }
+    }
+
+    func open(_ id: String) {
+        held.remove(id)
+        waiting.removeValue(forKey: id)?.resume()
+    }
+
+    func rename(_ id: String, to name: String?) {
+        folders.removeAll { $0 == id }
+        if let name { folders.append(name) }
+    }
 }
 
 @MainActor
@@ -49,12 +85,14 @@ final class WindowsMailReadingTests: XCTestCase {
                           isStarred: false, hasAttachments: false, hasDraft: false)
     }
 
-    private func center(_ rows: [MailThreadSummary], moves: Bool = true, refused: Set<String> = []) async -> MailboxCenter {
+    private func center(_ rows: [MailThreadSummary], moves: Bool = true, refused: Set<String> = [],
+                        gate: Gate? = nil) async -> MailboxCenter {
         var abilities = MailAbilities.basic
         abilities.movesThreads = moves
+        abilities.managesFolders = gate != nil
         let center = MailboxCenter(defaults: nil)
         center.setEnabled(true)
-        center.setAccounts([(account, StubbornMailbox(rows: rows, abilities: abilities, refused: refused))])
+        center.setAccounts([(account, StubbornMailbox(rows: rows, abilities: abilities, refused: refused, gate: gate))])
         await center.refresh()
         return center
     }
@@ -165,5 +203,62 @@ final class WindowsMailReadingTests: XCTestCase {
         window.undo(in: center)
         try await settle { center.undo.toast == nil && window.changeFailures == 0 }
         XCTAssertEqual(WindowsMailNoticeWords.of(window, in: center), WindowsMailNoticeWords())
+    }
+
+    func testUndoWaitsForTheChangeUnderWayAndTakesThatOneBack() async throws {
+        let rows = [thread("one"), thread("two")], gate = Gate(), window = MailWindowState()
+        let center = await center(rows, gate: gate)
+        window.apply(.archived, to: [rows[0].id], in: center)
+        try await settle { center.undo.steps.count == 1 }
+        gate.held = ["two"]
+        window.apply(.archived, to: [rows[1].id], in: center)
+        try await settle { gate.asked.last == "two" }
+        XCTAssertNil(center.undo.toast)
+        XCTAssertTrue(center.undo.hasSomethingToUndo)
+        window.undo(in: center)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertEqual(gate.asked, ["one", "two"])
+        gate.open("two")
+        try await settle { gate.asked.count == 3 }
+        XCTAssertEqual(gate.asked, ["one", "two", "two"])
+        try await settle { center.undo.steps.count == 1 }
+        XCTAssertEqual(center.undo.steps.first?.actions.flatMap(\.threadIDs), ["one"])
+    }
+
+    func testMailIsNotOpenedUnseenWhileAMessageIsWritten() async throws {
+        let rows = [thread("one"), thread("two", isUnread: true), thread("three")]
+        let center = await center(rows), window = MailWindowState()
+        window.select(rows[0].id, in: center)
+        window.isAway = true
+        window.apply(.archived, in: center)
+        try await settle { window.selection != rows[0].id }
+        XCTAssertNil(window.selection)
+        window.isAway = false
+        window.select(rows[2].id, in: center)
+        window.apply(.archived, in: center)
+        try await settle { window.selection != rows[2].id }
+        XCTAssertEqual(window.selection, rows[1].id)
+    }
+
+    func testEveryWindowLeavesAMailboxThatIsGone() async throws {
+        NewDesign.isOn = true
+        defer { NewDesign.isOn = false }
+        let gate = Gate()
+        gate.folders = ["Work", "Home"]
+        let center = await center([thread("one")], gate: gate)
+        func place(_ id: String) -> MailboxSelection { .folder(accountID: account.id, folderID: id) }
+        let first = MailWindowState(), second = MailWindowState(), third = MailWindowState()
+        for window in [first, second] { window.show(place("Work"), in: center) }
+        third.show(place("Home"), in: center)
+        _ = try await center.renameFolderKeepingFavorite(place("Work"), to: "Plans")
+        XCTAssertEqual([first, second, third].map(\.mailbox), [place("Plans"), place("Plans"), place("Home")])
+        try await center.deleteFolderAndFavorite(place("Plans"))
+        XCTAssertEqual([first, second, third].map(\.mailbox), [.allInboxes, .allInboxes, place("Home")])
+        gate.folders = []
+        await center.refresh()
+        XCTAssertEqual(third.mailbox, .allInboxes)
+        third.show(.promotions, in: center)
+        await center.setGroupsPromotions(false)
+        XCTAssertEqual(third.mailbox, .allInboxes)
     }
 }

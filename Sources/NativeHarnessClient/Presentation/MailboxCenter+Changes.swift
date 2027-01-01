@@ -93,7 +93,9 @@ extension MailboxCenter {
     func finish(_ run: MailChangeRun, undoable: Bool) async -> MailChangeOutcome {
         var outcome = MailChangeOutcome(failed: run.refused)
         guard !run.parts.isEmpty else { return outcome }
+        if undoable { undo.begin() }
         let results = await answers(to: run)
+        if undoable { undo.end() }
         guard run.generation == generation else {
             changeLog.finish(run, failed: [])
             run.before = nil
@@ -186,6 +188,7 @@ extension MailboxCenter {
     }
 
     private func takeBackLast() async -> MailChangeOutcome? {
+        await undo.settled()
         guard let step = undo.takeLast() else { return nil }
         let outcome = await finish(prepare(step.actions.map { action in
             MailChangeRun.Part(accountID: action.accountID, change: action.change,

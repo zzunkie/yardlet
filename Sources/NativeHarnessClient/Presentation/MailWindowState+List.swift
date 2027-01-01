@@ -2,15 +2,19 @@ import Foundation
 
 extension MailWindowState {
     func click(_ key: MailThreadKey, as click: MailListClick, in center: MailboxCenter) {
+        let rows = rows(in: center), open = selection.flatMap { id in rows.contains { $0.id == id } ? id : nil }
         switch click {
-        case .open where picks.isPicking, .toggle:
-            let open = picks.isActive ? nil : selection.flatMap { id in rows(in: center).first { $0.id == id }?.id }
-            picks.toggle(key, besides: open)
-        case .extend: picks.extend(to: key, from: selection, in: rows(in: center))
+        case .open where picks.isPicking, .toggle: picks.toggle(key, besides: open)
+        case .extend: picks.extend(to: key, from: open, in: rows)
         case .open:
-            if picks.isActive { picks.clear() }
+            picks.clear()
             select(key, in: center)
         }
+    }
+
+    func leave(_ place: MailboxSelection, for next: MailboxSelection, in center: MailboxCenter) {
+        guard mailbox == place else { return }
+        if searchResults == nil { show(next, in: center) } else { mailbox = next }
     }
 
     func pickAll(in center: MailboxCenter) {

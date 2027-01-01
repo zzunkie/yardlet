@@ -38,20 +38,20 @@ final class WindowsMailNextListTests: XCTestCase {
         NewDesign.parts = NewDesign.builtParts
     }
 
-    private func center(_ accounts: [MailAccount]) async -> MailboxCenter {
+    private func center(_ accounts: [MailAccount], with more: [MailFolder] = []) async -> MailboxCenter {
         let center = MailboxCenter(defaults: nil)
         center.setEnabled(true)
         var abilities = MailAbilities.basic
         abilities.movesThreads = true
-        center.setAccounts(accounts.map { ($0, StandInMailbox(listed: folders, abilities: abilities)) })
+        center.setAccounts(accounts.map { ($0, StandInMailbox(listed: folders + more, abilities: abilities)) })
         await center.refresh()
         return center
     }
 
     private func place(_ id: String, in account: MailAccount) -> MailboxSelection { .folder(accountID: account.id, folderID: id) }
 
-    private func thread(isStarred: Bool = false, hasDraft: Bool = false) -> MailThreadSummary {
-        MailThreadSummary(id: MailThreadKey(accountID: first.id, threadID: "one"), subject: "Plans",
+    private func thread(_ id: String = "one", isStarred: Bool = false, hasDraft: Bool = false) -> MailThreadSummary {
+        MailThreadSummary(id: MailThreadKey(accountID: first.id, threadID: id), subject: "Plans",
                           senders: [MailAddress(name: "Min", address: "min@example.org")], snippet: "",
                           date: Date(timeIntervalSince1970: 1_790_000_000), messageCount: 1, isUnread: true,
                           isStarred: isStarred, hasAttachments: false, hasDraft: hasDraft)
@@ -73,6 +73,53 @@ final class WindowsMailNextListTests: XCTestCase {
         XCTAssertEqual(space(true, false, false), .toggle)
         XCTAssertEqual(space(false, false, true), .toggle)
         XCTAssertEqual(space(false, true, true), .extend)
+    }
+
+    private func picks(_ ids: String...) -> Set<MailThreadKey> {
+        Set(ids.map { MailThreadKey(accountID: first.id, threadID: $0) })
+    }
+
+    func testAMailThatIsNotListedIsNotChosenWithTheOthers() async {
+        let center = await center([first]), window = MailWindowState()
+        let rows = ["one", "two", "three", "four"].map { thread($0) }
+        window.setResults(rows)
+        window.selection = MailThreadKey(accountID: first.id, threadID: "elsewhere")
+        window.click(rows[1].id, as: .toggle, in: center)
+        XCTAssertEqual(window.picks.keys, picks("two"))
+        window.click(rows[3].id, as: .extend, in: center)
+        XCTAssertEqual(window.picks.keys, picks("two", "three", "four"))
+        window.picks.clear()
+        window.click(rows[2].id, as: .extend, in: center)
+        XCTAssertEqual(window.picks.keys, picks("three"))
+        window.click(rows[0].id, as: .extend, in: center)
+        XCTAssertEqual(window.picks.keys, picks("one", "two", "three"))
+    }
+
+    func testAChoiceThatEndedLeavesNoPlaceToExtendFrom() async {
+        let center = await center([first]), window = MailWindowState()
+        let rows = ["one", "two", "three", "four"].map { thread($0) }
+        window.setResults(rows)
+        window.click(rows[0].id, as: .toggle, in: center)
+        window.click(rows[0].id, as: .toggle, in: center)
+        XCTAssertFalse(window.picks.isActive)
+        window.selection = rows[2].id
+        window.click(rows[3].id, as: .extend, in: center)
+        XCTAssertEqual(window.picks.keys, picks("three", "four"))
+        window.clearSearch()
+        XCTAssertFalse(window.picks.isActive)
+    }
+
+    func testTheFirstRowInSightIsFoundAmongMany() {
+        for first in [0, 1, 7, 1_999, 2_000] {
+            var looks = 0
+            let found = WindowsMailList.first(of: 2_000) { place in
+                looks += 1
+                return place >= first
+            }
+            XCTAssertEqual(found, first)
+            XCTAssertLessThan(looks, 13)
+        }
+        XCTAssertEqual(WindowsMailList.first(of: 0) { _ in true }, 0)
     }
 
     func testTheQuickActionsAreWhatTheFolderAllows() async {
@@ -119,6 +166,20 @@ final class WindowsMailNextListTests: XCTestCase {
         lines().first { $0.place == work }?.toggle(&window.folds)
         XCTAssertTrue(lines().contains { $0.place == plans })
         XCTAssertEqual(lines().first { $0.place == work }?.isOpen, true)
+    }
+
+    func testAMailboxInsideTheInboxFoldsThereAndIsNamedWithIt() async {
+        let center = await center([first], with: [MailFolder(id: "Team", name: "Team", role: .label, unreadCount: nil,
+                                                             depth: 1, within: "INBOX")])
+        let window = MailWindowState(), inbox = place("INBOX", in: first), team = place("Team", in: first)
+        func lines() -> [MailFolderPanelLine] { MailFolderPanelLine.lines(in: center, window: window) }
+        XCTAssertEqual(lines().first { $0.place == inbox }?.isOpen, false)
+        XCTAssertFalse(lines().contains { $0.place == team })
+        lines().first { $0.place == inbox }?.toggle(&window.folds)
+        let places = lines().compactMap(\.place)
+        XCTAssertEqual(places.firstIndex(of: team), places.firstIndex(of: inbox).map { $0 + 1 })
+        window.mailbox = team
+        XCTAssertEqual(WindowsMailListTitle.shown(in: center, window: window), WindowsMailListTitle(name: "Team", parent: "Inbox"))
     }
 
     func testTheLogNamesNoMailAndNoMailbox() async {

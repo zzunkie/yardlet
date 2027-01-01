@@ -60,12 +60,33 @@ final class MailUndoStack {
     private(set) var steps: [MailUndoStep] = []
     @ObservationIgnored private let timer: Timer
     @ObservationIgnored private var cancelToast: (@MainActor () -> Void)?
+    @ObservationIgnored private var changing = 0
+    @ObservationIgnored private var waiting: [CheckedContinuation<Void, Never>] = []
 
     init(timer: @escaping Timer = MailUndoStack.sleeping) {
         self.timer = timer
     }
 
     var canUndo: Bool { !steps.isEmpty }
+    var hasSomethingToUndo: Bool { canUndo || changing > 0 }
+
+    func begin() {
+        changing += 1
+        dismissToast()
+    }
+
+    func end() {
+        changing -= 1
+        guard changing == 0 else { return }
+        let waiting = waiting
+        self.waiting = []
+        for one in waiting { one.resume() }
+    }
+
+    func settled() async {
+        guard changing > 0 else { return }
+        await withCheckedContinuation { waiting.append($0) }
+    }
 
     func push(_ step: MailUndoStep) {
         keep(step)

@@ -16,7 +16,7 @@ extension MailboxCenter {
         let (accountID, folder) = try ownFolder(selection)
         let transport = try managing(accountID)
         try await transport.renameFolder(folder.id, to: name)
-        await recount(accountID)
+        await recount(accountID, leavesMissing: false)
         if self.folder(selection) == nil { forgetList(selection) }
     }
 

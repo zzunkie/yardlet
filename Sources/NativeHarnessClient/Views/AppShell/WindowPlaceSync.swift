@@ -77,6 +77,7 @@ struct WindowPlaceSync: ViewModifier {
     private func showMail() {
         guard case let .mail(thread) = own?.selection,
               WindowMailPlace.opens(thread, insteadOf: mail.selection, hasAccount: { mailbox.account($0) != nil }) else { return }
+        mail.picks.clear()
         mail.select(thread, in: mailbox)
     }
 

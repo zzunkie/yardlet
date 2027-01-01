@@ -92,7 +92,7 @@ struct MailDesignKeys: NSViewRepresentable {
             guard let window, event.window === window, window.attachedSheet == nil, !isHiddenOrHasHiddenAncestor,
                   !Self.keepsKeys(window.firstResponder) else { return false }
             let key = MacShortcutEvent(event)
-            if MacShortcut.mailUndo.matches(key), mail.composition == nil, center.undo.canUndo {
+            if MacShortcut.mailUndo.matches(key), mail.composition == nil, center.undo.hasSomethingToUndo {
                 mail.undo(in: center)
             } else if MacShortcut.mailSelectAll.matches(key), mail.composition == nil, mail.attachments.shown == nil {
                 mail.pickAll(in: center)

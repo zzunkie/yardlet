@@ -131,6 +131,7 @@ final class MailWindowState {
     }
 
     func show(_ mailbox: MailboxSelection, in center: MailboxCenter) {
+        center.noteReading(in: self)
         self.mailbox = mailbox
         showsFolders = false
         searchText = ""
@@ -287,7 +288,10 @@ final class MailWindowState {
 
     func clearSearch() {
         searching?.cancel()
-        if searchResults != nil || isSearching { listing += 1 }
+        if searchResults != nil || isSearching {
+            listing += 1
+            picks.clear()
+        }
         setResults(nil)
         searchFailures = [:]
         isSearching = false

@@ -33,6 +33,7 @@ extension MailboxCenter {
         if let defaults { defaults.set(groups, forKey: MailboxPreference.promotionsKey) }
         prefersGroupedPromotions = groups
         moreFailures[.promotions] = nil
+        if !groups { leave(.promotions) }
         await refresh()
     }
 

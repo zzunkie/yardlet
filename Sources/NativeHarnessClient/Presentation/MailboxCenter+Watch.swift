@@ -94,12 +94,13 @@ extension MailboxCenter {
         return true
     }
 
-    func recount(_ id: UUID) async {
+    func recount(_ id: UUID, leavesMissing: Bool = true) async {
         guard let transport = transports[id] else { return }
         let generation = generation, asked = changeLog.beginReading()
         defer { changeLog.endReading(asked) }
         guard let list = try? await transport.folders(), generation == self.generation else { return }
         takeFolders(list, of: id, asked: asked)
+        if leavesMissing { leaveMissingFolders(of: id) }
     }
 
     private func cursor(for id: UUID) -> String? {

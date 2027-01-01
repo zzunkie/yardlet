@@ -26,7 +26,7 @@ struct MailListPicks: Equatable, Sendable {
     mutating func toggle(_ key: MailThreadKey, besides open: MailThreadKey? = nil) {
         if !isActive, let open, open != key { keys.insert(open) }
         if keys.remove(key) == nil { keys.insert(key) }
-        anchor = key
+        anchor = isActive ? key : nil
     }
 
     mutating func extend(to key: MailThreadKey, from open: MailThreadKey?, in rows: [MailThreadSummary]) {
@@ -34,7 +34,7 @@ struct MailListPicks: Equatable, Sendable {
         guard let end = rows.firstIndex(where: { $0.id == key }) else { return }
         let first = rows.firstIndex { $0.id == start } ?? end
         keys.formUnion(rows[min(first, end)...max(first, end)].map(\.id))
-        anchor = start
+        anchor = rows[first].id
     }
 
     mutating func takeAll(_ rows: [MailThreadSummary]) {

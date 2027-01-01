@@ -149,6 +149,16 @@ final class MailboxCenter {
         for writer in writers { writer.window?.putAside(in: self, exceptFor: staying) }
     }
 
+    func leave(_ place: MailboxSelection, for next: MailboxSelection = .allInboxes) {
+        for reader in readers { reader.window?.leave(place, for: next, in: self) }
+    }
+
+    func leaveMissingFolders(of accountID: UUID) {
+        for place in Set(readers.compactMap { $0.window?.mailbox }) where place.accountID == accountID && folder(place) == nil {
+            leave(place)
+        }
+    }
+
     func setAccounts(_ entries: [(MailAccount, any MailAccountTransport)]) {
         let staying = Set(entries.map { $0.0.id })
         putWritingAside(exceptFor: staying)

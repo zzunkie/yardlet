@@ -54,15 +54,18 @@ extension MailboxCenter {
         let wanted = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let now = folder(selection) ?? folders[accountID]?.first { !before.contains($0.id) && $0.name == wanted }
         guard let now else { return selection }
+        let place = MailboxSelection.folder(accountID: accountID, folderID: now.id)
+        if place != selection { leave(selection, for: place) }
         let renamed = MailFavorite.folder(now.id, of: accountID, named: now.name)
         if let old = favorites.first(where: { $0.selection == selection }), old != renamed {
             try await editFavorites { list in list.map { $0.id == old.id ? renamed : $0 } }
         }
-        return .folder(accountID: accountID, folderID: now.id)
+        return place
     }
 
     func deleteFolderAndFavorite(_ selection: MailboxSelection) async throws {
         try await deleteFolder(selection)
+        leave(selection)
         if let favorite = favorites.first(where: { $0.selection == selection }) { try await removeFavorite(favorite) }
     }
 }

@@ -80,7 +80,7 @@ extension MailWindowState {
         changeFailures = 0
         let chosen = selection, chosenAt = choosing, started = listing, acted = Set(keys)
         let before = rows(in: center)
-        let next = chosen.flatMap { Self.neighbor(of: $0, in: before.filter { !acted.contains($0.id) || $0.id == chosen }) }?.id
+        let next = chosen.flatMap { Self.neighbor(of: $0, in: before.filter { !acted.contains($0.id) || $0.id == chosen }) }
         let reflected = NewDesign.isOn ? reflect(change ?? .archived, on: keys, isDone: false) : nil
         Task {
             let outcome = await work()
@@ -95,7 +95,8 @@ extension MailWindowState {
                 let isLeft = change?.movesThread != false && choosing == chosenAt && !rows(in: center).contains { $0.id == chosen }
                 if isLeft { select(nil, in: center) } else { thread = center.openedThread(chosen) ?? thread }
             } else if !rows(in: center).contains(where: { $0.id == chosen }), before.contains(where: { $0.id == chosen }) {
-                select(next, in: center)
+                let isSeen = !isAway && !isResting && composition == nil
+                select(isSeen ? next?.id : next.flatMap { $0.isUnread ? nil : $0.id }, in: center)
             } else {
                 thread = center.openedThread(outcome.done[chosen] ?? chosen) ?? thread
             }

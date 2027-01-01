@@ -74,6 +74,7 @@ final class WindowMailSync {
     func show() {
         guard let mail, case let .mail(thread) = splits.selection,
               WindowMailPlace.opens(thread, insteadOf: mail.selection, hasAccount: { mailbox.account($0) != nil }) else { return }
+        mail.picks.clear()
         mail.select(thread, in: mailbox)
         chosen = mail.selection
     }

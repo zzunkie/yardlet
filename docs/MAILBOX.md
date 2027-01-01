@@ -120,9 +120,12 @@ On the Mac, `NewDesign.isOn` puts `MailDesignList` in this list's place. The rel
   the threads, the ones chosen nor the choice of the next one touch what is shown now. A search is another
   list from the moment it is asked for, the same words again too, and once more when its results arrive. The open thread
   is let go when its move from an earlier list is done, unless the list shown now has it or it was opened again since.
-- When the open thread leaves the list, the next one opens, or the one before it at the end.
+- When the open thread leaves the list, the next one opens, or the one before it at the end. While a message is being
+  written or another page is shown, only one that was read already opens, so nothing is marked read unseen.
 - **Undo** shows at the foot for the newest step's five seconds, and ⌘Z takes back step after step, unless text is being
-  edited.
+  edited. Pressed while a change is under way, ⌘Z waits for the service and takes that change back.
+- A mailbox that was deleted, and **Promotions & news** once the grouping is off, is left for all inboxes in every window
+  that shows it; a renamed one stays shown under its new name.
 
 On Windows the same switch puts `MailNextList` in the place of `MailListPane`, with the same shared rules. What differs:
 
