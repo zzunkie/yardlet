@@ -60,7 +60,7 @@ final class ScheduleImportPane {
             self.log.write("schedule import closed")
         }
         self.dialog = dialog
-        arrival.start(in: dialog)
+        arrival.start()
         listing = nil
         selection = []
         done.visibility = .collapsed

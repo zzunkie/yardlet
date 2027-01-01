@@ -170,7 +170,7 @@ final class ImportConversationPane {
             self.log.write("import closed")
         }
         self.dialog = dialog
-        arrival.start(in: dialog)
+        arrival.start()
         show()
         Task {
             _ = try? await dialog.showAsync()?.get()

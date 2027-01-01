@@ -131,18 +131,20 @@ final class ListArrival {
             if (args?.originalSource as? WinUI.Control)?.focusState == .pointer { self?.isAwaited = false }
         }
         content.previewKeyDown.addHandler { [weak self] _, _ in self?.isAwaited = false }
+        content.loaded.addHandler { [weak self] _, _ in Task { @MainActor in self?.arrive() } }
         list.loaded.addHandler { [weak self] _, _ in self?.takeKeyboard() }
     }
 
-    func start(in dialog: ContentDialog) {
+    func start() {
         isAwaited = true
         isOpen = false
         isLoaded = false
         place = nil
-        dialog.opened.addHandler { [weak self] _, _ in
-            self?.isOpen = true
-            self?.takeKeyboard()
-        }
+    }
+
+    private func arrive() {
+        isOpen = true
+        takeKeyboard()
     }
 
     func startAgain() {

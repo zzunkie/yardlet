@@ -110,7 +110,7 @@ final class OtherAppImportPane {
             self.log.write("app import closed")
         }
         self.dialog = dialog
-        arrival.start(in: dialog)
+        arrival.start()
         for harness in Self.withAccounts {
             accounts[harness] = model.connections.defaultImportChoice(for: harness)?.id
         }
