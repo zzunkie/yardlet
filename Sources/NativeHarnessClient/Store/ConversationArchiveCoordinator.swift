@@ -1,5 +1,12 @@
 import Foundation
 
+struct ConversationArchiveSegment: Equatable, Sendable {
+    let afterKey: String?
+    let startedAt: Date
+
+    func holds(_ date: Date) -> Bool { date >= startedAt.addingTimeInterval(-1) }
+}
+
 @MainActor
 final class ConversationArchiveCoordinator {
     nonisolated static let blockingLimit: TimeInterval = 1
@@ -20,6 +27,7 @@ final class ConversationArchiveCoordinator {
     private let codexDiffTracker = CodexTurnSyncTracker()
     private let progress = WriteProgress()
     private var gaveUpClosing = false
+    private var segments: [UUID: ConversationArchiveSegment] = [:]
 
     private struct PendingTranscriptSync {
         var entries: [TranscriptEntry]
@@ -243,6 +251,12 @@ final class ConversationArchiveCoordinator {
         }
     }
 
+    func startSegment(_ segment: ConversationArchiveSegment?, for taskID: UUID) {
+        guard segments[taskID] != segment else { return }
+        segments[taskID] = segment
+        Task { await codexDiffTracker.reset(taskID: taskID) }
+    }
+
     func turnEnded(_ taskID: UUID) {
         if enrollmentCache[taskID] == true { flushPending(for: taskID) }
     }
@@ -451,6 +465,16 @@ final class ConversationArchiveCoordinator {
 
         let store = self.store
         let now = Date()
+        if let segment = segments[taskID] {
+            enqueueWrite(for: taskID) { _ in
+                let records = ConversationArchiveProjection.records(from: entries.filter { segment.holds($0.createdAt) })
+                let result = try await store.syncItems(taskID: taskID, items: records, anchorKey: segment.afterKey,
+                                                       droppedFromHead: 0, isFullSnapshot: segment.afterKey == nil,
+                                                       timestamp: now)
+                return result.isEmpty && !records.isEmpty ? .unknownTask : .written
+            }
+            return
+        }
         enqueueWrite(for: taskID) { [alreadyKept] isWhole in
             let kept = isWhole ? 0 : alreadyKept
             let records = ConversationArchiveProjection.records(from: Array(entries[kept...]))
@@ -472,6 +496,19 @@ final class ConversationArchiveCoordinator {
         let store = self.store
         let tracker = self.codexDiffTracker
         let now = Date()
+        if let segment = segments[taskID] {
+            var trimmed = state
+            trimmed.thread?.turns.removeAll { !segment.holds($0.startedAt ?? .distantPast) }
+            let inSegment = trimmed
+            enqueueWrite(for: taskID) { _ in
+                let records = ConversationArchiveProjection.records(from: inSegment)
+                let result = try await store.syncItems(taskID: taskID, items: records, anchorKey: segment.afterKey,
+                                                       droppedFromHead: 0, isFullSnapshot: segment.afterKey == nil,
+                                                       timestamp: now)
+                return result.isEmpty && !records.isEmpty ? .unknownTask : .written
+            }
+            return
+        }
         enqueueWrite(for: taskID) { isWhole in
             guard let batch = await tracker.buildSyncBatch(for: taskID, state: state, force: force || isWhole) else {
                 return .nothing

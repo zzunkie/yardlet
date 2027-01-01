@@ -1,0 +1,208 @@
+import Foundation
+import XCTest
+@testable import NativeHarnessClient
+
+final class HarnessSwitchTests: XCTestCase {
+    private let workspace = URL(filePath: "/tmp/switch-project")
+    private let start = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func claudeTask() -> SessionRecord {
+        SessionRecord(harness: .claudeCode, workspaceURL: workspace, runtimeExecutableURL: URL(filePath: "/tmp/claude"),
+                      title: "Switch", createdAt: start, updatedAt: start, providerSessionID: "claude-1",
+                      providerOptions: [ClaudeLaunchOption.permissionMode: "acceptEdits"])
+    }
+
+    private func codexTarget() -> HarnessSwitchTarget {
+        HarnessSwitchTarget(harness: .codex, connection: nil, runtimeExecutableURL: URL(filePath: "/tmp/codex"))
+    }
+
+    private func switched(_ record: inout SessionRecord, to target: HarnessSwitchTarget, at date: Date,
+                          boundary: Int64, verdict: SwitchDeliveryVerdict = .replied) throws {
+        var chain = record.sessionChain ?? .starting(from: record, device: TaskSessionChain.thisDevice, at: date)
+        let options = HarnessSwitchPermissions.options(
+            leaving: chain.activeEntry, harness: record.harness, current: record.providerOptions,
+            to: target.harness, returningTo: chain.returnEntry(for: target, device: TaskSessionChain.thisDevice))
+        _ = try chain.prepareSwitch(to: target, workspaceURL: workspace, options: options,
+                                    boundary: TaskArchiveBoundary(sequence: boundary, itemKey: "item-\(boundary)"),
+                                    context: "context", device: TaskSessionChain.thisDevice, originContext: nil, at: date)
+        record.sessionChain = chain
+        if let entry = chain.entryInUse { record.use(entry) }
+        record.keepSessionChainInStep(at: date)
+        if record.providerSessionID == nil { record.providerSessionID = "\(target.harness.rawValue)-\(boundary)" }
+        record.keepSessionChainInStep(at: date)
+        guard var sent = record.sessionChain else { return XCTFail("chain missing") }
+        _ = sent.settle(verdict, at: date)
+        record.sessionChain = sent
+        if verdict == .notDelivered, let entry = sent.activeEntry { record.use(entry) }
+        record.keepSessionChainInStep(at: date)
+    }
+
+    func testSwitchAndReturnReuseTheSavedSessionAndKeepTopLevelFieldsOnTheActiveOne() throws {
+        var record = claudeTask()
+        try switched(&record, to: codexTarget(), at: start.addingTimeInterval(60), boundary: 4)
+        XCTAssertEqual(record.harness, .codex)
+        XCTAssertEqual(record.providerSessionID, "codex-4")
+        XCTAssertEqual(record.providerOptions[CodexRunLocation.storageKey], "askForApproval")
+
+        let back = HarnessSwitchTarget(harness: .claudeCode, connection: nil, runtimeExecutableURL: URL(filePath: "/tmp/claude"))
+        try switched(&record, to: back, at: start.addingTimeInterval(120), boundary: 9)
+        let chain = try XCTUnwrap(record.sessionChain)
+        XCTAssertEqual(chain.entries.count, 2)
+        XCTAssertEqual(record.harness, .claudeCode)
+        XCTAssertEqual(record.providerSessionID, "claude-1")
+        XCTAssertEqual(record.providerOptions[ClaudeLaunchOption.permissionMode], "acceptEdits")
+        XCTAssertEqual(chain.activeEntry?.ranges.map(\.start.sequence), [0, 9])
+        XCTAssertEqual(chain.entries[1].ranges.first?.end?.sequence, 9)
+        XCTAssertEqual(chain.harness(atTurnStartedAt: start.addingTimeInterval(90)), .codex)
+        XCTAssertEqual(chain.harness(atTurnStartedAt: start.addingTimeInterval(130)), .claudeCode)
+    }
+
+    func testUndeliveredSwitchRestoresTheOriginAndAnswerWithoutReplyBlocksResending() throws {
+        var record = claudeTask()
+        try switched(&record, to: codexTarget(), at: start.addingTimeInterval(60), boundary: 4, verdict: .notDelivered)
+        XCTAssertEqual(record.harness, .claudeCode)
+        XCTAssertEqual(record.providerSessionID, "claude-1")
+        XCTAssertEqual(record.sessionChain?.entries.count, 1)
+        XCTAssertNil(record.sessionChain?.pending)
+        XCTAssertNil(record.sessionChain?.activeEntry?.ranges.last?.end)
+
+        try switched(&record, to: codexTarget(), at: start.addingTimeInterval(90), boundary: 5,
+                     verdict: .deliveredWithoutReply)
+        XCTAssertEqual(record.harness, .codex)
+        XCTAssertEqual(record.sessionChain?.pending?.blocksResend, true)
+        XCTAssertThrowsError(try record.sessionChain?.prepareSwitch(
+            to: HarnessSwitchTarget(harness: .claudeCode, runtimeExecutableURL: URL(filePath: "/tmp/claude")),
+            workspaceURL: workspace, options: nil, boundary: .start, context: "", device: "local",
+            originContext: nil, at: start))
+    }
+
+    func testOlderRowsAndRecordsWithoutAChainStillDecodeAndRoundTrip() async throws {
+        let plain = claudeTask()
+        var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(plain)) as? [String: Any] ?? [:]
+        json.removeValue(forKey: "sessionChain")
+        let decoded = try JSONDecoder().decode(SessionRecord.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertNil(decoded.sessionChain)
+
+        let root = FileManager.default.temporaryDirectory.appending(path: "switch-chain-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: root) }
+        var record = claudeTask()
+        try switched(&record, to: codexTarget(), at: start.addingTimeInterval(60), boundary: 4)
+        let database = root.appending(path: "sessions.sqlite3")
+        try await SQLiteSessionRepository(databaseURL: database).upsert(record)
+        let restored = try await SQLiteSessionRepository(databaseURL: database).loadSessions()
+        XCTAssertEqual(restored.first?.sessionChain, record.sessionChain)
+        XCTAssertEqual(restored.first?.harness, .codex)
+    }
+
+    func testDeliveryChecksIgnoreTheCarriedContextAndStopAtTheNextRequest() {
+        let envelope = YardletContextEnvelope(source: HarnessSwitchContext.source,
+                                              sections: [.init(id: "handoff", title: "Earlier", body: "Long history")])
+        let sent = envelope.text + "\n\nFix   the tests"
+        let fingerprint = SwitchDeliveryCheck.fingerprint(sent)
+        XCTAssertEqual(fingerprint, SwitchDeliveryCheck.fingerprint("Fix the tests"))
+        let at = start.addingTimeInterval(100)
+        let asked = TranscriptEntry(createdAt: at, content: .user(text: sent))
+        let next = TranscriptEntry(createdAt: at.addingTimeInterval(5), content: .user(text: "Something else"))
+        let answer = TranscriptEntry(createdAt: at.addingTimeInterval(9), content: .assistant(text: "Done", isStreaming: false))
+        XCTAssertEqual(SwitchDeliveryCheck.transcript([], since: at, fingerprint: fingerprint), .notDelivered)
+        XCTAssertEqual(SwitchDeliveryCheck.transcript([asked], since: at, fingerprint: fingerprint), .deliveredWithoutReply)
+        XCTAssertEqual(SwitchDeliveryCheck.transcript([asked, answer], since: at, fingerprint: fingerprint), .replied)
+        XCTAssertEqual(SwitchDeliveryCheck.transcript([asked, next, answer], since: at, fingerprint: fingerprint),
+                       .deliveredWithoutReply)
+        XCTAssertEqual(SwitchDeliveryCheck.transcript([asked, answer], since: at.addingTimeInterval(60),
+                                                      fingerprint: fingerprint), .notDelivered)
+        XCTAssertEqual(SwitchDeliveryCheck.claude(savedRequest: nil, hasReply: false), .notDelivered)
+    }
+
+    func testChangedFilesCountOnlyTurnsInsideTheRangeAndDropReverts() {
+        let digest = { (value: String) in RewindFileState.file(digest: value, size: 1, executable: false) }
+        func turn(_ offset: TimeInterval, _ changes: [TurnFileChange]) -> TurnSnapshotRecord {
+            TurnSnapshotRecord(id: UUID(), taskID: UUID(), messageID: nil, workspaceRoot: "/repo",
+                               startedAt: start.addingTimeInterval(offset), finishedAt: start.addingTimeInterval(offset + 1),
+                               lastUsedAt: start, ineligibility: nil, overlappingTaskIDs: [], changes: changes, skipped: [])
+        }
+        let turns = [
+            turn(5, [TurnFileChange(path: "outside.swift", before: digest("a"), after: digest("b"))]),
+            turn(20, [TurnFileChange(path: "Sources/a.swift", before: digest("a"), after: digest("b")),
+                      TurnFileChange(path: "/repo/b.swift", before: .absent, after: digest("c"))]),
+            turn(30, [TurnFileChange(path: "/repo/b.swift", before: digest("c"), after: .absent)])
+        ]
+        let range = TaskHandoffRange(start: .start, end: nil, startedAt: start.addingTimeInterval(10), endedAt: nil)
+        XCTAssertEqual(TurnScopedChangedFiles.paths(from: turns, in: [range]), ["/repo/Sources/a.swift"])
+    }
+
+    func testPiAndMuseSavedSessionsReadAsTurns() throws {
+        let pi = """
+        {"type":"session","version":3,"id":"s","timestamp":"2026-12-01T00:00:00Z","cwd":"/repo"}
+        {"type":"message","id":"a","parentId":null,"timestamp":"2026-12-01T00:00:01Z","message":{"role":"user","content":"Hello"}}
+        {"type":"message","id":"b","parentId":"a","timestamp":"2026-12-01T00:00:02Z","message":{"role":"assistant","content":[{"type":"thinking","thinking":"Plan"},{"type":"text","text":"Hi"}]}}
+        {"type":"message","id":"c","parentId":"a","timestamp":"2026-12-01T00:00:03Z","message":{"role":"assistant","content":[{"type":"text","text":"Other branch"}]}}
+        """
+        let piEntries = PiSessionFileReader.entries(jsonl: Data(pi.utf8))
+        XCTAssertEqual(piEntries.map(\.content), [.user(text: "Hello"), .assistant(text: "Other branch", isStreaming: false)])
+
+        let muse = """
+        {"export_schema_version":1,"events":[
+         {"kind":"record","envelope":{"id":"e1","payload_type":"runtime.session","recorded_at":1764547200000000,
+          "stream":{"id":"m1"},"payload":{"kind":"run","event":{"kind":"started","prompt":"Ship it"}}}},
+         {"kind":"record","envelope":{"id":"e2","payload_type":"runtime.session","recorded_at":1764547201000000,
+          "stream":{"id":"m1"},"payload":{"kind":"run","event":{"kind":"assistant_message_committed","text":"Shipped"}}}},
+         {"kind":"record","envelope":{"id":"e3","payload_type":"runtime.session","recorded_at":1764547202000000,
+          "stream":{"id":"other"},"payload":{"kind":"run","event":{"kind":"started","prompt":"Not this one"}}}}]}
+        """
+        let museEntries = MuseSessionExportReader.entries(exportJSON: Data(muse.utf8), sessionID: "m1")
+        XCTAssertEqual(museEntries.map(\.content), [.user(text: "Ship it"), .assistant(text: "Shipped", isStreaming: false)])
+        XCTAssertEqual(NativeAppTurnReading.of(.cursorAgent), .none)
+        XCTAssertEqual(NativeAppTurnReading.of(.museCode), .sessionExport)
+        let added = NativeAppTurnReading.addedTurns(native: museEntries + [TranscriptEntry(content: .user(text: "From the app"))],
+                                                    shown: [museEntries[0]])
+        XCTAssertEqual(added.map(\.content), [.user(text: "From the app")])
+    }
+
+    func testOpeningATaskAfterTenRoundTripsStaysFast() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "switch-open-\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        var record = claudeTask()
+        let back = HarnessSwitchTarget(harness: .claudeCode, connection: nil, runtimeExecutableURL: URL(filePath: "/tmp/claude"))
+        let archive = SQLiteConversationArchiveStore(databaseURL: root.appending(path: "archive.sqlite3"))
+        try await archive.enrollTask(ConversationArchiveTaskIdentity(
+            taskID: record.id, harness: HarnessKind.claudeCode.rawValue, providerSessionID: "claude-1", enrolledReason: .started))
+        var sequence: Int64 = 0
+        for trip in 0..<20 {
+            let records = (0..<40).map { index in
+                ConversationArchiveProjection.record(from: TranscriptEntry(
+                    createdAt: start.addingTimeInterval(Double(trip * 100 + index)),
+                    content: index.isMultiple(of: 2) ? .user(text: "Request \(trip)-\(index) about Sources/File\(index).swift")
+                        : .assistant(text: String(repeating: "Answer \(trip)-\(index). ", count: 20), isStreaming: false)))
+            }
+            _ = try await archive.syncItems(taskID: record.id, items: records, anchorKey: nil, droppedFromHead: 0,
+                                            isFullSnapshot: false, timestamp: start)
+            sequence += 40
+            try switched(&record, to: trip.isMultiple(of: 2) ? codexTarget() : back,
+                         at: start.addingTimeInterval(Double(trip * 100 + 99)), boundary: sequence)
+        }
+        let database = root.appending(path: "sessions.sqlite3")
+        try await SQLiteSessionRepository(databaseURL: database).upsert(record)
+
+        let clock = ContinuousClock()
+        var durations: [Duration] = []
+        for _ in 0..<5 {
+            durations.append(try await clock.measure {
+                let opened = try await SQLiteSessionRepository(databaseURL: database).loadSessions()
+                let items = try await archive.loadItems(for: record.id)
+                let entry = opened.first?.sessionChain?.returnEntry(for: codexTarget(), device: TaskSessionChain.thisDevice)
+                let delta = HarnessSwitchContext.bundle(archive: items, nativeTurns: [],
+                                                        returningAfter: entry?.ranges.first?.end, changedFiles: [])
+                let whole = HarnessSwitchContext.bundle(archive: items, nativeTurns: [], returningAfter: nil, changedFiles: [])
+                XCTAssertFalse(delta.isEmpty)
+                XCTAssertFalse(whole.isEmpty)
+                XCTAssertEqual(opened.first?.sessionChain?.entries.count, 2)
+                XCTAssertEqual(opened.first?.sessionChain?.activeEntry?.ranges.count, 11)
+            })
+        }
+        let median = durations.sorted()[durations.count / 2]
+        print("harness-switch-open-10-round-trips median=\(median) all=\(durations)")
+        XCTAssertLessThan(median, .seconds(1))
+    }
+}

@@ -359,7 +359,8 @@ actor ClaudeAdapter:
             ClaudeProtocol.userMessage(
                 text: input.promptText,
                 images: try input.encodedImages(),
-                sessionID: session.providerSessionID
+                sessionID: session.providerSessionID,
+                uuid: input.clientMessageID
             )
         )
         foregroundSessions.insert(session.localSessionID)

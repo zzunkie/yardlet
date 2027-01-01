@@ -32,6 +32,82 @@ every read of saved history use the values stored on the task; none of them look
 - Creating an account copies no config, authentication, history or SQLite database and leaves `sqlite_home`
   alone. An explicit Codex account switch copies only the selected thread's rollout as described below.
 
+## Switching a task to another AI
+
+A task can move between harnesses and keep one conversation. Each harness keeps its own session; Yardlet records which
+sessions belong to the task and in what order (`Domain/TaskSessionChain.swift`).
+
+- **Stored chain:** `sessions.session_chain TEXT`, nullable JSON of `TaskSessionChain`. It lists the task's sessions
+  (`TaskSessionEntry`): harness, device, provider session ID and its storage location (scope, account binding, runtime
+  path, workspace) kept together, order, the provider options last used there, created and last-used times, and the
+  ranges of the task's conversation archive it covered (`TaskHandoffRange`, each from an archive sequence and item key to
+  the one where the task left it). Exactly one entry is active. Rows from earlier builds have no chain, and a chain starts
+  at the first switch. Earlier builds ignore the column and their saves leave it as it is.
+- **Top-level fields follow the active session:** the task's own harness, scope, provider session ID, account binding,
+  runtime path and options always describe the session in use, so an earlier build opens the task on the last active
+  session. Every save goes through `SessionStore.modify`, which brings the chain in step with those fields
+  (`SessionRecord.keepSessionChainInStep`): a new provider session ID, an account change or a model change on the same
+  harness updates that harness's entry rather than adding one.
+- **Earlier sessions stay as they were:** switching never edits, forks or copies another harness's session. Coming back
+  to a harness resumes the entry it left on the same device, account and scope, and sends only what happened since
+  (`ContextBundleBuilder.buildDelta` from the range's end, `<yardlet-context source="handoff-delta">`). A first visit
+  starts a new session and sends the whole conversation (`source="handoff"`). When the earlier session is gone (the Claude
+  Code transcript, the Antigravity conversation or the Pi session file no longer exists), the entry is marked
+  `sessionGone` and a new session of that harness gets the whole conversation from the local archive.
+- **Permissions carry over by stage:** the person's permission stage (asks, edits allowed, asks when risky, never asks,
+  or read-only) is mapped to the target harness's own option (`HarnessSwitchPermissions`, `PermissionStage`). Muse Code
+  maps "never asks" to its `allowAll` approval mode and every other stage to `onRequest`. A returning session keeps its
+  own options unless the person changed the stage while another harness was working.
+- **Archive, files and rewind:** the conversation archive stays one log per task. While a chained task uses a harness,
+  its transcript syncs only the items inside that harness's current range, anchored at the range's start
+  (`ConversationArchiveCoordinator.startSegment`), so the other harnesses' items are not marked rewound. Changed files
+  sent with a switch come from Yardlet's per-turn snapshots inside the range (`TurnScopedChangedFiles`, net of reverted
+  edits). Claude Code's own file rewind is used only for turns that ran in a Claude Code range; other turns use
+  Yardlet's snapshots.
+
+### Sending the first message after a switch
+
+Before the first message goes to the new harness, Yardlet writes a journal entry with the task in the same save
+(`PendingSwitchSend`): target harness, provider session ID, storage location, a client message UUID, a fingerprint of
+the person's text (the attached `<yardlet-context>` block is not part of it), the start time, and whether a reply has
+arrived. The switch is confirmed by the first reply event (assistant or reasoning text, or a started activity) or by the
+turn's end. If Yardlet quits or the provider process ends before that, the next launch asks the provider what it saved
+(`SwitchDeliveryProbe`):
+
+| Harness | How delivery is checked |
+| --- | --- |
+| Claude Code | The transcript record saved under the client message UUID, and an `assistant` record descending from it |
+| Codex | `thread/read` and `thread/turns/list`; a thread Codex never saved counts as not delivered |
+| Antigravity CLI | The conversation's saved transcript |
+| Others | Not checked: the switch waits for the person to say whether it arrived |
+
+- **Not delivered:** the task goes back to the harness it came from, and the message returns to the empty composer.
+- **Delivered without a reply:** the task stays on the new harness and Yardlet does not send the message again.
+- **Replied:** the switch is confirmed.
+- **Uncertain:** nothing is sent again until the person decides (`AppModel.resolveUncertainHarnessSwitch`).
+
+`HarnessSwitchKillLiveTests` (run with `NHC_SWITCH_KILL_LIVE=1`) kills the real Claude Code, Codex and Antigravity CLI
+processes before the send, right after it, once the request is saved and after the turn, and checks that each verdict
+matches what the provider saved and that the message ends up saved once.
+
+### Turns made in the harness's own app
+
+Before a switch, Yardlet reads turns the person added to the session outside Yardlet, so the context includes them
+(`NativeAppTurnReading`, `AppModel.readNativeAppTurns`):
+
+| Harness | Source |
+| --- | --- |
+| Claude Code, Antigravity CLI | The provider's saved transcript |
+| Pi | The session JSONL file, following the current branch from its last entry (`PiSessionFileReader`) |
+| Codex | `thread/read` |
+| OpenCode, Kimi Code, Grok Build, Hermes, Kiro CLI | ACP `session/load` replay, when the agent offers `loadSession` |
+| Muse Code | `muse export --session <id>` (`MuseSessionExportReader`) |
+| Cursor Agent | None: its CLI offers no export or history read |
+
+`NativeAppTurnReading.readsNativeAppTurns` is false for a harness with no source, so the switch can say that turns
+made in that harness's own app are not included.
+
+
 ## Continuing after a task folder is removed
 
 On the Mac and on Windows, the composer keeps the unsent message when the task folder is missing. If Git can check out the recorded

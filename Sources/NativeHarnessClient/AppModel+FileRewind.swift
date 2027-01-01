@@ -43,8 +43,11 @@ extension AppModel {
 }
 
 extension AppModel {
-    func fileRewindRoute(for session: SessionRecord) -> FileRewindRoute {
-        FileRewindCenter.route(harnessRewindsFiles: session.harness == .claudeCode && session.providerSessionID != nil)
+    func fileRewindRoute(for session: SessionRecord, turnStartedAt: Date? = nil) -> FileRewindRoute {
+        let ranInThisSession = turnStartedAt.flatMap { session.sessionChain?.harness(atTurnStartedAt: $0) }
+            .map { $0 == session.harness } ?? true
+        return FileRewindCenter.route(harnessRewindsFiles: session.harness == .claudeCode && session.providerSessionID != nil
+            && ranInThisSession)
     }
 
     func taskFileRewindActions(for session: SessionRecord) -> TaskFileRewindActions? {
@@ -61,7 +64,7 @@ extension AppModel {
         guard let rewind = fileRewind, let session = idleSession(source.id) else { throw FileRewindError.unavailable }
         await rewind.refresh(session.id)
         guard let turn = rewind.state(of: session.id).turn, !turn.changes.isEmpty else { throw FileRewindError.unavailable }
-        switch fileRewindRoute(for: session) {
+        switch fileRewindRoute(for: session, turnStartedAt: turn.startedAt) {
         case .snapshot:
             return FileRewindReview(try await rewind.previewRewind(taskID: session.id, from: turn.id))
         case .harness:

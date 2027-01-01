@@ -227,9 +227,10 @@ actor SQLiteSessionRepository: SessionRepository {
         created_at, updated_at, provider_session_id, unread, completion_state,
         environment_scope, pinned, title_origin, provider_options, inherited_context, connection_binding,
         project_id, additional_roots, origin_workspace_path, worktree_name, branch, parent_task_id,
-        lineage_detached, previous_titles, placed_started_from_task_id, moved_to_chats, idle_compactions, parent_read
+        lineage_detached, previous_titles, placed_started_from_task_id, moved_to_chats, idle_compactions, parent_read,
+        session_chain
         """
-    private static let recordColumnCount: Int32 = 29
+    private static let recordColumnCount: Int32 = 30
 
     private func record(from statement: OpaquePointer) throws -> SessionRecord {
         let harnessValue = text(statement, column: 1)
@@ -286,7 +287,10 @@ actor SQLiteSessionRepository: SessionRepository {
             isLineageDetached: sqlite3_column_int(statement, 23) != 0,
             placedStartedFromTaskID: optionalText(statement, column: 25).flatMap(UUID.init(uuidString:)),
             isMovedToChats: sqlite3_column_int(statement, 26) != 0,
-            idleCompactions: decodeStringList(optionalText(statement, column: 27) ?? "")
+            idleCompactions: decodeStringList(optionalText(statement, column: 27) ?? ""),
+            sessionChain: optionalText(statement, column: 29).flatMap {
+                try? JSONDecoder().decode(TaskSessionChain.self, from: Data($0.utf8))
+            }
         )
     }
 
@@ -299,8 +303,8 @@ actor SQLiteSessionRepository: SessionRepository {
                 environment_scope, pinned, title_origin, provider_options, inherited_context, connection_binding,
                 project_id, additional_roots, origin_workspace_path, worktree_name, branch, parent_task_id,
                 lineage_detached, previous_titles, placed_started_from_task_id, moved_to_chats, idle_compactions,
-                parent_read, archived
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+                parent_read, session_chain, archived
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
             ON CONFLICT(id) DO UPDATE SET
                 harness = excluded.harness,
                 workspace_path = excluded.workspace_path,
@@ -328,7 +332,8 @@ actor SQLiteSessionRepository: SessionRepository {
                 placed_started_from_task_id = excluded.placed_started_from_task_id,
                 moved_to_chats = excluded.moved_to_chats,
                 idle_compactions = excluded.idle_compactions,
-                parent_read = excluded.parent_read;
+                parent_read = excluded.parent_read,
+                session_chain = excluded.session_chain;
             """
         let statement = try prepare(sql)
         defer { sqlite3_finalize(statement) }
@@ -377,6 +382,8 @@ actor SQLiteSessionRepository: SessionRepository {
         bindOptional(session.idleCompactions.isEmpty ? nil : encodeStringList(session.idleCompactions),
                      to: 28, in: statement)
         sqlite3_bind_int(statement, 29, session.isParentRead ? 1 : 0)
+        bindOptional(try session.sessionChain.map { String(decoding: try JSONEncoder().encode($0), as: UTF8.self) },
+                     to: 30, in: statement)
         guard sqlite3_step(statement) == SQLITE_DONE else {
             throw SessionRepositoryError.statementFailed(errorMessage())
         }
@@ -573,6 +580,7 @@ actor SQLiteSessionRepository: SessionRepository {
         try addColumnIfMissing(name: "moved_to_chats", definition: "INTEGER NOT NULL DEFAULT 0")
         try addColumnIfMissing(name: "idle_compactions", definition: "TEXT")
         try addColumnIfMissing(name: "parent_read", definition: "INTEGER NOT NULL DEFAULT 0")
+        try addColumnIfMissing(name: "session_chain", definition: "TEXT")
     }
 
     private func addColumnIfMissing(name: String, definition: String) throws {

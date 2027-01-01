@@ -144,6 +144,10 @@ struct CodexRPCRequestFailure: LocalizedError, Equatable, Sendable {
         payload["message"]?.stringValue?.hasPrefix("no rollout found for thread id") == true
     }
 
+    var isUnsavedThread: Bool {
+        isNoOpenThread || payload["message"]?.stringValue?.hasPrefix("thread not loaded") == true
+    }
+
     var isNoArchivedThread: Bool {
         payload["message"]?.stringValue?.hasPrefix("no archived rollout found for thread id") == true
     }

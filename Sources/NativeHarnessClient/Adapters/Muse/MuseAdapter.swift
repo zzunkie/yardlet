@@ -1098,7 +1098,7 @@ actor MuseAdapter:
     }
 
     private static let approvalModes = [
-        "promptUnmatched", "onRequest", "denyUnmatched"
+        "promptUnmatched", "onRequest", "denyUnmatched", "allowAll"
     ]
 
     private static let reasoningEfforts = [
@@ -1208,6 +1208,9 @@ actor MuseAdapter:
                 ),
                 ProviderCapabilityChoice(
                     value: "denyUnmatched", name: L10n.string("Deny unmatched"), description: nil
+                ),
+                ProviderCapabilityChoice(
+                    value: "allowAll", name: L10n.string("Allow all"), description: nil
                 )
             ]
         ))

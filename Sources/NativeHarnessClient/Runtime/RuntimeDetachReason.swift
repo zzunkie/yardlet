@@ -11,11 +11,13 @@ enum RuntimeDetachReason: String, Sendable, CaseIterable {
     case signIn = "sign-in"
     case streamEnded = "stream-ended"
     case conversationEdit = "conversation-edit"
+    case harnessSwitch = "harness-switch"
 
     var keepsConversation: Bool {
         switch self {
         case .taskRemoved, .conversationEdit: false
-        case .accountChange, .workspaceRecovery, .contextLimit, .memorySaver, .nextMessageSuggestions, .cliChanged, .signIn, .streamEnded: true
+        case .accountChange, .workspaceRecovery, .contextLimit, .memorySaver, .nextMessageSuggestions, .cliChanged, .signIn, .streamEnded,
+             .harnessSwitch: true
         }
     }
 }

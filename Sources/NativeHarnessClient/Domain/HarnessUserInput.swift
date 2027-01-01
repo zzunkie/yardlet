@@ -51,6 +51,7 @@ struct HarnessUserInput: Equatable, Sendable {
     var images: [ImageAttachment]
     var media: [MediaAttachment]
     var mentions: [URL]
+    var clientMessageID: String?
 
     init(text: String, images: [ImageAttachment] = [], media: [MediaAttachment] = [], mentions: [URL] = []) {
         self.text = text

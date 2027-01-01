@@ -552,6 +552,7 @@ final class AppModel {
             admitQueuedSessionToolStarts()
             sessionListFollowIsReady = true
             hasRestoredIndex = true
+            Task { await resolvePendingHarnessSwitches() }
         } catch {
             bootstrapError = L10n.format(
                 "Could not restore tasks: %@",
@@ -1068,6 +1069,16 @@ final class AppModel {
     }
 
     private func contextualDraft(_ draft: CodexComposerDraft, for sessionID: UUID) throws -> CodexComposerDraft {
+        let shaped = try sideChatContextualDraft(draft, for: sessionID)
+        guard let handoff = harnessSwitchContext(for: sessionID) else { return shaped }
+        return CodexComposerDraft(inputs: [.text(handoff)] + shaped.inputs)
+    }
+
+    func forgetModelRestoreError(of sessionID: UUID) {
+        modelRestoreErrors.removeValue(forKey: sessionID)
+    }
+
+    private func sideChatContextualDraft(_ draft: CodexComposerDraft, for sessionID: UUID) throws -> CodexComposerDraft {
         guard let context = store.sessions.first(where: { $0.id == sessionID })?.inheritedContext,
               context.nativeForkSource == nil, context.nativeConversationOrigin == nil,
               !context.isDelivered else { return draft }
@@ -1527,6 +1538,8 @@ final class AppModel {
                 fileRewindTurnDidNotStart(session.id)
                 return true
             }
+            outgoing.clientMessageID = try await harnessSwitchWillSend(session.id, sending: outgoing.text,
+                                                                       person: input.text)
             try await adapter.send(outgoing, to: handle)
             reachedAgent = true
             callsWereRead(calls)
@@ -1710,7 +1723,9 @@ final class AppModel {
                         fileRewindTurnDidNotStart(session.id)
                         return true
                     }
-                    try await delivery.start(draft) { try contextualDraft(calls?.attached(to: $0) ?? $0, for: session.id) }
+                    let shaped = try contextualDraft(calls?.attached(to: draft) ?? draft, for: session.id)
+                    _ = try await harnessSwitchWillSend(session.id, sending: shaped.text, person: draft.text)
+                    try await delivery.start(draft) { _ in shaped }
                 }
             case .steer:
                 guard let runningTurn else {
@@ -7662,6 +7677,7 @@ final class AppModel {
 
     func accept(_ event: HarnessEventEnvelope) async {
         guard store.session(event.localSessionID) != nil else { return }
+        harnessSwitchHeard(event.payload, in: event.localSessionID)
         publicationCounts.events += 1
         eventsBySessionID[event.localSessionID, default: []].appendKeepingLast(event.withoutProviderData, limit: 100)
         if Self.changesTranscript(event.payload) { noteProviderActivity(event.localSessionID, at: event.timestamp) }
@@ -7845,6 +7861,7 @@ final class AppModel {
 
     func turnEnded(_ id: UUID, as status: SessionStatus, cause: TurnEndCause, at timestamp: Date = Date(),
                    notificationDetail: String? = nil, isMessageUnsent: Bool = false) async {
+        if status == .completed || status == .failed { await harnessSwitchTurnEnded(id, as: status, cause: cause) }
         let follows = cause.followUps
         if status != .running, status != .waitingForApproval {
             if [.notStarted, .continuationEnded].contains(cause) {
