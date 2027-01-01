@@ -107,7 +107,7 @@ struct NotesLeaving: Equatable {
     }
 
     static func added(to message: String, notes: [String]) -> String {
-        notes.isEmpty ? message : message + "\n\n" + words(notes, quits: true)
+        [message, notes.isEmpty ? "" : words(notes, quits: true)].filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
 
     static func words(_ notes: [String], quits: Bool) -> String {

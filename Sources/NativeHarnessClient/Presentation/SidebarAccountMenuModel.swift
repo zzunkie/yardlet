@@ -57,6 +57,7 @@ struct SidebarAccountMenu: Equatable {
         usage: [MenuBarMenu.UsageAccount] = [],
         usageToday: String? = nil,
         updateIsWaiting: Bool = false,
+        updateTitle: String? = nil,
         checksForUpdates: Bool = false,
         canCheckForUpdates: Bool = true,
         refreshing: Bool = false
@@ -105,7 +106,7 @@ struct SidebarAccountMenu: Equatable {
                                                                checksForUpdates: checksForUpdates).map { line in
             switch line {
             case .install:
-                Item(destination: .installUpdate, title: line.title, systemName: "arrow.down.circle")
+                Item(destination: .installUpdate, title: updateTitle ?? line.title, systemName: "arrow.down.circle")
             case .checkForUpdates:
                 Item(destination: .checkForUpdates, title: line.title, systemName: "arrow.down.circle",
                      isEnabled: line.isEnabled(canCheckForUpdates: canCheckForUpdates))

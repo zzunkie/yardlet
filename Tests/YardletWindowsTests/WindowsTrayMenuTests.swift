@@ -102,6 +102,9 @@ final class WindowsTrayMenuTests: XCTestCase {
         let quit = WindowsTrayMenu.Entry.command(L10n.format("Quit %@", YardletProduct.name), .quit)
         XCTAssertEqual(Array(WindowsTrayMenu.entries(for: menu).suffix(2)),
                        [.command(L10n.string("Restart to update"), .installUpdate), quit])
+        menu.update = .ready(build: "2.0.0", requiresConfirmation: true)
+        XCTAssertEqual(Array(WindowsTrayMenu.entries(for: menu).suffix(2)),
+                       [.command(L10n.format("Update to %@", "2.0"), .installUpdate), quit])
         menu.update = .waiting
         XCTAssertEqual(Array(WindowsTrayMenu.entries(for: menu).suffix(2)), [.label(L10n.string("Waiting to Update")), quit])
     }

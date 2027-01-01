@@ -1006,7 +1006,7 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   Closing or hiding the main window, or ending the Windows session, writes drafts, task workspaces, splits, pending
   state files, kept agent runs and preferences to disk, as the Mac app does when it quits. Closing the window to quit,
   or ending the Windows session, first records the work in progress for the next launch to continue, with an update as
-  the reason when one is downloaded and waiting to install. Memory pressure is how much physical memory Windows says is
+  the reason when one is downloaded and installs without another question. Memory pressure is how much physical memory Windows says is
   left (`Platform/Portable/WindowsMemory.swift`, `GlobalMemoryStatusEx`), at Chromium's limits: a warning below 1000 MB
   and critical below 400 MB. The memory saver looks once a minute, and Windows' own low memory notice is not used, since
   it comes only when a few tens of megabytes are left.
@@ -1042,7 +1042,7 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   the model shuts down as on the Mac, for at most five seconds, before the process ends. Windows signing out or shutting
   down (`WM_QUERYENDSESSION`) never waits for a question; when the session ends (`WM_ENDSESSION`) without a close, the app saves the window's place
   and the paired hosts' unsent words and removes the icon; hiding the window to the icon saves them too. A downloaded
-  update waits for the next start then: Windows would end the updater in the middle of its work. The same window procedure passes sleep and wake (`WM_POWERBROADCAST`,
+  update waits for the next start then (one of another major version, for the person): Windows would end the updater in the middle of its work. The same window procedure passes sleep and wake (`WM_POWERBROADCAST`,
   `PBT_APMSUSPEND` and `PBT_APMRESUMEAUTOMATIC`) to `RemoteHostDirectory.pauseAutoConnect()` and `wakeAutoConnect()`; on
   computers with Modern Standby Windows sends these only to a window that asked (`RegisterSuspendResumeNotification`). Choosing a task or New task from the menu or a notification moves
   the window through the engine's shared selection (`SplitStore`, `AppModel.taskSurfaceRevealRequest`), as on the
@@ -1060,8 +1060,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   only in the standard preferences. The QA event log's `language:` line says which it chose. While the
   chosen language isn't the shown one, that row has the Mac's Relaunch: Yardlet quits as it does from the tray, asking
   first while tasks work (`AppQuit.restart`), and starts itself again once its windows and its link window are gone
-  (`Platform/Windows/WindowsRelaunch.swift`); with a downloaded update, the update's own restart opens it, and Yardlet
-  opens itself again as it was when the update could not be handed over.
+  (`Platform/Windows/WindowsRelaunch.swift`); in a copy that updates itself, the package that waits
+  when Yardlet ends decides which of the two opens it (`AppQuitPlan`): the update's own restart when that package was handed over, and
+  Yardlet itself, as it was, when none waits, it is left for the person or it could not be handed over.
 - **One copy per data folder.** On the Mac, opening Yardlet again brings the running app forward. Windows starts another
   process instead, which would write the same task index, run the same schedules and continue the same interrupted
   tasks as the first. So the first thing a start does after Velopack's hooks is claim its data folder
@@ -1600,14 +1601,14 @@ updated, replaced, about to be removed) and ends the process, as Setup.exe and U
 install and update hooks have put the Windows App Runtime's packages in place within the time Velopack gives them
 (25 of the install hook's 30 seconds, 12 of the update hook's 15), and the uninstall hook has let go of the app's
 notifications (45 of its 60 seconds). A hook is answered before anything else; any other start claims the data folder
-first, and only the copy that has it lets Velopack put in an update downloaded earlier that is not yet in place and
-open the app again: for that, Velopack ends every process of the installed app, a copy with working tasks too.
+first, and only the copy that has it lets Velopack put in an update of the same major version downloaded earlier that is not yet in
+place and open the app again: for that, Velopack ends every process of the installed app, a copy with working tasks too.
 Velopack's start also gives the process the AppUserModelID of the app's shortcut (`velopack.YardletApp`). An installed
 app whose package names a feed then does
 what Sparkle does on the Mac: it looks for an update when it opens and every four hours, unless Settings › General ›
 "Automatically check for updates" is off (`YardletChecksForUpdates`), downloads one in the background,
-and once it quits (Quit Yardlet in its notification area menu, or closing its window while that icon is off), hands
-the update to Velopack's updater, which waits for the process to
+and, when it is of the same major version, once it quits (Quit Yardlet in its notification area menu, or closing its
+window while that icon is off), hands the update to Velopack's updater, which waits for the process to
 end and puts the update in place without showing anything or opening the app again. A feed that is a GitHub
 repository's address is read from its newest ten releases, for the `releases.win.json` among their files, and a
 pre-release among them is skipped. So a release that does not sign Windows again carries the latest Windows release's
@@ -1619,16 +1620,37 @@ title and notes. From 0.12.0 every release also carries the Linux host built fro
 `.sha256`), so the installer address and `yardlet host update`, which read the latest release, always find it
 (docs/LINUX_HOST.md, "Installing"). A downloaded update is offered where the Mac offers its own: a strip above the
 account at the foot of the sidebar (`WinUI/SidebarUpdateStrip.swift`), the account menu, the notification area's menu
-and Settings › General. With no task working, Yardlet restarts right away. Otherwise it asks
+and Settings › General. With no task working, Yardlet restarts right away for an update within the same major version. Otherwise it asks
 (`YardletUpdateOffer`, `WinUI/AppQuit.swift`): Restart When Tasks Finish waits until no task has run for five seconds
 (`YardletUpdateWaitPolicy`), no open dialog holds words that aren't saved (`DialogLeaving`), and no sign-in to an account
 or a connector is under way that began in the last ten minutes; Install and Restart stops them now. Velopack then opens the new version; it shows its own
-progress only when a person asked for the restart just now. An update nobody asked for still installs the next time
-Yardlet quits. In a debug build in the background test mode, `YARDLET_UPDATE_QA=<version>` stands in for a downloaded
+progress only when a person asked for the restart just now. An update of the same major version that nobody
+asked for still installs the next time Yardlet quits.
+
+An update whose major version differs from the installed one (0.12 to 1.0) is downloaded and then left until the
+person chooses it (`Domain/AppUpdateVersion.swift`), and so is one where either version can't be read. Nothing else
+puts it in place: not quitting, not Relaunch in Settings, and not the next start, where Velopack would otherwise
+install whatever package is newer than the app. Velopack's own install at the start is therefore always off, since it
+looks through the packages folder itself and could find another package than the one the app checked. After Velopack's
+start the app asks the library once which package waits (`vpkc_update_pending_restart`), and when it is of the same
+major version hands over that very package with the start's arguments and ends. A copy the updater itself opened
+(`VELOPACK_RESTART`) doesn't, so a package that can't be put in place doesn't open the app again and again. Quitting
+decides in the same way (`AppUpdateHandOver`), on the version of the package that waits rather than the one the app
+remembers: how Yardlet opens again (`AppUpdateRestart`) says nothing about consent, and only the exact version the
+person confirmed is let through. The version and whether it needs the question are fixed together when the person
+chooses the update (`AppUpdateOffer`, `AppUpdateDecision`), so a version that arrives in between changes neither, and an offer that asked
+nothing confirms nothing. Any other package is left, and a restart then opens the installed version again. The
+strip, the account menu, the notification area's menu and Settings › General then say "Update to 1.0" instead of
+"Restart to update", and choosing it always asks "Install Yardlet 1.0.0?", with no task working too. A package left
+this way is found when Yardlet opens, without the network, so the offer is there at once and nothing is downloaded
+again. A package that was handed over and not put in place is not taken up like this, so that the next check can find
+a newer one. `Windows/scripts/check-install.ps1` tries both starts with the packed app.
+
+In a debug build in the background test mode, `YARDLET_UPDATE_QA=<version>` stands in for a downloaded
 update. Velopack checks a download against the SHA-256 the feed lists; nothing
 else vouches for it until the files are signed, where the Mac's updates also carry an EdDSA signature that Sparkle
 checks. Settings › General shows the installed version with Check for Updates, which looks at once and downloads
-what it finds in the same way, and says when a downloaded update waits for the app to quit; a build with no feed says
+what it finds in the same way, and says when a downloaded update waits for the app to quit or for the person; a build with no feed says
 that it does not update itself. While an update is downloaded, also by an automatic check, that line tells its version
 and how far it is. Velopack waits for its server without a limit, so a check that hears nothing for two minutes, or a
 download that stands still for ten, ends there with the reason and the next check asks anew (`AppUpdatePatience`). A check

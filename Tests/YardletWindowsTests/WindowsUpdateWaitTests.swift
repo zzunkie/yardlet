@@ -6,13 +6,14 @@ import XCTest
 final class WindowsUpdateWaitTests: XCTestCase {
     private final class Source: AppUpdateSource, @unchecked Sendable {
         let currentVersion = "1.0.0"
+        let pendingVersion: String? = nil
         private(set) var applied: [AppUpdateRestart] = []
         func checkAndDownload(telling: @escaping @Sendable (AppUpdateDownload) -> Void) -> AppUpdateOutcome {
             .downloaded("1.1.0")
         }
-        func applyPendingAfterExit(_ restart: AppUpdateRestart) -> String? {
+        func applyPendingAfterExit(_ restart: AppUpdateRestart, confirmedVersion: String?) -> AppUpdateHandOver {
             applied.append(restart)
-            return "1.1.0"
+            return .handedOver("1.1.0")
         }
     }
 
@@ -44,6 +45,10 @@ final class WindowsUpdateWaitTests: XCTestCase {
         XCTAssertEqual(QuitBackgroundWork.merged(known, reading: []), known)
     }
 
+    private func plan(_ restart: AppUpdateRestart, confirmed: String? = nil, reopens: Bool = false) -> AppQuitPlan {
+        AppQuitPlan(reopens: reopens, restart: restart, confirmedVersion: confirmed, hasUpdater: true)
+    }
+
     func testADownloadedUpdateIsOfferedAndInstallsOnceWhenYardletEnds() async {
         let source = Source()
         let updater = WindowsUpdater(manager: source, log: { _ in })
@@ -53,7 +58,7 @@ final class WindowsUpdateWaitTests: XCTestCase {
         XCTAssertEqual(outcome, .downloaded("1.1.0"))
         XCTAssertEqual(updater.line, .ready(build: "1.1.0"))
 
-        updater.restart = .whileWatched
+        updater.prepareToLeave(plan(.whileWatched))
         updater.applyOnExit()
         updater.applyOnExit()
         XCTAssertEqual(source.applied, [.whileWatched])
@@ -63,7 +68,7 @@ final class WindowsUpdateWaitTests: XCTestCase {
     func testARestartIsLeftToYardletWhenTheUpdateCannotBeHandedOver() {
         for (restart, isLeft) in [(AppUpdateRestart.none, false), (.whileWatched, true), (.unattended, true)] {
             let updater = WindowsUpdater(manager: SlowSource(told: []), log: { _ in })
-            updater.restart = restart
+            updater.prepareToLeave(plan(restart))
             updater.applyOnExit()
             XCTAssertEqual(updater.leavesRestart, isLeft)
         }
@@ -72,6 +77,7 @@ final class WindowsUpdateWaitTests: XCTestCase {
     private final class ToldSource: AppUpdateSource, @unchecked Sendable {
         private(set) var checks = 0
         let currentVersion: String
+        let pendingVersion: String? = nil
         var outcome: AppUpdateOutcome
         init(_ outcome: AppUpdateOutcome, currentVersion: String = "1.0.0") {
             (self.outcome, self.currentVersion) = (outcome, currentVersion)
@@ -80,7 +86,7 @@ final class WindowsUpdateWaitTests: XCTestCase {
             checks += 1
             return outcome
         }
-        func applyPendingAfterExit(_ restart: AppUpdateRestart) -> String? { "1.1.0" }
+        func applyPendingAfterExit(_ restart: AppUpdateRestart, confirmedVersion: String?) -> AppUpdateHandOver { .handedOver("1.1.0") }
     }
 
     private func withRecord(_ body: @MainActor (UserDefaults) async throws -> Void) async throws {
@@ -174,6 +180,7 @@ final class WindowsUpdateWaitTests: XCTestCase {
 
     private final class SlowSource: AppUpdateSource, @unchecked Sendable {
         let currentVersion = "1.0.0"
+        let pendingVersion: String? = nil
         let told: [Int]
         let ends = DispatchSemaphore(value: 0)
         private(set) var checks = 0
@@ -186,7 +193,7 @@ final class WindowsUpdateWaitTests: XCTestCase {
             return .downloaded("1.1.0")
         }
 
-        func applyPendingAfterExit(_ restart: AppUpdateRestart) -> String? { nil }
+        func applyPendingAfterExit(_ restart: AppUpdateRestart, confirmedVersion: String?) -> AppUpdateHandOver { .nothing }
     }
 
     private func waitUntil(_ isReached: () -> Bool) async {
@@ -336,5 +343,242 @@ final class WindowsUpdateWaitTests: XCTestCase {
         updater.stopWaiting()
         XCTAssertEqual(updater.line, .ready(build: "1.1.0"))
         try? await Task.sleep(for: .milliseconds(40))
+    }
+
+    private final class KeptSource: AppUpdateSource, @unchecked Sendable {
+        let currentVersion = "0.12.0"
+        let pendingVersion: String?
+        let found: String?
+        private(set) var checks = 0
+        private(set) var applied: [String] = []
+        private(set) var restarts: [AppUpdateRestart] = []
+        init(_ pending: String?, found: String? = nil) { (pendingVersion, self.found) = (pending, found ?? pending) }
+        func checkAndDownload(telling: @escaping @Sendable (AppUpdateDownload) -> Void) -> AppUpdateOutcome {
+            checks += 1
+            return found.map { .downloaded($0) } ?? AppUpdateOutcome.none
+        }
+        func applyPendingAfterExit(_ restart: AppUpdateRestart, confirmedVersion: String?) -> AppUpdateHandOver {
+            restarts.append(restart)
+            return AppUpdateHandOver.of(waiting: { pendingVersion }, version: { $0 }, over: currentVersion,
+                                        confirmed: confirmedVersion) {
+                applied.append($0)
+                return true
+            }
+        }
+    }
+
+    private func quit(_ waiting: String, offering found: String?, restart: AppUpdateRestart, confirmed: String?, installs: Bool,
+                      line: UInt = #line) async throws {
+        try await withRecord { defaults in
+            let source = KeptSource(waiting, found: found), record = UpdateRecord(defaults: defaults)
+            var lines: [String] = []
+            let updater = WindowsUpdater(manager: source, record: record, log: { lines.append($0) })
+            if found != nil { _ = await updater.check() }
+            XCTAssertEqual(updater.downloaded, found, line: line)
+            updater.prepareToLeave(plan(restart, confirmed: confirmed))
+            XCTAssertEqual(updater.willApplyOnExit, installs, line: line)
+            updater.applyOnExit()
+            XCTAssertEqual(source.applied, installs ? [waiting] : [], line: line)
+            XCTAssertEqual(lines.contains("update: \(waiting) is left until the person chooses it"), !installs, line: line)
+            XCTAssertEqual(updater.leavesRestart, !installs && restart != .none, "Yardlet opens again as it is", line: line)
+            XCTAssertEqual(record.takeNotInstalled(by: "0.12.0"), installs ? waiting : nil, line: line)
+        }
+    }
+
+    func testAnotherMajorVersionIsInstalledOnlyWhenThePersonChoseIt() async throws {
+        let restarts: [AppUpdateRestart] = [.none, .whileWatched, .unattended]
+        for version in ["1.0.0", "1.0.0-beta.1", "?"] {
+            for restart in restarts {
+                try await quit(version, offering: version, restart: restart, confirmed: nil, installs: false)
+                try await quit(version, offering: nil, restart: restart, confirmed: nil, installs: false)
+            }
+        }
+        for restart in restarts.dropFirst() {
+            try await quit("1.0.0", offering: "1.0.0", restart: restart, confirmed: "1.0.0", installs: true)
+        }
+        for restart in restarts {
+            try await quit("0.12.1", offering: "0.12.1", restart: restart, confirmed: nil, installs: true)
+            try await quit("0.12.1", offering: nil, restart: restart, confirmed: nil, installs: true)
+        }
+    }
+
+    func testAPackageOfAVersionThatWasNotOfferedIsNotInstalled() async throws {
+        try await quit("1.0.0", offering: "0.12.1", restart: .none, confirmed: nil, installs: false)
+        try await quit("1.0.0", offering: "0.12.1", restart: .whileWatched, confirmed: nil, installs: false)
+        try await quit("1.0.0", offering: "0.12.1", restart: .unattended, confirmed: "0.12.1", installs: false)
+        try await quit("2.0.0", offering: "1.0.0", restart: .whileWatched, confirmed: "1.0.0", installs: false)
+    }
+
+    func testRelaunchOpensYardletOnceWhateverTheAppRemembers() async throws {
+        let cases: [(waiting: String?, found: String?, installs: Bool)] = [
+            ("0.12.1", "1.0.0", true), ("0.12.1", nil, true), ("0.12.1", "0.12.1", true), ("1.0.0", "0.12.1", false),
+            ("1.0.0", nil, false), ("1.0.0", "1.0.0", false), (nil, "1.0.0", false), (nil, nil, false)
+        ]
+        for (waiting, found, installs) in cases {
+            let name = "\(waiting ?? "nothing") waiting, \(found ?? "nothing") remembered"
+            try await withRecord { defaults in
+                let source = KeptSource(waiting, found: found)
+                let updater = WindowsUpdater(manager: source, record: UpdateRecord(defaults: defaults), log: { _ in })
+                if found != nil { _ = await updater.check() }
+                XCTAssertEqual(updater.downloaded, found, name)
+                let leaving = plan(.none, reopens: true)
+                updater.prepareToLeave(leaving)
+                updater.applyOnExit()
+                XCTAssertEqual(source.applied, installs ? ["0.12.1"] : [], name)
+                XCTAssertEqual(source.restarts, [.whileWatched], name)
+                XCTAssertFalse(leaving.reopens, name)
+                XCTAssertEqual(updater.leavesRestart, !installs, name)
+            }
+        }
+    }
+
+    func testRelaunchOpensYardletItselfInACopyThatDoesNotUpdate() {
+        XCTAssertTrue(AppQuitPlan(reopens: true, restart: .none, confirmedVersion: nil, hasUpdater: false).reopens)
+        XCTAssertFalse(AppQuitPlan(reopens: false, restart: .none, confirmedVersion: nil, hasUpdater: false).reopens)
+    }
+
+    func testAnUpdateThatWaitedForTasksKeepsItsAnswerWhenRelaunchIsBeingAsked() async throws {
+        try await withRecord { defaults in
+            let source = KeptSource("1.0.0")
+            let updater = WindowsUpdater(manager: source, record: UpdateRecord(defaults: defaults), log: { _ in })
+            let leaving = plan(.unattended, confirmed: "1.0.0", reopens: true)
+            XCTAssertEqual(leaving.restart, .unattended)
+            XCTAssertEqual(leaving.confirmedVersion, "1.0.0")
+            XCTAssertFalse(leaving.reopens)
+            updater.prepareToLeave(leaving)
+            updater.applyOnExit()
+            XCTAssertEqual(source.applied, ["1.0.0"])
+            XCTAssertEqual(source.restarts, [.unattended])
+            XCTAssertFalse(updater.leavesRestart)
+        }
+    }
+
+    private final class LateSource: AppUpdateSource, @unchecked Sendable {
+        let currentVersion = "0.12.0"
+        let pendingVersion: String? = "1.0.0"
+        let answer = DispatchSemaphore(value: 0)
+        private(set) var checks = 0
+        private(set) var applied: [String] = []
+        func checkAndDownload(telling: @escaping @Sendable (AppUpdateDownload) -> Void) -> AppUpdateOutcome {
+            checks += 1
+            answer.wait()
+            return .downloaded("0.12.1")
+        }
+        func applyPendingAfterExit(_ restart: AppUpdateRestart, confirmedVersion: String?) -> AppUpdateHandOver {
+            AppUpdateHandOver.of(waiting: { pendingVersion }, version: { $0 }, over: currentVersion, confirmed: confirmedVersion) {
+                applied.append($0)
+                return true
+            }
+        }
+    }
+
+    func testAnOfferKeepsItsVersionAndItsQuestionWhenAnotherVersionArrives() async throws {
+        try await withRecord { defaults in
+            let source = LateSource()
+            let updater = WindowsUpdater(manager: source, record: UpdateRecord(defaults: defaults), log: { _ in })
+            let check = Task { await updater.check() }
+            await waitUntil { source.checks == 1 }
+            updater.start()
+            await waitUntil { updater.offer != nil }
+            let offer = try XCTUnwrap(updater.offer)
+            source.answer.signal()
+            _ = await check.value
+            XCTAssertEqual(updater.offer, AppUpdateOffer(version: "0.12.1", over: "0.12.0"))
+            XCTAssertEqual(offer, AppUpdateOffer(version: "1.0.0", over: "0.12.0"))
+            XCTAssertTrue(offer.requiresConfirmation)
+            XCTAssertEqual(AppUpdateDecision.of(offer, answer: nil), .keepOpen, "1.0.0 is not installed without an answer")
+            XCTAssertEqual(AppUpdateDecision.of(offer, answer: .cancel), .keepOpen)
+            XCTAssertEqual(AppUpdateDecision.of(offer, answer: .installNow), .leave(confirmedVersion: "1.0.0"))
+            XCTAssertEqual(AppUpdateDecision.of(offer, answer: .waitForTasks), .waitForTasks(confirmedVersion: "1.0.0"))
+
+            let later = try XCTUnwrap(updater.offer)
+            for answer in [nil, .installNow] as [YardletUpdateOffer?] {
+                XCTAssertEqual(AppUpdateDecision.of(later, answer: answer), .leave(confirmedVersion: nil))
+            }
+            updater.prepareToLeave(plan(.whileWatched, confirmed: later.confirmedVersion))
+            updater.applyOnExit()
+            XCTAssertEqual(source.applied, [], "An offer that asked nothing confirms nothing")
+            XCTAssertTrue(updater.leavesRestart)
+        }
+    }
+
+    func testTheWaitingPackageIsLookedForOnceAndThatOneIsHandedOver() {
+        final class Package {
+            let version: String
+            init(_ version: String) { self.version = version }
+        }
+        func start(_ packages: [Package], accepts: Bool = true) -> (handOver: AppUpdateHandOver, looked: Int, applied: [Package]) {
+            var looked = 0, applied: [Package] = []
+            let handOver = AppUpdateHandOver.of(waiting: { () -> Package? in
+                defer { looked += 1 }
+                return packages.indices.contains(looked) ? packages[looked] : nil
+            }, version: { $0.version }, over: "0.12.0", confirmed: nil) {
+                applied.append($0)
+                return accepts
+            }
+            return (handOver, looked, applied)
+        }
+        let same = Package("0.12.1"), major = Package("1.0.0")
+        let first = start([same, major])
+        XCTAssertEqual(first.handOver, .handedOver("0.12.1"))
+        XCTAssertEqual(first.looked, 1)
+        XCTAssertTrue(first.applied.count == 1 && first.applied[0] === same)
+        let left = start([major, same])
+        XCTAssertEqual(left.handOver, .left("1.0.0"))
+        XCTAssertEqual(left.looked, 1)
+        XCTAssertTrue(left.applied.isEmpty)
+        XCTAssertEqual(start([same], accepts: false).handOver, .failed("0.12.1"))
+        XCTAssertEqual(start([]).handOver, .nothing)
+    }
+
+    func testACopyTheUpdaterOpenedDoesNotStartTheUpdaterAgain() {
+        XCTAssertTrue(VelopackStart.openedByUpdater(["VELOPACK_RESTART": "true"]))
+        XCTAssertFalse(VelopackStart.openedByUpdater([:]))
+    }
+
+    func testTheArgumentsOfAStartReachTheUpdater() {
+        let starts: [[String]] = [[], ["yardlet-remote://pair?code=1"], ["--flag", "한글 경로", ""]]
+        for texts in starts {
+            let read = VelopackManager.withCStrings(texts) { words, count in
+                (0..<count).map { index in words?[index].map { String(cString: $0) } ?? "missing" }
+            }
+            XCTAssertEqual(read, texts)
+        }
+    }
+
+    func testAnUpdateDownloadedEarlierIsOfferedAgainWithoutACheck() async throws {
+        try await withRecord { defaults in
+            let source = KeptSource("1.0.0")
+            let updater = WindowsUpdater(manager: source, record: UpdateRecord(defaults: defaults), log: { _ in })
+            updater.start()
+            await waitUntil { updater.line != nil }
+            XCTAssertEqual(updater.line, .ready(build: "1.0.0", requiresConfirmation: true))
+            XCTAssertEqual(updater.line?.title, L10n.format("Update to %@", "1.0"))
+            XCTAssertEqual(GeneralSettings.updateText(updater),
+                           L10n.format("Version %@ is ready. Yardlet won't install it until you choose to update.", "1.0.0"))
+            try? await Task.sleep(for: .milliseconds(50))
+            XCTAssertEqual(source.checks, 0)
+            updater.applyOnExit()
+            XCTAssertEqual(source.applied, [])
+        }
+    }
+
+    func testAnUpdateThatCouldNotBePutInPlaceIsStillLookedFor() async throws {
+        try await withRecord { defaults in
+            let source = KeptSource("0.12.1"), record = UpdateRecord(defaults: defaults)
+            record.handOver("0.12.1", from: "0.12.0")
+            let updater = WindowsUpdater(manager: source, record: record, log: { _ in })
+            updater.start()
+            await waitUntil { updater.downloaded != nil }
+            XCTAssertEqual(source.checks, 1, "A newer version can take its place")
+            XCTAssertEqual(updater.notInstalled, "0.12.1")
+        }
+    }
+
+    func testSettingsSaysThatTheSameMajorVersionInstallsOnQuitting() async {
+        let updater = WindowsUpdater(manager: KeptSource("0.12.1"), log: { _ in })
+        _ = await updater.check()
+        XCTAssertEqual(GeneralSettings.updateText(updater),
+                       L10n.format("Version %@ is ready and installs when Yardlet quits.", "0.12.1"))
     }
 }

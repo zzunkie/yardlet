@@ -1316,6 +1316,7 @@ final class MainWindow {
             SidebarAccountMenu.make(
                 settingsSections: SettingsPane.sections(model: model), usage: model.connections.usageLines(),
                 usageToday: model.tokenUsage.todayLine, updateIsWaiting: updater?.isWaiting ?? false,
+                updateTitle: updater?.requiresConfirmation == true ? updater?.line?.title : nil,
                 checksForUpdates: updater?.downloaded == nil, refreshing: model.isFollowingSessionLists
             ).offering { destination in
                 switch destination {

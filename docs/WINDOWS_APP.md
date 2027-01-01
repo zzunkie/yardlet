@@ -57,7 +57,8 @@ rights. It adds a Start menu shortcut and an entry in Windows' list of installed
 An installed copy looks for an update when it opens and every four hours, unless Settings › General › **Automatically
 check for updates** is off. It downloads an update in the background and installs it when Yardlet quits. **Restart to
 update** above the account, in the account menu, in the notification area's menu and in Settings › General does it at
-once, and asks first while tasks run. A check that fails is tried again after a quarter of an hour, up to four times.
+once, and asks first while tasks run. A new major version, such as 1.0 after 0.12, is downloaded too, but installs only
+when you choose **Update to 1.0** in one of those places and confirm it. A check that fails is tried again after a quarter of an hour, up to four times.
 After a week in which none worked, Settings › General says so with the reason, and it says when an update couldn't be put
 in place. A copy built from source says in Settings › General that it does not update itself. A release looks for updates among this
 repository's GitHub releases and checks a download against the SHA-256 listed there

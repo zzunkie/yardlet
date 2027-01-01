@@ -41,11 +41,13 @@ struct MenuBarMenu: Equatable, Sendable {
     }
 
     enum UpdateLine: Equatable, Sendable {
-        case ready(build: String?)
+        case ready(build: String?, requiresConfirmation: Bool = false)
         case waiting
 
         var title: String {
             switch self {
+            case let .ready(build?, true) where AppUpdateVersion.major(of: build) != nil:
+                L10n.format("Update to %@", AppUpdateVersion.displayVersion(of: build))
             case .ready: L10n.string("Restart to update")
             case .waiting: L10n.string("Waiting to Update")
             }
@@ -53,7 +55,7 @@ struct MenuBarMenu: Equatable, Sendable {
 
         var help: String {
             switch self {
-            case let .ready(build): [title, build].compactMap { $0 }.joined(separator: " · ")
+            case let .ready(build, _): [title, build].compactMap { $0 }.joined(separator: " · ")
             case .waiting: L10n.string("Yardlet installs the update and restarts once no task is running.")
             }
         }
