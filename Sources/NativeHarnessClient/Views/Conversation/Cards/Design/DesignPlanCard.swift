@@ -128,7 +128,7 @@ struct DesignPlanCard: View {
                 }
                 Divider()
                 ForEach(proceed.modes) { mode in
-                    Button(Self.proceedTitle(mode)) { choose(mode) }
+                    Button(mode.proceedTitle) { choose(mode) }
                 }
             }
             .help(before)
@@ -166,9 +166,5 @@ struct DesignPlanCard: View {
         guard !text.isEmpty, let onRequestChanges else { return }
         onRequestChanges(text)
         isRequestingChanges = false
-    }
-
-    static func proceedTitle(_ mode: ConversationPlanProceed.Mode) -> String {
-        L10n.format("Proceed with “%@”", mode.name)
     }
 }

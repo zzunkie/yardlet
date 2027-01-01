@@ -153,7 +153,7 @@ struct ConversationDesignToldBox: View {
     var body: some View {
         let shown = shown
         let prefix = Self.measuredClip.prefix(of: shown)
-        let folds = Self.folds(isWhole: prefix.isWhole, wholeHeight: wholeHeight, foldedHeight: foldedHeight)
+        let folds = Self.measuredClip.clips(isWhole: prefix.isWhole, height: wholeHeight, heightAtLineCount: foldedHeight)
         let slot = find?.slot(for: .unit(itemID))
         VStack(alignment: .leading, spacing: 6) {
             Group {
@@ -190,10 +190,6 @@ struct ConversationDesignToldBox: View {
         .onChange(of: find?.scrollRequest?.token) {
             if slot?.active != nil, !isExpanded { isExpanded = true }
         }
-    }
-
-    static func folds(isWhole: Bool, wholeHeight: CGFloat, foldedHeight: CGFloat) -> Bool {
-        !isWhole || (foldedHeight > 0 && wholeHeight > foldedHeight + 1)
     }
 
     private func folded(_ words: String, slot: ConversationFindSlot?) -> some View {

@@ -40,8 +40,7 @@ enum ConversationDesign {
     }
 
     static func thoughtTitle(isStreaming: Bool) -> String {
-        if NewDesign.isOn { return L10n.string("conversation.thinking") }
-        return isStreaming ? L10n.string("Thinking") : L10n.string("Thought process")
+        ConversationLineWording.thoughtTitle(isStreaming: isStreaming)
     }
 
     struct Spinner: View {

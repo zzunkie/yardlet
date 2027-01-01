@@ -20,6 +20,19 @@ enum ApprovalWaitSend: Equatable, Sendable {
     }
 
     var stopsTurn: Bool { self == .declinesAndStopsTurn }
+
+    var hint: String {
+        switch self {
+        case .declinesAndSteers:
+            L10n.string("Sending denies the waiting request and adds this message to the turn")
+        case .declinesAndDeliversNextStep:
+            L10n.string("Sending denies the waiting request and gives this message at the next step")
+        case .declinesAndStopsTurn:
+            L10n.string("Sending denies the waiting request, stops this turn and starts a new one with this message")
+        case .mustAnswerFirst:
+            L10n.string("This message doesn’t answer the waiting request. Answer it above.")
+        }
+    }
 }
 
 struct DockedRequestWait: Equatable, Sendable {

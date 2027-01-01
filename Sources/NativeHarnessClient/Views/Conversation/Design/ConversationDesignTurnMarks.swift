@@ -17,14 +17,6 @@ struct ConversationDesignTurnMarks: View {
     @State private var closing: Task<Void, Never>?
     @FocusState private var focus: ConversationMarkKeyboard.Focus?
 
-    static func width(of mark: ConversationMark, isActive: Bool) -> CGFloat {
-        isActive ? 18 : mark.kind == .task ? 7 : 12
-    }
-
-    static func thickness(isActive: Bool) -> CGFloat {
-        isActive ? DesignMessageMarkMetrics.activeThickness : DesignMessageMarkMetrics.thickness
-    }
-
     var body: some View {
 #if DEBUG
         let _ = ViewBodyCensus.note(.conversationTurnMarks)
@@ -84,7 +76,8 @@ struct ConversationDesignTurnMarks: View {
                 let isActive = index == active
                 Capsule()
                     .fill(isActive ? ParityTheme.text : ParityTheme.text2.opacity(0.42))
-                    .frame(width: Self.width(of: marks[index], isActive: isActive), height: Self.thickness(isActive: isActive))
+                    .frame(width: ConversationMarkDash.width(of: marks[index], isActive: isActive),
+                           height: ConversationMarkDash.thickness(isActive: isActive))
                     .frame(width: Self.slotWidth, height: ConversationMarkWindow.slot, alignment: .leading)
                     .contentShape(Rectangle())
                     .onTapGesture { onJump(marks[index]) }

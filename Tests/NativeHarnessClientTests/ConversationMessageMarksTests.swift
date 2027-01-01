@@ -111,12 +111,12 @@ final class ConversationMessageMarksTests: XCTestCase {
         let person = ConversationMark(id: "p", rowID: "r", kind: .person, text: "Hi")
         let schedule = ConversationMark(id: "s", rowID: "r", kind: .scheduled, text: "Hi")
         let task = ConversationMark(id: "t", rowID: "r", kind: .task, text: "Hi", sender: told)
-        XCTAssertEqual(ConversationDesignTurnMarks.width(of: person, isActive: false), 12)
-        XCTAssertEqual(ConversationDesignTurnMarks.width(of: schedule, isActive: false), 12)
-        XCTAssertEqual(ConversationDesignTurnMarks.width(of: task, isActive: false), 7)
-        XCTAssertEqual(ConversationDesignTurnMarks.width(of: task, isActive: true), 18)
-        XCTAssertEqual(ConversationDesignTurnMarks.thickness(isActive: true), 3)
-        XCTAssertEqual(ConversationDesignTurnMarks.thickness(isActive: false), 2)
+        XCTAssertEqual(ConversationMarkDash.width(of: person, isActive: false), 12)
+        XCTAssertEqual(ConversationMarkDash.width(of: schedule, isActive: false), 12)
+        XCTAssertEqual(ConversationMarkDash.width(of: task, isActive: false), 7)
+        XCTAssertEqual(ConversationMarkDash.width(of: task, isActive: true), 18)
+        XCTAssertEqual(ConversationMarkDash.thickness(isActive: true), 3)
+        XCTAssertEqual(ConversationMarkDash.thickness(isActive: false), 2)
     }
 
     func testKeyboardOpensMovesJumpsAndCloses() {

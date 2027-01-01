@@ -35,7 +35,7 @@ struct DesignApprovalWaitHint: View, Equatable {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Image(systemName: wait == .mustAnswerFirst ? "hand.raised" : "arrow.uturn.left")
                     .accessibilityHidden(true)
-                Text(Self.text(wait))
+                Text(wait.hint)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }
@@ -44,19 +44,6 @@ struct DesignApprovalWaitHint: View, Equatable {
             .padding(.horizontal, DesignComposerMetrics.hintSide)
             .padding(.top, DesignComposerMetrics.hintAbove)
             .accessibilityElement(children: .combine)
-        }
-    }
-
-    static func text(_ wait: ApprovalWaitSend) -> String {
-        switch wait {
-        case .declinesAndSteers:
-            L10n.string("Sending denies the waiting request and adds this message to the turn")
-        case .declinesAndDeliversNextStep:
-            L10n.string("Sending denies the waiting request and gives this message at the next step")
-        case .declinesAndStopsTurn:
-            L10n.string("Sending denies the waiting request, stops this turn and starts a new one with this message")
-        case .mustAnswerFirst:
-            L10n.string("This message doesn’t answer the waiting request. Answer it above.")
         }
     }
 }

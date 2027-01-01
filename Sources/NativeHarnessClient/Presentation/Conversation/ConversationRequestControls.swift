@@ -91,6 +91,7 @@ struct ConversationPlanProceed: Equatable {
         let value: String
         let name: String
         var id: String { value }
+        var proceedTitle: String { L10n.format("Proceed with “%@”", name) }
     }
 
     let modes: [Mode]

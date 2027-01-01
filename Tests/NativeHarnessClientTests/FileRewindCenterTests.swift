@@ -127,7 +127,7 @@ final class FileRewindCenterTests: XCTestCase {
         try FileManager.default.removeItem(at: workspace.appending(path: "c.txt"))
         _ = await center.turnEnded(taskID: session.id)?.value
         func notes(_ review: FileRewindReview) -> [String: String] {
-            Dictionary(uniqueKeysWithValues: review.files.map { ($0.path, FileRewindReviewList.note(for: $0)) })
+            Dictionary(uniqueKeysWithValues: review.files.map { ($0.path, $0.note) })
         }
 
         func refuses(_ review: FileRewindReview, _ reason: String) async {

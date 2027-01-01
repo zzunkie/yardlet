@@ -124,7 +124,7 @@ struct DesignRequestCard: View {
     private func answers(_ responses: [ConversationRequestResponse]) -> some View {
         DesignRequestAnswers(
             controls: ConversationRequestControls(responses),
-            location: request.workingDirectory.map(Self.abbreviated),
+            location: request.workingDirectory.map { RequestLocation.abbreviated($0) },
             takesReason: actions.takesDenialReasons && request.isPlainProviderPermission && actions.answer != nil,
             isOffered: { request.route(for: $0, input: input) != nil },
             key: key(for:), send: send, explain: { isExplainingDenial = true })
@@ -203,11 +203,5 @@ struct DesignRequestCard: View {
         if shortcut.key == .escape, shortcut.modifiers.isEmpty { return "esc" }
         if shortcut.key == .return, shortcut.modifiers.isEmpty { return "↩" }
         return shortcut.displayText
-    }
-
-    static func abbreviated(_ path: String) -> String {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        guard path == home || path.hasPrefix(home + "/") else { return path }
-        return "~" + path.dropFirst(home.count)
     }
 }

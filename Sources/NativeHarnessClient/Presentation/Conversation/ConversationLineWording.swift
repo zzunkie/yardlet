@@ -190,6 +190,11 @@ enum CodexShellCommand {
 }
 
 enum ConversationLineWording {
+    static func thoughtTitle(isStreaming: Bool, newDesign: Bool = NewDesign.isOn) -> String {
+        if newDesign { return L10n.string("conversation.thinking") }
+        return isStreaming ? L10n.string("Thinking") : L10n.string("Thought process")
+    }
+
     typealias Localize = (String) -> String
 
     private static let subjectLimit = 400

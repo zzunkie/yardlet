@@ -44,7 +44,7 @@ struct FileRewindReviewList: View {
                 name(file.path, .control)
             }
             Spacer(minLength: ParitySpace.s8)
-            Text(Self.note(for: file))
+            Text(file.note)
                 .font(.parity(.caption, scale: interfaceScale))
                 .foregroundStyle(file.unselectedReason == nil ? ParityTheme.text2 : ParityTheme.warningText)
                 .lineLimit(1)
@@ -55,7 +55,7 @@ struct FileRewindReviewList: View {
     }
 
     private func name(_ path: String, _ type: ParityType) -> some View {
-        let parts = Self.nameAndFolder(path)
+        let parts = FileRewindReview.nameAndFolder(path)
         return HStack(spacing: ParitySpace.s8) {
             Text(parts.name)
                 .foregroundStyle(ParityTheme.text)
@@ -70,11 +70,6 @@ struct FileRewindReviewList: View {
         .lineLimit(1)
     }
 
-    static func nameAndFolder(_ path: String) -> (name: String, folder: String?) {
-        guard let slash = path.lastIndex(where: { $0 == "/" || $0 == "\\" }), slash != path.startIndex else { return (path, nil) }
-        return (String(path[path.index(after: slash)...]), String(path[..<slash]))
-    }
-
     private var skipped: some View {
         VStack(alignment: .leading, spacing: ParitySpace.s4) {
             Text(L10n.string(review.skipped.count == 1 ? "This file stays as it is:" : "These files stay as they are:"))
@@ -83,36 +78,12 @@ struct FileRewindReviewList: View {
                 HStack(spacing: ParitySpace.s8) {
                     name(item.path, .caption)
                     Spacer(minLength: ParitySpace.s8)
-                    Text(Self.reason(item.reason)).foregroundStyle(ParityTheme.text2).lineLimit(1).fixedSize()
+                    Text(item.reason.words).foregroundStyle(ParityTheme.text2).lineLimit(1).fixedSize()
                 }
                 .help(item.path)
             }
         }
         .font(.parity(.caption, scale: interfaceScale))
         .padding(.top, ParitySpace.s4)
-    }
-
-    static func note(for file: FileRewindReview.File) -> String {
-        switch file.unselectedReason {
-        case .changedAfterward: return L10n.string("Changed after this turn")
-        case .anotherTaskRanAlongside: return L10n.string("Another task worked here too")
-        case nil: break
-        }
-        switch file.action {
-        case .restore: return L10n.string("Modified")
-        case .remove: return L10n.string("Will be deleted")
-        case .recreate: return L10n.string("Will come back")
-        }
-    }
-
-    static func reason(_ reason: RewindSkipReason) -> String {
-        switch reason {
-        case .symbolicLink: L10n.string("Symbolic link")
-        case .outsideWorkspace: L10n.string("Outside the task folder")
-        case .tooLargeNewFile, .tooLargeFile: L10n.string("Too large to keep")
-        case .notAFile: L10n.string("Not a file")
-        case .unreadable: L10n.string("Earlier version not kept")
-        case .harnessUnsupported: L10n.string("Changed by a command")
-        }
     }
 }
