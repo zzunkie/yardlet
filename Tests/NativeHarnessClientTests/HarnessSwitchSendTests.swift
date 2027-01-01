@@ -752,6 +752,25 @@ final class HarnessSwitchSendTests: XCTestCase {
         XCTAssertEqual(UserDefaultsTranscriptRepository(defaults: saved).load(for: task.id).map(\.id), [claude.id])
     }
 
+    func testAQueueThatWaitsForAUsageLimitGoesOnWithTheNextAI() async throws {
+        let adapter = SwitchScriptedAdapter(kind: .grokBuild)
+        let (model, record) = try fixture(target: .grokBuild, switching: false, adapter: adapter)
+        model.continuations.setUsageLimitAutoContinue(true, resetsAt: Date().addingTimeInterval(3_600), for: record)
+        try await model.chooseHarnessForNextMessage(.grokBuild, in: record.id)
+        XCTAssertNil(model.continuations.usageLimitHold(of: record.id))
+        try await model.chooseHarnessForNextMessage(.claudeCode, in: record.id)
+        XCTAssertNotNil(model.continuations.usageLimitHold(of: record.id), "the limit still holds for Claude")
+
+        model.followUps.append(QueuedFollowUp(draft: CodexComposerDraft("Go on")), to: record.id)
+        XCTAssertFalse(model.sendsQueueNext(record.id))
+        try await model.chooseHarnessForNextMessage(.grokBuild, in: record.id)
+        try await waitUntil { await !adapter.sends.isEmpty }
+        let sends = await adapter.sends
+        XCTAssertEqual(sends.count, 1)
+        XCTAssertTrue(sends.first?.text.hasSuffix("Go on") == true)
+        XCTAssertEqual(model.store.session(record.id)?.harness, .grokBuild)
+    }
+
     func testAReturnIsCheckedAgainstTheAccountItsSessionWasSavedIn() async throws {
         let (model, record) = try fixture(target: .grokBuild, returnsTo: "grok-old", switching: false,
                                           adapter: SwitchScriptedAdapter(kind: .grokBuild))

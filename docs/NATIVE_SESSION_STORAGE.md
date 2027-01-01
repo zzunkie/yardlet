@@ -167,7 +167,9 @@ refused as busy (`AppModel.chooseHarnessForNextMessage`), so two switches never 
 back to the harness the task came from (`AppModel.cancelHarnessSwitch`) is put back the same way when it is cancelled
 meanwhile. Until then a new message from the person goes back to the
 composer with that reason, also while the chosen switch is being saved. A failed plan is saved with the drafts (`ComposerDraftSnapshot.heldSwitches`), so after a restart the queue
-still waits and nothing continues the task on its own. Archiving the task drops the plan and its failed mark
+still waits and nothing continues the task on its own. A queue that waits for Claude's usage limit to reset goes on as
+soon as another harness is chosen, and waits again when Claude is chosen again before the reset
+(`TaskContinuationCoordinator.usageLimitHold`). Archiving the task drops the plan and its failed mark
 together (`TaskComposerDraft.clearPlannedSwitch`), as every path that lets go of a plan does, and no
 switch can be chosen while the last one is unsettled. Choosing the harness the task came from before anything was
 sent cancels the prepared switch (`AppModel.chooseHarnessForNextMessage`). The plan and the choice of what goes are let

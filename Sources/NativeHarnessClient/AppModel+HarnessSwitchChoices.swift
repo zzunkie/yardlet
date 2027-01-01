@@ -111,7 +111,9 @@ extension AppModel {
             return
         }
         draft.switchMode = nil
-        letGoOfPlannedSwitch(id)
+        draft.clearPlannedSwitch()
+        scheduleFollowUpDrain(for: id)
+        scheduleShellDelivery(for: id)
     }
 
     func endPlannedHarnessSwitch(_ id: UUID) {

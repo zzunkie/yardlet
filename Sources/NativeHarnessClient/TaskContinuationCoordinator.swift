@@ -328,7 +328,9 @@ final class TaskContinuationCoordinator {
     }
 
     func usageLimitHold(of id: UUID) -> Date? {
-        usageLimitAutoContinue[id].map(\.resetsAt).flatMap { $0 > Date() ? $0 : nil }
+        guard let resetsAt = usageLimitAutoContinue[id]?.resetsAt, resetsAt > Date(),
+              case .claudeCode? = model?.store.session(id)?.harness else { return nil }
+        return resetsAt
     }
 
     func holdUntilUsageLimitResets(_ input: HarnessUserInput, for id: UUID) -> Date? {
