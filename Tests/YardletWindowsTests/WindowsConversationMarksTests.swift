@@ -112,6 +112,49 @@ final class WindowsConversationMarksTests: XCTestCase {
         XCTAssertTrue(feed.marks.isEmpty)
     }
 
+    func testTheListDrawsOnlyTheRowsInViewAndAFewBeside() {
+        let rows = ConversationMarkRows(count: 2_000, hasMore: true, rowHeight: 30)
+        XCTAssertEqual(rows.total, 2_001)
+        XCTAssertEqual(rows.height, 2_001 * 30 + 14)
+        XCTAssertEqual([rows.place(of: 0), rows.index(at: 0), rows.place(of: ConversationMarkKeyboard.more)], [1, -1, 0])
+        XCTAssertEqual(rows.drawn(from: 0, viewport: 300), 0..<12)
+        XCTAssertEqual(rows.drawn(from: 3_007, viewport: 300), 98..<112)
+        XCTAssertEqual(rows.drawn(from: rows.height - 300, viewport: 300).upperBound, 2_001)
+        XCTAssertTrue(ConversationMarkRows().drawn(from: 0, viewport: 300).isEmpty)
+    }
+
+    func testTheListOpensAroundTheMessageInView() {
+        let rows = ConversationMarkRows(count: 100, hasMore: false, rowHeight: 30)
+        XCTAssertEqual(rows.offset(centering: 0, viewport: 300), 0)
+        XCTAssertEqual(rows.offset(centering: 50, viewport: 300), 7 + 50 * 30 + 15 - 150)
+        XCTAssertEqual(rows.offset(centering: 99, viewport: 300), rows.height - 300)
+        XCTAssertEqual(ConversationMarkRows(count: 2).offset(centering: 1, viewport: 300), 0)
+    }
+
+    func testAChosenMessageStaysChosenWhenOlderOnesArrive() {
+        let all = ConversationMarkIndex(rows: turns(0..<30)).marks
+        let old = Array(all[10...])
+        XCTAssertEqual(ConversationMarkRows.added(above: old, in: all), 10)
+        XCTAssertEqual(ConversationMarkRows.added(above: [], in: all), 0)
+        XCTAssertEqual(ConversationMarkRows.moved(3, by: 10, of: 30), 13)
+        XCTAssertEqual(ConversationMarkRows.moved(ConversationMarkKeyboard.more, by: 10, of: 30), ConversationMarkKeyboard.more)
+        XCTAssertNil(ConversationMarkRows.moved(25, by: 10, of: 30))
+        XCTAssertNil(ConversationMarkRows.moved(nil, by: 10, of: 30))
+    }
+
+    func testTheListFitsNarrowAndLowPlaces() {
+        let plain = WindowsTextScale(), large = WindowsTextScale(factor: 2)
+        let wide = ConversationMarkRoom(width: 1_000, height: 800), narrow = ConversationMarkRoom(width: 300, height: 120)
+        XCTAssertEqual([wide.leading, narrow.leading], [10, 4])
+        XCTAssertEqual(wide.listWidth(plain), 330)
+        XCTAssertGreaterThan(wide.listWidth(large), 330)
+        XCTAssertEqual(narrow.listWidth(large), 300 - 4 - 30 - 10 - 12)
+        XCTAssertEqual(wide.listHeight(rowHeight: 30, clearance: 48), 704)
+        XCTAssertEqual(narrow.listHeight(rowHeight: 30, clearance: 48), 90)
+        XCTAssertLessThanOrEqual(narrow.listHeight(rowHeight: 50, clearance: 80), narrow.height)
+        XCTAssertEqual(ConversationMarkMenu.rowHeight(plain), 30)
+    }
+
     func testThePinnedLineGrowsWithTheTextAndAJumpStaysClearOfIt() {
         let plain = WindowsTextScale(), large = WindowsTextScale(factor: 2)
         XCTAssertEqual(ConversationPinnedMessage.height(plain), 32)

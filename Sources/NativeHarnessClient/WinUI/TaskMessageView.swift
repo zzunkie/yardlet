@@ -72,8 +72,7 @@ enum TaskMessageView {
         return button
     }
 
-    private static func face(_ sender: TaskMessageSender) -> FrameworkElement {
-        let size = Double(Metrics.face)
+    static func face(_ sender: TaskMessageSender, size: Double = Double(Metrics.face)) -> FrameworkElement {
         let face: FrameworkElement = switch sender.face {
         case let .harness(harness): logo(of: harness, size: size)
         case .bot: initial(of: sender.name, size: size)

@@ -12,6 +12,7 @@ final class ConversationMarks {
     }
 
     let pinned = ConversationPinnedMessage()
+    let rail = ConversationMarkRail()
     var element: @MainActor (String) -> ConversationTurnElement? = { _ in nil }
     var onPlaced: @MainActor () -> Void = {}
     private var feed = ConversationMarkFeed()
@@ -19,11 +20,15 @@ final class ConversationMarks {
     private var looksAgain = false
 
     var onJump: @MainActor (ConversationMark) -> Void = { _ in } {
-        didSet { pinned.onPress = onJump }
+        didSet {
+            pinned.onPress = onJump
+            rail.onJump = onJump
+        }
     }
 
-    func update(rows: [ConversationTurn]) {
+    func update(rows: [ConversationTurn], hasMore: Bool) {
         feed.update(rows: rows)
+        rail.show(feed.marks, hasMore: hasMore)
         if rows.isEmpty {
             moved = []
             pinned.show(nil)
@@ -59,5 +64,6 @@ final class ConversationMarks {
         placeMoved()
         feed.read(below: page.first, by: page.offset, viewport: page.viewport, atEnd: page.isAtEnd)
         pinned.show(page.pins ? feed.pinned : nil)
+        rail.focus(on: feed.active)
     }
 }
