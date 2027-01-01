@@ -152,11 +152,11 @@ struct SessionRailAgentRow: View {
                     Text(L10n.string("Working"))
                 }
             case .waiting:
-                Text(L10n.string(agent.waitingFor == .input ? "Needs input" : "Needs approval")).foregroundStyle(.orange)
+                Text(L10n.string(agent.waitingFor == .input ? "Needs input" : "Needs approval")).foregroundStyle(.warningTint)
             case .completed:
                 Text(L10n.string("Completed")).foregroundStyle(.tertiaryText)
             case .failed:
-                Text(L10n.string("Failed")).foregroundStyle(.red.opacity(0.8))
+                Text(L10n.string("Failed")).foregroundStyle(.badTint.opacity(0.8))
             case .stopped:
                 Text(L10n.string("Stopped")).foregroundStyle(.tertiaryText)
             case .idle:

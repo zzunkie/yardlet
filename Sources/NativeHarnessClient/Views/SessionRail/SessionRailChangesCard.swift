@@ -15,8 +15,8 @@ struct SessionRailChangesCard: View {
                         Text(summary.fileCount == 1 ? L10n.string("1 file")
                              : L10n.format("%lld files", Int64(summary.fileCount)))
                         Spacer(minLength: ParitySpace.s8)
-                        Text("+\(summary.additions)").foregroundStyle(.green).monospacedDigit()
-                        Text("−\(summary.deletions)").foregroundStyle(.red).monospacedDigit()
+                        Text("+\(summary.additions)").foregroundStyle(.successTint).monospacedDigit()
+                        Text("−\(summary.deletions)").foregroundStyle(.badTint).monospacedDigit()
                         Image(systemName: "chevron.right")
                             .font(.system(size: 9 * interfaceScale, weight: .semibold))
                             .foregroundStyle(.tertiaryText)
@@ -104,7 +104,7 @@ struct SessionRailPullRequestView: View {
             if let error = state?.actionError {
                 Text(error)
                     .font(.parity(.caption, scale: interfaceScale))
-                    .foregroundStyle(.red)
+                    .foregroundStyle(.badTint)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -162,12 +162,12 @@ struct SessionRailPullRequestView: View {
 
     private func mergeStateLine(_ detail: PullRequestDetail, text: String) -> some View {
         let (symbol, tint): (String, Color) = if detail.hasConflicts {
-            ("exclamationmark.triangle", .red)
+            ("exclamationmark.triangle", .badTint)
         } else {
             switch detail.mergeState {
-            case .clean, .hasHooks: ("checkmark.circle", .green)
-            case .unstable: ("exclamationmark.circle", .orange)
-            default: ("clock", .orange)
+            case .clean, .hasHooks: ("checkmark.circle", .successTint)
+            case .unstable: ("exclamationmark.circle", .warningTint)
+            default: ("clock", .warningTint)
             }
         }
         return Label {
@@ -247,8 +247,8 @@ struct SessionRailPullRequestView: View {
         _ decision: PullRequestDetail.Review.Decision
     ) -> (text: String, symbol: String, color: Color)? {
         switch decision {
-        case .approved: ("Approved by %@", "checkmark.circle", .green)
-        case .changesRequested: ("Changes requested by %@", "xmark.circle", .red)
+        case .approved: ("Approved by %@", "checkmark.circle", .successTint)
+        case .changesRequested: ("Changes requested by %@", "xmark.circle", .badTint)
         case .awaitingReview: ("Waiting for %@ to review again", "person.crop.circle.badge.clock", ParityTheme.text2)
         case .commented, .dismissed, .pending: nil
         }
@@ -450,9 +450,9 @@ struct SessionRailCheckRow: View {
 
     private var tint: Color {
         switch check.bucket {
-        case .failing: .red
-        case .pending: .orange
-        case .passing: .green
+        case .failing: .badTint
+        case .pending: .warningTint
+        case .passing: .successTint
         case .skipped: ParityTheme.text2
         }
     }

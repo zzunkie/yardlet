@@ -95,7 +95,7 @@ struct VaultItemSheet: View {
             GridRow {
                 label(L10n.string("Sites"))
                 TextField(L10n.string("Sites"), text: $draft.sitesText, prompt: Text(verbatim: "example.com").designPrompt)
-                    .foregroundColor(sites == nil ? .red : nil)
+                    .foregroundColor(sites == nil ? .badTint : nil)
                     .overlay {
                         if sites == nil {
                             RoundedRectangle(cornerRadius: 5).stroke(Color.red.opacity(0.7))
@@ -175,7 +175,7 @@ struct VaultItemSheet: View {
                 TextField(L10n.string("Two-factor setup key"), text: $draft.setupKey,
                           prompt: unchangedPrompt(original?.hasOneTimeCode == true && !draft.removesCode)
                             ?? Text(L10n.string("Setup key or otpauth:// address")).designPrompt)
-                    .foregroundColor(draft.oneTimeCode == nil ? .red : nil)
+                    .foregroundColor(draft.oneTimeCode == nil ? .badTint : nil)
             }
             if let savedCode = draft.savedCode, draft.setupKey.isEmpty {
                 GridRow {
@@ -299,7 +299,7 @@ struct VaultItemSheet: View {
             Spacer(minLength: 8)
             Text(use.outcome == .filled ? L10n.string("Filled") : L10n.string("Refused"))
                 .fontWeight(.medium)
-                .foregroundStyle(use.outcome == .filled ? AnyShapeStyle.secondaryText : AnyShapeStyle(.orange))
+                .foregroundStyle(use.outcome == .filled ? AnyShapeStyle.secondaryText : AnyShapeStyle(.warningTint))
         }
         .font(.caption)
         .padding(.vertical, 6)
@@ -314,7 +314,7 @@ struct VaultItemSheet: View {
             if let failure {
                 Text(failure)
                     .font(.caption)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(.badTint)
                     .lineLimit(2)
                     .textSelection(.enabled)
             }

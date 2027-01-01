@@ -79,6 +79,7 @@ struct DesignHome<Bottom: View, Extra: View>: View {
             .coordinateSpace(.named(DesignHomeHead.scrollSpace))
         }
         .defaultScrollAnchor(.top)
+        .overlay(alignment: .top) { ConversationTopEdgeFade() }
         .onScrollGeometryChange(for: Bool.self) { geometry in
             HomeDay.showsCompactDate(scrolledBy: geometry.contentOffset.y + geometry.contentInsets.top, dateBottom: dateBottom)
         } action: { _, shows in title(shows ? now : nil) }

@@ -1143,7 +1143,7 @@ struct BrowserHostPane: View {
                 workspaceURL: workspaceURL,
                 status: statusText,
                 statusTint: controller.errorMessage == nil && !controller.isUnresponsive && controller.crash == nil
-                    ? ParityTheme.text2 : .red,
+                    ? ParityTheme.text2 : .badTint,
                 showsPanelControls: onDock == nil,
                 onClose: { onCloseTab(controller.key) }
             ) {
@@ -1724,7 +1724,7 @@ struct BrowserHostPane: View {
         VStack(spacing: 9) {
             Image(systemName: "exclamationmark.triangle")
                 .font(.system(size: 20, weight: .medium))
-                .foregroundStyle(.orange)
+                .foregroundStyle(.warningTint)
             Text(title)
                 .font(.callout.weight(.semibold))
             Text(message)

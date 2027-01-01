@@ -106,7 +106,7 @@ struct VaultSettingsView: View {
                 if let failure {
                     Text(failure)
                         .font(SettingsMetrics.detailFont)
-                        .foregroundStyle(.red)
+                        .foregroundStyle(.badTint)
                         .fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                 }
@@ -288,7 +288,7 @@ struct VaultSettingsView: View {
             if let linkFailure {
                 Text(linkFailure)
                     .font(SettingsMetrics.detailFont)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(.badTint)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

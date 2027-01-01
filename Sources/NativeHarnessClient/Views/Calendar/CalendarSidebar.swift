@@ -181,7 +181,7 @@ private struct CalendarUpcomingRow: View {
                 if let note {
                     Text(note)
                         .font(.system(size: 11 * scale, weight: .medium))
-                        .foregroundStyle(ThemeContrast.readableTint(.orange,
+                        .foregroundStyle(ThemeContrast.readableTint(.warningTint,
                             over: ThemeSurface.canvas.resolve(in: environment), in: environment))
                         .lineLimit(1)
                         .fixedSize()

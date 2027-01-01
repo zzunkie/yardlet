@@ -106,7 +106,7 @@ struct ZoomSetupPage: View {
                     Text(record.name).font(.caption.weight(.medium))
                     Text(state.word).font(.caption).foregroundStyle(.secondaryText)
                     if case .error(let reason) = state {
-                        Text(reason).font(.caption).foregroundStyle(.red).lineLimit(2)
+                        Text(reason).font(.caption).foregroundStyle(.badTint).lineLimit(2)
                     }
                     Spacer(minLength: 6)
                     if !busy { ConnectorManageButtons(center: center, record: record) { error = nil } }
@@ -114,7 +114,7 @@ struct ZoomSetupPage: View {
             }
             HStack {
                 if let error {
-                    Text(error).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                    Text(error).font(.caption).foregroundStyle(.badTint).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 6)
                 if busy {

@@ -30,7 +30,7 @@ struct TranscriptErrorCard: View {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: "exclamationmark.triangle")
                     .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(ConversationDesign.noticeInk(.red))
+                    .foregroundStyle(.badTint)
                 VStack(alignment: .leading, spacing: 5) {
                     Text(TranscriptRecoveryProjection.errorCardTitle(title, message: message, harness: harness))
                         .font(.callout.weight(.semibold))
@@ -95,7 +95,7 @@ struct TranscriptErrorCard: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .modifier(ConversationDesign.NoticeSurface(tint: .red))
+        .modifier(ConversationDesign.NoticeSurface(tint: .badTint))
     }
 
     @ViewBuilder

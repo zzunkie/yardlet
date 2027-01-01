@@ -92,7 +92,7 @@ struct YardletInstructionsSettingsView: View {
             if let note = remote?.awayNote {
                 Text(note)
                     .font(SettingsMetrics.detailFont)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.warningTint)
                     .fixedSize(horizontal: false, vertical: true)
             }
 

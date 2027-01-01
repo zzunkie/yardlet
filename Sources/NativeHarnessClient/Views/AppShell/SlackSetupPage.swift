@@ -72,7 +72,7 @@ struct SlackSetupPage: View {
     private var credentials: some View {
         if let slack, slack.usesRegisteredClient, clientID.isEmpty {
             HStack(spacing: 6) {
-                Image(systemName: "checkmark.seal.fill").foregroundStyle(.green)
+                Image(systemName: "checkmark.seal.fill").foregroundStyle(.successTint)
                 Text(slack.oauthClientID ?? "")
                     .font(.caption.monospaced()).fontDesign(nil)
                     .foregroundStyle(.secondaryText)
@@ -111,10 +111,10 @@ struct SlackSetupPage: View {
                 }
             }
             if let error {
-                Text(error).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                Text(error).font(.caption).foregroundStyle(.badTint).fixedSize(horizontal: false, vertical: true)
             }
             if let slack, case .error(let reason) = ConnectorSettingsState.make(slack, in: center) {
-                Text(reason).font(.caption).foregroundStyle(.red).lineLimit(2)
+                Text(reason).font(.caption).foregroundStyle(.badTint).lineLimit(2)
             } else if let slack, let note = ConnectorSettingsState.note(slack, in: center) {
                 Text(note).font(.caption).foregroundStyle(.secondaryText).lineLimit(1).help(note)
             }

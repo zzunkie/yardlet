@@ -213,7 +213,7 @@ struct AddProviderConnectionView: View {
                     }.padding(.top, ParitySpace.s12)
                 }.font(.callout)
             }
-            if let error { Text(error).font(.callout).foregroundStyle(.red) }
+            if let error { Text(error).font(.callout).foregroundStyle(.badTint) }
             HStack {
                 Spacer()
                 Button(L10n.string(home == nil ? "Continue to sign in" : "Use this account")) { add() }

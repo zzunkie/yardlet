@@ -81,7 +81,7 @@ struct AppStoreConnectSetupPage: View {
                 Text(AppStoreConnectWords.trashQuestion(file.lastPathComponent))
                     .font(.callout.weight(.medium))
             } icon: {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.successTint)
             }
             Text(AppStoreConnectWords.trashAdvice)
                 .font(.caption)
@@ -110,7 +110,7 @@ struct AppStoreConnectSetupPage: View {
                     Circle().fill(state.color).frame(width: 7, height: 7)
                     Text(state.word).font(.caption.weight(.medium)).foregroundStyle(.secondaryText)
                     if case .error(let reason) = state {
-                        Text(reason).font(.caption).foregroundStyle(.red).lineLimit(2).help(reason)
+                        Text(reason).font(.caption).foregroundStyle(.badTint).lineLimit(2).help(reason)
                     }
                     Spacer(minLength: 6)
                     ConnectorManageButtons(center: center, record: record)
@@ -158,7 +158,7 @@ struct AppStoreConnectSetupPage: View {
     private var connectRow: some View {
         HStack(spacing: 8) {
             if let error {
-                Text(error).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                Text(error).font(.caption).foregroundStyle(.badTint).fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 6)
             if busy {

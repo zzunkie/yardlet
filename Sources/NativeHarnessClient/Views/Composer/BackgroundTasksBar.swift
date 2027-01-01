@@ -151,7 +151,7 @@ struct BackgroundTaskRowView: View {
             if let error = actions?.error(row.id) {
                 Text(error)
                     .font(.system(size: 11 * interfaceScale))
-                    .foregroundStyle(.red)
+                    .foregroundStyle(.badTint)
                     .lineLimit(2)
                     .textSelection(.enabled)
             }

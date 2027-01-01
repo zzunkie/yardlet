@@ -207,7 +207,7 @@ struct HarnessSettingsSheet: View {
         VStack(alignment: .leading, spacing: 5) {
             ForEach(content.errors, id: \.self) { message in
                 Label(message, systemImage: "exclamationmark.triangle")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.warningTint)
             }
             if let message = content.actionMessage {
                 Label(message, systemImage: "info.circle")
@@ -282,9 +282,9 @@ struct HarnessSettingsSheet: View {
 
     private func statusBadge(_ badge: HarnessSettingsListItem.Badge) -> some View {
         let tint: Color = switch badge.tone {
-        case .positive: .green
+        case .positive: .successTint
         case .neutral: ParityTheme.text2
-        case .warning: .orange
+        case .warning: .warningTint
         }
         return Text(badge.text)
             .font(.caption2.weight(.semibold))

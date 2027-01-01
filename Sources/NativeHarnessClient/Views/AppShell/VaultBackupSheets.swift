@@ -85,7 +85,7 @@ struct VaultBackupKeySheet: View {
                 if let failure {
                     Text(failure)
                         .font(.caption)
-                        .foregroundStyle(.red)
+                        .foregroundStyle(.badTint)
                 }
             }
             .padding(20)

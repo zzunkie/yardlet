@@ -46,7 +46,7 @@ struct WindowTabPlaceTitles {
     func title(of item: WindowItem) -> String? {
         switch item {
         case let .mail(thread): thread.flatMap(mail) ?? L10n.string("Mail")
-        case .calendar: L10n.string("Calendar")
+        case .calendar: NewDesign.isOn ? L10n.string("Calendar (sidebar)") : L10n.string("Calendar")
         case let .notes(name): name.flatMap(note) ?? L10n.string("Notes")
         case let .bot(id): bot(id) ?? L10n.string("Bots")
         case .home, .session, .split, .personalAgent, .remoteTask: nil

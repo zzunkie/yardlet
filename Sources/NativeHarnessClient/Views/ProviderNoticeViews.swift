@@ -16,7 +16,7 @@ struct UsageLimitCard: View {
             HStack(alignment: .top, spacing: 10) {
                 Image(systemName: "gauge.with.dots.needle.100percent")
                     .font(.system(size: 15 * interfaceScale, weight: .medium))
-                    .foregroundStyle(ConversationDesign.noticeInk(.orange))
+                    .foregroundStyle(.warningTint)
                 VStack(alignment: .leading, spacing: 5) {
                     Text(ProviderNoticeText.limitHeadline(limit))
                         .font(.yardlet(.callout, scale: interfaceScale).weight(.semibold))
@@ -89,7 +89,7 @@ struct UsageLimitCard: View {
                 if let error = notices.switchError {
                     Text(error)
                         .font(.yardlet(.caption, scale: interfaceScale))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(.warningTint)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -97,7 +97,7 @@ struct UsageLimitCard: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .modifier(ConversationDesign.NoticeSurface(tint: .orange))
+        .modifier(ConversationDesign.NoticeSurface(tint: .warningTint))
         .task(id: offersActions) {
             guard offersActions, let notices else { return }
             await notices.refreshAccounts()
@@ -193,7 +193,7 @@ struct CompactionMarker: View {
                     } else {
                         Image(systemName: compaction.phase == .failed
                             ? "exclamationmark.triangle" : "rectangle.compress.vertical")
-                            .foregroundStyle(compaction.phase == .failed ? AnyShapeStyle(.orange) : ConversationDesign.secondary)
+                            .foregroundStyle(compaction.phase == .failed ? AnyShapeStyle(.warningTint) : ConversationDesign.secondary)
                     }
                     Text(ProviderNoticeText.compaction(compaction))
                         .monospacedDigit()
@@ -243,7 +243,7 @@ struct ProviderNoticeLines: View {
             }
             if let warning = notices.limitWarning, (warning.resetsAt ?? .distantFuture) > Date() {
                 Label(ProviderNoticeText.limitWarning(warning), systemImage: "gauge.with.dots.needle.67percent")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.warningTint)
             }
         }
         .font(.yardlet(.caption, scale: interfaceScale))

@@ -915,7 +915,7 @@ struct ConnectionCenterContent: View {
                 if remote.installed {
                     Label(L10n.string("Available"), systemImage: "checkmark.circle.fill")
                         .font(.parity(.caption, scale: 1))
-                        .foregroundStyle(.green)
+                        .foregroundStyle(.successTint)
                     if let label = remote.label {
                         Text(label)
                             .font(.system(size: ParityType.caption.size, design: .monospaced)).fontDesign(nil)
@@ -926,18 +926,18 @@ struct ConnectionCenterContent: View {
                     if let note = remote.versionNote {
                         Text(note)
                             .font(.parity(.caption, scale: 1))
-                            .foregroundStyle(remote.versionVerified == false ? Color.orange : ParityTheme.text2)
+                            .foregroundStyle(remote.versionVerified == false ? Color.warningTint : ParityTheme.text2)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 } else {
                     Label(L10n.string("Not installed"), systemImage: "exclamationmark.circle")
                         .font(.parity(.caption, scale: 1))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(.warningTint)
                 }
             } else if let runtime {
                 Label(L10n.string("Available"), systemImage: "checkmark.circle.fill")
                     .font(.parity(.caption, scale: 1))
-                    .foregroundStyle(.green)
+                    .foregroundStyle(.successTint)
                 Text(runtime.path(percentEncoded: false))
                     .font(.system(size: ParityType.caption.size, design: .monospaced)).fontDesign(nil)
                     .foregroundStyle(.secondaryText)
@@ -946,13 +946,13 @@ struct ConnectionCenterContent: View {
                 if compatibility != nil, let runtimeVersionNote {
                     Text(runtimeVersionNote.text)
                         .font(.parity(.caption, scale: 1))
-                        .foregroundStyle(runtimeVersionNote.standing == .verified ? ParityTheme.text2 : Color.orange)
+                        .foregroundStyle(runtimeVersionNote.standing == .verified ? ParityTheme.text2 : Color.warningTint)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             } else {
                 Label(L10n.string("Not installed"), systemImage: "exclamationmark.circle")
                     .font(.parity(.caption, scale: 1))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.warningTint)
             }
         }
         .task(id: runtimeVersionProbeKey(descriptor.id, runtime)) {
@@ -1042,7 +1042,7 @@ struct ConnectionCenterContent: View {
             }
             if let remaining = metric.remaining {
                 ProgressView(value: remaining.fraction)
-                    .tint(remaining.isLow ? .orange : ParityTheme.accent)
+                    .tint(remaining.isLow ? .warningTint : ParityTheme.accent)
                 if let resetsAt = metric.resetsAt {
                     Text(L10n.format(
                         "Resets %@",
@@ -1359,8 +1359,8 @@ struct ConnectionCenterContent: View {
 
     private var connectionPhaseColor: SwiftUI.Color {
         switch model.loginController.phase {
-        case .completed: .green
-        case .failed: .red
+        case .completed: .successTint
+        case .failed: .badTint
         case .cancelled: ParityTheme.text2
         case .preparing, .browserHandoff, .inputRequired: ParityTheme.accent
         }
@@ -1378,8 +1378,8 @@ struct ConnectionCenterContent: View {
 
     private func stateColor(_ state: AccountAuthState) -> SwiftUI.Color {
         switch state {
-        case .signedIn: .green
-        case .signedOut, .actionRequired, .paymentRequired: .orange
+        case .signedIn: .successTint
+        case .signedOut, .actionRequired, .paymentRequired: .warningTint
         case .unavailable, .unknown: ParityTheme.text2
         }
     }

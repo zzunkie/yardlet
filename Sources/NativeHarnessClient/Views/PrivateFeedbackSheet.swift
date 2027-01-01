@@ -55,7 +55,7 @@ struct PrivateFeedbackSheet: View {
                 Text(L10n.format("Use %@ characters or fewer for your note.",
                                  form.messageLimit.formatted()))
                     .font(.caption)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(.badTint)
             }
 
             VStack(alignment: .leading, spacing: 4) {
@@ -70,7 +70,7 @@ struct PrivateFeedbackSheet: View {
                 if !form.emailIsValid {
                     Text(L10n.string("Enter an email address, or leave it empty."))
                         .font(.caption)
-                        .foregroundStyle(.red)
+                        .foregroundStyle(.badTint)
                 }
             }
 
@@ -128,7 +128,7 @@ struct PrivateFeedbackSheet: View {
             if case let .failed(reason) = form.state {
                 Text(reason)
                     .font(.caption)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(.badTint)
                     .fixedSize(horizontal: false, vertical: true)
             } else if form.state == .sending {
                 ProgressView().controlSize(.small)

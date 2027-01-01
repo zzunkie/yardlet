@@ -69,14 +69,14 @@ private struct MarkdownReviewBlock: View {
 
     private var tint: Color {
         switch block.change {
-        case .added: .green.opacity(0.075)
-        case .removed: .red.opacity(0.075)
+        case .added: .successTint.opacity(0.075)
+        case .removed: .badTint.opacity(0.075)
         case .unchanged: .clear
         }
     }
 
     private var bar: Color {
-        block.change == .added ? .green : .red
+        block.change == .added ? .successTint : .badTint
     }
 
     private var accessibilityValue: String {

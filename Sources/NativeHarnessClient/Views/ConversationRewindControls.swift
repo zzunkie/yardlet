@@ -83,7 +83,7 @@ struct ClaudeFileRewindSheet: View {
                         .disabled(busy)
                 }
             }
-            if let error { Text(error).font(.callout).foregroundStyle(.red) }
+            if let error { Text(error).font(.callout).foregroundStyle(.badTint) }
             HStack { Spacer(); Button(L10n.string("Close")) { dismiss() }.disabled(busy) }
         }
         .padding(20).frame(width: 480)

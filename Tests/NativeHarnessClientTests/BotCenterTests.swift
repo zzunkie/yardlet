@@ -625,6 +625,9 @@ final class BotCenterTests: XCTestCase {
         let typed = "@Capable @Ben @Release notes @"
         let token = ComposerMentionToken(location: (typed as NSString).length - 1, length: 1, query: "")
         XCTAssertTrue(ComposerMentionParties.available(parties, text: typed, typing: token).isEmpty)
+        XCTAssertTrue(ComposerMentionParties.isFull(parties, text: typed, typing: token))
+        XCTAssertFalse(ComposerMentionParties.isFull(parties, text: "@Ben @", typing: ComposerMentionToken(
+            location: 5, length: 1, query: "")))
         XCTAssertEqual(ComposerMentionParties.available(parties, text: "@Ben @", typing: ComposerMentionToken(
             location: 5, length: 1, query: "")).count, parties.count - 1)
         XCTAssertEqual(BotGroupCalls.callees(in: "@Ana @Ben @Capable @Release notes hi", among: parties, owner: owner).count,

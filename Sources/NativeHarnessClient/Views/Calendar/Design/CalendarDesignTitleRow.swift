@@ -8,7 +8,7 @@ struct CalendarDesignTitleRow: View {
     var body: some View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
-                Text(L10n.string("Calendar"))
+                Text(L10n.string("Calendar (sidebar)"))
                     .font(.parity(.body, weight: .semibold, scale: scale))
                     .foregroundStyle(ParityTheme.text)
                 Text(CalendarText.month(window.range.start, calendar: window.calendar))

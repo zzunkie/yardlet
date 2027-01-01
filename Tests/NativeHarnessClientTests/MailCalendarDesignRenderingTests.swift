@@ -101,7 +101,7 @@ final class MailCalendarDesignRenderingTests: XCTestCase {
             let host = makeHost(model, defaults: defaults, appearance: appearance, size: size)
             defer { host.close() }
             host.settle(passes: 10)
-            XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Calendar")))
+            XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Calendar (sidebar)")))
             await host.settle(until: { host.accessibilityElements().contains { $0.label.hasPrefix("Planning") } })
             host.settle(passes: 8)
             XCTAssertTrue(host.hosting.pressAccessibilityElement { $0.hasPrefix("Planning") })

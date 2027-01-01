@@ -89,7 +89,7 @@ struct OtherAppImportSheet: View {
             }
             list
             ForEach([listing.codexError, listing.antigravityError].compactMap { $0 }, id: \.self) { error in
-                Text(error).font(.callout).foregroundStyle(.orange)
+                Text(error).font(.callout).foregroundStyle(.warningTint)
             }
             footer
         }
@@ -161,7 +161,7 @@ struct OtherAppImportSheet: View {
                 Text("\(folder) · \(updated)")
                     .font(.system(size: 11)).foregroundStyle(.secondaryText).lineLimit(1).truncationMode(.middle)
                 if let failure = failures[conversation.id] {
-                    Text(failure).font(.system(size: 11)).foregroundStyle(.orange).lineLimit(2)
+                    Text(failure).font(.system(size: 11)).foregroundStyle(.warningTint).lineLimit(2)
                 }
             }
             Spacer(minLength: 8)
@@ -204,7 +204,7 @@ struct OtherAppImportSheet: View {
                     .font(.callout).foregroundStyle(.secondaryText)
             } else if !failures.isEmpty {
                 Text(L10n.format("%lld could not be imported", Int64(failures.count)))
-                    .font(.callout).foregroundStyle(.orange)
+                    .font(.callout).foregroundStyle(.warningTint)
             } else {
                 Text(L10n.format("%lld selected", Int64(selection.count)))
                     .font(.callout).foregroundStyle(.secondaryText)

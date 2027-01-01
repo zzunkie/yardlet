@@ -48,13 +48,21 @@ enum ComposerMentionParties {
     }
 
     static func available(_ parties: [BotParty], text: String, typing token: ComposerMentionToken) -> [BotParty] {
+        let called = called(parties, text: text, typing: token)
+        guard called.count < BotGroupCalls.maximumCallees else { return [] }
+        return parties.filter { party in !called.contains(where: party.sameParty) }
+    }
+
+    static func isFull(_ parties: [BotParty], text: String, typing token: ComposerMentionToken) -> Bool {
+        called(parties, text: text, typing: token).count >= BotGroupCalls.maximumCallees
+    }
+
+    private static func called(_ parties: [BotParty], text: String, typing token: ComposerMentionToken) -> [BotParty] {
         let value = text as NSString
         let range = NSRange(location: token.location, length: token.length)
         let rest = range.location >= 0 && NSMaxRange(range) <= value.length
             ? value.replacingCharacters(in: range, with: " ") : text
-        let called = BotMentions.callees(in: rest, among: parties, owner: nil)
-        guard called.count < BotGroupCalls.maximumCallees else { return [] }
-        return parties.filter { party in !called.contains(where: party.sameParty) }
+        return BotMentions.callees(in: rest, among: parties, owner: nil)
     }
 
     static func sections(_ parties: [BotParty]) -> [(section: ComposerMentionSection, parties: [BotParty])] {
@@ -90,8 +98,10 @@ struct ComposerMentionChoices: Equatable {
     var parties: [BotParty]
     var fileCount: Int
     var highlight = 0
+    var isFull = false
 
     var count: Int { parties.count + fileCount }
+    var showsFullNote: Bool { isFull && NewDesign.isOn }
     var highlightedParty: BotParty? { parties.indices.contains(highlight) ? parties[highlight] : nil }
     var fileHighlight: Int? { highlight >= parties.count && highlight < count ? highlight - parties.count : nil }
 

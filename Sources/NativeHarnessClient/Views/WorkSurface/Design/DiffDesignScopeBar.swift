@@ -5,6 +5,7 @@ struct DiffDesignScopeBar<Pickers: View, Actions: View>: View {
     let scopes: [GitDiffScope]
     @Binding var scope: GitDiffScope
     var showsSecondRow = false
+    var showsActions = false
     var onRewind: (() -> Void)? = nil
     @ViewBuilder let pickers: () -> Pickers
     @ViewBuilder let actions: () -> Actions
@@ -29,12 +30,22 @@ struct DiffDesignScopeBar<Pickers: View, Actions: View>: View {
                         .designButton(.quiet, height: DesignMetrics.small)
                 }
                 DesignChoice(label: L10n.string("Review scope"), options: scopes, selection: $scope, title: \.displayName)
+                if showsActions {
+                    Menu(content: actions) {
+                        Image(systemName: "ellipsis")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .foregroundStyle(ParityTheme.text2)
+                    .accessibilityLabel(L10n.string("More"))
+                    .help(L10n.string("More"))
+                }
             }
             if showsSecondRow {
                 HStack(spacing: ParitySpace.s8) {
                     pickers()
                     Spacer(minLength: 0)
-                    actions()
                 }
                 .font(.parity(.control, scale: interfaceScale))
                 .controlSize(.small)

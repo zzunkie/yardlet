@@ -224,7 +224,7 @@ struct ComposerMenuRow: View {
                 if let hint {
                     Text(hint)
                         .font(.yardlet(.caption, scale: interfaceScale))
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(.warningTint)
                         .lineLimit(1)
                 }
                 Image(systemName: "chevron.right")
@@ -252,8 +252,8 @@ struct ComposerMenuRow: View {
     private var subtitleStyle: AnyShapeStyle {
         switch entry.subtitleTone {
         case .secondary: AnyShapeStyle.secondaryText
-        case .warning: AnyShapeStyle(.orange)
-        case .error: AnyShapeStyle(.red)
+        case .warning: AnyShapeStyle(.warningTint)
+        case .error: AnyShapeStyle(.badTint)
         }
     }
 }

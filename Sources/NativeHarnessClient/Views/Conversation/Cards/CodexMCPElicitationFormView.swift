@@ -74,7 +74,7 @@ struct CodexMCPElicitationFormView: View {
             if let issue = form.shownIssue(of: field, in: input) {
                 Text(issue.message)
                     .font(.parity(.caption, scale: interfaceScale))
-                    .foregroundStyle(.red)
+                    .foregroundStyle(.badTint)
                     .accessibilityLabel(issue.message)
             }
         }

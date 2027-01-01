@@ -20,7 +20,7 @@ struct ComposerCommandPicker: View {
                 }
                 .padding(8)
             } else if let error, !error.isEmpty {
-                Text(error).font(.callout).foregroundStyle(.red).textSelection(.enabled).padding(8)
+                Text(error).font(.callout).foregroundStyle(.badTint).textSelection(.enabled).padding(8)
             } else if matches.isEmpty {
                 Text(L10n.string("No commands")).foregroundStyle(.secondaryText).padding(8)
             } else {

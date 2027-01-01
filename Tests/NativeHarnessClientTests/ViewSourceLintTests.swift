@@ -41,6 +41,35 @@ final class ViewSourceLintTests: XCTestCase {
         XCTAssertEqual(found, [], "Use .secondaryText, .tertiaryText or ParityTheme.text2, which read at 4.5:1 in the next design")
     }
 
+    func testSignalTextTakesTheDesignTintsRatherThanTheSystemColors() throws {
+        let sources = WindowlessRender.repositoryRoot.appending(path: "Sources/NativeHarnessClient")
+        let skipped: Set<String> = ["ThemeContrast.swift", "ConversationFindBar.swift"]
+        let files = try XCTUnwrap(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))
+            .compactMap { $0 as? URL }
+            .filter { $0.pathExtension == "swift" && !$0.path.contains("/WinUI/") && !skipped.contains($0.lastPathComponent) }
+        let banned = try NSRegularExpression(pattern: #"(?<![\w.])(SwiftUI\.)?(Color)?\.(orange|red|green)\b"#)
+        let surface = try NSRegularExpression(pattern: #"\.(fill|background|stroke|strokeBorder)\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)"#)
+        let allowed = try NSRegularExpression(pattern: [
+            #"^\s*case\s+\.(orange|red|green)\s*[:,]"#,
+            #"\[Color\]\s*=\s*\["#,
+            #"before: "#,
+        ].joined(separator: "|"))
+        var found: [String] = []
+        for file in files {
+            let text = try String(contentsOf: file, encoding: .utf8)
+            guard text.contains("import SwiftUI") else { continue }
+            for (index, whole) in text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init).enumerated() {
+                let line = surface.stringByReplacingMatches(in: whole, range: NSRange(whole.startIndex..., in: whole), withTemplate: "")
+                let range = NSRange(line.startIndex..., in: line)
+                if banned.firstMatch(in: line, range: range) != nil, allowed.firstMatch(in: line, range: range) == nil {
+                    found.append("\(file.lastPathComponent):\(index + 1)")
+                }
+            }
+        }
+        XCTAssertGreaterThan(files.count, 100)
+        XCTAssertEqual(found, [], "Use .warningTint, .badTint or .successTint, which read at 4.5:1 in the next design")
+    }
+
     func testViewPreferenceKeysHaveNoDots() throws {
         let sources = WindowlessRender.repositoryRoot.appending(path: "Sources/NativeHarnessClient")
         let files = try XCTUnwrap(FileManager.default.enumerator(at: sources, includingPropertiesForKeys: nil))

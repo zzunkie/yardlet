@@ -83,11 +83,11 @@ struct PersonalAgentMemoryEditor: View {
                 VStack(alignment: .leading, spacing: 2) {
                     ProgressView(value: Double(min(length.count, limit)), total: Double(limit))
                         .progressViewStyle(.linear)
-                        .tint(length.isOver ? .orange : .accentColor)
+                        .tint(length.isOver ? .warningTint : .accentColor)
                         .accessibilityHidden(true)
                     Text(length.words)
                         .font(.yardlet(.caption, scale: scale).monospacedDigit())
-                        .foregroundStyle(length.isOver ? .orange : ParityTheme.text2)
+                        .foregroundStyle(length.isOver ? .warningTint : ParityTheme.text2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 .accessibilityElement(children: .combine)

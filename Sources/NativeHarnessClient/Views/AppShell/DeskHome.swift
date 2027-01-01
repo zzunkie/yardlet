@@ -265,7 +265,7 @@ struct DeskHome<Switch: View, Bottom: View>: View {
         VStack(alignment: .leading, spacing: 2) {
             DeskSectionTitle(title: L10n.string("Waiting on you (home)"),
                              count: desk.waiting.isEmpty ? nil : "\(desk.waiting.count)",
-                             dotColor: desk.waiting.isEmpty ? nil : .orange)
+                             dotColor: desk.waiting.isEmpty ? nil : .warningTint)
             if desk.waiting.isEmpty {
                 HStack(spacing: 7) {
                     Image(systemName: "checkmark")
@@ -564,9 +564,9 @@ struct DeskWaitingRow: View, @MainActor Equatable {
 
     private func statusBarColor(_ request: NewTaskHomeRequestLine?) -> Color {
         switch item.tone(asking: request) {
-        case .approval: .green
-        case .attention: .orange
-        case .failure: .red
+        case .approval: .successTint
+        case .attention: .warningTint
+        case .failure: .badTint
         case .report: ParityTheme.accent
         }
     }
@@ -613,7 +613,7 @@ struct DeskWaitingRow: View, @MainActor Equatable {
         } else {
             Image(systemName: "xmark.circle")
                 .font(.system(size: 10.5 * interfaceScale, weight: .semibold))
-                .foregroundStyle(.red)
+                .foregroundStyle(.badTint)
                 .frame(width: 14, height: 14)
         }
     }
@@ -903,7 +903,7 @@ struct DeskTodayZone: View {
             Spacer(minLength: 6)
             Text(run.kind.note)
                 .font(.system(size: 12 * interfaceScale))
-                .foregroundStyle(run.kind == .failed ? AnyShapeStyle(.red) : AnyShapeStyle.secondaryText)
+                .foregroundStyle(run.kind == .failed ? AnyShapeStyle(.badTint) : AnyShapeStyle.secondaryText)
                 .fixedSize()
         }
     }

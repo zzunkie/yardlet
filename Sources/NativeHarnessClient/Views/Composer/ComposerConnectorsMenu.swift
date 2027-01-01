@@ -135,8 +135,8 @@ struct ComposerConnectorRow: View {
 
     private var statusStyle: AnyShapeStyle {
         switch row.state {
-        case .failed: AnyShapeStyle(.red)
-        case .needsAuthentication: AnyShapeStyle(.orange)
+        case .failed: AnyShapeStyle(.badTint)
+        case .needsAuthentication: AnyShapeStyle(.warningTint)
         default: AnyShapeStyle.secondaryText
         }
     }

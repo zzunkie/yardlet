@@ -139,7 +139,7 @@ private struct TaskSuggestionRow: View {
             if case let .failed(reason)? = actions?.progress(suggestion.id) {
                 Text(reason)
                     .font(.system(size: 12 * interfaceScale))
-                    .foregroundStyle(.red)
+                    .foregroundStyle(.badTint)
                     .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
@@ -339,7 +339,7 @@ struct TaskSuggestionRailRow: View {
             if case let .failed(reason)? = progress {
                 Text(reason)
                     .font(.system(size: 11.5 * interfaceScale))
-                    .foregroundStyle(.red)
+                    .foregroundStyle(.badTint)
                     .lineLimit(3)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)

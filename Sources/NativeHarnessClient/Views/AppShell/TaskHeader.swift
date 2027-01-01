@@ -307,7 +307,7 @@ struct TaskHeaderActivity: View {
         case .waitingForApproval, .failed:
             Image(systemName: status == .failed ? "exclamationmark.triangle" : "exclamationmark.shield")
                 .font(.parity(.caption, scale: interfaceScale))
-                .foregroundStyle(status == .failed ? Color.red : ParityTheme.text2)
+                .foregroundStyle(status == .failed ? Color.badTint : ParityTheme.text2)
                 .accessibilityLabel(status.displayName)
                 .help(status.displayName)
         case .ready, .completed:

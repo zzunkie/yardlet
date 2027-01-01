@@ -43,8 +43,8 @@ final class FileRewindCenterTests: XCTestCase {
         model.callsWereRead(model.unreadCalls(for: task, before: "Next"))
         XCTAssertNil(center.nextTurnContext(for: task))
 
-        XCTAssertEqual(FileRewindNotice(kind: .reverted, paths: ["a.txt"]).timelineText, "Reverted 1 file")
-        XCTAssertEqual(FileRewindNotice(kind: .reapplied, paths: ["a.txt", "b.txt"]).timelineText, "Reapplied 2 files")
+        XCTAssertEqual(FileRewindNotice(kind: .reverted, paths: ["a.txt"]).timelineText, L10n.format("Reverted %d file", 1))
+        XCTAssertEqual(FileRewindNotice(kind: .reapplied, paths: ["a.txt", "b.txt"]).timelineText, L10n.format("Reapplied %d files", 2))
     }
 
     func testACancelledTurnLeavesNoRecord() async throws {
@@ -111,6 +111,7 @@ final class FileRewindCenterTests: XCTestCase {
         try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
         let file = workspace.appending(path: "a.txt")
         try "one\n".write(to: file, atomically: true, encoding: .utf8)
+        try "gone\n".write(to: workspace.appending(path: "c.txt"), atomically: true, encoding: .utf8)
         for arguments in [["init", "-q"], ["config", "maintenance.auto", "false"], ["config", "gc.auto", "0"],
                           ["add", "-A"], ["commit", "-q", "-m", "start"]] {
             try git(arguments, in: workspace)
@@ -122,7 +123,12 @@ final class FileRewindCenterTests: XCTestCase {
         let turnID = center.turnStarted(taskID: session.id, workspace: workspace)
         try await waitUntil { await center.engine.isCaptureReady(turnID: turnID) }
         try "two\n".write(to: file, atomically: true, encoding: .utf8)
+        try "new\n".write(to: workspace.appending(path: "b.txt"), atomically: true, encoding: .utf8)
+        try FileManager.default.removeItem(at: workspace.appending(path: "c.txt"))
         _ = await center.turnEnded(taskID: session.id)?.value
+        func notes(_ review: FileRewindReview) -> [String: String] {
+            Dictionary(uniqueKeysWithValues: review.files.map { ($0.path, FileRewindReviewList.note(for: $0)) })
+        }
 
         func refuses(_ review: FileRewindReview, _ reason: String) async {
             do {
@@ -140,8 +146,12 @@ final class FileRewindCenterTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "two\n")
         let outcome = try await model.applyFileRewind(review, selecting: review.defaultSelection)
         XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "one\n")
+        XCTAssertEqual(notes(review), ["a.txt": L10n.string("Modified"), "b.txt": L10n.string("Will be deleted"),
+                                       "c.txt": L10n.string("Will come back")])
 
         let reapply = try await model.reviewFileReapply(try XCTUnwrap(outcome.reapplyRecordID), in: session)
+        XCTAssertEqual(notes(reapply), ["a.txt": L10n.string("Modified"), "b.txt": L10n.string("Will come back"),
+                                        "c.txt": L10n.string("Will be deleted")])
         center.turnStarted(taskID: session.id, workspace: workspace)
         await refuses(reapply, "A turn is running")
         center.cancelTurn(taskID: session.id)

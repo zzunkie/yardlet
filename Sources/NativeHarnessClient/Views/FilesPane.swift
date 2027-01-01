@@ -123,7 +123,7 @@ struct FilesPane: View {
     @ViewBuilder
     private var fileContent: some View {
         if let error = state.saveError {
-            Text(error).font(.callout).foregroundStyle(.red).textSelection(.enabled).padding(10)
+            Text(error).font(.callout).foregroundStyle(.badTint).textSelection(.enabled).padding(10)
         }
         if let error = state.fileError {
             WorkSurfaceEmptyState(title: L10n.string("File unavailable"), message: error, systemName: "doc.badge.ellipsis") {

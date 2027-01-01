@@ -24,7 +24,7 @@ struct MailComposeView: View {
                 if let failure = window.writingFailure {
                     Text(failure)
                         .font(.system(size: 12 * scale))
-                        .foregroundStyle(.red)
+                        .foregroundStyle(.badTint)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 6)

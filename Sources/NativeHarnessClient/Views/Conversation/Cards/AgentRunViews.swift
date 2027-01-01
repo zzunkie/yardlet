@@ -29,7 +29,7 @@ struct AgentRunControls: View {
             HStack(spacing: 12) {
                 if run.state == .waitingForApproval {
                     Label(L10n.string("Needs approval"), systemImage: "exclamationmark.circle")
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(.warningTint)
                         .lineLimit(1)
                 } else if run.state == .queued {
                     Text(L10n.string("Pending"))

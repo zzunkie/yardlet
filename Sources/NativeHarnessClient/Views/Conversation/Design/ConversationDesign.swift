@@ -13,19 +13,14 @@ enum ConversationDesign {
     static var workLineFontSize: CGFloat { NewDesign.isOn ? ParityType.control.size : 14 }
     static var showsFoldSymbol: Bool { !NewDesign.isOn }
     static var opensWorkOnRule: Bool { NewDesign.isOn }
-    static var failureInk: Color { NewDesign.isOn ? ParityTheme.statusBad : .red }
-    static var additionInk: Color { NewDesign.isOn ? ParityTheme.statusSuccess : .green }
+    static var failureInk: Color { .badTint }
+    static var additionInk: Color { .successTint }
 
     static var primary: AnyShapeStyle {
         NewDesign.isOn ? AnyShapeStyle(ParityTheme.text) : AnyShapeStyle(HierarchicalShapeStyle.primary)
     }
     static var secondary: AnyShapeStyle { .secondaryText }
     static var tertiary: AnyShapeStyle { .tertiaryText }
-
-    static func noticeInk(_ tint: Color) -> Color {
-        guard NewDesign.isOn else { return tint }
-        return tint == .red ? ParityTheme.statusBad : ParityTheme.statusWarning
-    }
 
     struct NoticeSurface: ViewModifier {
         let tint: Color

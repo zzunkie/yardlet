@@ -109,7 +109,7 @@ struct TokenUsageLimitRows: View {
                     .fixedSize()
                     .limitWindowCell(.label, row: index)
                     LimitWindowBar(percent: window.remainingPercent, fontSize: scaledSize,
-                                   tint: window.isLow ? .orange : nil)
+                                   tint: window.isLow ? .warningTint : nil)
                         .limitWindowCell(.bar, row: index)
                     value(window, runsOutAt: row.runsOutAt)
                         .fixedSize(horizontal: false, vertical: true)
@@ -128,12 +128,12 @@ struct TokenUsageLimitRows: View {
 
     private func value(_ window: AccountLimitWindow, runsOutAt: Date?) -> Text {
         var text = Text(window.remainingText)
-            .foregroundStyle(window.isLow ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.primary))
+            .foregroundStyle(window.isLow ? AnyShapeStyle(Color.warningTint) : AnyShapeStyle(.primary))
         if let runsOutAt {
             let duration = TokenUsageFormat.duration(runsOutAt.timeIntervalSince(now))
             text = text + Text(verbatim: isCompact ? " · " : " ")
                 + Text(L10n.format(isCompact ? "runs out in %@" : "runs out in %@ at this pace", duration))
-                .foregroundStyle(Color.orange)
+                .foregroundStyle(Color.warningTint)
         } else if let reset = window.resetsAt, !isCompact {
             text = text + Text(verbatim: " ")
                 + Text(L10n.format("Resets %@", ProviderNoticeText.resetTime(reset))).foregroundStyle(.secondaryText)

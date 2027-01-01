@@ -80,7 +80,7 @@ struct ScheduledTaskDetail: View {
     private var notice: Notice? {
         guard let notice = ScheduledTaskDetailProjection.notice(for: schedule) else { return nil }
         switch notice.kind {
-        case .stopped: return Notice(text: notice.text, systemImage: "exclamationmark.triangle.fill", tint: .orange)
+        case .stopped: return Notice(text: notice.text, systemImage: "exclamationmark.triangle.fill", tint: .warningTint)
         case .imported: return Notice(text: notice.text, systemImage: "square.and.arrow.down", tint: ParityTheme.text2)
         }
     }
@@ -212,8 +212,8 @@ struct ScheduledTaskDetail: View {
 
     private func stateTint(_ state: ScheduledRunRow.State) -> Color {
         switch state {
-        case .failed, .cutOff, .notStarted: .red
-        case .waiting: .orange
+        case .failed, .cutOff, .notStarted: .badTint
+        case .waiting: .warningTint
         default: ParityTheme.text2
         }
     }

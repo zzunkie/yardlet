@@ -59,7 +59,7 @@ struct ComposerSessionControls: View {
         if let error = options.settingsError {
             Image(systemName: "exclamationmark.triangle")
                 .font(.yardlet(.caption, scale: interfaceScale))
-                .foregroundStyle(.orange)
+                .foregroundStyle(.warningTint)
                 .help(error)
                 .accessibilityLabel(error)
         }
@@ -174,7 +174,7 @@ struct ComposerPermissionControl: View {
                 title: slot.title,
                 systemName: "checkmark.shield",
                 showsChevron: true,
-                tint: slot.isElevated ? .orange : ParityTheme.text2,
+                tint: slot.isElevated ? .warningTint : ParityTheme.text2,
                 isActive: isPresented
             )
         }

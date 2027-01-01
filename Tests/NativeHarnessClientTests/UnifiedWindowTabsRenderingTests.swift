@@ -47,7 +47,7 @@ final class UnifiedWindowTabsRenderingTests: XCTestCase {
         XCTAssertEqual(place.calendar.reads, calendarReads, "a calendar tab out of sight reads nothing")
         XCTAssertEqual(model.splits.tabs.count, 5)
 
-        XCTAssertTrue(place.host.hosting.pressAccessibilityElement(labelled: L10n.string("Calendar")))
+        XCTAssertTrue(place.host.hosting.pressAccessibilityElement(labelled: L10n.string("Calendar (sidebar)")))
         place.host.settle(passes: 6)
         XCTAssertEqual(model.splits.selection, .calendar, "the section goes to its open tab")
         XCTAssertTrue(place.host.hosting.pressAccessibilityElement(labelled: L10n.string("Mail")))

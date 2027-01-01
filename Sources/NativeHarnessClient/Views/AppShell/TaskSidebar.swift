@@ -1120,7 +1120,7 @@ struct SidebarTaskStatusView: View {
         case .failed:
             Image(systemName: "exclamationmark.triangle")
                 .font(.system(size: 10 * interfaceScale, weight: .semibold))
-                .foregroundStyle(.red)
+                .foregroundStyle(.badTint)
         case .usageLimit:
             Image(systemName: "gauge.with.dots.needle.100percent")
                 .font(.system(size: 10 * interfaceScale, weight: .medium))
@@ -1521,13 +1521,13 @@ struct SidebarPlacesHeader: View {
 
                 if showsCalendar {
                     let isSelected = section == .calendar
+                    let title = NewDesign.isOn ? L10n.string("Calendar (sidebar)") : L10n.string("Calendar")
                     Button { if !isSelected { onSelectSection(.calendar) } } label: {
-                        SidebarActionRow(systemName: "calendar",
-                                         title: L10n.string("Calendar"), height: 27, isSelected: isSelected)
+                        SidebarActionRow(systemName: "calendar", title: title, height: 27, isSelected: isSelected)
                     }
                     .buttonStyle(.borderless)
                     .parityPointer()
-                    .accessibilityLabel(L10n.string("Calendar"))
+                    .accessibilityLabel(title)
                     .accessibilityAddTraits(isSelected ? .isSelected : [])
                     .accessibilitySortPriority(ParityAccessibility.sidebarPrimary - 0.70)
                 }
@@ -1646,7 +1646,7 @@ struct SidebarFamilySummaryLine: View {
                 if counts.failed > 0 {
                     Image(systemName: "exclamationmark.triangle")
                         .font(.system(size: 10 * interfaceScale, weight: .semibold))
-                        .foregroundStyle(.red)
+                        .foregroundStyle(.badTint)
                         .frame(width: 14, height: 14)
                 }
             }

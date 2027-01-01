@@ -48,7 +48,7 @@ struct AccountList: View {
                 Text(remoteNote).font(.caption).foregroundStyle(.secondaryText).fixedSize(horizontal: false, vertical: true)
             }
             if let error = store.errorMessage {
-                Text(error).font(.caption).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                Text(error).font(.caption).foregroundStyle(.warningTint).fixedSize(horizontal: false, vertical: true)
                 SendProblemReportLink(surface: feedbackSurface, failure: .init(
                     kind: "accountCheck"), message: error)
             }
@@ -528,7 +528,7 @@ struct AccountRow: View {
                     }
                     if let taskMoveLine {
                         Text(taskMoveLine).font(.system(size: 10.5))
-                            .foregroundStyle(taskMove?.failure == nil ? ParityTheme.text2 : Color.orange)
+                            .foregroundStyle(taskMove?.failure == nil ? ParityTheme.text2 : Color.warningTint)
                             .fixedSize(horizontal: false, vertical: true)
                             .accountDetailLine()
                     }
@@ -760,7 +760,7 @@ struct AccountFreshnessLine: View {
                 }
                 .font(.system(size: 10.5))
                 .foregroundStyle(freshness.status == .checkFailed && !freshness.isChecking
-                    ? AnyShapeStyle(Color.orange) : AnyShapeStyle.secondaryText)
+                    ? AnyShapeStyle(Color.warningTint) : AnyShapeStyle.secondaryText)
             }
         }
     }
@@ -816,7 +816,7 @@ struct AccountUsageBlockView: View {
         let line = parts.enumerated().reduce(Text(verbatim: "")) { line, part in
             line + Text(verbatim: part.offset == 0 ? "" : " · ")
                 + Text(verbatim: part.element.text)
-                .foregroundStyle(part.element.window.isLow ? AnyShapeStyle(Color.orange) : AnyShapeStyle.secondaryText)
+                .foregroundStyle(part.element.window.isLow ? AnyShapeStyle(Color.warningTint) : AnyShapeStyle.secondaryText)
         }
         return VStack(alignment: .trailing, spacing: 2) {
             HStack(spacing: 6) {

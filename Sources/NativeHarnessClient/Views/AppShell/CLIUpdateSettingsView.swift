@@ -142,7 +142,7 @@ struct CLIUpdateSettingsView: View {
                 if let status = row.status {
                     Text(status)
                         .font(SettingsMetrics.detailFont)
-                        .foregroundStyle(row.isWarning ? Color.orange : ParityTheme.text2)
+                        .foregroundStyle(row.isWarning ? Color.warningTint : ParityTheme.text2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let newerVersion = row.newerVersion, let newerText = row.newerText {

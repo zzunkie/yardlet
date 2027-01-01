@@ -108,6 +108,7 @@ struct DesignHomeCard: View, @MainActor Equatable {
     private var ask: String {
         if let detail, !detail.isCommand { return detail.text }
         if let reason = request?.reason { return reason }
+        if case .stopped(.failed) = item.kind { return L10n.string("Stopped without giving a reason") }
         return item.label(asking: request)
     }
 }

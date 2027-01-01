@@ -113,7 +113,7 @@ struct UsageResetConfirmationContent: View {
             if let answer = shown.answer {
                 Text(answer)
                     .font(.callout.weight(.medium))
-                    .foregroundStyle(shown.isTrouble ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.primary))
+                    .foregroundStyle(shown.isTrouble ? AnyShapeStyle(Color.warningTint) : AnyShapeStyle(.primary))
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                 if shown.hasFailed {

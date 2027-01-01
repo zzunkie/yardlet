@@ -215,7 +215,7 @@ struct RemoteNewTaskView: View {
                 }
             }
             if let error = model.commandError {
-                Text(error).font(.caption).foregroundStyle(.orange)
+                Text(error).font(.caption).foregroundStyle(.warningTint)
             }
         }
     }

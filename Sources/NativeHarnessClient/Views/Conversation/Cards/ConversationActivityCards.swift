@@ -54,7 +54,7 @@ struct ConversationSubagentCard: View {
                 ForEach(Array(routes.enumerated()), id: \.offset) { _, route in
                     if case let .harnessSubtask(_, activityID) = route,
                        let error = actions.subtaskControls?.error(activityID) {
-                        Text(error).foregroundStyle(.red).font(.yardlet(.caption, scale: interfaceScale)).textSelection(.enabled)
+                        Text(error).foregroundStyle(.badTint).font(.yardlet(.caption, scale: interfaceScale)).textSelection(.enabled)
                     }
                 }
             }

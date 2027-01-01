@@ -260,7 +260,7 @@ struct TerminalPane: View {
             workspaceURL: workspaceURL,
             status: session.actionError ?? (session.isRunning ? nil : session.statusText),
             statusTint: session.exitCode.map({ $0 != 0 }) == true || session.terminationSignal != nil
-                ? .red : ParityTheme.text2,
+                ? .badTint : ParityTheme.text2,
             showsPanelControls: !isInSidePanel,
             onClose: tabs == nil ? onClose : { close([session]) }
         ) {

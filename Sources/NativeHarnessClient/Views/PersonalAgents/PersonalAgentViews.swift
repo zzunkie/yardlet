@@ -1019,7 +1019,7 @@ struct PersonalAgentDetailsPanel: View {
                         .lineLimit(3).fixedSize(horizontal: false, vertical: true)
                 } icon: { Image(systemName: "exclamationmark.triangle.fill") }
                     .font(.yardlet(.caption, scale: interfaceScale))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.warningTint)
                     .padding(.leading, 24 * interfaceScale)
             }
         }
@@ -1235,7 +1235,7 @@ private struct PersonalAgentFileChip: View {
                         if file.failure != nil {
                             Image(systemName: "exclamationmark.circle.fill")
                                 .symbolRenderingMode(.palette)
-                                .foregroundStyle(.white, .red)
+                                .foregroundStyle(NewDesign.isOn ? ParityTheme.canvas : .white, .badTint)
                                 .font(.system(size: 13 * interfaceScale))
                                 .padding(3)
                                 .allowsHitTesting(false)
@@ -1245,7 +1245,7 @@ private struct PersonalAgentFileChip: View {
                 HStack(spacing: 4) {
                     if file.isInProgress { ProgressView().controlSize(.mini) }
                     else if file.failure != nil {
-                        Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.red)
+                        Image(systemName: "exclamationmark.circle.fill").foregroundStyle(.badTint)
                     } else {
                         Image(systemName: "doc")
                     }

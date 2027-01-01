@@ -5636,6 +5636,12 @@
 "Not a file" = "Not a file";
 "Earlier version not kept" = "Earlier version not kept";
 "Changed by a command" = "Changed by a command";
+"Will be deleted" = "Will be deleted";
+"Symbolic link" = "Symbolic link";
+"Will come back" = "Will come back";
+"Stopped without giving a reason" = "Stopped without giving a reason";
+"Up to three at a time" = "Up to three at a time";
+"Calendar (sidebar)" = "Calendar";
 "%@ is no longer there. It was moved, renamed or deleted." = "%@ is no longer there. It was moved, renamed or deleted.";
 "%@ could not be shown in File Explorer." = "%@ could not be shown in File Explorer.";
 "%@ could not be opened." = "%@ could not be opened.";

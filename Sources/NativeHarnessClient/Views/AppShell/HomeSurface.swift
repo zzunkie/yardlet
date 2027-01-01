@@ -383,7 +383,7 @@ struct NewTaskHomeNoticeLine: View {
             HStack(spacing: 7) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .font(.system(size: 10.5 * interfaceScale, weight: .medium))
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(.warningTint)
                 Text(notices.map(\.text).joined(separator: " · "))
                     .font(.system(size: 12 * interfaceScale))
                     .foregroundStyle(.secondaryText)
@@ -871,7 +871,7 @@ private struct NewTaskComposer: View {
                             .foregroundStyle(.primary)
                             .fixedSize(horizontal: false, vertical: true)
                     } icon: {
-                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.badTint)
                     }
                     if let sendFeedback {
                         Button(L10n.string("Send problem report")) {

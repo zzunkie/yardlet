@@ -358,6 +358,8 @@ enum ParityTheme {
     static var well: Color { skin(\.well, before: subtleFill) }
     static var fillHover: Color { skin(\.fillHover, before: selectedFill) }
     static var statusBad: Color { skin(\.bad, before: .red) }
+    static var warningTint: Color { skin(\.warn, before: .orange) }
+    static var successTint: Color { skin(\.ok, before: .green) }
     static var addFill: Color { skin(\.addFill, before: .green.opacity(0.1)) }
     static var delFill: Color { skin(\.delFill, before: .red.opacity(0.1)) }
     static var codeKeyword: Color { skin(\.keyword, before: Color(nsColor: .systemPurple)) }
@@ -366,6 +368,12 @@ enum ParityTheme {
     private static func skin(_ role: KeyPath<DesignSkin, DesignColor> & Sendable, before: Color) -> Color {
         NewDesign.isOn ? Color(SkinStyle(role: role)) : before
     }
+}
+
+extension ShapeStyle where Self == Color {
+    static var warningTint: Color { ParityTheme.warningTint }
+    static var badTint: Color { ParityTheme.statusBad }
+    static var successTint: Color { ParityTheme.successTint }
 }
 
 extension ShapeStyle where Self == AnyShapeStyle {

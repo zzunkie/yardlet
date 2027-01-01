@@ -370,9 +370,9 @@ struct NewTaskHomeLists: View {
         case let .attention(row) where row.waitsOnPerson:
             let status = row.status == .awaitingApproval ? row.status.asking(activity.requestLine(row.session)) : row.status
             let tint: Color = switch status {
-            case .awaitingApproval: .green
-            case .failed: .red
-            default: .orange
+            case .awaitingApproval: .successTint
+            case .failed: .badTint
+            default: .warningTint
             }
             SidebarTaskStatusView(status: status)
                 .accessibilityHidden(true)
@@ -653,10 +653,10 @@ extension NewTaskHomeListKeyboard.Entry {
 private extension NewTaskFolderRow {
     var tint: Color {
         switch self {
-        case .waiting(_, .approval): .green
-        case .waiting(_, .input): .orange
-        case .runningHere: .orange
-        case .failingChecks: .red
+        case .waiting(_, .approval): .successTint
+        case .waiting(_, .input): .warningTint
+        case .runningHere: .warningTint
+        case .failingChecks: .badTint
         case .continueBranch, .resume: ParityTheme.text2
         }
     }
@@ -790,7 +790,7 @@ private struct RecentTaskButton: View {
                 Spacer()
                 Text(session.status.displayName)
                     .font(.yardlet(.caption, scale: interfaceScale))
-                    .foregroundStyle(session.status == .failed ? .red : ParityTheme.text2)
+                    .foregroundStyle(session.status == .failed ? .badTint : ParityTheme.text2)
                     .fixedSize()
                 Image(systemName: "chevron.right")
                     .font(.yardlet(.caption2, scale: interfaceScale).weight(.semibold))
