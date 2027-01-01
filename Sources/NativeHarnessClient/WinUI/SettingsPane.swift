@@ -145,6 +145,7 @@ final class SettingsPane {
 
     private var places: [String: FrameworkElement] {
         var places: [String: FrameworkElement] = [WindowsSettingsSearch.connectToMac: connect.view]
+        if let notesFolder { places[WindowsSettingsSearch.notesFolder] = notesFolder.view }
         for more in [general.places, appearance.places, notifications.places, instructions?.places, connectors?.places,
                      browser.places, browserProfiles.places, passwords?.places, remote?.places,
                      accounts.places, usage.places, cliUpdates.places] {

@@ -404,8 +404,10 @@ enum WindowsSettingsSearch {
     static let connectToMac = "connect_to_mac"
     static let windowsNotifications = "windows_notifications"
     static let externalAgents = "external_agents_windows"
+    static let notesFolder = "notes_folder"
 
     static let pageItems = SettingsSearch.pageItems + [
+        .pageItem(notesFolder, in: .general, title: "Notes folder"),
         .pageItem(appVersion, in: .general, title: "Check for Updates", keywords: YardletSetting.checkForUpdates.keywords),
         .pageItem(connectToMac, in: .remote, title: "Connect to another computer",
                   keywords: "another computer, connection link, paired computers"),

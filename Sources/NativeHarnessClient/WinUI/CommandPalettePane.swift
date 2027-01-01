@@ -8,6 +8,7 @@ final class CommandPalettePane {
     struct Offer {
         var commands: [CommandPaletteItem]
         var tasks: [CommandPaletteItem]
+        var notes: @MainActor () -> [CommandPaletteItem] = { [] }
         var settings: @MainActor (String) -> [CommandPaletteItem] = { _ in [] }
     }
 
@@ -21,6 +22,7 @@ final class CommandPalettePane {
     private weak var root: Grid?
     private var offer = Offer(commands: [], tasks: [])
     private var shown: [CommandPaletteItem] = []
+    private var notes: [CommandPaletteItem]?
     private var selected: Int?
     private var query = ""
     private var returnFocus: HeldFocus?
@@ -152,6 +154,7 @@ final class CommandPalettePane {
         var index: UInt32 = 0
         if root.children.indexOf(view, &index) { root.children.removeAt(index) }
         offer = Offer(commands: [], tasks: [])
+        notes = nil
         shown = []
         rows.clear(isShown: false)
         let isBack = returnFocus?.restore() == true || returnToPage != nil || !givesKeyboardBack
@@ -197,7 +200,8 @@ final class CommandPalettePane {
     private func draw() {
         guard isShown else { return }
         query = field.text
-        shown = CommandPaletteSelection.shown(commands: offer.commands, tasks: offer.tasks, settings: offer.settings,
+        if notes == nil, query.hasWords { notes = offer.notes() }
+        shown = CommandPaletteSelection.shown(commands: offer.commands, tasks: offer.tasks, notes: notes ?? [], settings: offer.settings,
                                               query: query)
         rows.clear(isShown: !shown.isEmpty)
         nothing.visibility = shown.isEmpty ? .visible : .collapsed
@@ -274,7 +278,7 @@ enum CommandPaletteGlyphs {
         "square.and.arrow.down": "\u{E8B5}", "square.and.arrow.down.on.square": "\u{E8B6}",
         "square.grid.2x2": "\u{E81E}", "gearshape.2": "\u{E713}",
         "doc.text.magnifyingglass": "\u{E8A5}", "bubble.left.and.bubble.right": "\u{E8F2}", "person.2": "\u{E716}",
-        "folder": "\u{E8B7}", "folder.badge.plus": "\u{E8F4}",
+        "folder": "\u{E8B7}", "doc.text": "\u{E8A5}", "folder.badge.plus": "\u{E8F4}",
         "slider.horizontal.3": "\u{E9E9}", "stop.circle": "\u{E71A}", "play.circle": "\u{E768}",
         "checkmark.circle": "\u{E930}", "circlebadge": "\u{EA3A}", "arrow.uturn.backward": "\u{E7A7}",
         "bubble.left": "\u{E8BD}", "text.bubble": "\u{E8BD}", "desktopcomputer": "\u{E7F4}", "calendar": "\u{E787}",
