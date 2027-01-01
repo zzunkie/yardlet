@@ -1,0 +1,58 @@
+import Foundation
+import UWP
+import WinUI
+
+@MainActor
+final class TaskDeleteQuestion {
+    nonisolated static let choiceName = "TaskDeleteProviderCopy"
+
+    let content = StackPanel()
+    private(set) var confirmation: TaskDeleteConfirmation
+    private let title = TextBlock()
+    private let message = TextBlock()
+    private var dialog: ContentDialog?
+
+    init(_ session: SessionRecord) {
+        confirmation = TaskDeleteConfirmation(session: session)
+        title.fontSize = Double(DesignTypeMetrics.section)
+        title.fontWeight = UWP.FontWeight(weight: 600)
+        title.foreground = WindowsTheme.text.brush
+        title.textWrapping = .wrap
+        title.textTrimming = .characterEllipsis
+        title.maxLines = 4
+        WholeWords.show(confirmation.title, in: title)
+        message.fontSize = Double(DesignTypeMetrics.body)
+        message.foreground = WindowsTheme.secondaryText.brush
+        message.textWrapping = .wrap
+        WholeWords.show(confirmation.message, in: message)
+        content.spacing = Double(DesignSpaceMetrics.s12)
+        content.children.append(message)
+        if confirmation.offersProviderCopy { content.children.append(choice()) }
+    }
+
+    func dress(_ dialog: ContentDialog, over root: XamlRoot) {
+        let width = Double(DesignSidebarMetrics.deleteDialogWidth)
+        content.width = ContentDialog.width(width - 2 * Double(DesignSidebarMetrics.deleteDialogPadding), over: root)
+        _ = dialog.resources?.insert("ContentDialogMaxWidth", width)
+        dialog.title = title
+        self.dialog = dialog
+        dialog.begins { [weak self] in
+            guard let dialog = self?.dialog else { return }
+            _ = try? (DialogScale.part("CloseButton", of: dialog, depth: 12) as? Button)?.focus(.programmatic)
+        }
+    }
+
+    private func choice() -> CheckBox {
+        let box = ConnectorSetupParts.check(confirmation.checkboxTitle, isOn: false) { [weak self] in self?.choose($0) }
+        box.name = Self.choiceName
+        box.fontSize = Double(DesignTypeMetrics.control)
+        box.horizontalAlignment = .left
+        return box
+    }
+
+    private func choose(_ deletesProviderCopy: Bool) {
+        confirmation.deletesProviderCopy = deletesProviderCopy
+        WholeWords.show(confirmation.message, in: message)
+        ScreenReader.say(confirmation.message, from: message)
+    }
+}

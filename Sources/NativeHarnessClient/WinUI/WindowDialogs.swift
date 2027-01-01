@@ -59,7 +59,9 @@ enum WindowDialogs {
     }
 
     static func isQuestion(_ content: Any?) -> Bool {
-        if let lines = content as? StackPanel { return lines.children.allSatisfy { $0 is TextBlock } }
+        if let lines = content as? StackPanel {
+            return lines.children.allSatisfy { $0 is TextBlock || ($0 as? CheckBox)?.name == TaskDeleteQuestion.choiceName }
+        }
         return content == nil || content is String || content is TextBlock
     }
 

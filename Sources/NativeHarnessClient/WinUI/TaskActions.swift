@@ -709,6 +709,7 @@ final class TaskActions {
 
     func delete(_ id: UUID) {
         guard let session = session(id) else { return }
+        if NewDesign.shows(.deleteChoice), let model { return delete(session, in: model) }
         let key = source.isAttached(session) ? "Delete attached Codex task confirmation" : "Delete task confirmation"
         ask(title: L10n.string("Delete task?"), content: Self.text(L10n.format(key, session.title)),
             confirm: L10n.string("Delete task")) { [weak self] in
@@ -721,6 +722,18 @@ final class TaskActions {
                 _ = WindowKeyboard.ask(lasting: Self.hostPatience)
                 self.act(.init(.delete, confirmed: true), on: session, in: model)
             }
+        }
+    }
+
+    private func delete(_ asked: SessionRecord, in model: AppModel) {
+        let question = TaskDeleteQuestion(asked)
+        ask(title: question.confirmation.title, content: question.content, confirm: L10n.string("Delete task"),
+            dress: question.dress) { [weak self] in
+            guard let self, let session = self.session(asked.id) else { return }
+            guard !WindowsBeep.refuses(held: self.source.presses.holds(asked.id)) else { return }
+            let copy = question.confirmation.providerCopy
+            self.log.write("deleted\(copy == .deleted ? " with its harness's copy" : ""): \(QAEventLog.masked(session.title))")
+            await model.delete(session, providerCopy: copy)
         }
     }
 
@@ -889,6 +902,7 @@ final class TaskActions {
 
     private func ask(title: String, content: UIElement, confirm: String, isDefault: Bool = false, cancels: Bool = true,
                      typing field: TextBox? = nil, needsWords: Bool = false,
+                     dress: @MainActor (ContentDialog, XamlRoot) -> Void = { _, _ in },
                      onCancel: @escaping @MainActor () -> Void = {}, action: @escaping @MainActor () async -> Void) {
         guard let root = host()?.xamlRoot else { return }
         let dialog = ContentDialog()
@@ -901,6 +915,7 @@ final class TaskActions {
             let words = (sender as? TextBox)?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             dialog.isPrimaryButtonEnabled = !words.isEmpty
         } : nil
+        dress(dialog, root)
         dialog.place(over: root)
         let opened = field?.text
         Task {
