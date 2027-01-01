@@ -238,6 +238,74 @@ final class HarnessSwitchSendTests: XCTestCase {
         XCTAssertEqual(sends.first?.clientMessageID, pending.send?.clientMessageUUID)
     }
 
+    func testEditsCommandsAndRetriesWaitForTheSwitchToFinish() async throws {
+        let finish = L10n.string("Send a message to finish switching to this AI first.")
+        for phase in [PendingHarnessSwitch.Phase.uncertain, .sent, .prepared] {
+            let claude = SwitchScriptedAdapter(kind: .claudeCode)
+            let (model, record) = try fixture(origin: .grokBuild, target: .claudeCode, phase: phase, adapter: claude)
+            let refusal = model.sendRefusal(for: record)?.message ?? finish
+            let edited = await model.editMessage(.claudeMessage("Use plan A"), to: "Use plan B", in: record)
+            XCTAssertEqual(edited, refusal, "\(phase)")
+            XCTAssertNil(model.composerDrafts.tasks.draft(for: record.id).editState)
+
+            let codex = SwitchScriptedAdapter(kind: .codex)
+            let (codexModel, task) = try fixture(target: .codex, phase: phase, returnsTo: "thread-1", adapter: codex)
+            XCTAssertEqual(task.providerSessionID, "thread-1")
+            let compacted = await codexModel.submitFollowUp(HarnessUserInput(text: "/compact"), action: .automatic, to: task)
+            XCTAssertFalse(compacted)
+            await codexModel.runCodexComposerCommand(.compact, in: task)
+            XCTAssertEqual(codexModel.composerDrafts.tasks.draft(for: task.id).notice,
+                           codexModel.sendRefusal(for: task)?.message ?? finish)
+
+            let state = CodexTaskState(thread: CodexTaskDecoder().thread(from: .object([
+                "id": .string("thread-1"), "status": .object(["type": .string("idle")]),
+                "turns": .array([.object(["id": .string("failed-turn"), "status": .string("failed"),
+                                          "error": .object(["codexErrorInfo": .string("serverOverloaded")]),
+                                          "items": .array([])])])
+            ])))
+            XCTAssertTrue(CodexTurnRecoveryProjection.canRetryNatively("failed-turn", in: state))
+            codexModel.codexPresentations[task.id] = state
+            await codexModel.retryTurn("failed-turn", in: task)
+            let resumes = await codex.resumes
+            let creates = await codex.creates
+            let sends = await codex.sends
+            XCTAssertEqual(resumes, [], "\(phase)")
+            XCTAssertEqual(creates, 0, "\(phase)")
+            XCTAssertEqual(sends.count, 0, "\(phase)")
+            XCTAssertEqual(codexModel.store.session(task.id)?.sessionChain?.pending?.phase, phase)
+        }
+    }
+
+    func testOnlyTurnsInTheCurrentHarnessesRangeCanBeEdited() async throws {
+        let adapter = SwitchScriptedAdapter(kind: .claudeCode)
+        let (model, record) = try fixture(origin: .grokBuild, target: .claudeCode, adapter: adapter)
+        _ = try await model.store.changeSessionChain(id: record.id) { $0.sessionChain?.confirm(at: Date()) }
+        let earlier = TranscriptEntry(createdAt: Date().addingTimeInterval(-300), content: .user(text: "Asked the other AI"))
+        model.mutateTranscript(for: record.id, publishImmediately: true) { builder in
+            builder = TranscriptBuilder(entries: [earlier], limit: 100)
+        }
+        let edited = await model.editMessage(.claudeMessage("Asked the other AI"), to: "Changed", in: record)
+        XCTAssertEqual(edited, L10n.string("This message can no longer be edited."))
+        XCTAssertNil(model.composerDrafts.tasks.draft(for: record.id).editState)
+        XCTAssertFalse(model.harnessSwitchAllowsEdit(of: record, turnAt: earlier.createdAt))
+        XCTAssertTrue(model.harnessSwitchAllowsEdit(of: record, turnAt: Date()))
+    }
+
+    func testASwitchWaitsForARunningShellCommand() async throws {
+        let adapter = SwitchScriptedAdapter(kind: .grokBuild)
+        let (model, record) = try fixture(target: .grokBuild, switching: false, adapter: adapter)
+        model.runShellCommand("sleep 2", in: record)
+        XCTAssertNotNil(model.runningShellCommandBySessionID[record.id])
+        do {
+            _ = try await model.switchHarness(of: record, to: HarnessSwitchTarget(harness: .grokBuild,
+                                                                                  runtimeExecutableURL: record.runtimeExecutableURL))
+            XCTFail("expected the switch to wait")
+        } catch {
+            XCTAssertEqual(error as? HarnessSwitchError, .busy)
+        }
+        XCTAssertNil(model.store.session(record.id)?.sessionChain)
+    }
+
     func testStartingOverAfterAGoneSessionLeavesTheMessageInFlightOutOfTheContext() async throws {
         let earlier = TranscriptEntry(createdAt: Date().addingTimeInterval(-300), content: .user(text: "Earlier plan"))
         let inFlight = TranscriptEntry(createdAt: Date(), content: .user(text: "Message in flight"))

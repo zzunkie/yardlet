@@ -98,7 +98,10 @@ While a send is being checked, or its outcome is uncertain, the task refuses eve
 task messages, queueing and Claude Code shell commands (`TaskSendRefusal.switchUnsettled`). Messages already queued
 wait and go out once the switch is confirmed; when the first message did not arrive, it returns to the composer ahead
 of them. A queued message or shell output that is the first after a switch goes through the same journal as one sent
-from the composer. When the
+from the composer. Until the switch is confirmed, the task also refuses message edits, Codex's `/compact` and
+`/review` and Codex turn retries, because each would reach the new session without the journal; a switch in turn waits
+while a message is being edited or a shell command or its output is on its way. Once a chain spans harnesses, only a
+turn inside the current harness's range can be edited, so an edit never rewinds another harness's turns. When the
 provider fails the send itself, Yardlet checks first and gives the message back only when it did not arrive.
 
 - **Not delivered:** the task goes back to the harness it came from, and the message returns to the empty composer.

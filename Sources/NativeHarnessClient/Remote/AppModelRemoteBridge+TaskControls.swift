@@ -332,6 +332,10 @@ extension AppModelRemoteBridge {
         guard model.followUps.queue(for: session.id).isEmpty else {
             return RemoteError(.busy, "Messages wait in the task's queue", reason: .queue)
         }
+        if let refusal = AppModelRemoteBridge.composerRefusal(of: session, in: model) { return refusal }
+        if model.harnessSwitchHoldsChanges(session) != nil {
+            return RemoteError(.busy, "The task's switch to another AI is not finished", reason: .changing)
+        }
         let start: AppModel.ConversationEditStart
         if session.harness == .codex {
             guard let state = model.codexPresentationBySessionID[session.id]?.thread?.turns.first(where: { $0.id == turnID }) else {

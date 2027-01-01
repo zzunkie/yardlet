@@ -5721,3 +5721,4 @@
 "This task already uses that AI." = "This task already uses that AI.";
 "Yardlet is still checking whether the last message reached the other AI." = "Yardlet is still checking whether the last message reached the other AI.";
 "This message already reached the other AI." = "This message already reached the other AI.";
+"Send a message to finish switching to this AI first." = "Send a message to finish switching to this AI first.";

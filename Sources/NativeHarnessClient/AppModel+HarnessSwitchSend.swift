@@ -38,6 +38,24 @@ extension AppModel {
         return nil
     }
 
+    func harnessSwitchHoldsChanges(_ session: SessionRecord) -> String? {
+        let current = store.session(session.id) ?? session
+        if let refusal = sendRefusal(for: current) { return refusal.message }
+        guard current.sessionChain?.pending != nil else { return nil }
+        return L10n.string("Send a message to finish switching to this AI first.")
+    }
+
+    func harnessSwitchAllowsEdit(of session: SessionRecord, turnAt date: Date?) -> Bool {
+        guard let chain = store.session(session.id)?.sessionChain, chain.spansHarnesses else { return true }
+        guard let date, let range = chain.entryInUse?.ranges.last else { return false }
+        return range.contains(date)
+    }
+
+    func harnessSwitchRefusesEdit(of session: SessionRecord, turnAt date: Date?) -> String? {
+        if let message = harnessSwitchHoldsChanges(session) { return message }
+        return harnessSwitchAllowsEdit(of: session, turnAt: date) ? nil : L10n.string("This message can no longer be edited.")
+    }
+
     func harnessSwitchSendWasReturned(_ id: UUID) async -> Bool {
         await harnessSwitchSendFailed(id, restoresDraft: false) == .notDelivered
     }

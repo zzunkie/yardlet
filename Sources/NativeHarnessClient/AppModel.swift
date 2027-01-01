@@ -2139,8 +2139,8 @@ final class AppModel {
             await settlePendingTurnReportBeforePersonTurn(for: session.id)
         }
         guard var item = followUps.item(itemID, in: session.id), item.state != .sent,
-              firstBlocker(of: session, among: TaskBlocker.holdingOffSends) == nil,
-              let current = store.session(session.id), sendRefusal(for: current) == nil,
+              let session = store.session(session.id),
+              firstBlocker(of: session, among: TaskBlocker.holdingOffSends) == nil, sendRefusal(for: session) == nil,
               attaching || handlesBySessionID[session.id] != nil,
               !Task.isCancelled, followUps.claim(itemID) else { return }
         defer { followUps.finish(itemID) }
@@ -2788,7 +2788,7 @@ final class AppModel {
               !isHeld(session, by: TaskBlocker.holdingOffRuntimeUse),
               allowingMutation || !isHeld(session, by: TaskBlocker.holdingOffConversationUse),
               composerDrafts.tasks.draft(for: session.id).editState == nil,
-              followUps.queue(for: session.id).isEmpty,
+              followUps.queue(for: session.id).isEmpty, harnessSwitchHoldsChanges(session) == nil,
               let state = codexPresentationBySessionID[session.id] else { return false }
         return state.thread?.id == session.providerSessionID
             && CodexTurnRecoveryProjection.canRetry(turnID, in: state)
@@ -2798,6 +2798,10 @@ final class AppModel {
                                     allowing approval: PlanLimit?) async -> Bool {
         let draft = composerDrafts.tasks.draft(for: source.id)
         guard let session = matchingSession(source) else { return false }
+        if let refused = harnessSwitchHoldsChanges(session) {
+            draft.notice = refused
+            return false
+        }
         let command = input.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard command == "/compact" || command == "/review", input.inputs.count == 1,
               action == .automatic, draft.editState == nil, followUps.queue(for: session.id).isEmpty,
@@ -2827,6 +2831,10 @@ final class AppModel {
     func runCodexComposerCommand(_ command: CodexComposerCommand, in source: SessionRecord) async {
         guard source.harness == .codex, let session = matchingSession(source) else { return }
         let draft = composerDrafts.tasks.draft(for: session.id)
+        if let refused = harnessSwitchHoldsChanges(session) {
+            draft.notice = refused
+            return
+        }
         let isRunning = session.status == .running || session.status == .waitingForApproval
         switch command {
         case .compact:
@@ -8899,6 +8907,10 @@ extension AppModel {
               !isHeld(session, by: TaskBlocker.holdingOffConversationUse) else { return }
         let draft = composerDrafts.tasks.draft(for: session.id)
         guard draft.editState == nil else { return }
+        if let refused = harnessSwitchRefusesEdit(of: session, turnAt: turn.startedAt) {
+            draft.notice = refused
+            return
+        }
         let userTurns = thread.turns.filter(\.hasNativeUserMessage)
         var edit = ConversationEditState(session: session, targetID: turn.id,
             previousID: userTurns.dropLast().last?.id, originalText: input.text,
@@ -8914,9 +8926,15 @@ extension AppModel {
     func beginClaudeEdit(_ text: String, in source: SessionRecord) async {
         guard let session = matchingSession(source), session.harness == .claudeCode,
               session.status != .running, session.status != .waitingForApproval,
-              !isHeld(session, by: TaskBlocker.holdingOffConversationUse), let providerID = session.providerSessionID else { return }
+              !isHeld(session, by: TaskBlocker.holdingOffConversationUse) else { return }
         let draft = composerDrafts.tasks.draft(for: session.id)
-        guard draft.editState == nil, draft.beginReadingEdit() else { return }
+        guard draft.editState == nil else { return }
+        let asked = (transcriptBySessionID[session.id] ?? []).last { if case .user = $0.content { true } else { false } }
+        if let refused = harnessSwitchRefusesEdit(of: session, turnAt: asked?.createdAt) {
+            draft.notice = refused
+            return
+        }
+        guard let providerID = session.providerSessionID, draft.beginReadingEdit() else { return }
         defer { draft.endReadingEdit() }
         let initial = draft.snapshot
         do {
@@ -9002,6 +9020,10 @@ extension AppModel {
         draft.blockedAction = nil
         if let limit = planLimit(for: source), limit != approval {
             draft.notice = limit.message
+            return
+        }
+        if let refused = harnessSwitchHoldsChanges(source) {
+            draft.notice = refused
             return
         }
         guard !input.isEmpty, let initialEdit = draft.editState, let initialSession = matchingSession(source),

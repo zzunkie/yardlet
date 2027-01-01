@@ -107,6 +107,7 @@ extension AppModel {
     private func isIdleForHarnessSwitch(_ record: SessionRecord) -> Bool {
         record.status != .running && record.status != .waitingForApproval && !isRunning(record.id)
             && !isHeld(record, by: TaskBlocker.holdingOffRuntimeUse)
+            && !isHeld(record, by: [.conversationChange, .edit, .shellCommand, .shellOutput, .messageOnItsWay])
     }
 
     private func prepare(_ chain: inout TaskSessionChain, of record: SessionRecord, to target: HarnessSwitchTarget,
