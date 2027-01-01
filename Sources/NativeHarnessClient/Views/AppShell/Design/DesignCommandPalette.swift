@@ -13,15 +13,15 @@ struct DesignCommandPaletteLayer: View {
             palette
                 .frame(maxWidth: DesignCommandPalette.width)
                 .padding(.horizontal, ParitySpace.s16)
-                .padding(.top, 110)
+                .padding(.top, DesignCommandPaletteMetrics.above)
         }
         .ignoresSafeArea()
     }
 }
 
 struct DesignCommandPalette: View {
-    static let width: CGFloat = 580
-    private static let listHeight: CGFloat = 420
+    static let width: CGFloat = DesignCommandPaletteMetrics.width
+    private static let listHeight: CGFloat = DesignCommandPaletteMetrics.listMaximumHeight
 
     let items: [CommandPaletteItem]
     var tasks: [CommandPaletteItem] = []
@@ -55,7 +55,7 @@ struct DesignCommandPalette: View {
                 list(shown)
             }
         }
-        .designFloating(20)
+        .designFloating(DesignCommandPaletteMetrics.radius)
         .onMacKeyPress(.paletteNext) { move(by: 1, in: shown.count); return .handled }
         .onMacKeyPress(.palettePrevious) { move(by: -1, in: shown.count); return .handled }
         .onMacKeyPress(.paletteChoose) {
@@ -80,7 +80,7 @@ struct DesignCommandPalette: View {
             TextField(L10n.string("Search tasks and commands"), text: $query,
                       prompt: Text(L10n.string("Search tasks and commands")).foregroundStyle(ParityTheme.text2))
                 .textFieldStyle(.plain)
-                .font(.system(size: 16 * scale))
+                .font(.system(size: DesignCommandPaletteMetrics.searchText * scale))
                 .foregroundStyle(ParityTheme.text)
                 .focused($isSearchFocused)
                 .accessibilityLabel(L10n.string("Search tasks and commands"))
@@ -91,7 +91,7 @@ struct DesignCommandPalette: View {
                 .accessibilityHidden(true)
         }
         .padding(.horizontal, 18)
-        .frame(height: 54 * scale)
+        .frame(height: DesignCommandPaletteMetrics.search * scale)
     }
 
     private func list(_ shown: [CommandPaletteItem]) -> some View {
@@ -160,10 +160,10 @@ private struct DesignCommandPaletteRow: View {
                 }
             }
             .padding(.horizontal, 11)
-            .frame(height: 36 * scale)
+            .frame(height: DesignCommandPaletteMetrics.row * scale)
             .contentShape(Rectangle())
             .background(isSelected ? ParityTheme.selectedFill : isHovering ? ParityTheme.hoverFill : .clear,
-                        in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        in: RoundedRectangle(cornerRadius: DesignCommandPaletteMetrics.rowRadius, style: .continuous))
         }
         .buttonStyle(.plain)
         .parityPointer()

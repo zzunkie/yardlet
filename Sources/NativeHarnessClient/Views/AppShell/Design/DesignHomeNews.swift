@@ -68,7 +68,7 @@ struct DesignHomeNewsRow: View {
             }
             .padding(.leading, ParitySpace.s12 + indent)
             .padding(.trailing, ParitySpace.s12)
-            .frame(height: 38 * interfaceScale)
+            .frame(height: DesignHomeMetrics.row * interfaceScale)
             .background(isHovering || isAnswering ? ParityTheme.hoverFill : .clear, in: shape)
             .contentShape(shape)
         }
@@ -105,7 +105,7 @@ struct DesignHomeRunningLine: View {
                     .accessibilityHidden(true)
             }
             .foregroundStyle(ParityTheme.text2)
-            .frame(height: 38 * interfaceScale)
+            .frame(height: DesignHomeMetrics.row * interfaceScale)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

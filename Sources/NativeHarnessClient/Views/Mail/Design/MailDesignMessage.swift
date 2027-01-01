@@ -37,7 +37,8 @@ struct MailDesignMessage: View {
                 .padding(.trailing, 14)
                 .background(ParityTheme.card, in: shape)
                 .overlay(alignment: .leading) {
-                    Capsule().fill(ParityTheme.warningText).frame(width: 3).padding(.vertical, 10).padding(.leading, 6)
+                    Capsule().fill(ParityTheme.warningText).frame(width: DesignMailMetrics.draftBar)
+                        .padding(.vertical, 10).padding(.leading, 6)
                 }
         } else {
             content
@@ -120,7 +121,7 @@ struct MailDesignFoldedMessage: View {
     var body: some View {
         Button(action: open) {
             HStack(spacing: 11) {
-                MailDesignSenderBadge(address: message.from, size: 28)
+                MailDesignSenderBadge(address: message.from, size: DesignMailMetrics.foldedFace)
                 Text(MailText.name(message.from, me: me))
                     .font(.parity(.control, weight: .semibold, scale: scale))
                     .foregroundStyle(ParityTheme.text)
@@ -153,7 +154,7 @@ struct MailDesignFoldedMessage: View {
 
 struct MailDesignSenderBadge: View {
     let address: MailAddress
-    var size: CGFloat = 34
+    var size: CGFloat = DesignMailMetrics.face
     @Environment(\.yardletInterfaceScale) private var scale
 
     var body: some View {
@@ -206,7 +207,7 @@ struct MailDesignAttachmentChip: View {
         .padding(6)
         .padding(.trailing, 6)
         .frame(maxWidth: 280, alignment: .leading)
-        .background(ParityTheme.hoverFill, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+        .background(ParityTheme.hoverFill, in: RoundedRectangle(cornerRadius: DesignMailMetrics.attachmentRadius, style: .continuous))
         .help(name)
     }
 

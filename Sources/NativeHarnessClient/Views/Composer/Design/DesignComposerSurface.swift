@@ -12,8 +12,10 @@ struct DesignComposerSurface: ViewModifier {
             .designFloating(in: shape)
             .overlay {
                 if accentBorder || isFocused {
-                    shape.strokeBorder(accentBorder ? ParityTheme.accent : ParityTheme.text.opacity(contrast == .increased ? 0.7 : 0.22),
-                                       lineWidth: 1)
+                    shape.strokeBorder(accentBorder ? ParityTheme.accent
+                                       : ParityTheme.text.opacity(contrast == .increased ? DesignComposerMetrics.strongFocusOpacity
+                                                                  : DesignComposerMetrics.focusOpacity),
+                                       lineWidth: DesignComposerMetrics.focusBorder)
                         .allowsHitTesting(false)
                 }
             }
@@ -39,8 +41,8 @@ struct DesignApprovalWaitHint: View, Equatable {
             }
             .font(.parity(.caption, scale: interfaceScale))
             .foregroundStyle(ParityTheme.text2)
-            .padding(.horizontal, 15)
-            .padding(.top, 9)
+            .padding(.horizontal, DesignComposerMetrics.hintSide)
+            .padding(.top, DesignComposerMetrics.hintAbove)
             .accessibilityElement(children: .combine)
         }
     }

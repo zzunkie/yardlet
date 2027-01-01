@@ -15,8 +15,8 @@ final class SettingsWindowPresenter: NSObject, NSWindowDelegate {
         }
     }
 
-    static let size = CGSize(width: 820, height: 620)
-    static let minimumSize = CGSize(width: 680, height: 480)
+    static let size = CGSize(width: DesignSettingsMetrics.width, height: DesignSettingsMetrics.height)
+    static let minimumSize = CGSize(width: DesignSettingsMetrics.minimumWidth, height: DesignSettingsMetrics.minimumHeight)
 
     private static var shown: [Place: SettingsWindowPresenter] = [:]
 

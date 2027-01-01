@@ -16,7 +16,7 @@ struct DesignMenuItem: Identifiable {
 struct DesignMenuPanel: View {
     var title: String?
     let items: [DesignMenuItem]
-    var width: CGFloat = 240
+    var width: CGFloat = DesignMenuPanelMetrics.width
     var highlighted: String?
     var takesFocus = true
     var onDismiss: () -> Void = {}
@@ -50,9 +50,9 @@ struct DesignMenuPanel: View {
                     }
             }
         }
-        .padding(6)
+        .padding(DesignMenuPanelMetrics.padding)
         .frame(width: width * interfaceScale)
-        .designFloating(15)
+        .designFloating(DesignMenuPanelMetrics.radius)
         .focusable(takesFocus)
         .focusEffectDisabled()
         .focused($isFocused)
@@ -110,9 +110,10 @@ private struct DesignMenuRow: View {
         .font(.parity(.control, scale: interfaceScale))
         .padding(.horizontal, 10)
         .padding(.vertical, 4)
-        .frame(minHeight: (item.detail == nil ? 28 : 44) * interfaceScale)
+        .frame(minHeight: (item.detail == nil ? DesignMenuPanelMetrics.row : DesignMenuPanelMetrics.detailRow) * interfaceScale)
         .fixedSize(horizontal: false, vertical: true)
-        .background(isHighlighted ? ParityTheme.selectedFill : .clear, in: .rect(cornerRadius: 9, style: .continuous))
+        .background(isHighlighted ? ParityTheme.selectedFill : .clear,
+                    in: .rect(cornerRadius: DesignMenuPanelMetrics.rowRadius, style: .continuous))
         .opacity(item.isEnabled ? 1 : 0.4)
         .contentShape(.rect)
     }

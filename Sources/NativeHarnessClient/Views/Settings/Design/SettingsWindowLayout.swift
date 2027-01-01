@@ -1,15 +1,15 @@
 import SwiftUI
 
 enum SettingsWindowMetrics {
-    static let sidebarWidth: CGFloat = 212
-    static let headerHeight: CGFloat = 54
-    static let rowHeight: CGFloat = 32
-    static let sidebarInset: CGFloat = 10
-    static let rowInset: CGFloat = 9
-    static let pageInset: CGFloat = 26
-    static let pageTopInset: CGFloat = 10
-    static let groupSpacing: CGFloat = 26
-    static let rowVerticalPadding: CGFloat = 11
+    static let sidebarWidth: CGFloat = DesignSettingsMetrics.list
+    static let headerHeight: CGFloat = DesignSettingsMetrics.header
+    static let rowHeight: CGFloat = DesignSettingsMetrics.row
+    static let sidebarInset: CGFloat = DesignSettingsMetrics.listInset
+    static let rowInset: CGFloat = DesignSettingsMetrics.rowInset
+    static let pageInset: CGFloat = DesignSettingsMetrics.pageInset
+    static let pageTopInset: CGFloat = DesignSettingsMetrics.pageAbove
+    static let groupSpacing: CGFloat = DesignSettingsMetrics.groupGap
+    static let rowVerticalPadding: CGFloat = DesignSettingsMetrics.rowPaddingY
 }
 
 private struct SettingsWindowStyleKey: EnvironmentKey {

@@ -29,7 +29,7 @@ struct TurnChangedFilesCard: View {
     let changes: [TurnFileChange]
     let lineCounts: [String: RewindLineCounts]
     let onRewind: () -> Void
-    static let visibleRows = 4
+    static let visibleRows = DesignRewindMetrics.visibleFiles
     @Environment(\.openTaskChanges) private var openTaskChanges
     @Environment(\.yardletInterfaceScale) private var interfaceScale
 

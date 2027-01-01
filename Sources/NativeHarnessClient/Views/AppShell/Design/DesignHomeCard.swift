@@ -27,9 +27,9 @@ struct DesignHomeCard: View, @MainActor Equatable {
             words
             actions
         }
-        .padding(.leading, ParitySpace.s16)
-        .padding(.trailing, 14)
-        .padding(.vertical, 13)
+        .padding(.leading, DesignHomeMetrics.cardLeading)
+        .padding(.trailing, DesignHomeMetrics.cardTrailing)
+        .padding(.vertical, DesignHomeMetrics.cardPaddingY)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(ParityTheme.card, in: shape)
         .overlay {

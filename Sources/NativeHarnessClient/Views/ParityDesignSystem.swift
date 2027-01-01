@@ -42,11 +42,11 @@ enum ParityType: CaseIterable {
 
     var size: CGFloat {
         switch self {
-        case .caption: 12
-        case .control: 13
-        case .body: 14
-        case .section: 18
-        case .title: 24
+        case .caption: DesignTypeMetrics.caption
+        case .control: DesignTypeMetrics.control
+        case .body: DesignTypeMetrics.body
+        case .section: DesignTypeMetrics.section
+        case .title: DesignTypeMetrics.title
         }
     }
 
@@ -74,21 +74,21 @@ enum ParityWritingType: CGFloat, CaseIterable {
 }
 
 enum ParitySpace {
-    static let s4: CGFloat = 4
-    static let s8: CGFloat = 8
-    static let s12: CGFloat = 12
-    static let s16: CGFloat = 16
-    static let s20: CGFloat = 20
-    static let s24: CGFloat = 24
-    static let s32: CGFloat = 32
-    static let s48: CGFloat = 48
+    static let s4: CGFloat = DesignSpaceMetrics.s4
+    static let s8: CGFloat = DesignSpaceMetrics.s8
+    static let s12: CGFloat = DesignSpaceMetrics.s12
+    static let s16: CGFloat = DesignSpaceMetrics.s16
+    static let s20: CGFloat = DesignSpaceMetrics.s20
+    static let s24: CGFloat = DesignSpaceMetrics.s24
+    static let s32: CGFloat = DesignSpaceMetrics.s32
+    static let s48: CGFloat = DesignSpaceMetrics.s48
 }
 
 enum ParityRadius {
-    static var control: CGFloat { NewDesign.isOn ? 7 : 6 }
-    static var row: CGFloat { NewDesign.isOn ? 10 : 8 }
-    static var surface: CGFloat { NewDesign.isOn ? 14 : 12 }
-    static var composer: CGFloat { NewDesign.isOn ? 24 : 14 }
+    static var control: CGFloat { NewDesign.isOn ? DesignRadiusMetrics.control : 6 }
+    static var row: CGFloat { NewDesign.isOn ? DesignRadiusMetrics.row : 8 }
+    static var surface: CGFloat { NewDesign.isOn ? DesignRadiusMetrics.surface : 12 }
+    static var composer: CGFloat { NewDesign.isOn ? DesignRadiusMetrics.composer : 14 }
 }
 
 private extension Font.TextStyle {
@@ -207,9 +207,9 @@ enum ParityTheme {
     static let proseBlockSpacing: CGFloat = 15
 
     static var sidebarWidth: CGFloat { NewDesign.isOn ? DesignMetrics.sidebar : 240 }
-    static var titleBarHeight: CGFloat { NewDesign.isOn ? 54 : 50 }
+    static var titleBarHeight: CGFloat { NewDesign.isOn ? DesignBarMetrics.title : 50 }
     static var windowTabBarHeight: CGFloat { NewDesign.isOn ? NewWindowTabMetrics.barHeight : 36 }
-    static var areaHeaderHeight: CGFloat { NewDesign.isOn ? DesignMetrics.twoLine : 36 }
+    static var areaHeaderHeight: CGFloat { NewDesign.isOn ? DesignBarMetrics.areaHeader : 36 }
     static let toolbarHeight: CGFloat = 46
     static let paneToolbarHeight: CGFloat = 40
     static let contentWidth: CGFloat = 768
@@ -386,8 +386,8 @@ extension ShapeStyle where Self == AnyShapeStyle {
 }
 
 enum ParityMotion {
-    static func quick(reduceMotion: Bool) -> Animation? { reduceMotion ? nil : .easeOut(duration: 0.12) }
-    static func settle(reduceMotion: Bool) -> Animation? { reduceMotion ? nil : .snappy(duration: 0.22) }
+    static func quick(reduceMotion: Bool) -> Animation? { reduceMotion ? nil : .easeOut(duration: DesignMotionMetrics.quick) }
+    static func settle(reduceMotion: Bool) -> Animation? { reduceMotion ? nil : .snappy(duration: DesignMotionMetrics.settle) }
 
     static func easeInOut(reduceMotion: Bool, duration: TimeInterval = 0.16) -> Animation? {
         NewDesign.isOn ? settle(reduceMotion: reduceMotion) : reduceMotion ? nil : .easeInOut(duration: duration)

@@ -9,7 +9,7 @@ struct MailDesignThread: View {
     @State private var expanded: Set<String> = []
     @Environment(\.yardletInterfaceScale) private var scale
 
-    static let readingWidth: CGFloat = 640
+    static let readingWidth: CGFloat = DesignMailMetrics.column
 
     var body: some View {
         ScrollView {
@@ -48,7 +48,7 @@ struct MailDesignThread: View {
                 }
             }
             .frame(maxWidth: Self.readingWidth, alignment: .leading)
-            .padding(.horizontal, 28)
+            .padding(.horizontal, DesignMailMetrics.side)
             .padding(.top, 16)
             .padding(.bottom, 24)
             .frame(maxWidth: .infinity)
@@ -135,7 +135,7 @@ struct MailDesignThread: View {
         }
         .padding(.leading, showsTrigger ? 18 : 10)
         .padding(.trailing, 10)
-        .frame(height: 52 * scale)
+        .frame(height: DesignMailMetrics.replyBar * scale)
         .designFloating(in: Capsule())
     }
 }

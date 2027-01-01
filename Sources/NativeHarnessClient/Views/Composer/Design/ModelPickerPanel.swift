@@ -17,8 +17,8 @@ struct ModelPickerPanel: View {
     @FocusState private var isFocused: Bool
     @FocusState private var isSearching: Bool
 
-    private static let harnessWidth: CGFloat = 222
-    private static let maxMiddleHeight: CGFloat = 320
+    private static let harnessWidth: CGFloat = DesignPickerMetrics.harnessWidth
+    private static let maxMiddleHeight: CGFloat = DesignPickerMetrics.middleMaximumHeight
 
     var body: some View {
         let layout = source.layout(menu: menu, isLoading: isLoading, recents: shownRecents ?? recents)
@@ -47,7 +47,7 @@ struct ModelPickerPanel: View {
                 bottomRow(layout)
             }
         }
-        .frame(width: 640 * interfaceScale)
+        .frame(width: DesignPickerMetrics.width * interfaceScale)
         .focusable()
         .focusEffectDisabled()
         .focused($isFocused)
@@ -125,7 +125,7 @@ struct ModelPickerPanel: View {
             account
         }
         .padding(.horizontal, 14)
-        .frame(height: 56 * interfaceScale)
+        .frame(height: DesignPickerMetrics.foot * interfaceScale)
     }
 
     private func effortLabel(_ label: String) -> some View {

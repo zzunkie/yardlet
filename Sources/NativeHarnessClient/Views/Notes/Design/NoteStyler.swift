@@ -29,10 +29,10 @@ struct NotePalette: Equatable {
 }
 
 enum NoteStyler {
-    static let body: CGFloat = 15
-    static let title: CGFloat = 28
-    static let section: CGFloat = 20
-    static let minor: CGFloat = 17
+    static let body: CGFloat = DesignTypeMetrics.writingBody
+    static let title: CGFloat = DesignTypeMetrics.writingTitle
+    static let section: CGFloat = DesignTypeMetrics.writingSection
+    static let minor: CGFloat = DesignTypeMetrics.writingMinor
     static let code: CGFloat = 13
     static let markerGap: CGFloat = 8
     static let bulletEnd: CGFloat = 9

@@ -15,9 +15,9 @@ struct CalendarDesignDays: View {
     @State private var topHour: Int?
     @State private var gridWidth: CGFloat?
 
-    static let gutter: CGFloat = 66
+    static let gutter: CGFloat = DesignCalendarMetrics.gutter
     static let hourNameRoom: CGFloat = 10
-    static let hourHeight: CGFloat = 54
+    static let hourHeight: CGFloat = DesignCalendarMetrics.hour
 
     var body: some View {
 #if DEBUG
@@ -59,7 +59,7 @@ struct CalendarDesignDays: View {
             }
             if columnWidth != nil { Spacer(minLength: 0) }
         }
-        .frame(height: 44 * scale)
+        .frame(height: DesignCalendarMetrics.dayNames * scale)
         .overlay(alignment: .bottom) { DesignRule() }
     }
 

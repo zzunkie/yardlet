@@ -72,7 +72,7 @@ struct DesignHome<Bottom: View, Extra: View>: View {
                 }
             }
             .frame(maxWidth: DesignMetrics.column)
-            .padding(.horizontal, 28)
+            .padding(.horizontal, DesignHomeMetrics.side)
             .padding(.top, 20)
             .padding(.bottom, 24)
             .frame(maxWidth: .infinity)

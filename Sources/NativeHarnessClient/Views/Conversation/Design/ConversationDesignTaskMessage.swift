@@ -9,7 +9,7 @@ struct ConversationDesignTaskMessage: View {
     let text: String
     let message: TaskMessage
 
-    static let maximumWidth: CGFloat = 560
+    static let maximumWidth: CGFloat = DesignTaskMessageMetrics.maximumWidth
 
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     @Environment(\.taskSuggestionActions) private var taskActions
@@ -38,7 +38,7 @@ struct ConversationDesignTaskMessage: View {
     @ViewBuilder
     private func header(_ sender: TaskMessageSender) -> some View {
         HStack(spacing: 7) {
-            TaskMessageSenderFace(face: sender.face, name: sender.name, size: 16 * interfaceScale)
+            TaskMessageSenderFace(face: sender.face, name: sender.name, size: DesignTaskMessageMetrics.face * interfaceScale)
             name(sender)
             if let detail = sender.detail {
                 Text(detail)
@@ -135,7 +135,7 @@ struct ConversationDesignToldBox: View {
     let itemID: String
     let text: String
 
-    static let lineLimit = 3
+    static let lineLimit = DesignTaskMessageMetrics.lines
     private static let measuredClip = ConversationMessageClip(lineCount: lineLimit + 1)
 
     @Environment(\.yardletInterfaceScale) private var interfaceScale
@@ -172,11 +172,11 @@ struct ConversationDesignToldBox: View {
             }
             if folds { toggle }
         }
-        .padding(.horizontal, 15)
-        .padding(.vertical, 11)
+        .padding(.horizontal, DesignTaskMessageMetrics.paddingX)
+        .padding(.vertical, DesignTaskMessageMetrics.paddingY)
         .frame(maxWidth: ConversationDesignTaskMessage.maximumWidth, alignment: .leading)
         .overlay {
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
+            RoundedRectangle(cornerRadius: DesignTaskMessageMetrics.radius, style: .continuous)
                 .strokeBorder(ParityTheme.separator, lineWidth: 1)
                 .allowsHitTesting(false)
         }

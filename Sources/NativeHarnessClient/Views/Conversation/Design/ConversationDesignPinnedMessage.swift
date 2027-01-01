@@ -45,10 +45,10 @@ struct ConversationDesignPinnedMessage: View {
     let mark: ConversationMark
     let action: () -> Void
 
-    static let height: CGFloat = 32
-    static let maximumWidth: CGFloat = 460
-    static let topInset: CGFloat = 4
-    static let fade: CGFloat = 20
+    static let height: CGFloat = DesignPinnedMessageMetrics.height
+    static let maximumWidth: CGFloat = DesignPinnedMessageMetrics.maximumWidth
+    static let topInset: CGFloat = DesignPinnedMessageMetrics.above
+    static let fade: CGFloat = DesignPinnedMessageMetrics.fade
     static let clearance: CGFloat = topInset + height + 12
 
     @Environment(\.yardletInterfaceScale) private var interfaceScale

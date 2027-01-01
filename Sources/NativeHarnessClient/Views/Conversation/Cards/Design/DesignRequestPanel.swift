@@ -10,10 +10,10 @@ struct DesignRequestPanel<Content: View>: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
 
     var body: some View {
-        let panel = VStack(alignment: .leading, spacing: ParitySpace.s12) {
+        let panel = VStack(alignment: .leading, spacing: DesignRequestMetrics.gap) {
             HStack(alignment: .firstTextBaseline, spacing: 9) {
                 Image(systemName: symbol)
-                    .font(.system(size: 14 * interfaceScale, weight: .medium))
+                    .font(.system(size: DesignRequestMetrics.icon * interfaceScale, weight: .medium))
                     .foregroundStyle(ParityTheme.accent)
                     .frame(width: 18 * interfaceScale)
                     .accessibilityHidden(true)
@@ -35,7 +35,7 @@ struct DesignRequestPanel<Content: View>: View {
             content()
         }
         .foregroundStyle(ParityTheme.text)
-        .padding(ParitySpace.s16)
+        .padding(DesignRequestMetrics.padding)
         .frame(maxWidth: .infinity, alignment: .leading)
         .focusEffectDisabled()
         .accessibilityElement(children: .contain)
@@ -58,11 +58,11 @@ struct DesignRequestWell: View {
                 .foregroundStyle(ParityTheme.text)
                 .textSelection(.enabled)
                 .fixedSize(horizontal: true, vertical: true)
-                .padding(.horizontal, 13)
-                .padding(.vertical, 9)
+                .padding(.horizontal, DesignRequestMetrics.wellPaddingX)
+                .padding(.vertical, DesignRequestMetrics.wellPaddingY)
         }
-        .frame(maxWidth: .infinity, maxHeight: 220 * interfaceScale, alignment: .leading)
-        .background(ParityTheme.well, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        .frame(maxWidth: .infinity, maxHeight: DesignRequestMetrics.wellMaximumHeight * interfaceScale, alignment: .leading)
+        .background(ParityTheme.well, in: RoundedRectangle(cornerRadius: DesignRequestMetrics.wellRadius, style: .continuous))
     }
 }
 

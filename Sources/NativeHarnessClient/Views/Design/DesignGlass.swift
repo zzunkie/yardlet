@@ -42,8 +42,11 @@ struct DesignSolidSurface<S: InsettableShape>: View {
 
     var body: some View {
         shape.fill(ParityTheme.raised)
-            .shadow(color: .black.opacity(colorScheme == .dark ? 0.32 : 0.12), radius: isControl ? 3 : 14, y: isControl ? 1 : 5)
-            .overlay { shape.strokeBorder(ParityTheme.strongSeparator, lineWidth: 1) }
+            .shadow(color: .black.opacity(colorScheme == .dark ? DesignFloatingSurfaceMetrics.darkShadowOpacity
+                                           : DesignFloatingSurfaceMetrics.shadowOpacity),
+                    radius: isControl ? DesignFloatingSurfaceMetrics.controlShadowRadius : DesignFloatingSurfaceMetrics.shadowRadius,
+                    y: isControl ? DesignFloatingSurfaceMetrics.controlShadowY : DesignFloatingSurfaceMetrics.shadowY)
+            .overlay { shape.strokeBorder(ParityTheme.strongSeparator, lineWidth: DesignFloatingSurfaceMetrics.border) }
     }
 }
 
@@ -63,13 +66,16 @@ struct DesignFloatingPlate: ViewModifier {
             .clipShape(shape)
             .modifier(DesignGlassLayer(shape: shape, isGlass: isGlass))
             .overlay {
-                shape.strokeBorder(isDark ? ParityTheme.strongSeparator : .black.opacity(contrast == .increased ? 0.5 : 0.2),
-                                   lineWidth: 0.75)
+                shape.strokeBorder(isDark ? ParityTheme.strongSeparator
+                                   : .black.opacity(contrast == .increased ? 0.5 : DesignFloatingPlateMetrics.borderOpacity),
+                                   lineWidth: DesignFloatingPlateMetrics.border)
                     .allowsHitTesting(false)
             }
             .background {
                 shape.fill(isGlass ? ParityTheme.canvas : ParityTheme.raised)
-                    .shadow(color: .black.opacity(isDark ? 0.4 : 0.14), radius: 11, y: 3)
+                    .shadow(color: .black.opacity(isDark ? DesignFloatingPlateMetrics.darkShadowOpacity
+                                                   : DesignFloatingPlateMetrics.shadowOpacity),
+                            radius: DesignFloatingPlateMetrics.shadowRadius, y: DesignFloatingPlateMetrics.shadowY)
             }
     }
 }

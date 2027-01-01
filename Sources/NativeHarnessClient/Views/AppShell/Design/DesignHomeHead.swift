@@ -15,7 +15,7 @@ extension EnvironmentValues {
 
 struct DesignHomeDate: View {
     let date: Date
-    var size: CGFloat = 32
+    var size: CGFloat = DesignHomeMetrics.date
     var weight: Font.Weight = .bold
     @Environment(\.locale) private var locale
     @Environment(\.yardletInterfaceScale) private var interfaceScale

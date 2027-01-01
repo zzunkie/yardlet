@@ -34,7 +34,7 @@ private struct DesignSegmentRow<Value: Hashable>: View {
                     .parityPointer()
             }
         }
-        .padding(3)
+        .padding(DesignSegmentMetrics.padding)
         .background(ParityTheme.selectedFill, in: .capsule)
         .opacity(isEnabled ? 1 : 0.4)
         .contentShape(.capsule)
@@ -64,9 +64,9 @@ private struct DesignSegmentRow<Value: Hashable>: View {
         .lineLimit(1)
         .fixedSize()
         .foregroundStyle(isSelected ? ParityTheme.text : ParityTheme.text2)
-        .padding(.horizontal, 13)
-        .frame(height: 26 * interfaceScale)
-        .background { if isSelected { Color.clear.designPlate(13 * interfaceScale, isLifted: true) } }
+        .padding(.horizontal, DesignSegmentMetrics.side)
+        .frame(height: DesignSegmentMetrics.height * interfaceScale)
+        .background { if isSelected { Color.clear.designPlate(DesignSegmentMetrics.radius * interfaceScale, isLifted: true) } }
         .contentShape(.capsule)
     }
 
@@ -156,9 +156,10 @@ struct DesignRadioMark: View {
 
     var body: some View {
         Circle().fill(isOn ? ParityTheme.primaryActionFill : .clear)
-            .overlay { if !isOn { Circle().strokeBorder(ParityTheme.strongSeparator, lineWidth: 1.5) } }
-            .overlay { if isOn { Circle().fill(ParityTheme.primaryActionForeground).frame(width: 6, height: 6) } }
-            .frame(width: 17, height: 17)
+            .overlay { if !isOn { Circle().strokeBorder(ParityTheme.strongSeparator, lineWidth: DesignMarkMetrics.border) } }
+            .overlay { if isOn { Circle().fill(ParityTheme.primaryActionForeground)
+                .frame(width: DesignMarkMetrics.radioDot, height: DesignMarkMetrics.radioDot) } }
+            .frame(width: DesignMarkMetrics.size, height: DesignMarkMetrics.size)
             .accessibilityHidden(true)
     }
 }

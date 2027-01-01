@@ -14,7 +14,7 @@ struct CalendarEventDetail: View {
     @State private var answering: CalendarResponse?
     @State private var failure: String?
 
-    static let width: CGFloat = 280
+    static let width: CGFloat = DesignCalendarMetrics.detailWidth
 
     var body: some View {
         if NewDesign.isOn {

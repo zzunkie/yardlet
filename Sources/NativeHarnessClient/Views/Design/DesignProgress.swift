@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 struct DesignSpinner: View {
-    var size: CGFloat = 11
+    var size: CGFloat = DesignProgressMetrics.spinner
     var label = L10n.string("In progress")
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -26,7 +26,7 @@ private struct DesignSpinnerLayer: NSViewRepresentable {
 
 final class DesignSpinnerView: NSView {
     private static let turnKey = "Yardlet.turn"
-    private static let lineWidth: CGFloat = 1.6
+    private static let lineWidth: CGFloat = DesignProgressMetrics.spinnerLine
     private let track = CAShapeLayer()
     private let arc = CAShapeLayer()
     private var turns = false
@@ -65,7 +65,8 @@ final class DesignSpinnerView: NSView {
         track.path = CGPath(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2),
                             transform: nil)
         let path = CGMutablePath()
-        path.addArc(center: center, radius: radius, startAngle: 0, endAngle: -0.28 * 2 * .pi, clockwise: true)
+        path.addArc(center: center, radius: radius, startAngle: 0, endAngle: -DesignProgressMetrics.arcShare * 2 * .pi,
+                    clockwise: true)
         arc.path = path
         CATransaction.commit()
     }
@@ -88,7 +89,7 @@ final class DesignSpinnerView: NSView {
         let turn = CABasicAnimation(keyPath: "transform.rotation.z")
         turn.fromValue = 0
         turn.toValue = -2 * Double.pi
-        turn.duration = 1.1
+        turn.duration = DesignProgressMetrics.turn
         turn.repeatCount = .infinity
         turn.isRemovedOnCompletion = false
         arc.add(turn, forKey: Self.turnKey)
@@ -97,7 +98,9 @@ final class DesignSpinnerView: NSView {
 
 private enum DesignAmount {
     static func share(_ value: Double) -> Double { value.isFinite ? min(max(value, 0), 1) : 0 }
-    static func color(_ share: Double) -> Color { share >= 0.8 ? ParityTheme.statusWarning : ParityTheme.accent }
+    static func color(_ share: Double) -> Color {
+        share >= DesignProgressMetrics.warningShare ? ParityTheme.statusWarning : ParityTheme.accent
+    }
 }
 
 struct DesignMeter: View {
@@ -111,10 +114,10 @@ struct DesignMeter: View {
             Capsule().fill(ParityTheme.selectedFill)
             if share > 0 {
                 Capsule().fill(warns ? ParityTheme.statusWarning : ParityTheme.accent)
-                    .frame(width: max(5, box.size.width * share))
+                    .frame(width: max(DesignProgressMetrics.meter, box.size.width * share))
             }
         }
-        .frame(height: 5)
+        .frame(height: DesignProgressMetrics.meter)
         .accessibilityRepresentation { ProgressView(label, value: share) }
     }
 }
@@ -125,13 +128,13 @@ struct DesignRing: View {
 
     var body: some View {
         let share = DesignAmount.share(value)
-        Circle().stroke(ParityTheme.strongSeparator, lineWidth: 2)
+        Circle().stroke(ParityTheme.strongSeparator, lineWidth: DesignProgressMetrics.ringLine)
             .overlay {
                 Circle().trim(from: 0, to: share)
-                    .stroke(DesignAmount.color(share), style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                    .stroke(DesignAmount.color(share), style: StrokeStyle(lineWidth: DesignProgressMetrics.ringLine, lineCap: .round))
                     .rotationEffect(.degrees(-90))
             }
-            .frame(width: 13, height: 13)
+            .frame(width: DesignProgressMetrics.ring, height: DesignProgressMetrics.ring)
             .accessibilityRepresentation { ProgressView(label, value: share) }
     }
 }

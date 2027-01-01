@@ -7,9 +7,9 @@ struct ConversationDesignTurnMarks: View {
     let onJump: (ConversationMark) -> Void
     let onLoadMore: () -> Void
 
-    static let slotWidth: CGFloat = 22
-    static let listWidth: CGFloat = 330
-    static let rowHeight: CGFloat = 30
+    static let slotWidth: CGFloat = DesignMessageMarkMetrics.slot
+    static let listWidth: CGFloat = DesignMessageMarkMetrics.listWidth
+    static let rowHeight: CGFloat = DesignMessageMarkMetrics.row
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var keyboard = ConversationMarkKeyboard()
@@ -21,7 +21,9 @@ struct ConversationDesignTurnMarks: View {
         isActive ? 18 : mark.kind == .task ? 7 : 12
     }
 
-    static func thickness(isActive: Bool) -> CGFloat { isActive ? 3 : 2 }
+    static func thickness(isActive: Bool) -> CGFloat {
+        isActive ? DesignMessageMarkMetrics.activeThickness : DesignMessageMarkMetrics.thickness
+    }
 
     var body: some View {
 #if DEBUG

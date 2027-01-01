@@ -24,10 +24,10 @@ struct SidebarTabStrip: View {
                     }
                 }
             }
-            .padding(3)
+            .padding(DesignSidebarMetrics.stripPadding)
             .background(ParityTheme.selectedFill, in: Capsule())
             .padding(.horizontal, SidebarMetrics.rowInset)
-            .padding(.bottom, ParitySpace.s8)
+            .padding(.bottom, DesignSidebarMetrics.stripBelow)
             .sidebarSurface()
             .accessibilityElement(children: .contain)
             .accessibilityLabel(L10n.string("Sidebar tabs"))
@@ -47,12 +47,12 @@ private struct SidebarTabButton: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 Image(systemName: isSelected ? tab.selectedSymbol : tab.symbol)
-                    .font(.system(size: 13.5 * interfaceScale, weight: .medium))
+                    .font(.system(size: DesignSidebarMetrics.tabIcon * interfaceScale, weight: .medium))
                     .overlay(alignment: .topTrailing) {
                         if isMarked {
                             Circle()
                                 .fill(ParityTheme.accent)
-                                .frame(width: 6, height: 6)
+                                .frame(width: DesignSidebarMetrics.tabDot, height: DesignSidebarMetrics.tabDot)
                                 .overlay { Circle().stroke(ParityTheme.selectedFill, lineWidth: 1.5) }
                                 .offset(x: 4, y: -2)
                         }
@@ -65,9 +65,9 @@ private struct SidebarTabButton: View {
             }
             .foregroundStyle(isSelected ? ParityTheme.text : ParityTheme.text2)
             .frame(maxWidth: isSelected ? nil : .infinity)
-            .padding(.horizontal, isSelected ? 14 : 0)
-            .frame(height: 30 * interfaceScale)
-            .background { if isSelected { Color.clear.designPlate(15, isLifted: true) } }
+            .padding(.horizontal, isSelected ? DesignSidebarMetrics.tabSide : 0)
+            .frame(height: DesignSidebarMetrics.tabHeight * interfaceScale)
+            .background { if isSelected { Color.clear.designPlate(DesignSidebarMetrics.tabRadius, isLifted: true) } }
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)

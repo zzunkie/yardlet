@@ -30,7 +30,7 @@ struct ModelPickerRecentButton: View {
             }
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity)
-            .frame(height: 48 * interfaceScale)
+            .frame(height: DesignPickerMetrics.recent * interfaceScale)
             .background {
                 if recent.isCurrent {
                     Color.clear.designPlate(13, isLifted: true)
@@ -124,7 +124,7 @@ struct ModelPickerModelButton: View {
                 }
             }
             .padding(.horizontal, 12)
-            .frame(height: (row.detail == nil ? 36 : 48) * interfaceScale)
+            .frame(height: (row.detail == nil ? DesignPickerMetrics.row : DesignPickerMetrics.detailRow) * interfaceScale)
             .background(row.isSelected ? ParityTheme.selectedFill : isHovering || isHighlighted ? ParityTheme.hoverFill : .clear,
                         in: shape)
             .contentShape(shape)

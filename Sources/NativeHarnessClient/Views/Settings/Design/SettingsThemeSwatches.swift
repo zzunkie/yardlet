@@ -4,7 +4,9 @@ struct SettingsThemeSwatches: View {
     let model: AppearanceThemeDraft
     @Environment(\.colorScheme) private var scheme
 
-    private let columns = [GridItem(.adaptive(minimum: 76, maximum: 96), spacing: ParitySpace.s12, alignment: .top)]
+    private let columns = [GridItem(.adaptive(minimum: DesignSettingsMetrics.swatchMinimumWidth,
+                                              maximum: DesignSettingsMetrics.swatchMaximumWidth),
+                                    spacing: ParitySpace.s12, alignment: .top)]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -92,7 +94,7 @@ private struct SettingsThemeSwatch: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(color(palette.main))
         }
-        .frame(height: 48)
+        .frame(height: DesignSettingsMetrics.swatchHeight)
         .clipShape(shape)
         .overlay { shape.strokeBorder(ParityTheme.strongSeparator, lineWidth: 0.75) }
         .accessibilityHidden(true)

@@ -16,7 +16,7 @@ struct DesignPlanCard: View {
     @FocusState private var isChangesFocused: Bool
     @Environment(\.yardletInterfaceScale) private var interfaceScale
 
-    private var previewHeight: CGFloat { 168 * interfaceScale }
+    private var previewHeight: CGFloat { DesignRequestMetrics.planHeight * interfaceScale }
 
     var body: some View {
         DesignRequestPanel(symbol: "list.bullet.clipboard", title: L10n.string("Proceed with this plan?"),
@@ -62,7 +62,8 @@ struct DesignPlanCard: View {
             .clipped()
             .mask {
                 if !showsWholePlan, planHeight > previewHeight {
-                    LinearGradient(stops: [.init(color: .black, location: 0.75), .init(color: .clear, location: 1)],
+                    LinearGradient(stops: [.init(color: .black, location: DesignRequestMetrics.planFadeStart),
+                                           .init(color: .clear, location: 1)],
                                    startPoint: .top, endPoint: .bottom)
                 } else {
                     Color.black

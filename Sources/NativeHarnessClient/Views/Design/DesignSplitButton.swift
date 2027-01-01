@@ -26,8 +26,8 @@ struct DesignSplitButton<Label: View, Choices: View>: View {
                     .lineLimit(1)
                     .fixedSize()
                     .foregroundStyle(ink)
-                    .padding(.leading, 15)
-                    .padding(.trailing, 11)
+                    .padding(.leading, DesignSplitButtonMetrics.leading)
+                    .padding(.trailing, DesignSplitButtonMetrics.trailing)
                     .frame(maxHeight: .infinity)
                     .background { half(isHoveringMain) }
                     .contentShape(.rect)
@@ -39,14 +39,14 @@ struct DesignSplitButton<Label: View, Choices: View>: View {
             .designFocusRing(in: Capsule())
             Rectangle()
                 .fill(isPrimary ? ParityTheme.primaryActionForeground.opacity(0.28) : ParityTheme.strongSeparator)
-                .frame(width: 1, height: 16 * interfaceScale)
+                .frame(width: DesignSplitButtonMetrics.dividerWidth, height: DesignSplitButtonMetrics.dividerHeight * interfaceScale)
                 .accessibilityHidden(true)
             Menu { choices() } label: {
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 9 * interfaceScale, weight: .bold))
+                    .font(.system(size: DesignSplitButtonMetrics.chevron * interfaceScale, weight: .bold))
                     .foregroundStyle(isPrimary ? ink : ParityTheme.text2)
-                    .padding(.leading, 9)
-                    .padding(.trailing, 13)
+                    .padding(.leading, DesignSplitButtonMetrics.menuLeading)
+                    .padding(.trailing, DesignSplitButtonMetrics.menuTrailing)
                     .frame(maxHeight: .infinity)
                     .background { half(isHoveringMenu) }
                     .contentShape(.rect)
@@ -62,7 +62,7 @@ struct DesignSplitButton<Label: View, Choices: View>: View {
         .frame(height: DesignMetrics.button * interfaceScale)
         .background(isPrimary ? ParityTheme.primaryActionFill : ParityTheme.selectedFill, in: .capsule)
         .clipShape(.capsule)
-        .opacity(isEnabled ? 1 : 0.4)
+        .opacity(isEnabled ? 1 : DesignButtonMetrics.disabledOpacity)
         .parityPointer()
         .animation(ParityMotion.quick(reduceMotion: reduceMotion), value: isHoveringMain || isHoveringMenu)
     }

@@ -49,7 +49,7 @@ struct FileRewindReviewSheet: View {
             buttons.padding(.top, ParitySpace.s8)
         }
         .padding(ParitySpace.s20)
-        .frame(width: 460)
+        .frame(width: DesignRewindMetrics.sheetWidth)
         .background(ParityTheme.card)
         .onMacShortcutExit(perform: { if !isBusy { onClose() } })
         .task {

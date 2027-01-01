@@ -51,9 +51,9 @@ struct DiffDesignScopeBar<Pickers: View, Actions: View>: View {
                 .controlSize(.small)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.top, 2)
-        .padding(.bottom, 10)
+        .padding(.horizontal, DesignSidePanelMetrics.scopeSide)
+        .padding(.top, DesignSidePanelMetrics.scopeAbove)
+        .padding(.bottom, DesignSidePanelMetrics.scopeBelow)
     }
 }
 
@@ -63,8 +63,8 @@ struct DiffDesignCard: ViewModifier {
             content
                 .background(ParityTheme.card)
                 .clipShape(RoundedRectangle(cornerRadius: ParityRadius.surface, style: .continuous))
-                .padding(.horizontal, 14)
-                .padding(.bottom, 14)
+                .padding(.horizontal, DesignSidePanelMetrics.filesMargin)
+                .padding(.bottom, DesignSidePanelMetrics.filesMargin)
         } else {
             content
         }

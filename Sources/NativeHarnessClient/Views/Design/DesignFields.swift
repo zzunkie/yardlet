@@ -64,11 +64,12 @@ struct DesignField: View {
             }
             .font(.parity(.control, scale: interfaceScale))
             .foregroundStyle(ParityTheme.text)
-            .padding(.horizontal, 11)
+            .padding(.horizontal, DesignFieldMetrics.side)
             .frame(height: DesignMetrics.button * interfaceScale)
             .background(fill, in: shape)
             .overlay {
-                shape.strokeBorder(border, lineWidth: isFocused || error != nil || contrast == .increased ? 1 : 0.75)
+                shape.strokeBorder(border, lineWidth: isFocused || error != nil || contrast == .increased
+                                   ? DesignFieldMetrics.focusedBorder : DesignFieldMetrics.border)
                     .allowsHitTesting(false)
             }
             .contentShape(shape)

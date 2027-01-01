@@ -35,8 +35,8 @@ struct TaskDeleteDialog: View {
             }
             .padding(.top, ParitySpace.s8)
         }
-        .padding(ParitySpace.s24)
-        .frame(width: 400)
+        .padding(DesignSidebarMetrics.deleteDialogPadding)
+        .frame(width: DesignSidebarMetrics.deleteDialogWidth)
         .background(ParityTheme.card)
         .onMacShortcutExit(perform: onCancel)
     }

@@ -49,8 +49,9 @@ struct DesignQuestionOptionRow: View {
             }
             .padding(.horizontal, ParitySpace.s12)
             .padding(.vertical, 8)
-            .frame(minHeight: (option.description?.isEmpty == false ? 50 : 38) * interfaceScale)
-            .background(fill, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .frame(minHeight: (option.description?.isEmpty == false ? DesignRequestMetrics.detailOption
+                               : DesignRequestMetrics.option) * interfaceScale)
+            .background(fill, in: RoundedRectangle(cornerRadius: DesignRequestMetrics.optionRadius, style: .continuous))
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -74,7 +75,7 @@ struct DesignQuestionMark: View {
 
     var body: some View {
         if allowsMany {
-            RoundedRectangle(cornerRadius: 5, style: .continuous)
+            RoundedRectangle(cornerRadius: DesignMarkMetrics.checkRadius, style: .continuous)
                 .fill(isOn ? ParityTheme.primaryActionFill : .clear)
                 .overlay {
                     if isOn {
@@ -82,11 +83,11 @@ struct DesignQuestionMark: View {
                             .font(.system(size: 10 * interfaceScale, weight: .bold))
                             .foregroundStyle(ParityTheme.primaryActionForeground)
                     } else {
-                        RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .strokeBorder(ParityTheme.strongSeparator, lineWidth: 1.5)
+                        RoundedRectangle(cornerRadius: DesignMarkMetrics.checkRadius, style: .continuous)
+                            .strokeBorder(ParityTheme.strongSeparator, lineWidth: DesignMarkMetrics.border)
                     }
                 }
-                .frame(width: 17 * interfaceScale, height: 17 * interfaceScale)
+                .frame(width: DesignMarkMetrics.size * interfaceScale, height: DesignMarkMetrics.size * interfaceScale)
                 .accessibilityHidden(true)
         } else {
             DesignRadioMark(isOn: isOn)

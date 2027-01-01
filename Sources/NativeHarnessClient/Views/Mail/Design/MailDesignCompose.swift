@@ -51,7 +51,7 @@ struct MailDesignCompose: View {
                 .disabled(isGoing)
             }
             .frame(maxWidth: MailDesignThread.readingWidth, maxHeight: .infinity, alignment: .topLeading)
-            .padding(.horizontal, 28)
+            .padding(.horizontal, DesignMailMetrics.side)
             .padding(.top, 16)
             .padding(.bottom, 24)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

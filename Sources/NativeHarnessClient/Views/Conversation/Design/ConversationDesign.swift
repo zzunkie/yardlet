@@ -1,10 +1,11 @@
 import SwiftUI
 
 enum ConversationDesign {
-    static var sentBubbleCornerRadius: CGFloat { NewDesign.isOn ? 18 : 10 }
-    static var sentBubbleMaximumWidth: CGFloat { NewDesign.isOn ? 520 : 472 }
+    static var sentBubbleCornerRadius: CGFloat { NewDesign.isOn ? DesignSentMessageMetrics.radius : 10 }
+    static var sentBubbleMaximumWidth: CGFloat { NewDesign.isOn ? DesignSentMessageMetrics.maximumWidth : 472 }
     static var sentBubblePadding: EdgeInsets {
-        NewDesign.isOn ? EdgeInsets(top: 9, leading: 15, bottom: 9, trailing: 15)
+        NewDesign.isOn ? EdgeInsets(top: DesignSentMessageMetrics.paddingY, leading: DesignSentMessageMetrics.paddingX,
+                                      bottom: DesignSentMessageMetrics.paddingY, trailing: DesignSentMessageMetrics.paddingX)
             : EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12)
     }
     static var sentBubbleBorder: Color { NewDesign.isOn ? .clear : ParityTheme.separator }
@@ -49,7 +50,7 @@ enum ConversationDesign {
 
         var body: some View {
             if NewDesign.isOn {
-                DesignSpinner(size: controlSize == .mini ? 11 : 13)
+                DesignSpinner(size: controlSize == .mini ? DesignProgressMetrics.spinner : DesignProgressMetrics.largeSpinner)
                     .accessibilityHidden(!isSpoken)
             } else {
                 ProgressView()
@@ -66,11 +67,11 @@ enum ConversationDesign {
         var body: some View {
             if NewDesign.isOn {
                 VStack(alignment: .leading, spacing: 0, content: content)
-                    .padding(.leading, 13)
+                    .padding(.leading, DesignWorkMetrics.textLeading)
                     .overlay(alignment: .leading) {
                         DesignRule(isVertical: true)
                             .padding(.vertical, 5)
-                            .padding(.leading, 3)
+                            .padding(.leading, DesignWorkMetrics.ruleLeading)
                     }
                     .padding(.bottom, 4)
             } else if isOutlined {

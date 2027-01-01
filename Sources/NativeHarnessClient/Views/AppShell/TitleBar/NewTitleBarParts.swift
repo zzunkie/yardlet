@@ -4,9 +4,12 @@ enum NewTitleBarMetrics {
     static let trafficLightsLead: CGFloat = 19
     static let trafficLights: CGFloat = 78
     static let collapsedToolsLead: CGFloat = trafficLights + 5
-    static let historyLead: CGFloat = ParitySpace.s12
-    static func historyWidth(scale: CGFloat) -> CGFloat { 3 + 30 * scale + 2 + 30 * scale + 3 }
-    static let insideToolSpacing: CGFloat = 2
+    static let historyLead: CGFloat = DesignTitleBarMetrics.historyLead
+    static func historyWidth(scale: CGFloat) -> CGFloat {
+        let tool = DesignToolGroupMetrics.toolWidth * scale
+        return DesignToolGroupMetrics.padding + tool + DesignToolGroupMetrics.gap + tool + DesignToolGroupMetrics.padding
+    }
+    static let insideToolSpacing: CGFloat = DesignTitleBarMetrics.insideToolGap
     static let insideToolTrailing: CGFloat = SidebarMetrics.rowInset
     static func plateRowHeight(_ height: CGFloat, scale: CGFloat) -> CGFloat {
         max(height - DesignMetrics.sidebarInset * 2, DesignMetrics.button * scale + 6)

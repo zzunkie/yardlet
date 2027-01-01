@@ -23,7 +23,7 @@ struct ModelPickerChip: View {
 
     private func face(model: String?, effort: String?) -> some View {
         HStack(spacing: 6) {
-            HarnessIdentityIcon(harness: harness, size: 16 * interfaceScale)
+            HarnessIdentityIcon(harness: harness, size: DesignComposerMetrics.chipIcon * interfaceScale)
             if let model { Text(model).foregroundStyle(ParityTheme.text) }
             if let effort { Text(effort).foregroundStyle(ParityTheme.text2) }
             Image(systemName: "chevron.down")
@@ -33,7 +33,7 @@ struct ModelPickerChip: View {
         .font(.parity(.control, weight: .medium, scale: interfaceScale))
         .lineLimit(1)
         .fixedSize()
-        .padding(.horizontal, 9)
+        .padding(.horizontal, DesignComposerMetrics.chipSide)
         .frame(height: DesignMetrics.small * interfaceScale)
         .background(isActive ? ParityTheme.selectedFill : isHovering && isEnabled ? ParityTheme.hoverFill : .clear,
                     in: .capsule)

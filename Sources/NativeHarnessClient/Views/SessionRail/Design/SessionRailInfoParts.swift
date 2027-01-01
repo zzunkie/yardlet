@@ -42,8 +42,8 @@ extension SessionRailInfoRow where Trailing == EmptyView {
 }
 
 enum SessionRailInfoLayout {
-    static let icon: CGFloat = 18
-    static let iconGap: CGFloat = 10
+    static let icon: CGFloat = DesignRailInfoMetrics.icon
+    static let iconGap: CGFloat = DesignRailInfoMetrics.iconGap
 
     static func titleLeading(_ scale: CGFloat) -> CGFloat { ParitySpace.s12 + icon * scale + iconGap }
 }
@@ -83,7 +83,7 @@ struct SessionRailInfoSymbol: View {
 
     var body: some View {
         Image(systemName: systemName)
-            .font(.system(size: 13.5 * interfaceScale, weight: .medium))
+            .font(.system(size: DesignRailInfoMetrics.glyph * interfaceScale, weight: .medium))
             .foregroundStyle(ParityTheme.text2)
             .accessibilityHidden(true)
     }
@@ -165,7 +165,7 @@ struct SessionRailInfoLabel: View {
 struct SessionRailInfoSplit: View {
     var body: some View {
         DesignRule()
-            .padding(.vertical, 10)
+            .padding(.vertical, DesignRailInfoMetrics.splitSpace)
             .padding(.horizontal, ParitySpace.s12)
     }
 }

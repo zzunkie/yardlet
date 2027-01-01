@@ -66,7 +66,7 @@ struct CalendarDesignEventDetail: View {
     }
 
     private var invitation: some View {
-        DesignCard(padding: 12) {
+        DesignCard(padding: DesignCalendarMetrics.detailPadding) {
             VStack(alignment: .leading, spacing: 10) {
                 Text(CalendarText.answer(event.response))
                     .font(.parity(.control, scale: scale))
@@ -113,7 +113,7 @@ struct CalendarDesignEventDetail: View {
         let notes = event.notes?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
         let location = event.location?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty
         if people != nil || event.conferenceURL != nil || location != nil || notes != nil {
-            DesignCard(padding: 12) {
+            DesignCard(padding: DesignCalendarMetrics.detailPadding) {
                 VStack(alignment: .leading, spacing: 9) {
                     if let people { line("person.2", people) }
                     if let url = event.conferenceURL {

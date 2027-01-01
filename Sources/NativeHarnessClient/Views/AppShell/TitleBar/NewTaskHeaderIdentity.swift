@@ -6,7 +6,7 @@ struct NewTaskHeaderIdentity: View {
 
     var body: some View {
         let session = identity.session, actions = identity.actions
-        VStack(alignment: .leading, spacing: 1) {
+        VStack(alignment: .leading, spacing: DesignTitleBarMetrics.titleGap) {
             TaskTitleMenu(session: session, actions: actions, type: .body, weight: .semibold)
                 .layoutPriority(1)
             HStack(spacing: ParitySpace.s4) {

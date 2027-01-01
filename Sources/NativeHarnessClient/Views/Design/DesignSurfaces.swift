@@ -11,10 +11,12 @@ struct DesignPlate: ViewModifier {
         let isDark = colorScheme == .dark, isStrong = contrast == .increased
         content.background {
             shape.fill(isLifted ? ParityTheme.lifted : ParityTheme.raised)
-                .shadow(color: .black.opacity(isDark ? 0 : 0.1), radius: 2.5, y: 1)
+                .shadow(color: .black.opacity(isDark ? 0 : DesignPlateMetrics.shadowOpacity), radius: DesignPlateMetrics.shadowRadius,
+                        y: DesignPlateMetrics.shadowY)
                 .overlay {
-                    shape.strokeBorder(isDark ? ParityTheme.separator : .black.opacity(isStrong ? 0.4 : 0.045),
-                                       lineWidth: isStrong ? 1 : 0.5)
+                    shape.strokeBorder(isDark ? ParityTheme.separator
+                                       : .black.opacity(isStrong ? 0.4 : DesignPlateMetrics.borderOpacity),
+                                       lineWidth: isStrong ? 1 : DesignPlateMetrics.border)
                 }
         }
     }
@@ -63,7 +65,10 @@ private struct DesignFocusOutline<S: InsettableShape>: View {
     @Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        shape.inset(by: -3).strokeBorder(ParityTheme.text.opacity(contrast == .increased ? 0.9 : 0.6), lineWidth: 1.5)
+        shape.inset(by: -DesignFocusRingMetrics.outset)
+            .strokeBorder(ParityTheme.text.opacity(contrast == .increased ? DesignFocusRingMetrics.strongOpacity
+                                                   : DesignFocusRingMetrics.opacity),
+                          lineWidth: DesignFocusRingMetrics.width)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
     }

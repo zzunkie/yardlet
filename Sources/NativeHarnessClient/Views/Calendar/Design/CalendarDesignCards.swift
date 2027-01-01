@@ -16,7 +16,7 @@ struct CalendarDesignEventCard: View {
     }
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: DesignCalendarMetrics.eventRadius, style: .continuous)
         Button(action: action) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(CalendarText.title(event))
@@ -34,10 +34,11 @@ struct CalendarDesignEventCard: View {
             .padding(.top, showsDetail ? 6 : 2)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background {
-                if isSelected { Color.clear.designPlate(9) } else { shape.fill(ParityTheme.card) }
+                if isSelected { Color.clear.designPlate(DesignCalendarMetrics.eventRadius) } else { shape.fill(ParityTheme.card) }
             }
             .overlay(alignment: .leading) {
-                Capsule().fill(color).frame(width: 3).padding(.vertical, showsDetail ? 6 : 3).padding(.leading, 4)
+                Capsule().fill(color).frame(width: DesignCalendarMetrics.eventBar)
+                    .padding(.vertical, showsDetail ? 6 : 3).padding(.leading, 4)
             }
             .overlay {
                 if event.awaitsAnswer {
@@ -78,7 +79,7 @@ struct CalendarDesignAllDayCard: View {
                     if isSelected { Color.clear.designPlate(ParityRadius.control) } else { shape.fill(ParityTheme.card) }
                 }
                 .overlay(alignment: .leading) {
-                    Capsule().fill(color).frame(width: 3).padding(.vertical, 4).padding(.leading, 4)
+                    Capsule().fill(color).frame(width: DesignCalendarMetrics.eventBar).padding(.vertical, 4).padding(.leading, 4)
                 }
                 .overlay {
                     if event.awaitsAnswer {

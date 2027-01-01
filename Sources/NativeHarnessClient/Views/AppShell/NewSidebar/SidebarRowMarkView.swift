@@ -28,10 +28,11 @@ struct SidebarRowMarkView: View {
         case .newReply:
             Circle()
                 .fill(ParityTheme.accent)
-                .frame(width: 7 * interfaceScale, height: 7 * interfaceScale)
+                .frame(width: DesignSidebarMetrics.replyDot * interfaceScale,
+                       height: DesignSidebarMetrics.replyDot * interfaceScale)
                 .padding(.trailing, 2)
         case .running:
-            DesignSpinner(size: 11 * interfaceScale, label: mark.title)
+            DesignSpinner(size: DesignProgressMetrics.spinner * interfaceScale, label: mark.title)
                 .padding(.trailing, 1)
         }
     }

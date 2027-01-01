@@ -15,8 +15,8 @@ struct DesignFloatingCard<Header: View, Content: View>: View {
             }
             ScrollView(.vertical) {
                 VStack(alignment: .leading, spacing: 0) { content() }
-                    .padding(.vertical, 13)
-                    .padding(.horizontal, 6)
+                    .padding(.vertical, DesignFloatingCardMetrics.paddingY)
+                    .padding(.horizontal, DesignFloatingCardMetrics.paddingX)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
             }
@@ -25,9 +25,9 @@ struct DesignFloatingCard<Header: View, Content: View>: View {
             .frame(maxHeight: contentHeight)
             .clipShape(RoundedRectangle(cornerRadius: DesignMetrics.floatingRadius, style: .continuous))
             .designFloatingPlate()
-            .padding(.leading, ParitySpace.s4)
+            .padding(.leading, DesignFloatingCardMetrics.before)
             .padding(.trailing, DesignMetrics.infoInset)
-            .padding(.top, 2)
+            .padding(.top, DesignFloatingCardMetrics.above)
             .padding(.bottom, DesignMetrics.infoInset)
             Spacer(minLength: 0)
         }

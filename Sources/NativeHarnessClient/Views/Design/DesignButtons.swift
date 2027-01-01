@@ -31,7 +31,7 @@ private struct DesignButtonFace: View {
     private var height: CGFloat {
         if let height = style.height { return height }
         switch controlSize {
-        case .mini: return 24
+        case .mini: return DesignButtonMetrics.mini
         case .small: return DesignMetrics.small
         default: return DesignMetrics.button
         }
@@ -61,7 +61,8 @@ private struct DesignButtonFace: View {
             .lineLimit(1)
             .fixedSize()
             .foregroundStyle(ink)
-            .padding(.horizontal, height >= DesignMetrics.button ? 15 : height >= DesignMetrics.small ? 12 : 9)
+            .padding(.horizontal, height >= DesignMetrics.button ? DesignButtonMetrics.side
+                     : height >= DesignMetrics.small ? DesignButtonMetrics.smallSide : DesignButtonMetrics.miniSide)
             .frame(maxWidth: style.fillsWidth ? .infinity : nil)
             .frame(height: height * interfaceScale)
             .background(fill, in: .capsule)
@@ -70,7 +71,8 @@ private struct DesignButtonFace: View {
                     Capsule().fill(.white.opacity(colorScheme == .dark ? 0.14 : 0.12)).allowsHitTesting(false)
                 }
             }
-            .opacity(isEnabled ? configuration.isPressed ? 0.72 : 1 : 0.4)
+            .opacity(isEnabled ? configuration.isPressed ? DesignButtonMetrics.pressedOpacity : 1
+                     : DesignButtonMetrics.disabledOpacity)
             .contentShape([.interaction, .focusEffect], .capsule)
             .parityPointer()
             .onHover { isHovering = $0 }
@@ -107,7 +109,7 @@ struct DesignIconButton: View {
     let help: String
     var isOn = false
     var isProminent = false
-    var size: CGFloat = DesignMetrics.small
+    var size: CGFloat = DesignIconButtonMetrics.size
     var shortcut: KeyboardShortcut?
     let action: () -> Void
 
@@ -153,11 +155,13 @@ private struct DesignIconStyle: ButtonStyle {
         var body: some View {
             let size = style.size * interfaceScale
             configuration.label
-                .font(.system(size: size * 0.46, weight: style.isProminent ? .semibold : .medium))
+                .font(.system(size: size * DesignIconButtonMetrics.glyphShare, weight: style.isProminent ? .semibold : .medium))
                 .foregroundStyle(ink)
                 .frame(width: size, height: size)
                 .background(fill, in: .circle)
-                .opacity(isEnabled ? configuration.isPressed ? 0.72 : style.isProminent && isOver ? 0.88 : 1 : 0.4)
+                .opacity(isEnabled ? configuration.isPressed ? DesignButtonMetrics.pressedOpacity
+                         : style.isProminent && isOver ? 0.88 : 1
+                         : DesignButtonMetrics.disabledOpacity)
                 .contentShape(.circle)
                 .parityPointer()
                 .onHover { isHovering = $0 }
@@ -176,9 +180,9 @@ struct DesignGlassBar<Content: View>: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
 
     var body: some View {
-        HStack(spacing: 2) { content }
+        HStack(spacing: DesignToolGroupMetrics.gap) { content }
             .environment(\.designToolStandsAlone, standsAlone)
-            .padding(.horizontal, standsAlone ? 0 : 3)
+            .padding(.horizontal, standsAlone ? 0 : DesignToolGroupMetrics.padding)
             .frame(height: DesignMetrics.button * interfaceScale)
             .designFloating(in: Capsule(), isControl: true)
     }
@@ -203,7 +207,7 @@ struct DesignGlassTool: View {
 
 struct DesignSidebarToolStyle: ButtonStyle {
     var isOn = false
-    nonisolated static let size = CGSize(width: 30, height: 28)
+    nonisolated static let size = CGSize(width: DesignSidebarToolMetrics.width, height: DesignSidebarToolMetrics.height)
 
     func makeBody(configuration: Configuration) -> some View {
         Face(isOn: isOn, configuration: configuration)
@@ -220,14 +224,15 @@ struct DesignSidebarToolStyle: ButtonStyle {
         private var isOver: Bool { isHovering && isEnabled }
 
         var body: some View {
-            let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+            let shape = RoundedRectangle(cornerRadius: DesignSidebarToolMetrics.radius, style: .continuous)
             configuration.label
-                .font(.system(size: 14 * interfaceScale, weight: .medium))
+                .font(.system(size: DesignSidebarToolMetrics.glyph * interfaceScale, weight: .medium))
                 .foregroundStyle(ParityTheme.text)
                 .frame(width: DesignSidebarToolStyle.size.width * interfaceScale,
                        height: DesignSidebarToolStyle.size.height * interfaceScale)
                 .background(isOn ? ParityTheme.selectedFill : isOver ? ParityTheme.hoverFill : .clear, in: shape)
-                .opacity(isEnabled ? configuration.isPressed ? 0.72 : 1 : 0.32)
+                .opacity(isEnabled ? configuration.isPressed ? DesignButtonMetrics.pressedOpacity : 1
+                         : DesignToolGroupMetrics.disabledOpacity)
                 .contentShape(shape)
                 .parityPointer()
                 .onHover { isHovering = $0 }
@@ -245,7 +250,7 @@ struct DesignSidebarTool: View {
     var body: some View {
         Button(action: action) { Image(systemName: systemName) }
             .buttonStyle(DesignSidebarToolStyle())
-            .designFocusRing(in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .designFocusRing(in: RoundedRectangle(cornerRadius: DesignSidebarToolMetrics.radius, style: .continuous))
             .accessibilityLabel(help)
             .help(ShortcutHelp.text(help, shortcut))
     }
@@ -271,11 +276,13 @@ struct DesignGlassToolStyle: ButtonStyle {
 
         var body: some View {
             configuration.label
-                .font(.system(size: 14 * interfaceScale))
+                .font(.system(size: DesignToolGroupMetrics.glyph * interfaceScale))
                 .foregroundStyle(ParityTheme.text)
-                .frame(width: (standsAlone ? 32 : 30) * interfaceScale, height: (standsAlone ? 32 : 26) * interfaceScale)
+                .frame(width: (standsAlone ? DesignToolGroupMetrics.aloneSize : DesignToolGroupMetrics.toolWidth) * interfaceScale,
+                       height: (standsAlone ? DesignToolGroupMetrics.aloneSize : DesignToolGroupMetrics.toolHeight) * interfaceScale)
                 .background(isOn ? ParityTheme.selectedFill : isOver ? ParityTheme.hoverFill : .clear, in: .capsule)
-                .opacity(isEnabled ? configuration.isPressed ? 0.72 : 1 : 0.32)
+                .opacity(isEnabled ? configuration.isPressed ? DesignButtonMetrics.pressedOpacity : 1
+                         : DesignToolGroupMetrics.disabledOpacity)
                 .contentShape(.rect)
                 .parityPointer()
                 .onHover { isHovering = $0 }
