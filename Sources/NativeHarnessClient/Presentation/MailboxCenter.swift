@@ -55,6 +55,8 @@ final class MailboxCenter {
     @ObservationIgnored var openedOrder: [MailThreadKey] = []
     @ObservationIgnored var generation = 0
     @ObservationIgnored var fileReads: [UUID: MailFileRead] = [:]
+    @ObservationIgnored var fileGeneration = 0
+    @ObservationIgnored var fileReadsEnded: (@MainActor () -> Void)?
     @ObservationIgnored var watches: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored var delayedWatches: Set<UUID> = []
     @ObservationIgnored var isWatching = false
@@ -122,7 +124,7 @@ final class MailboxCenter {
         let staying = Set(entries.map { $0.0.id })
         putWritingAside(exceptFor: staying)
         keepCursors(for: staying)
-        stopFileReads(keeping: staying)
+        endFileReads(keeping: staying)
         generation += 1
         let earlier = Dictionary(accounts.map { ($0.id, $0.needsSignIn) }, uniquingKeysWith: { $1 })
         accounts = entries.map(\.0)
@@ -187,6 +189,7 @@ final class MailboxCenter {
     func setEnabled(_ enabled: Bool) {
         guard enabled != isEnabled else { return }
         isEnabled = enabled
+        endFileReads(keeping: enabled ? Set(accounts.map(\.id)) : [])
         if !enabled { forget() }
     }
 

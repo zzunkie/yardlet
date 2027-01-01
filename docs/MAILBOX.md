@@ -411,15 +411,16 @@ mail and calendar"). Either may be a Mac or a Windows PC.
 What the other computer can do with an account follows what this one tells of it with its accounts
 (`RemoteMailTransport`): deleting, reporting spam and moving, making, renaming and deleting mailboxes, emptying the Trash
 and Spam (or Gmail's web page for it), promotions kept apart, search with conditions and reading files, each as the
-account can here. Many threads change in one call and only what was refused comes back, each under the ID it was asked
-for and with the ID it has now, which a move on an IMAP account changes and Undo uses. A computer with an older
+account can here. Many threads change in one call, whose answer names each thread done, under the ID it was asked for
+and with the ID it has now (which a move on an IMAP account changes and Undo uses), and each thread refused, with why. A computer with an older
 Yardlet tells none of these, and the other computer then offers only the changes that came before them (read, star,
 archive, not spam, out of the Trash), one call for each thread, lists files by name and size and shows no favorites.
 This one checks every call again as its own window would: a move goes only to a mailbox of that account and never
 into Sent or Drafts (for one thread as for many), only a mailbox the person made is renamed or deleted, only the Trash
 or Spam is emptied, and a file is read within the limit the call names, from an account this one still reads: a read
-still going is cancelled once its account is removed or the mailbox turned off, and a file that comes after that, or
-that was held for its next parts, is neither sent nor kept. An account that must be
+still going is cancelled once its account is removed or the mailbox turned off, and a file held for its next parts is
+let go at once, whether or not the other computer's window is open. A file that comes from the service after such a
+change, or one held from before it, is neither sent nor kept, even when the mailbox is turned on again. An account that must be
 signed in again says so on the other computer, naming this one's Settings › Connectors. The favorites are this
 computer's: the other one shows them and its changes are saved here, each made on the list as this computer last told
 it and made again on the newer list when another computer changed it in between, so neither change is lost. A

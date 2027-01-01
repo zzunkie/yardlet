@@ -3173,7 +3173,7 @@ actor FakeBridge: RemoteBridge {
     func setDetail(_ detail: RemoteItemDetail, task: String, item: String) { details["\(task)/\(item)"] = detail }
     private(set) var mailFileReads = 0
     private var mailFileReadable = true
-    func mailFileIsReadable(data: Data?) -> Bool { mailFileReadable }
+    func mailFileGeneration(data: Data?) -> Int? { mailFileReadable ? 0 : nil }
     func setMailFileReadable(_ readable: Bool) { mailFileReadable = readable }
     func mailAttachment(data: Data?) -> Result<RemoteMailFile, RemoteError> {
         mailFileReads += 1

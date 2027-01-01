@@ -231,6 +231,69 @@ final class RemoteMailMoreTests: XCTestCase {
         }
     }
 
+    func testTheServerNeitherSendsNorHoldsAFileOnceItsAccountOrTheMailboxChanged() async throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("RemoteMailFileGenerations")))
+        let model = AppModel(store: SessionStore(repository: InMemorySessionRepository()),
+                             runtimeSelections: RuntimeSelectionStore(defaults: defaults), restoresIndexOnLaunch: false)
+        let account = MailAccount(id: UUID(), address: "dana@example.com", provider: .imap)
+        let whole = Data((0..<(9 * 1_024 * 1_024)).map { UInt8($0 % 251) })
+        model.mailbox.setEnabled(true)
+        let harness = try await ServerHarness(serving: AppModelRemoteBridge(model: model))
+        let phone = try await harness.authenticatedPhone()
+        let devices = await harness.devices.all()
+        let device = try XCTUnwrap(devices.first)
+        try await harness.server.setPermission(.mailCalendar, allowed: true, for: device.id)
+        func send(_ offset: Int, id: String) async {
+            let file = RemoteMailWire.Call(accountID: account.id, messageID: "m", attachment: MailAttachment(
+                id: "f", name: "plan.pdf", size: whole.count, mimeType: "application/pdf"),
+                                           limit: MailAttachmentFiles.asksAbove, offset: offset)
+            let request = RemoteRequestEnvelope(id: id, request: .mail(action: "attachment", data: RemoteMailWire.encode(file)))
+            await harness.send(String(decoding: request.encoded(), as: UTF8.self), on: phone)
+        }
+        func ask(_ offset: Int, id: String) async throws -> RemoteResponse {
+            await send(offset, id: id)
+            return try await phone.response(id)
+        }
+
+        let held = StoredFiles(contents: ["f": whole])
+        await held.hold()
+        model.mailbox.setAccounts([(account, held)])
+        await send(0, id: "going")
+        try await waitUntil { await held.waiting == 1 }
+        model.mailbox.forgetAccount(account.id)
+        let going = try await phone.response("going")
+        XCTAssertEqual(going.error?.code, .notFound, "A read still going when its account is removed sends nothing")
+        XCTAssertNil(going.data)
+        let cancelled = await held.cancelled
+        XCTAssertEqual(cancelled, 1)
+
+        let stored = StoredFiles(contents: ["f": whole])
+        model.mailbox.setAccounts([(account, stored)])
+        let first = try await ask(0, id: "first")
+        XCTAssertTrue(first.ok, "\(String(describing: first.error))")
+        model.mailbox.setEnabled(false)
+        model.mailbox.setEnabled(true)
+        model.mailbox.setAccounts([(account, stored)])
+        let next = try await ask(4_194_304, id: "next")
+        XCTAssertTrue(next.ok)
+        let readAgain = await stored.reads
+        XCTAssertEqual(readAgain, ["f", "f"], "The file held before the mailbox was turned off was let go at once")
+
+        model.mailbox.fileReadsEnded = nil
+        let again = try await ask(0, id: "again")
+        XCTAssertTrue(again.ok)
+        model.mailbox.setEnabled(false)
+        model.mailbox.setEnabled(true)
+        model.mailbox.setAccounts([(account, stored)])
+        let stale = try await ask(4_194_304, id: "stale")
+        XCTAssertEqual(stale.error?.code, .notFound, "Unheld or not, a file from before the mailbox was turned off is not sent")
+        XCTAssertNil(stale.data)
+        let afresh = try await ask(4_194_304, id: "afresh")
+        XCTAssertTrue(afresh.ok)
+        let reads = await stored.reads
+        XCTAssertEqual(reads.count, 3, "Only the file asked for after the change is read again")
+    }
+
     func testTheServerSendsAMessagesFileInPartsReadOnceAndWithinItsLimit() async throws {
         let harness = try await ServerHarness()
         let phone = try await harness.authenticatedPhone(), accountID = UUID()

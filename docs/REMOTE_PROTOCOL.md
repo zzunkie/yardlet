@@ -3262,10 +3262,12 @@ Phones and older clients may ignore the flags and the event.
   save one), at most 150 MiB; a file listed or found larger is refused with `tooLarge` before or while it is read,
   whatever size the message told, and an offset past the limit with `badRequest` before anything is read. The host
   reads the file from the service once, keeps it in memory for that connection's next parts (one file at a time, let
-  go once its last part is sent, another file is asked for, the connection closes, `mailCalendarChanged` would be sent
-  or it is a minute unused) and never writes it to disk. Once the file has come from the service, and again before
-  each later part, it asks whether the mailbox is still on and still reads that account's files; when it no longer
-  does, it lets the file go and answers `notFound`, sending none of it. Removing the account or turning the mailbox
+  go once its last part is sent, another file is asked for, the connection closes, it is a minute unused, or the
+  mailbox's accounts change or it is turned off or on, whether or not any connection watches the mailbox) and never
+  writes it to disk. The host's mailbox counts each such change; the host notes the count when a read starts, and
+  when the file has come from the service and again before each later part it checks that the mailbox is still on,
+  still reads that account's files and counts the same. When it does not, the host lets the file go and answers
+  `notFound`, sending none of it. Removing the account or turning the mailbox
   off cancels a read of the service still going, which is answered the same way. The host reads at most 4 files
   from services at once for all connections, and answers `rateLimited` past that; a read still going when its
   connection closes is cancelled. Its name is the host's safe name for it. A service that wants the account

@@ -117,10 +117,11 @@ extension AppModelRemoteBridge {
         return await Self.mailFile(data, in: center)
     }
 
-    func mailFileIsReadable(data: Data?) async -> Bool {
+    func mailFileGeneration(data: Data?) async -> Int? {
         guard let center = model?.mailbox, center.isEnabled,
-              let call = try? RemoteMailWire.decode(RemoteMailWire.Call.self, data) else { return false }
-        return center.account(call.accountID).flatMap { center.transport(for: $0.id) }?.readsAttachments == true
+              let call = try? RemoteMailWire.decode(RemoteMailWire.Call.self, data),
+              center.account(call.accountID).flatMap({ center.transport(for: $0.id) })?.readsAttachments == true else { return nil }
+        return center.fileGeneration
     }
 
     static func mailFile(_ data: Data?, in center: MailboxCenter) async -> Result<RemoteMailFile, RemoteError> {

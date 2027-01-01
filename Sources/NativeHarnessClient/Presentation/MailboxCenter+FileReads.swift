@@ -17,10 +17,12 @@ extension MailboxCenter {
         return try result.get()
     }
 
-    func stopFileReads(keeping accounts: Set<UUID>) {
+    func endFileReads(keeping accounts: Set<UUID>) {
+        fileGeneration += 1
         for (id, read) in fileReads where !accounts.contains(read.accountID) {
             fileReads[id] = nil
             read.cancel()
         }
+        fileReadsEnded?()
     }
 }

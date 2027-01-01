@@ -23,6 +23,7 @@ public enum RemoteBridgeChange: Equatable, Sendable {
     case hostSettings
     case hostAccounts
     case mailCalendar
+    case mailFiles
 }
 
 public enum RemoteCommand: Equatable, Sendable {
@@ -181,7 +182,7 @@ public protocol RemoteBridge: AnyObject, Sendable {
     func calendar(action: String, data: Data?) async -> Result<Data, RemoteError>
     func mail(action: String, data: Data?, files: [RemoteFile]) async -> Result<Data, RemoteError>
     func mailAttachment(data: Data?) async -> Result<RemoteMailFile, RemoteError>
-    func mailFileIsReadable(data: Data?) async -> Bool
+    func mailFileGeneration(data: Data?) async -> Int?
     func mailCalendarV2State(permitted: Bool) async -> RemoteMailCalendarV2State
     func mailCalendarV2(_ request: RemoteMailCalendarV2Request) async -> Result<RemoteMailCalendarV2Response, RemoteError>
 }
@@ -203,7 +204,7 @@ extension RemoteBridge {
         .failure(RemoteError(.unavailable))
     }
     public func mailAttachment(data: Data?) async -> Result<RemoteMailFile, RemoteError> { .failure(RemoteError(.unavailable)) }
-    public func mailFileIsReadable(data: Data?) async -> Bool { false }
+    public func mailFileGeneration(data: Data?) async -> Int? { nil }
     public func mailCalendarV2State(permitted: Bool) async -> RemoteMailCalendarV2State { RemoteMailCalendarV2State() }
     public func mailCalendarV2(_ request: RemoteMailCalendarV2Request) async -> Result<RemoteMailCalendarV2Response, RemoteError> {
         .failure(RemoteError(.unavailable))
@@ -544,7 +545,7 @@ public actor RemoteServer {
     private var macKey: Data?
     private var uploads: RemoteUploadStore
     var readBudgets: [String: RemoteRateBucket] = [:]
-    var mailFileReads: [UUID: Task<Result<RemoteMailFile, RemoteError>, Never>] = [:]
+    var mailFileReads: [UUID: Task<(Int?, Result<RemoteMailFile, RemoteError>), Never>] = [:]
     var fileWritePermits: [UUID: [UUID: RemoteFileWritePermit]] = [:]
     private var auditedReads: [String: Date] = [:]
     private var sentMessages: RemoteSentMessages
@@ -2792,8 +2793,9 @@ public actor RemoteServer {
             for (id, connection) in connections where connection.followsHostAccounts {
                 send(event, to: id)
             }
-        case .mailCalendar:
+        case .mailFiles:
             for id in connections.keys where connections[id]?.mailFile != nil { connections[id]?.mailFile = nil }
+        case .mailCalendar:
             let event = RemoteEvent(.mailCalendarChanged)
             for (id, connection) in connections where connection.followsMailCalendar {
                 send(event, to: id)

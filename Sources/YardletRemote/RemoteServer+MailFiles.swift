@@ -3,6 +3,7 @@ import Foundation
 struct HeldMailFile {
     let id = UUID()
     var key: String
+    var generation: Int
     var file: RemoteMailFile
     var usedAt: Date
 }
@@ -26,9 +27,9 @@ extension RemoteServer {
         }
         let file: RemoteMailFile
         if let held = connections[id]?.mailFile, held.key == call.key {
-            let readable = await bridge.mailFileIsReadable(data: data)
+            let generation = await bridge.mailFileGeneration(data: data)
             guard mayStillReadMailCalendar(requestID, request: request, on: id) else { return }
-            guard readable, connections[id]?.mailFile?.id == held.id else {
+            guard generation == held.generation, connections[id]?.mailFile?.id == held.id else {
                 connections[id]?.mailFile = nil
                 respond(.failure(requestID, RemoteError(.notFound, "The file's account is no longer read here")), to: id)
                 return
@@ -41,15 +42,18 @@ extension RemoteServer {
                 return
             }
             let bridge = bridge
-            let reading = Task { await bridge.mailAttachment(data: data) }
+            let reading = Task {
+                let started = await bridge.mailFileGeneration(data: data)
+                return (started, await bridge.mailAttachment(data: data))
+            }
             mailFileReads[id] = reading
-            let result = await reading.value
+            let (started, result) = await reading.value
             let stopped = mailFileReads[id] != reading || reading.isCancelled
             if mailFileReads[id] == reading { mailFileReads[id] = nil }
             guard connections[id] != nil else { return }
-            let readable = !stopped && result.isSuccess ? await bridge.mailFileIsReadable(data: data) : !stopped
+            let generation = stopped ? nil : await bridge.mailFileGeneration(data: data)
             guard mayStillReadMailCalendar(requestID, request: request, on: id) else { return }
-            guard readable else {
+            guard !stopped, !result.isSuccess || (started != nil && generation == started) else {
                 respond(.failure(requestID, RemoteError(.notFound, "The file's account is no longer read here")), to: id)
                 return
             }
@@ -59,7 +63,7 @@ extension RemoteServer {
                 return
             case let .success(found):
                 file = found
-                hold(HeldMailFile(key: call.key, file: found, usedAt: now()), on: id)
+                hold(HeldMailFile(key: call.key, generation: generation ?? 0, file: found, usedAt: now()), on: id)
             case let .failure(error):
                 respond(.failure(requestID, error), to: id)
                 return

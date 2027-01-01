@@ -89,6 +89,7 @@ final class AppModelRemoteBridge: RemoteBridge {
     func setChangeHandler(_ handler: @escaping @Sendable (RemoteBridgeChange) -> Void) {
         changeHandler = handler
         browser.changeHandler = handler
+        model?.mailbox.fileReadsEnded = { handler(.mailFiles) }
     }
 
     func snapshot() -> RemoteSnapshot {
