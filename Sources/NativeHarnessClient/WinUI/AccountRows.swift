@@ -293,6 +293,7 @@ final class AccountEntryView {
 
     private static let usageInset: Double = 6
     private static let longestOrganization: Double = 160
+    private static let leastTitle: Double = 72
     private static let leastWords: Double = 120
 
     private func place(_ element: FrameworkElement, column: Int32) {
@@ -675,14 +676,26 @@ final class AccountEntryView {
             return ComposerParts.label(title, size: size, color: WindowsTheme.text, weight: weight)
         }
         let line = Grid(), place = ComposerParts.label("(\(organization))", size: size, weight: weight)
-        line.columnSpacing = 4
-        line.horizontalAlignment = .left
-        SidebarStyle.columns(line, [SidebarStyle.star, SidebarStyle.auto])
-        line.children.append(MiddleLabel(title, size: size, color: WindowsTheme.text, weight: weight, offersWhole: offersWhole).view)
-        place.maxWidth = longestOrganization
+        let name = MiddleLabel(title, size: size, color: WindowsTheme.text, weight: weight, offersWhole: offersWhole).view
+        place.margin = Thickness(left: 4, top: 0, right: 0, bottom: 0)
+        SidebarStyle.columns(line, [1000, 1_000_000, 1].map { GridLength(value: $0, gridUnitType: .star) })
         try? Grid.setColumn(place, 1)
+        line.children.append(name)
         line.children.append(place)
+        shareRoom(of: line)
+        line.loaded.addHandler { sender, _ in
+            if let line = sender as? Grid { shareRoom(of: line) }
+        }
         return line
+    }
+
+    private static func shareRoom(of line: Grid) {
+        guard let name = line.children.getAt(0), let place = line.children.getAt(1), let columns = line.columnDefinitions,
+              let first = columns.getAt(0), let second = columns.getAt(1) else { return }
+        let whole = HomeRows.width(name)
+        first.minWidth = min(leastTitle, whole)
+        first.maxWidth = whole + 1
+        second.maxWidth = min(longestOrganization + 4, HomeRows.width(place)) + 1
     }
 
     static func detail(_ words: String) -> TextBlock {
