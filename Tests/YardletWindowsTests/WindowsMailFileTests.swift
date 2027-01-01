@@ -164,6 +164,37 @@ final class WindowsMailFileTests: XCTestCase {
                        ["ONE 3.txt", "one 2.txt", "one.txt"])
     }
 
+    func testArrowsTurnAndEscapeClosesUnlessAFilmHasTheKeyboard() {
+        func step(_ command: WindowsShortcut?, escape: Bool = false, count: Int = 3, film: Bool = false) -> MailFileStep? {
+            MailFileStep.of(command, isEscape: escape, count: count, isInFilm: film)
+        }
+        XCTAssertEqual(step(.imagePrevious), .previous)
+        XCTAssertEqual(step(.imageNext), .next)
+        XCTAssertEqual(step(nil, escape: true), .close)
+        XCTAssertEqual(step(nil, escape: true, count: 1, film: true), .close)
+        XCTAssertNil(step(.imageNext, count: 1), "With one file the key belongs to what is shown")
+        XCTAssertNil(step(.imageNext, film: true))
+        XCTAssertNil(step(.imageCopy))
+        XCTAssertNil(step(nil))
+    }
+
+    func testTheKeyboardStaysInsideAnOpenFile() {
+        let all: Set<MailFileKeyboard> = [.close, .previous, .next, .open, .save, .content]
+        for place in all { XCTAssertEqual(MailFileKeyboard.place(after: place, usable: all), place) }
+        XCTAssertEqual(MailFileKeyboard.place(after: .next, usable: all.subtracting([.next])), .previous)
+        XCTAssertEqual(MailFileKeyboard.place(after: .previous, usable: all.subtracting([.previous])), .next)
+        XCTAssertEqual(MailFileKeyboard.place(after: .next, usable: [.close, .save]), .close)
+        XCTAssertEqual(MailFileKeyboard.place(after: .content, usable: all.subtracting([.content])), .close)
+        XCTAssertEqual(MailFileKeyboard.place(after: .open, usable: [.close, .next]), .close)
+    }
+
+    func testTheButtonsGoBelowTheNameBeforeTheyPushItOut() {
+        XCTAssertEqual(MailFileHeader.layout(in: 700, title: 130, buttons: [160, 60]), .beside)
+        XCTAssertEqual(MailFileHeader.layout(in: 400, title: 130, buttons: [160, 60]), .below)
+        XCTAssertEqual(MailFileHeader.layout(in: 340, title: 200, buttons: [300, 110]), .stacked)
+        XCTAssertEqual(MailFileHeader.layout(in: 340, title: 130, buttons: [0, 80]), .beside, "A hidden button takes no room")
+    }
+
     private func file(_ id: String, _ name: String) -> MailAttachment {
         MailAttachment(id: id, name: name, size: 6, mimeType: "text/plain")
     }

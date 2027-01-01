@@ -65,6 +65,15 @@ final class MailThreadPane {
     var key: MailThreadKey? { shown?.thread.summary.id }
     var hasKeyboard: Bool { KeyboardRest.has(scroller) || KeptKeyboard(in: view) != nil }
 
+    func takeKeyboard(at item: MailAttachmentViewer.Item) {
+        let index = window.attachments.items.filter { $0.messageID == item.messageID }.firstIndex(of: item)
+        guard let button = index.flatMap({ blocks[item.messageID]?.fileButton(at: $0) }) else {
+            return KeyboardRest.take(in: scroller)
+        }
+        try? view.updateLayout()
+        WindowKeyboard.give(.programmatic, to: button)
+    }
+
     func close() {
         growing?.cancel()
         growing = nil
@@ -221,7 +230,11 @@ final class MailThreadPane {
             sendDraft: { [weak self] in self?.withMessage(id) { $0.window.sendDraft($1, in: $2, center: $0.center) } },
             editDraft: { [weak self] in self?.withMessage(id) { $0.window.edit($1, in: $2, center: $0.center) } },
             discardDraft: { [weak self] in self?.askToDiscard(id) },
-            openFile: { [weak self] file in self?.window.attachments.show(.init(messageID: id, file: file)) },
+            openFile: { [weak self] index in
+                guard let viewer = self?.window.attachments else { return }
+                let files = viewer.items.filter { $0.messageID == id }
+                if files.indices.contains(index) { viewer.show(files[index]) }
+            },
             saveFiles: { [weak self] in
                 guard let self, let message = self.shown?.thread.messages.first(where: { $0.id == id }) else { return }
                 let viewer = self.window.attachments

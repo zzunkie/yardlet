@@ -18,7 +18,7 @@ final class MailMessageBlock {
         var sendDraft: @MainActor () -> Void
         var editDraft: @MainActor () -> Void
         var discardDraft: @MainActor () -> Void
-        var openFile: @MainActor (MailAttachment) -> Void = { _ in }
+        var openFile: @MainActor (Int) -> Void = { _ in }
         var saveFiles: @MainActor () -> Void = {}
         var page: MailBodyPage.Doors
     }
@@ -37,6 +37,7 @@ final class MailMessageBlock {
     private var draftRow: Grid?
     private var draftShadow: CardShadow?
     private var draftButtons: [Button] = []
+    private var fileButtons: [Button] = []
     private var pair: (row: Grid, first: TextBlock)?
     private var drawn: State?
 
@@ -97,6 +98,10 @@ final class MailMessageBlock {
         page = nil
         words?.close()
         words = nil
+    }
+
+    func fileButton(at index: Int) -> Button? {
+        drawn?.isOpen == true && fileButtons.indices.contains(index) ? fileButtons[index] : nil
     }
 
     func enableDraft(_ isEnabled: Bool) {
@@ -220,11 +225,13 @@ final class MailMessageBlock {
     private func fill(_ state: State) {
         let message = state.message
         draftButtons = []
+        fileButtons = []
         var parts: [FrameworkElement] = [body(of: message)]
         if !message.attachments.isEmpty, state.readsFiles {
-            let files = WrappingRow(spacing: 8, message.attachments.map { file in
-                MailParts.attachmentButton(file, picture: state.pictures[file.id]) { [doors] in doors.openFile(file) }
-            })
+            fileButtons = message.attachments.enumerated().map { index, file in
+                MailParts.attachmentButton(file, picture: state.pictures[file.id]) { [doors] in doors.openFile(index) }
+            }
+            let files = WrappingRow(spacing: 8, fileButtons)
             var rows: [FrameworkElement] = [files.view]
             if message.attachments.count > 1 {
                 rows.append(ConnectorSetupParts.link(L10n.string("Save All…")) { [doors] in doors.saveFiles() })

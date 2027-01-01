@@ -20,6 +20,8 @@ final class MailAttachmentPane {
     private let place = ComposerParts.label("", size: 12.5, weight: 400)
     private let problem = ConnectorSetupParts.problem()
     private let slot = Border()
+    private let header = Grid()
+    private let actions: StackPanel
     private let previous: Button
     private let next: Button
     private let close: Button
@@ -27,6 +29,11 @@ final class MailAttachmentPane {
     private let save: Button
     private var shown: State?
     private var drawnFetch: (item: MailAttachmentViewer.Item, fetch: MailAttachmentViewer.Fetch?)?
+    private var progress: (item: MailAttachmentViewer.Item, words: TextBlock)?
+    private var layout = MailFileHeader.beside
+    private var showsFilm = false
+    private var isFocusInside = false
+    private var wantsKeyboard = false
 
     init(viewer: MailAttachmentViewer, windowHandle: @escaping @MainActor () -> UInt64) {
         self.viewer = viewer
@@ -36,21 +43,47 @@ final class MailAttachmentPane {
         close = MailParts.iconButton(ConversationStyle.Glyph.cancel, name: L10n.string("Close")) { viewer.close() }
         openElsewhere = ConversationStyle.grayButton(L10n.string("Open in Another App")) {}
         save = ConversationStyle.prominentButton(L10n.string("Save…")) {}
+        actions = ConnectorSetupParts.line(spacing: MailFileHeader.spacing, [openElsewhere, save])
         layOut()
+        listen()
     }
+
+    var item: MailAttachmentViewer.Item? { shown?.item }
+    var hasKeyboard: Bool { held != nil || isFocusInside }
 
     func show(_ state: State) {
         guard state != shown else { return }
+        let before = shown, held = held
         shown = state
         name.text = state.item.file.name
+        try? ToolTipService.setToolTip(name, state.item.file.name)
         size.text = MailAttachmentFiles.sizeText(state.item.file)
         place.text = state.count > 1 ? "\(state.index + 1) / \(state.count)" : ""
         ConnectorSetupParts.show(place, when: state.count > 1)
-        for (button, isShown) in [(previous, state.count > 1), (next, state.count > 1)] {
-            ConnectorSetupParts.show(button, when: isShown)
-        }
+        for button in [previous, next] { ConnectorSetupParts.show(button, when: state.count > 1) }
         previous.isEnabled = state.index > 0
         next.isEnabled = state.index + 1 < state.count
+        showActions(state)
+        if before?.saveFailure != state.saveFailure { showFailure(state.saveFailure) }
+        let isNew = drawnFetch?.item != state.item || drawnFetch?.fetch != state.fetch
+        let isReplaced = isNew && showContent(state)
+        if let held { keep(held, isReplaced: isReplaced) }
+        arrange()
+        if before != nil, before?.item != state.item { say() }
+    }
+
+    func takeKeyboard() {
+        try? view.updateLayout()
+        wantsKeyboard = !WindowKeyboard.give(.programmatic, to: close)
+        say()
+    }
+
+    private func say() {
+        guard let shown, ScreenReader.isInFront(name) else { return }
+        ScreenReader.say([shown.item.file.name, place.text].filter { !$0.isEmpty }.joined(separator: ", "), from: name)
+    }
+
+    private func showActions(_ state: State) {
         var ready: URL?
         if case let .ready(url)? = state.fetch { ready = url }
         ConnectorSetupParts.show(openElsewhere, when: ready != nil)
@@ -60,23 +93,50 @@ final class MailAttachmentPane {
             try? AutomationProperties.setName(openElsewhere, title)
         }
         ConnectorSetupParts.show(save, when: !MailAttachmentFiles.isTooLarge(state.item.file))
-        ConnectorSetupParts.show(state.saveFailure, in: problem)
-        if drawnFetch?.item != state.item || drawnFetch?.fetch != state.fetch { showContent(state) }
     }
 
-    func takeKeyboard() {
-        WindowKeyboard.give(to: close)
+    private func showFailure(_ words: String?) {
+        guard let words, view.isLoaded else { return ConnectorSetupParts.show(words, in: problem) }
+        ConnectorSetupParts.tell(words, in: problem)
+    }
+
+    private var controls: [(place: MailFileKeyboard, control: Button)] {
+        [(.close, close), (.previous, previous), (.next, next), (.open, openElsewhere), (.save, save)]
+    }
+
+    private var held: (place: MailFileKeyboard, state: FocusState)? {
+        if let found = controls.first(where: { $0.control.focusState != .unfocused }) {
+            return (found.place, found.control.focusState)
+        }
+        return KeptKeyboard(in: slot) == nil ? nil : (.content, .programmatic)
+    }
+
+    private func keep(_ held: (place: MailFileKeyboard, state: FocusState), isReplaced: Bool) {
+        var usable = Set(controls.filter { $0.control.isEnabled && $0.control.visibility == .visible }.map(\.place))
+        if !isReplaced { usable.insert(.content) }
+        let next = MailFileKeyboard.place(after: held.place, usable: usable)
+        guard next != held.place, let control = controls.first(where: { $0.place == next })?.control else { return }
+        try? control.updateLayout()
+        WindowKeyboard.give(held.state, to: control)
     }
 
     private func layOut() {
         MailParts.rows(view, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star])
-        let title = ConnectorSetupParts.line(spacing: 10, [close, name, size])
-        let actions = ConnectorSetupParts.line(spacing: 8, [place, openElsewhere, save])
+        let title = Grid()
+        title.columnSpacing = 10
+        SidebarStyle.columns(title, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
+        for (column, part) in ([close, name, size, place] as [FrameworkElement]).enumerated() {
+            part.verticalAlignment = .center
+            try? Grid.setColumn(part, Int32(column))
+            title.children.append(part)
+        }
+        name.horizontalAlignment = .left
         actions.verticalAlignment = .center
-        let header = Grid()
+        actions.horizontalAlignment = .right
         header.padding = Thickness(left: 14, top: 10, right: 16, bottom: 10)
         header.columnSpacing = 12
         SidebarStyle.columns(header, [SidebarStyle.star, SidebarStyle.auto])
+        MailParts.rows(header, [SidebarStyle.auto, SidebarStyle.auto])
         header.children.append(title)
         try? Grid.setColumn(actions, 1)
         header.children.append(actions)
@@ -88,7 +148,7 @@ final class MailAttachmentPane {
         body.columnSpacing = 14
         body.padding = Thickness(left: 12, top: 0, right: 12, bottom: 20)
         SidebarStyle.columns(body, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
-        for (column, part) in [previous, slot, next].enumerated() {
+        for (column, part) in ([previous, slot, next] as [FrameworkElement]).enumerated() {
             part.verticalAlignment = .center
             try? Grid.setColumn(part, Int32(column))
             body.children.append(part)
@@ -96,30 +156,66 @@ final class MailAttachmentPane {
         slot.verticalAlignment = .stretch
         try? Grid.setRow(body, 2)
         view.children.append(body)
+    }
+
+    private func listen() {
         openElsewhere.click.addHandler { [weak self] _, _ in self?.openOutside() }
         save.click.addHandler { [weak self] _, _ in self?.saveShown() }
-        view.loaded.addHandler { [weak self] _, _ in self?.takeKeyboard() }
+        header.sizeChanged.addHandler { [weak self] _, _ in self?.arrange() }
+        actions.sizeChanged.addHandler { [weak self] _, _ in self?.arrange() }
+        view.gotFocus.addHandler { [weak self] _, _ in self?.isFocusInside = true }
+        view.lostFocus.addHandler { [weak self] _, _ in self?.isFocusInside = false }
+        view.loaded.addHandler { [weak self] _, _ in
+            guard let self, self.wantsKeyboard else { return }
+            self.wantsKeyboard = false
+            WindowKeyboard.give(.programmatic, to: self.close)
+        }
         view.previewKeyDown.addHandler { [weak self] _, args in
-            guard let self, let args else { return }
-            switch args.key {
-            case .escape: self.viewer.close()
-            default:
-                switch TaskKeys.command(args.key, in: .images) {
-                case .imagePrevious?: self.viewer.showPrevious()
-                case .imageNext?: self.viewer.showNext()
-                default: return
-                }
-            }
+            guard let self, let args, let step = self.step(args.key) else { return }
             args.handled = true
+            switch step {
+            case .close: self.viewer.close()
+            case .previous: self.viewer.showPrevious()
+            case .next: self.viewer.showNext()
+            }
         }
     }
 
-    private func showContent(_ state: State) {
-        let hadKeyboard = KeptKeyboard(in: slot) != nil
-        defer { if hadKeyboard { takeKeyboard() } }
+    private func step(_ key: UWP.VirtualKey) -> MailFileStep? {
+        let isOnButton = controls.contains { $0.control.focusState != .unfocused }
+        return MailFileStep.of(TaskKeys.command(key, in: .images), isEscape: key == .escape, count: shown?.count ?? 0,
+                               isInFilm: showsFilm && !isOnButton)
+    }
+
+    private func arrange() {
+        let width = header.actualWidth - 30
+        guard width > 0 else { return }
+        func wanted(_ part: FrameworkElement) -> Double {
+            guard part.visibility == .visible else { return 0 }
+            try? part.measure(.init(width: .infinity, height: .infinity))
+            return Double(part.desiredSize.width)
+        }
+        let title = wanted(close) + wanted(size) + wanted(place) + 42
+        let next = MailFileHeader.layout(in: width, title: title, buttons: [openElsewhere, save].map(wanted))
+        guard next != layout else { return }
+        layout = next
+        actions.orientation = next == .stacked ? .vertical : .horizontal
+        actions.margin = Thickness(left: 0, top: next == .beside ? 0 : 8, right: 0, bottom: 0)
+        try? Grid.setRow(actions, next == .beside ? 0 : 1)
+        try? Grid.setColumn(actions, next == .beside ? 1 : 0)
+        try? Grid.setColumnSpan(actions, next == .beside ? 1 : 2)
+    }
+
+    private func showContent(_ state: State) -> Bool {
         drawnFetch = (state.item, state.fetch)
         let item = state.item, words = MailAttachmentFiles.sizeText(item.file)
         let name = MailAttachmentDownload.safeName(item.file.name)
+        if case let .reading(share)? = state.fetch, let progress, progress.item == item {
+            progress.words.text = Self.amount(share, of: words)
+            return false
+        }
+        progress = nil
+        showsFilm = false
         switch state.fetch {
         case .ready(let url)?:
             let unavailable: @MainActor () -> UIElement = { [weak self] in
@@ -127,7 +223,9 @@ final class MailAttachmentPane {
                              action: (MailAttachmentSaving.openTitle(url), { self?.openOutside() })) ?? Border()
             }
             let home = FilePreviews.Home.here(open: { MailAttachmentSaving.open($0) })
-            slot.child = switch WorkspaceFileMedia(url).map(\.kind) {
+            let kind = WorkspaceFileMedia(url)?.kind
+            showsFilm = kind == .movie || kind == .audio
+            slot.child = switch kind {
             case .image?: FilePreviews.image(url, name: name, home: home, unavailable: unavailable)
             case .pdf?: PDFPages.view(url, name: name, home: home, unavailable: { _ in unavailable() })
             case let kind? where kind == .movie || kind == .audio:
@@ -138,19 +236,9 @@ final class MailAttachmentPane {
             slot.child = notice(item.file.name, MailAttachmentFiles.askingWords(item.file, oversize: viewer.isOversize(item)),
                                 action: (L10n.string("Download"), { [viewer] in viewer.read(item, confirmed: true) }))
         case .reading(let share)?:
-            var parts: [FrameworkElement] = [ComposerParts.glyph(MailParts.Glyph.attachment, size: 34),
-                                             ConversationStyle.spinner(size: 16)]
-            let amount = share.map { "\(Int($0 * 100))% · \(words)" } ?? words
-            parts.append(ComposerParts.label(amount, size: 12.5, weight: 400))
-            parts.append(ConversationStyle.grayButton(L10n.string("Cancel")) { [viewer] in viewer.cancel(item) })
-            let column = ConnectorSetupParts.column(spacing: 12)
-            column.horizontalAlignment = .center
-            column.verticalAlignment = .center
-            for part in parts {
-                part.horizontalAlignment = .center
-                column.children.append(part)
-            }
-            slot.child = column
+            let amount = ComposerParts.label(Self.amount(share, of: words), size: 12.5, weight: 400)
+            progress = (item, amount)
+            slot.child = reading(item, amount)
         case .failed(let reason)?:
             slot.child = notice(L10n.string("This file could not be downloaded"), reason,
                                 action: (L10n.string("Try again"), { [viewer] in viewer.read(item, confirmed: true) }))
@@ -158,11 +246,30 @@ final class MailAttachmentPane {
             slot.child = notice(item.file.name, L10n.format(
                 "This file is %@, larger than Yardlet opens. Open the message on the service's website to get it.", words), action: nil)
         case nil:
-            let ring = ConversationStyle.spinner(size: 16)
-            ring.horizontalAlignment = .center
-            ring.verticalAlignment = .center
-            slot.child = ring
+            slot.child = Self.ring()
         }
+        return true
+    }
+
+    private static func amount(_ share: Double?, of words: String) -> String {
+        share.map { "\(Int($0 * 100))% · \(words)" } ?? words
+    }
+
+    private static func ring() -> ProgressRing {
+        let ring = ConversationStyle.spinner(size: 16)
+        ring.horizontalAlignment = .center
+        try? AutomationProperties.setName(ring, L10n.string("Downloading"))
+        return ring
+    }
+
+    private func reading(_ item: MailAttachmentViewer.Item, _ amount: TextBlock) -> StackPanel {
+        let cancel = ConversationStyle.grayButton(L10n.string("Cancel")) { [viewer] in viewer.cancel(item) }
+        let parts: [FrameworkElement] = [ComposerParts.glyph(MailParts.Glyph.attachment, size: 34), Self.ring(), amount, cancel]
+        for part in parts { part.horizontalAlignment = .center }
+        let column = ConnectorSetupParts.column(spacing: 12, parts)
+        column.horizontalAlignment = .center
+        column.verticalAlignment = .center
+        return column
     }
 
     private func notice(_ title: String, _ detail: String, action: (String, @MainActor () -> Void)?) -> UIElement {

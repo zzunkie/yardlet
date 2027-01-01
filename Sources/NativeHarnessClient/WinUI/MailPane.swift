@@ -37,6 +37,7 @@ final class MailPane {
     private let columns = Grid()
     private let listColumn = ColumnDefinition()
     private let slot = Border()
+    private let stage = Grid()
     private let frame: SidePanelFrame
     private var thread: MailThreadPane?
     private var attachment: MailAttachmentPane?
@@ -184,28 +185,27 @@ final class MailPane {
         guard content != drawn else { return }
         drawn = content
         if case .thread = content { showPictures() }
-        if case let .attachment(state) = content, let attachment { return attachment.show(state) }
-        if case let .thread(state) = content, let thread, thread.key == state.thread.summary.id { return thread.show(state) }
-        let hadKeyboard = thread?.hasKeyboard == true || writing?.pane.hasKeyboard == true || KeptKeyboard(in: slot) != nil
+        if case let .attachment(state) = content { return showFile(state) }
+        if case let .thread(state) = content, let thread, thread.key == state.thread.summary.id {
+            thread.show(state)
+            return closeFile()
+        }
+        let hadKeyboard = hasKeyboard
         clear()
-        defer { if hadKeyboard, writing == nil, attachment == nil { list.focusChosen() } }
+        defer { if hadKeyboard, writing == nil { list.focusChosen() } }
         switch content {
         case let .writing(id):
             let pane = MailComposePane(center: center, window: window, windowHandle: doors.windowHandle)
             pane.takesUndo = hadKeyboard
             writing = (id, pane)
             slot.child = pane.view
-        case let .attachment(state):
-            let pane = MailAttachmentPane(viewer: window.attachments, windowHandle: doors.windowHandle)
-            attachment = pane
-            pane.show(state)
-            slot.child = pane.view
-            pane.takeKeyboard()
+        case .attachment: break
         case let .thread(state):
             let pane = MailThreadPane(center: center, window: window, doors: doors)
             thread = pane
             pane.show(state)
-            slot.child = pane.view
+            stage.children.append(pane.view)
+            slot.child = stage
         case .opening, .readingAccounts:
             let ring = ConversationStyle.spinner(size: 16)
             if content == .readingAccounts { try? AutomationProperties.setName(ring, L10n.string("Loading mail…")) }
@@ -236,6 +236,35 @@ final class MailPane {
         }
     }
 
+    private var hasKeyboard: Bool {
+        thread?.hasKeyboard == true || writing?.pane.hasKeyboard == true || attachment?.hasKeyboard == true
+            || KeptKeyboard(in: slot) != nil
+    }
+
+    private func showFile(_ state: MailAttachmentPane.State) {
+        if let attachment { return attachment.show(state) }
+        let hadKeyboard = hasKeyboard
+        if thread == nil || thread?.key != window.thread?.summary.id {
+            clear()
+            slot.child = stage
+        }
+        let pane = MailAttachmentPane(viewer: window.attachments, windowHandle: doors.windowHandle)
+        attachment = pane
+        pane.show(state)
+        stage.children.append(pane.view)
+        if hadKeyboard { pane.takeKeyboard() }
+        thread?.view.visibility = .collapsed
+    }
+
+    private func closeFile() {
+        guard let pane = attachment else { return }
+        let hadKeyboard = pane.hasKeyboard
+        attachment = nil
+        thread?.view.visibility = .visible
+        if hadKeyboard, let item = pane.item { thread?.takeKeyboard(at: item) }
+        stage.children.removeAtEnd()
+    }
+
     private func showPictures() {
         let files = window.attachments
         for item in files.items where MailAttachmentFiles.showsPicture(item.file) && MailAttachmentFiles.isImage(item.file) {
@@ -250,6 +279,7 @@ final class MailPane {
         writing?.pane.stop()
         writing = nil
         slot.child = nil
+        stage.children.clear()
     }
 
     private func shownBrowser() -> TaskWorkspaceState? {
