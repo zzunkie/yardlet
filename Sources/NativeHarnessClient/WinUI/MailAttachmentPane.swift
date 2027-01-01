@@ -51,9 +51,14 @@ final class MailAttachmentPane {
         }
         previous.isEnabled = state.index > 0
         next.isEnabled = state.index + 1 < state.count
-        var ready = false
-        if case .ready? = state.fetch { ready = true }
-        ConnectorSetupParts.show(openElsewhere, when: ready)
+        var ready: URL?
+        if case let .ready(url)? = state.fetch { ready = url }
+        ConnectorSetupParts.show(openElsewhere, when: ready != nil)
+        if let ready {
+            let title = MailAttachmentSaving.openTitle(ready)
+            openElsewhere.content = title
+            try? AutomationProperties.setName(openElsewhere, title)
+        }
         ConnectorSetupParts.show(save, when: !MailAttachmentFiles.isTooLarge(state.item.file))
         ConnectorSetupParts.show(state.saveFailure, in: problem)
         if drawnFetch?.item != state.item || drawnFetch?.fetch != state.fetch { showContent(state) }
@@ -119,11 +124,12 @@ final class MailAttachmentPane {
         case .ready(let url)?:
             let unavailable: @MainActor () -> UIElement = { [weak self] in
                 self?.notice(item.file.name, L10n.string("This kind of file can't be shown here."),
-                             action: (L10n.string("Open in Another App"), { self?.openOutside() })) ?? Border()
+                             action: (MailAttachmentSaving.openTitle(url), { self?.openOutside() })) ?? Border()
             }
+            let home = FilePreviews.Home.here(open: { MailAttachmentSaving.open($0) })
             slot.child = switch WorkspaceFileMedia(url).map(\.kind) {
-            case .image?: FilePreviews.image(url, name: name, unavailable: unavailable)
-            case .pdf?: PDFPages.view(url, name: name, unavailable: { _ in unavailable() })
+            case .image?: FilePreviews.image(url, name: name, home: home, unavailable: unavailable)
+            case .pdf?: PDFPages.view(url, name: name, home: home, unavailable: { _ in unavailable() })
             case let kind? where kind == .movie || kind == .audio:
                 FilePreviews.film(url, name: name, isSound: kind == .audio, unavailable: unavailable)
             default: unavailable()
@@ -177,10 +183,11 @@ final class MailAttachmentPane {
 
 @MainActor
 enum MailAttachmentSaving {
-    static func open(_ url: URL) {
-        guard !QABackground.holds("opening \(url.lastPathComponent)") else { return }
-        WindowsShellOpening.start(url.nativePath)
+    nonisolated static func openTitle(_ url: URL, runs: (URL) -> Bool = WindowsFileExplorer.runs) -> String {
+        L10n.string(runs(url) ? "Show in File Explorer" : "Open in Another App")
     }
+
+    static func open(_ url: URL) { WindowsFileExplorer.openOrReveal(url) }
 
     static func save(_ item: MailAttachmentViewer.Item, viewer: MailAttachmentViewer, windowHandle: @escaping @MainActor () -> UInt64) {
         Task {
