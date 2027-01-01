@@ -56,6 +56,9 @@ final class WindowsTitleBarLayoutTests: XCTestCase {
         XCTAssertEqual(ScaledLength.margin(1000, at: 1.1), 90, "rounded so that no gap is left at the edge")
         XCTAssertEqual(ScaledLength.margin(0, at: 1.5), 0)
         XCTAssertEqual(ScaledLength.margin(.nan, at: 1.5), 0)
+        XCTAssertEqual(ScaledLength.inside(1000, at: 1.25), 800)
+        XCTAssertEqual(ScaledLength.inside(1000, at: 1.1), 910)
+        XCTAssertEqual(ScaledLength.inside(1000, at: 1), 1000)
     }
 
     func testAFlyoutIsZoomedOnlyAsFarAsItsWidestAllows() {

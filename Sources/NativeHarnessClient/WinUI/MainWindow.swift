@@ -385,6 +385,7 @@ final class MainWindow {
                                           newTask: { [weak self] in self?.startNew() })
         titleButtons = buttons
         chrome.frame(window, title: YardletProduct.name, sidebar: column.view, buttons: buttons, content: root, keys: keys)
+        splitter.follow(window)
         window.activated.addHandler { [weak self] _, args in
             guard let self, !self.isEnded else { return }
             self.windows.activityChanged(of: self, isActive: args?.windowActivationState != .deactivated)

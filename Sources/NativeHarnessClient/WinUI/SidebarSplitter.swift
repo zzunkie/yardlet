@@ -65,6 +65,16 @@ final class SidebarSplitter {
         root.sizeChanged.addHandler { [weak self] _, _ in self?.fit() }
     }
 
+    func follow(_ window: Window) {
+        guard followsRoom else { return }
+        window.sizeChanged.addHandler { [weak self] _, args in
+            guard let self, let args, args.size.width > 0, args.size.height > 0 else { return }
+            let scale = InterfaceScale.shared.value
+            self.fit(to: (ScaledLength.inside(Double(args.size.width), at: scale),
+                          ScaledLength.inside(Double(args.size.height), at: scale)))
+        }
+    }
+
     private func layPlate() {
         let plate = DesignPanel(.floatingPlate, Border(), radius: look.radius)
         self.plate = plate
@@ -94,10 +104,11 @@ final class SidebarSplitter {
         fit()
     }
 
-    private func measure() {
-        guard followsRoom, root.actualWidth > 0 else { return }
-        let shown = DesktopSidebarWidth.fitting(width, windowWidth: root.actualWidth)
-        presence.take(beside.room(windowWidth: root.actualWidth, windowHeight: root.actualHeight,
+    private func measure(_ size: (width: Double, height: Double)? = nil) {
+        let size = size ?? (root.actualWidth, root.actualHeight)
+        guard followsRoom, size.width > 0 else { return }
+        let shown = DesktopSidebarWidth.fitting(width, windowWidth: size.width)
+        presence.take(beside.room(windowWidth: size.width, windowHeight: size.height,
                                   sidebarWidth: look.taken(byWidth: shown) + Self.edge))
     }
 
@@ -129,9 +140,9 @@ final class SidebarSplitter {
         slider.follow(sidebar.width, in: DesktopSidebarWidth.minimum...DesktopSidebarWidth.maximum)
     }
 
-    private func fit(byHand: Bool = false) {
-        let next = DesktopSidebarWidth.fitting(width, windowWidth: root.actualWidth), changes = next != sidebar.width
-        measure()
+    private func fit(to size: (width: Double, height: Double)? = nil, byHand: Bool = false) {
+        let next = DesktopSidebarWidth.fitting(width, windowWidth: size?.width ?? root.actualWidth), changes = next != sidebar.width
+        measure(size)
         if byHand { presence.resized() }
         guard changes || presence.isShown != isApplied else { return }
         if changes {

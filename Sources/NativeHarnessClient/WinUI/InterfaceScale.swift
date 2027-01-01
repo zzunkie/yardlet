@@ -142,6 +142,8 @@ enum ScaledLength {
         return length - (length / scale).rounded(.up)
     }
 
+    static func inside(_ length: Double, at scale: Double) -> Double { length - margin(length, at: scale) }
+
     static let widestFlyout: Double = 420
 
     static let dialogMargin: Double = 16
