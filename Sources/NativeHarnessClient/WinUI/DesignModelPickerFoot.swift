@@ -151,6 +151,13 @@ final class DesignModelPickerFoot {
             self.pickSpeed(toggle.isOn ? "on" : "off")
         }
         self.toggle = toggle
+        toggle.tapped.addHandler { _, args in args?.handled = true }
+        row.background = ComposerParts.clear
+        row.tapped.addHandler { [weak self] _, args in
+            args?.handled = true
+            guard let toggle = self?.toggle, toggle.isEnabled else { return }
+            toggle.isOn.toggle()
+        }
         row.orientation = .horizontal
         row.spacing = 8
         row.children.append(words)
