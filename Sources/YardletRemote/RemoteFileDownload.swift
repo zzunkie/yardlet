@@ -30,7 +30,7 @@ public enum RemoteFileDownload {
     static let maxDrops = 3
 
     @concurrent
-    public static func read(into folder: URL, pause: Duration = .seconds(1),
+    public static func read(into folder: URL, pause: Duration = .seconds(1), largest: Int = RemoteProtocol.maxReadFileBytes,
                             through read: @Sendable (_ offset: Int) async -> RemoteResponse,
                             reconnected: @Sendable () async -> Bool,
                             progress: @Sendable (Progress) async -> Void = { _ in }) async -> Result<File, Failure> {
@@ -52,7 +52,7 @@ public enum RemoteFileDownload {
             if Task.isCancelled { return .failure(.cancelled) }
             guard part.ok else {
                 switch part.error?.code {
-                case .unavailable?:
+                case .unavailable? where part.error?.reason == nil:
                     drops += 1
                     guard first != nil, drops <= maxDrops, await reconnected() else { return .failure(.notConnected) }
                 case .rateLimited? where waits < maxRateLimitedWaits:
@@ -69,7 +69,7 @@ public enum RemoteFileDownload {
             guard let size = part.size, let data = part.data, part.offset == offset, offset + data.count <= size else {
                 return .failure(.refused(nil))
             }
-            guard size <= RemoteProtocol.maxReadFileBytes else { return .failure(.tooLarge) }
+            guard size <= largest else { return .failure(.tooLarge) }
             if let base = first, size != base.size || part.modifiedAt != base.modifiedAt {
                 restarts += 1
                 guard restarts <= maxRestarts else { return .failure(.changing) }

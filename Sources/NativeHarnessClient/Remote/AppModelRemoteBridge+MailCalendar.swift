@@ -7,6 +7,7 @@ struct MailCalendarSignature: Equatable {
     var calendarAccounts: [CalendarAccount]
     var mailbox: Bool
     var mailAccounts: [MailAccount]
+    var mailFavorites: [MailFavorite] = []
 }
 
 extension AppModelRemoteBridge {
@@ -46,7 +47,8 @@ extension AppModelRemoteBridge {
 
     private static func mailCalendarSignature(of model: AppModel) -> MailCalendarSignature {
         MailCalendarSignature(calendar: model.calendar.isEnabled, calendarAccounts: model.calendar.accounts,
-                              mailbox: model.mailbox.isEnabled, mailAccounts: model.mailbox.accounts)
+                              mailbox: model.mailbox.isEnabled, mailAccounts: model.mailbox.accounts,
+                              mailFavorites: model.mailbox.favorites)
     }
 
     func calendar(action: String, data: Data?) async -> Result<Data, RemoteError> {
@@ -97,9 +99,8 @@ extension AppModelRemoteBridge {
             return .failure(RemoteError(.unavailable, "The mailbox is off on this computer"))
         }
         do {
-            if action == "accounts" {
-                return .success(RemoteMailWire.encode(RemoteMailWire.Accounts(accounts: center.accounts)))
-            }
+            if action == "accounts" { return .success(RemoteMailWire.encode(Self.mailAccounts(of: center))) }
+            if action == "setFavorites" { return .success(try await Self.setMailFavorites(data, in: center)) }
             let call = try RemoteMailWire.decode(RemoteMailWire.Call.self, data)
             guard let transport = center.account(call.accountID).flatMap({ center.transport(for: $0.id) }) else {
                 return .failure(RemoteError(.notFound, "No such mail account"))
@@ -113,7 +114,11 @@ extension AppModelRemoteBridge {
             case "folders":
                 return .success(RemoteMailWire.encode(try await transport.folders()))
             case "inbox":
-                return .success(RemoteMailWire.encode(try await transport.inbox(pageToken: call.pageToken)))
+                let part = call.part ?? .all
+                guard part == .all || transport.abilities.supportsPromotionsSplit else {
+                    throw RemoteError(.badRequest, "This account doesn't keep promotions apart")
+                }
+                return .success(RemoteMailWire.encode(try await transport.inbox(part, pageToken: call.pageToken)))
             case "list":
                 guard let folder = call.folder else { throw RemoteError(.badRequest, "Missing folder") }
                 return .success(RemoteMailWire.encode(try await transport.list(folder, pageToken: call.pageToken)))
@@ -124,6 +129,7 @@ extension AppModelRemoteBridge {
                 return .success(RemoteMailWire.encode(MailPictures.fitting(thread, bytes: RemoteProtocol.maxServerMessageBytes / 2)))
             case "change":
                 guard let change = call.change else { throw RemoteError(.badRequest, "Missing change") }
+                try await Self.check(change, through: transport)
                 try await transport.change(try required(call.threadID), change)
                 return .success(Data("{}".utf8))
             case "saveDraft":
@@ -143,7 +149,10 @@ extension AppModelRemoteBridge {
             case "changes":
                 return .success(RemoteMailWire.encode(try await transport.changes(since: try required(call.cursor))))
             default:
-                return .failure(RemoteError(.unknownType, "Unknown mail action"))
+                guard let answer = try await Self.mail(action, call, through: transport) else {
+                    return .failure(RemoteError(.unknownType, "Unknown mail action"))
+                }
+                return .success(answer)
             }
         } catch let error as RemoteError {
             return .failure(error)

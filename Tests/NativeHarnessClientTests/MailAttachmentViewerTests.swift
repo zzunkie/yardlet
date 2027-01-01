@@ -82,10 +82,17 @@ final class MailAttachmentViewerTests: XCTestCase {
         let old = temporary.appending(component: "yardlet-mail-view-\(UUID().uuidString)")
         let recent = temporary.appending(component: "yardlet-mail-view-\(UUID().uuidString)")
         let other = temporary.appending(component: "yardlet-mail-\(UUID().uuidString)")
-        for folder in [old, recent, other] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
-        try FileManager.default.setAttributes([.modificationDate: Date() - 2 * MailAttachmentFiles.leftAge], ofItemAtPath: old.path)
+        let passing = MailAttachmentFiles.passingFolder()
+        let earlier = temporary.appending(component: "yardlet-remote-mail-\(UUID().uuidString)")
+        for folder in [old, recent, other, passing, earlier] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        for folder in [old, passing, earlier] {
+            try FileManager.default.setAttributes([.modificationDate: Date() - 2 * MailAttachmentFiles.leftAge], ofItemAtPath: folder.path)
+        }
 
-        XCTAssertEqual(MailAttachmentFiles.removeLeft(), [old.lastPathComponent])
+        XCTAssertEqual(Set(MailAttachmentFiles.removeLeft()), Set([old, passing, earlier].map(\.lastPathComponent)),
+                       "A file read from another computer is swept like the others")
         XCTAssertTrue(FileManager.default.fileExists(atPath: url.path), "This run's files stay until it ends")
         XCTAssertTrue(FileManager.default.fileExists(atPath: other.path), "The agents' downloads are not the mailbox's")
         MailAttachmentFiles.removeAll()
@@ -265,11 +272,36 @@ actor StoredFiles: MailAccountTransport {
         self.contents = contents
     }
 
+    private var holding = false
+    private(set) var waiting = 0
+    private(set) var cancelled = 0
+
     nonisolated var readsAttachments: Bool { true }
+
+    private var ignoresCancelling = false
+
+    func hold(ignoringCancel: Bool = false) {
+        holding = true
+        ignoresCancelling = ignoringCancel
+    }
+
+    func release() { holding = false }
 
     func attachment(_ file: MailAttachment, of messageID: String, limit: Int,
                     progress: @escaping @Sendable (Double) -> Void) async throws -> Data {
         limits.append(limit)
+        if holding, ignoresCancelling {
+            waiting += 1
+            while holding { try? await Task.detached { try await Task.sleep(for: .milliseconds(10)) }.value }
+        } else if holding {
+            waiting += 1
+            do {
+                while holding { try await Task.sleep(for: .milliseconds(10)) }
+            } catch {
+                cancelled += 1
+                throw error
+            }
+        }
         if let size = actual[file.id], size > limit { throw ConnectorResponseLimit(maximumBytes: limit) }
         reads.append(file.id)
         progress(0.5)

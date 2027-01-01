@@ -44,6 +44,11 @@ the service does not have yet is kept on disk (see "What is kept").
 - Also on disk: the last five searches made with conditions (`Yardlet.mailRecentSearches`): the words and conditions
   typed, never what they found. Removing an account forgets those made in it. Whether the inbox keeps promotions and
   social mail apart is `Yardlet.mailGroupsPromotions`, off until it is turned on.
+- Also on disk: the favorites (`Yardlet.mailFavorites`, `MailFavoritesStore`): at most 50 mailboxes and people in
+  their order, each a mailbox's account and ID or a person's address, with the name shown. They are kept on the
+  computer that holds the accounts, and another computer's window reads and changes that computer's list (below,
+  "From another computer"). Removing an account forgets its mailboxes there, whether the mailbox is on or off; turning
+  the mailbox off for a while forgets nothing.
 - An HTML message's content rule list is compiled into the temporary folder, not the person's Library.
 
 ## The sidebar
@@ -279,8 +284,11 @@ connector › **Mail (IMAP)**, as Apple Mail and Thunderbird add them.
   kind Quick Look draws is shown through it, except an HTML file (`.html`, `.htm`, `.xhtml`, `.xht`, `.shtml`, or
   sent as `text/html` or `application/xhtml+xml`): Quick Look fetches the pictures and styles such a file names on
   the web, so it is drawn as a message's HTML is, with nothing fetched, and its links open in the mailbox's browser
-  panel (`MailAttachmentPage`). Web archives and saved messages (`.webarchive`, `.mht`, `.mhtml`, `.eml`) are neither
-  previewed nor drawn small by Quick Look (`MailHTMLDocument.forbidsQuickLook`). On Windows texts, tables and Markdown
+  panel (`MailAttachmentPage`). A drawing (`.svg`, `.svgz`, or sent as `image/svg+xml`) fetches what it names on the
+  web through Quick Look too: it is listed as a file rather than a small preview and is drawn large as a picture
+  (`<img>`) in that same page, where a drawing fetches nothing. Web archives and saved messages (`.webarchive`, `.mht`, `.mhtml`, `.eml`) are neither
+  previewed nor drawn small by Quick Look (`MailHTMLDocument.forbidsQuickLook`, which holds HTML files and drawings as
+  well). On Windows texts, tables and Markdown
   are shown as an agent's file is (`FileContentPreview`). A kind nothing here draws offers only **Open in Another
   App**. On Windows a file that would run when opened offers **Show in File Explorer** in its place
   (`WindowsFileExplorer.openOrReveal`). A file's kind is read from its name as text only, never by asking the file
@@ -302,7 +310,9 @@ connector › **Mail (IMAP)**, as Apple Mail and Thunderbird add them.
   or less (read when the list is shown, two at a time), 25 MB for a file shown, and 150 MB once **Download** is
   chosen or the file is saved or dragged. A file listed over 25 MB, or found to be while it is read, shows its size
   first and is read only when **Download** is chosen. **Cancel** stops any read in progress. A file over 150 MB is
-  not read; the message's page on the service gets it. An account from another computer lists names and sizes only.
+  not read; the message's page on the service gets it. An account from another computer is read the same way, through
+  that computer, with the same three limits; one whose computer doesn't read files for others lists names and sizes
+  only.
 - A file read to be shown is written with its safe name (`MailAttachmentDownload.safeName`, shortened on Windows,
   where a path has less room, and readable only by the person) into a folder of this launch's own,
   `yardlet-mail-view-<id>` in the temporary folder, and marked as downloaded: `com.apple.quarantine` on the Mac, the
@@ -398,12 +408,32 @@ of what that computer's window last showed, sends a draft's files up to this one
 links in its own browser and tells of no new mail; this one tells its own (docs/REMOTE_PROTOCOL.md, "15.38 The host's
 mail and calendar"). Either may be a Mac or a Windows PC.
 
+What the other computer can do with an account follows what this one tells of it with its accounts
+(`RemoteMailTransport`): deleting, reporting spam and moving, making, renaming and deleting mailboxes, emptying the Trash
+and Spam (or Gmail's web page for it), promotions kept apart, search with conditions and reading files, each as the
+account can here. Many threads change in one call, whose answer names each thread done, under the ID it was asked for
+and with the ID it has now (which a move on an IMAP account changes and Undo uses), and each thread refused, with why. A computer with an older
+Yardlet tells none of these, and the other computer then offers only the changes that came before them (read, star,
+archive, not spam, out of the Trash), one call for each thread, lists files by name and size and shows no favorites.
+This one checks every call again as its own window would: a move goes only to a mailbox of that account and never
+into Sent or Drafts (for one thread as for many), only a mailbox the person made is renamed or deleted, only the Trash
+or Spam is emptied, and a file is read within the limit the call names, from an account this one still reads: a read
+still going is cancelled once its account is removed or the mailbox turned off, and a file held for its next parts is
+let go at once, whether or not the other computer's window is open. A file that comes from the service after such a
+change, or one held from before it, is neither sent nor kept, even when the mailbox is turned on again. An account that must be
+signed in again says so on the other computer, naming this one's Settings › Connectors. The favorites are this
+computer's: the other one shows them and its changes are saved here, each made on the list as this computer last told
+it and made again on the newer list when another computer changed it in between, so neither change is lost. A
+favorite past the 50 is refused with a message, never dropped. Every window that follows the mailbox hears of them.
+
 ## Code
 
 | Location | Contents |
 |---|---|
 | `Domain/Mail.swift`, `Domain/MailComposition.swift` | Accounts, folders, threads and messages; the transport contract (`MailAccountTransport`); addresses (`MailAddressList`); what is being written and how a reply or forward is addressed |
 | `Domain/MailOperations.swift`, `Domain/MailSearchQuery.swift` | What a service can do (`MailAbilities`), a batch's results, a mailbox name's check; a search's conditions in each service's words |
+| `Domain/MailFavorites.swift`, `Presentation/MailboxCenter+Favorites.swift` | Favorite mailboxes and people, checked and kept in Yardlet's defaults, or on the host for a remote window |
+| `Remote/RemoteMailWire.swift`, `Remote/AppModelRemoteBridge+MailCalendar.swift`, `Remote/AppModelRemoteBridge+MailMore.swift`, `Remote/Client/RemoteMailTransport.swift` | The mailbox for another computer: the calls' shapes, the host's answers and checks, and the other computer's transport |
 | `Connectors/GmailMailTransport.swift`, `Connectors/GmailMailTransport+Folders.swift` | The Gmail API behind the contract: folders and labels, lists, threads, label changes, drafts, history; making and changing labels |
 | `Connectors/OutlookMailTransport.swift`, `Connectors/OutlookMailTransport+Changes.swift`, `Connectors/OutlookMailTransport+Folders.swift` | Microsoft Graph behind the contract: folders, conversations, per-message changes and moves, replies from Graph's own, the inbox's delta; folders, the Other inbox, search and emptying |
 | `Connectors/IMAPMailTransport.swift`, `Connectors/IMAPMailSession+Changes.swift`, `Connectors/IMAPMailSession+Folders.swift` | IMAP and SMTP behind the contract: the account's connection (`IMAPMailSession`), folders by role, messages as threads, flags and moves, drafts in Drafts, sending and the Sent copy, the inbox's `STATUS`; changes per folder, `X-GM-RAW`, search, folders and emptying |
@@ -429,7 +459,12 @@ against a fake Gmail, a fake Graph and a scripted IMAP and SMTP server), `IMAPCl
 watch, sending, Undo and Drafts), `MailboxCenterChangesTests` (a hundred moved at once, failures put back, Undo's
 steps and five seconds, moves within one account, promotions, recent searches), `MailServiceChangesTests` and
 `IMAPMailChangesTests` (each service's changes, mailboxes, emptying, search words, `X-GM-RAW` and a lost connection),
-`MailHTMLBodyTests` (no remote content before Show images, nor from an HTML file), `MailAttachmentViewerTests` (a file read once and marked, the limit each read names and a file larger than it said, the arrows within one message, the folder emptied on close and on leaving the mailbox and cleaned after a launch without following links, names taken when saving all, a saved preview keeping its mark) and
+`MailHTMLBodyTests` (no remote content before Show images, nor from an HTML file or a drawing, whether its name or
+its type says so, with a script or an `https` picture in it),
+`RemoteMailMoreTests` (an older host's plain abilities, many changes in one call with what failed and an IMAP move's
+new ID through Undo, a host's checks for one thread and many, a file in parts within its limit, a read cancelled
+and a file neither sent nor held once its account is no longer read, a sign-in asked for, favorites kept on the host,
+changed from two computers at once and refused past the limit), `NotificationRoutingTests` (an account removed while the mailbox is on or off), `MailAttachmentViewerTests` (a file read once and marked, the limit each read names and a file larger than it said, the arrows within one message, the folder emptied on close and on leaving the mailbox and cleaned after a launch without following links, names taken when saving all, a saved preview keeping its mark) and
 `MailboxRenderingTests` (the list, a thread, writing, the hand-off, the folders and spam, and a link in the
 mailbox's own browser panel with no task's panel taking it, drawn under `.build/mailbox-qa/` in both appearances at
 1280×800 and 920×680).

@@ -7,11 +7,16 @@ enum MailAttachmentFiles {
     static let pictureLimit = 10 * 1024 * 1024
     static let leftAge: TimeInterval = 12 * 3600
     private static let prefix = "yardlet-mail-view-"
+    private static let leftPrefixes = [prefix, "yardlet-remote-mail-"]
     private static let launch = UUID().uuidString
 
     nonisolated(unsafe) static var temporary = FileManager.default.temporaryDirectory
 
     static var root: URL { temporary.appending(component: prefix + launch, directoryHint: .isDirectory) }
+
+    static func passingFolder() -> URL {
+        temporary.appending(component: prefix + UUID().uuidString, directoryHint: .isDirectory)
+    }
 
     static func sizeText(_ file: MailAttachment) -> String {
         ByteCountFormatter.string(fromByteCount: Int64(max(0, file.size)), countStyle: .file)
@@ -31,6 +36,9 @@ enum MailAttachmentFiles {
 
     static func isPicture(_ file: MailAttachment) -> Bool {
         let type = file.mimeType.lowercased()
+        guard !MailHTMLDocument.isDrawing(URL(filePath: "/" + MailAttachmentDownload.safeName(file.name)), mimeType: type) else {
+            return false
+        }
         return type.hasPrefix("image/") || type == "application/pdf" || pictureExtensions.contains(kind(of: file))
     }
 
@@ -134,8 +142,8 @@ enum MailAttachmentFiles {
     @discardableResult
     static func removeLeft(now: Date = Date()) -> [String] {
         let manager = FileManager.default
-        let names = ((try? manager.contentsOfDirectory(atPath: temporary.nativePath)) ?? []).filter {
-            $0.hasPrefix(prefix) && $0 != prefix + launch && UUID(uuidString: String($0.dropFirst(prefix.count))) != nil
+        let names = ((try? manager.contentsOfDirectory(atPath: temporary.nativePath)) ?? []).filter { name in
+            name != prefix + launch && leftPrefixes.contains { name.hasPrefix($0) && UUID(uuidString: String(name.dropFirst($0.count))) != nil }
         }
         return names.filter { name in
             let folder = temporary.appending(component: name, directoryHint: .isDirectory)

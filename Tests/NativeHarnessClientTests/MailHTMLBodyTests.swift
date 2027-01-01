@@ -25,9 +25,19 @@ final class MailHTMLBodyTests: XCTestCase {
         let file = MailAttachment(id: "f", name: "letter", size: 200, mimeType: "text/html; charset=utf-8")
         let account = MailAccount(id: UUID(), address: "dana@example.com", provider: .imap)
         let center = MailboxCenter(defaults: nil)
-        center.setAccounts([(account, StoredFiles(contents: ["f": Data((link + html).utf8)]))])
+        let drawings = [MailAttachment(id: "s", name: "logo", size: 300, mimeType: "image/svg+xml"),
+                        MailAttachment(id: "z", name: "logo.svgz", size: 300, mimeType: "application/octet-stream"),
+                        MailAttachment(id: "p", name: "chart.png", size: 300, mimeType: "image/svg+xml; charset=utf-8"),
+                        MailAttachment(id: "q", name: "logo.svg", size: 300, mimeType: "image/png")]
+        let svg = #"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40"/>"#
+            + #"<image href="http://127.0.0.1:\#(server.port)/drawn.png" width="10" height="10"/>"#
+            + #"<image href="https://127.0.0.1:\#(server.port)/sealed.png" width="10" height="10"/>"#
+            + #"<script>fetch("http://127.0.0.1:\#(server.port)/script")</script></svg>"#
+        var contents = ["f": Data((link + html).utf8)]
+        for drawing in drawings { contents[drawing.id] = Data(svg.utf8) }
+        center.setAccounts([(account, StoredFiles(contents: contents))])
         let message = MailMessage(id: "m1", from: MailAddress(address: "ana@example.com"), to: [], cc: [], date: Date(),
-                                  subject: "Files", snippet: "", text: "", html: nil, attachments: [file], isDraft: false,
+                                  subject: "Files", snippet: "", text: "", html: nil, attachments: [file] + drawings, isDraft: false,
                                   isUnread: false)
         let summary = MailThreadSummary(id: MailThreadKey(accountID: account.id, threadID: "m1"), subject: "Files", senders: [],
                                         snippet: "", date: Date(), messageCount: 1, isUnread: false, isStarred: false,
@@ -53,6 +63,29 @@ final class MailHTMLBodyTests: XCTestCase {
         XCTAssertTrue(text.contains("Quarterly report"))
         try await Task.sleep(for: .milliseconds(300))
         XCTAssertEqual(server.requests, 0, "An HTML file sent with a message fetches nothing either")
+
+        for drawing in drawings {
+            XCTAssertFalse(MailAttachmentFiles.isPicture(drawing), "\(drawing.name) gets no Quick Look thumbnail in the list")
+            let drawn = try XCTUnwrap(viewer.items.first { $0.file.id == drawing.id })
+            viewer.show(drawn)
+            let drawingPage = WindowlessRender.Host(MailAttachmentPreview(viewer: viewer, item: drawn).frame(width: 600, height: 400),
+                                                    size: NSSize(width: 600, height: 400))
+            defer { drawingPage.close() }
+            try await waitUntil(message: drawing.name) {
+                guard let web = Self.webView(in: drawingPage.hosting), !web.isLoading,
+                      let width = try? await web.evaluateJavaScript(
+                          "document.images.length === 1 && document.images[0].complete ? document.images[0].naturalWidth : 0") as? Int
+                else { return false }
+                return width == 40
+            }
+            let local = try XCTUnwrap(viewer.url(of: drawn))
+            XCTAssertTrue(MailHTMLDocument.forbidsQuickLook(local, mimeType: drawing.mimeType), drawing.name)
+            let thumbnail = await MailAttachmentThumbnail.image(of: local, mimeType: drawing.mimeType,
+                                                                size: CGSize(width: 64, height: 64), scale: 2)
+            XCTAssertNil(thumbnail, drawing.name)
+        }
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(server.requests, 0, "A drawing sent with a message fetches nothing on the web")
 
         let shown = MeasuredHTML()
         let second = WindowlessRender.Host(MeasuredHTMLView(html: html, allowsRemoteContent: true, measured: shown)

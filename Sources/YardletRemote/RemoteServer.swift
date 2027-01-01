@@ -23,6 +23,7 @@ public enum RemoteBridgeChange: Equatable, Sendable {
     case hostSettings
     case hostAccounts
     case mailCalendar
+    case mailFiles
 }
 
 public enum RemoteCommand: Equatable, Sendable {
@@ -180,6 +181,8 @@ public protocol RemoteBridge: AnyObject, Sendable {
     func setWatchingMailCalendar(_ watching: Bool) async
     func calendar(action: String, data: Data?) async -> Result<Data, RemoteError>
     func mail(action: String, data: Data?, files: [RemoteFile]) async -> Result<Data, RemoteError>
+    func mailAttachment(data: Data?) async -> Result<RemoteMailFile, RemoteError>
+    func mailFileGeneration(data: Data?) async -> Int?
     func mailCalendarV2State(permitted: Bool) async -> RemoteMailCalendarV2State
     func mailCalendarV2(_ request: RemoteMailCalendarV2Request) async -> Result<RemoteMailCalendarV2Response, RemoteError>
 }
@@ -200,6 +203,8 @@ extension RemoteBridge {
     public func mail(action: String, data: Data?, files: [RemoteFile]) async -> Result<Data, RemoteError> {
         .failure(RemoteError(.unavailable))
     }
+    public func mailAttachment(data: Data?) async -> Result<RemoteMailFile, RemoteError> { .failure(RemoteError(.unavailable)) }
+    public func mailFileGeneration(data: Data?) async -> Int? { nil }
     public func mailCalendarV2State(permitted: Bool) async -> RemoteMailCalendarV2State { RemoteMailCalendarV2State() }
     public func mailCalendarV2(_ request: RemoteMailCalendarV2Request) async -> Result<RemoteMailCalendarV2Response, RemoteError> {
         .failure(RemoteError(.unavailable))
@@ -429,6 +434,7 @@ public actor RemoteServer {
         var followsHostAccounts = false
         var followsMailCalendar = false
         var fileRead: FileRead?
+        var mailFile: HeldMailFile?
         var subscriptions: [String: Subscription] = [:]
         var queue: [Data] = []
         var queuedBytes = 0
@@ -538,7 +544,8 @@ public actor RemoteServer {
     private var hasPushDevices = false
     private var macKey: Data?
     private var uploads: RemoteUploadStore
-    private var readBudgets: [String: RemoteRateBucket] = [:]
+    var readBudgets: [String: RemoteRateBucket] = [:]
+    var mailFileReads: [UUID: Task<(Int?, Result<RemoteMailFile, RemoteError>), Never>] = [:]
     var fileWritePermits: [UUID: [UUID: RemoteFileWritePermit]] = [:]
     private var auditedReads: [String: Date] = [:]
     private var sentMessages: RemoteSentMessages
@@ -651,6 +658,7 @@ public actor RemoteServer {
 
     private func wrapUp(_ connection: Connection, _ id: UUID) {
         forgetLink(on: id)
+        mailFileReads.removeValue(forKey: id)?.cancel()
         if connection.isPresent { releaseHeldPushes() }
         endTabWatch(on: id)
         endTerminals(on: id, reason: "disconnected")
@@ -1224,7 +1232,7 @@ public actor RemoteServer {
         return nil
     }
 
-    private func mayStillReadMailCalendar(_ requestID: String, request: RemoteRequest, on id: UUID) -> Bool {
+    func mayStillReadMailCalendar(_ requestID: String, request: RemoteRequest, on id: UUID) -> Bool {
         guard connections[id] != nil else { return false }
         guard let error = permissionError(.mailCalendar, on: id) else { return true }
         respond(.failure(requestID, error), to: id)
@@ -2203,6 +2211,8 @@ public actor RemoteServer {
                     respond(.failure(envelope.id, error), to: id)
                 }
             }
+        case let .mail("attachment", data, _):
+            await readMailFile(envelope.id, data, request: request, on: id)
         case let .mail(action, data, ids):
             if request.isCommand {
                 var answer: Data?
@@ -2783,6 +2793,8 @@ public actor RemoteServer {
             for (id, connection) in connections where connection.followsHostAccounts {
                 send(event, to: id)
             }
+        case .mailFiles:
+            for id in connections.keys where connections[id]?.mailFile != nil { connections[id]?.mailFile = nil }
         case .mailCalendar:
             let event = RemoteEvent(.mailCalendarChanged)
             for (id, connection) in connections where connection.followsMailCalendar {

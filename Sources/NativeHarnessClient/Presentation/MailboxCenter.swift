@@ -47,12 +47,16 @@ final class MailboxCenter {
     var promotionThreads: [MailThreadSummary] = []
     var groupsPromotions: Bool
     var recentSearches: [MailSearchQuery] = []
+    var favorites: [MailFavorite] = []
 
     @ObservationIgnored var loadingMore: Set<MailboxSelection> = []
     @ObservationIgnored var transports: [UUID: any MailAccountTransport] = [:]
     @ObservationIgnored var opened: [MailThreadKey: MailThread] = [:]
     @ObservationIgnored var openedOrder: [MailThreadKey] = []
     @ObservationIgnored var generation = 0
+    @ObservationIgnored var fileReads: [UUID: MailFileRead] = [:]
+    @ObservationIgnored var fileGeneration = 0
+    @ObservationIgnored var fileReadsEnded: (@MainActor () -> Void)?
     @ObservationIgnored var watches: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored var delayedWatches: Set<UUID> = []
     @ObservationIgnored var isWatching = false
@@ -66,6 +70,7 @@ final class MailboxCenter {
     @ObservationIgnored private var writers: [Writer] = []
     @ObservationIgnored var readers: [Writer] = []
     @ObservationIgnored var lastChosen: MailboxSelection?
+    @ObservationIgnored var keepsFavorites: (@MainActor ([MailFavorite], [MailFavorite]) async throws -> MailFavoritesAnswer)?
 
     struct Writer {
         weak var window: MailWindowState?
@@ -79,6 +84,7 @@ final class MailboxCenter {
         groupsPromotions = MailboxPreference.groupsPromotions(in: defaults)
         undo = MailUndoStack(timer: toastTimer)
         recentSearches = MailRecentSearches(defaults: defaults).load()
+        favorites = MailFavoritesStore(defaults: defaults).load()
     }
 
     func transport(for accountID: UUID) -> (any MailAccountTransport)? { transports[accountID] }
@@ -118,6 +124,7 @@ final class MailboxCenter {
         let staying = Set(entries.map { $0.0.id })
         putWritingAside(exceptFor: staying)
         keepCursors(for: staying)
+        endFileReads(keeping: staying)
         generation += 1
         let earlier = Dictionary(accounts.map { ($0.id, $0.needsSignIn) }, uniquingKeysWith: { $1 })
         accounts = entries.map(\.0)
@@ -151,6 +158,7 @@ final class MailboxCenter {
     func forgetAccount(_ accountID: UUID) {
         pruneCursors { $0 != accountID.uuidString }
         forgetRecentSearches(of: accountID)
+        forgetFavorites(of: accountID)
         if transports[accountID] != nil {
             setAccounts(accounts.compactMap { account in
                 guard account.id != accountID, let transport = transports[account.id] else { return nil }
@@ -181,6 +189,7 @@ final class MailboxCenter {
     func setEnabled(_ enabled: Bool) {
         guard enabled != isEnabled else { return }
         isEnabled = enabled
+        endFileReads(keeping: enabled ? Set(accounts.map(\.id)) : [])
         if !enabled { forget() }
     }
 
@@ -213,6 +222,8 @@ final class MailboxCenter {
         for writer in writers { writer.window?.forgetAccounts(keeping: []) }
         writing.forgetAccounts(except: [])
         forget()
+        keepsFavorites = nil
+        if !favorites.isEmpty { favorites = [] }
     }
 
     func summary(_ key: MailThreadKey) -> MailThreadSummary? {

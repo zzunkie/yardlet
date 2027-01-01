@@ -38,7 +38,7 @@ struct MailAttachmentPreview: View {
         .task(id: url) {
             drawsPreview = nil
             guard let url else { return }
-            guard WorkspaceFileMedia(url) == nil else {
+            guard WorkspaceFileMedia(url) == nil, !MailHTMLDocument.forbidsQuickLook(url, mimeType: item.file.mimeType) else {
                 drawsPreview = false
                 return
             }
@@ -84,6 +84,9 @@ struct MailAttachmentPreview: View {
 
     @ViewBuilder private func content(_ fetch: MailAttachmentViewer.Fetch?, url: URL?) -> some View {
         switch fetch {
+        case .ready(let url)? where MailHTMLDocument.isDrawing(url, mimeType: item.file.mimeType):
+            MailAttachmentPage(url: url, isDrawing: true, openLink: openLink)
+                .clipShape(RoundedRectangle(cornerRadius: ParityRadius.surface, style: .continuous))
         case .ready(let url)? where WorkspaceFileMedia(url) != nil:
             if let media = WorkspaceFileMedia(url) { WorkspaceFileMediaView(media: media) }
         case .ready(let url)? where MailHTMLDocument.isPage(url, mimeType: item.file.mimeType):

@@ -422,6 +422,7 @@ actor FixtureMailTransport: MailAccountTransport {
     nonisolated let abilities: MailAbilities
     private var failing: Set<String> = []
     private var promoted: Set<String> = []
+    private var renamesOnMove = false
 
     init(account: MailAccount, threads: [MailThread], spam: [MailThread] = [], trash: [MailThread] = [],
          labels: [(id: String, path: String)] = [], abilities: MailAbilities = .basic) {
@@ -545,6 +546,7 @@ actor FixtureMailTransport: MailAccountTransport {
     }
 
     func fail(_ threadIDs: Set<String>) { failing = threadIDs }
+    func renameOnMove() { renamesOnMove = true }
     func promote(_ threadIDs: Set<String>) { promoted = threadIDs }
     func place(of threadID: String) -> String { places[threadID] ?? "INBOX" }
 
@@ -571,5 +573,26 @@ actor FixtureMailTransport: MailAccountTransport {
         case let .moved(_, to): places[threadID] = to
         }
         threads[threadID] = thread
+    }
+
+    func change(_ threadIDs: [String], _ change: MailThreadChange) async -> MailChangeResult {
+        guard abilities.allows(change) else { return .failing(threadIDs, .unsupported) }
+        var result = MailChangeResult()
+        for id in threadIDs where result.done[id] == nil && result.failed[id] == nil {
+            do {
+                try await self.change(id, change)
+            } catch {
+                result.failed[id] = MailBatch.failure(error)
+                continue
+            }
+            var now = id
+            if renamesOnMove, case let .moved(_, to) = change, let thread = threads.removeValue(forKey: id) {
+                now = "\(id.split(separator: "@").first ?? "")@\(to)"
+                threads[now] = thread
+                places[now] = places.removeValue(forKey: id)
+            }
+            result.done[id] = MailChangeResult.Done(threadID: now, undo: change.needsMovingAbility ? change.plainUndo : nil)
+        }
+        return result
     }
 }
