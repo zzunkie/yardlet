@@ -86,9 +86,11 @@ final class MainWindow {
     private var notes: NotesPane?
     private(set) var noteBook: NoteBook?
     private var isShowingNotes = false
-    private lazy var noteSync = WindowNoteSync(splits, in: model.splitWindows) { [weak self] in
+    private lazy var noteSync = WindowNoteSync(splits, in: model.splitWindows, others: { [weak self] in
+        self?.windows.noteBooks ?? []
+    }, onFollow: { [weak self] in
         self?.followedPlace(in: .notes)
-    }
+    })
     private let agents: PersonalAgentsWindowState?
     private var agentScreen: AgentScreen?
     private let agentTitle = AgentTitle()

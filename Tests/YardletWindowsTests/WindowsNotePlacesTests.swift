@@ -45,11 +45,11 @@ final class WindowsNotePlacesTests: XCTestCase {
         return windows
     }
 
-    private func window(_ splits: SplitStore, in windows: SplitWindows) -> Window {
+    private func window(_ splits: SplitStore, in windows: SplitWindows, others: [NoteBook] = []) -> Window {
         let book = NoteBook(defaults: defaults)
         book.saveDelay = .seconds(60)
         book.trash = { try FileManager.default.removeItem(at: $0) }
-        let sync = WindowNoteSync(splits, in: windows) {}
+        let sync = WindowNoteSync(splits, in: windows, others: { others }, onFollow: {})
         sync.use(book)
         return Window(splits: splits, book: book, sync: sync)
     }
@@ -163,6 +163,42 @@ final class WindowsNotePlacesTests: XCTestCase {
         window.book.close()
         await settle { window.splits.selection == .notes(nil) }
         XCTAssertEqual(window.splits.selection, .notes(nil))
+    }
+
+    func testAnotherWindowFollowsARenameAlsoWhenItLookedFirst() throws {
+        try write("Plan")
+        let windows = windows(), front = windows.front, second = window(windows.open(), in: windows)
+        let first = window(front, in: windows, others: [second.book])
+        for each in [first, second] {
+            each.splits.activate(.notes("Plan.md"))
+            each.sync.show()
+        }
+        first.book.edit("Budget")
+        first.book.flush()
+        second.book.check()
+        XCTAssertEqual(second.book.conflict, .missing)
+        first.sync.save()
+        XCTAssertNil(second.book.conflict)
+        XCTAssertEqual(second.book.selection, "Budget.md")
+        XCTAssertEqual(second.book.text, "Budget")
+        XCTAssertEqual(second.splits.selection, .notes("Budget.md"))
+        XCTAssertEqual(second.book.notes.count, 1)
+    }
+
+    func testAnotherWindowsEditsStayWithTheRenamedNote() throws {
+        try write("Plan")
+        let windows = windows(), front = windows.front, second = window(windows.open(), in: windows)
+        let first = window(front, in: windows, others: [second.book])
+        first.splits.activate(.notes("Plan.md"))
+        first.sync.show()
+        second.book.open("Plan.md")
+        second.book.edit("Plan\nmine")
+        first.book.edit("Budget")
+        first.sync.save()
+        XCTAssertEqual(second.book.selection, "Budget.md")
+        XCTAssertEqual(second.book.text, "Plan\nmine")
+        XCTAssertEqual(second.book.conflict, .changed)
+        XCTAssertEqual(second.book.unsavedTitles, ["Plan"])
     }
 
     func testTheSettingsSearchFindsTheNotesFolderOnlyWhereItsRowIs() {

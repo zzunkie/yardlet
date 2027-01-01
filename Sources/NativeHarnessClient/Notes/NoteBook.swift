@@ -219,6 +219,26 @@ final class NoteBook {
         refresh()
     }
 
+    func follow(_ move: NoteMove) {
+        let from = NoteKey(move.from), isShown = selection.map { NoteKey($0) } == from
+        guard let name = move.to else {
+            if isShown { putAway() }
+            return
+        }
+        let to = NoteKey(name)
+        guard to == from || unresolved[to] == nil else { return }
+        commitTyping()
+        if let kept = unresolved.removeValue(forKey: from) {
+            unresolved[to] = Unresolved(name: name, text: kept.text, digest: kept.digest, modified: kept.modified,
+                                        letters: kept.letters, attempted: kept.attempted, isConflicted: false)
+        }
+        guard isShown else { return }
+        selection = name
+        if conflict == .missing { conflict = nil }
+        if isDirty, conflict == nil { scheduleSave() }
+        check()
+    }
+
     private func leave() {
         flush()
         guard conflict != nil || isOnWindows else { return }

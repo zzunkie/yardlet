@@ -22,6 +22,7 @@ enum WindowNotePlace {
 final class WindowNoteSync {
     private let splits: SplitStore
     private let windows: SplitWindows
+    private let others: @MainActor () -> [NoteBook]
     private let onFollow: @MainActor () -> Void
     private var book: NoteBook?
     private var chosen: String?
@@ -30,9 +31,11 @@ final class WindowNoteSync {
     private var reads = 0
     private var isEnded = false
 
-    init(_ splits: SplitStore, in windows: SplitWindows, onFollow: @escaping @MainActor () -> Void) {
+    init(_ splits: SplitStore, in windows: SplitWindows, others: @escaping @MainActor () -> [NoteBook] = { [] },
+         onFollow: @escaping @MainActor () -> Void) {
         self.splits = splits
         self.windows = windows
+        self.others = others
         self.onFollow = onFollow
     }
 
@@ -116,6 +119,8 @@ final class WindowNoteSync {
     private func takeMove(in book: NoteBook) {
         guard let move = book.moved, move.id != moved else { return }
         moved = move.id
+        let folder = book.library.folder
+        for other in others() where other !== book && other.library.folder == folder { other.follow(move) }
         windows.replace(.notes(move.from), with: .notes(move.to))
         onFollow()
     }
