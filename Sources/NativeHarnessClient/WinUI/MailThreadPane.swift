@@ -12,8 +12,28 @@ final class MailThreadPane {
         var isBusy = false
         var readsFiles = false
         var pictures: [String: [String: URL]] = [:]
+        var menu: MailThreadMenu?
+        var favorites: Set<MailFavorite.ID>?
     }
 
+    @MainActor
+    private struct PlainTools {
+        let archive: MailTool
+        let read: MailTool
+        let star: MailTool
+        let original: MailTool
+
+        init(_ look: MailLook) {
+            archive = MailTool(MailParts.Glyph.archive, name: L10n.string("Archive"), look: look)
+            read = MailTool(MailParts.Glyph.openMail, name: L10n.string("Mark as read"), look: look)
+            star = MailTool(MailParts.Glyph.star, name: L10n.string("Star"), look: look)
+            original = MailTool(MailParts.Glyph.outside, name: L10n.string("Open in Gmail"), look: look)
+        }
+
+        var views: [FrameworkElement] { [archive.view, read.view, star.view, original.view] }
+    }
+
+    var takeKey: @MainActor (WindowsKeyChord, Bool) -> Bool = { _, _ in false }
     private static let blocksAtOnce = 20
 
     let view = Grid()
@@ -35,11 +55,9 @@ final class MailThreadPane {
     private let ask: Button
     private let notSpam: Button
     private let restore: Button
-    private let archive: MailTool
-    private let read: MailTool
-    private let star: MailTool
-    private let original: MailTool
-    private let tools: MailToolRow?
+    private let plain: PlainTools?
+    private let toolset: MailThreadToolset?
+    private let questions: MailFolderQuestions
     private let replyBar: MailReplyBar?
     private var blocks: [String: MailMessageBlock] = [:]
     private var order: [String] = []
@@ -56,10 +74,8 @@ final class MailThreadPane {
         self.look = look
         noteWords = ConversationStyle.prose("", size: look.noteSize)
         subject = ConversationStyle.prose("", size: look.subjectSize, semibold: true)
-        archive = MailTool(MailParts.Glyph.archive, name: L10n.string("Archive"), look: look)
-        read = MailTool(MailParts.Glyph.openMail, name: L10n.string("Mark as read"), look: look)
-        star = MailTool(MailParts.Glyph.star, name: L10n.string("Star"), look: look)
-        original = MailTool(MailParts.Glyph.outside, name: L10n.string("Open in Gmail"), look: look)
+        let questions = MailFolderQuestions(center: center, window: window) { [weak view] in view }
+        self.questions = questions
         if look.isDesign {
             let bar = MailReplyBar()
             let noSpam = MailWordButton(L10n.string("Not spam"), sign: MailParts.Glyph.mail)
@@ -68,14 +84,17 @@ final class MailThreadPane {
             replyAll = bar.replyAll.view
             notSpam = noSpam.view
             restore = back.view
-            tools = MailToolRow(before: [noSpam, back], tools: [archive, read, star, original])
+            toolset = MailThreadToolset(before: [noSpam, back], questions: questions, openLink: doors.openLink,
+                                        openInNewTab: doors.openInNewTab)
+            plain = nil
             replyBar = bar
         } else {
             ask = Self.accentButton(L10n.string("Ask an agent"), glyph: MailParts.Glyph.ask)
             notSpam = Self.textButton(L10n.string("Not spam"), glyph: MailParts.Glyph.mail)
             restore = Self.textButton(L10n.string("Move out of the Trash"), glyph: MailParts.Glyph.restore)
             replyAll = Self.replyButton(L10n.string("Mail reply all"), glyph: MailParts.Glyph.replyAll)
-            tools = nil
+            toolset = nil
+            plain = PlainTools(look)
             replyBar = nil
         }
         layOut()
@@ -112,7 +131,7 @@ final class MailThreadPane {
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = .disabled
         KeyboardRest.prepare(scroller)
-        if let tools, let replyBar { layOut(tools, replyBar) } else { layOutPlain() }
+        if let toolset, let replyBar { layOut(toolset.row, replyBar) } else { layOutPlain() }
     }
 
     private func layOut(_ tools: MailToolRow, _ replyBar: MailReplyBar) {
@@ -141,8 +160,7 @@ final class MailThreadPane {
 
     private func layOutPlain() {
         MailParts.rows(view, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star])
-        view.children.append(MailParts.toolbar(owner, [ask, notSpam, restore, archive.view, read.view, star.view, original.view],
-                                               right: 16))
+        view.children.append(MailParts.toolbar(owner, [ask, notSpam, restore] + (plain?.views ?? []), right: 16))
         note.padding = Thickness(left: 16, top: 9, right: 16, bottom: 9)
         note.borderBrush = WindowsTheme.separator.brush
         note.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
@@ -174,16 +192,20 @@ final class MailThreadPane {
         }
         notSpam.click.addHandler { [weak self] _, _ in PressOnce.act { self?.apply(.notSpam) } }
         restore.click.addHandler { [weak self] _, _ in PressOnce.act { self?.apply(.untrash) } }
-        archive.button.click.addHandler { [weak self] _, _ in PressOnce.act { self?.apply(.archived) } }
-        read.button.click.addHandler { [weak self] _, _ in
+        if let plain { listen(to: plain) }
+    }
+
+    private func listen(to plain: PlainTools) {
+        plain.archive.button.click.addHandler { [weak self] _, _ in PressOnce.act { self?.apply(.archived) } }
+        plain.read.button.click.addHandler { [weak self] _, _ in
             guard let self, let summary = self.shown?.thread.summary else { return }
             self.apply(.read(summary.isUnread))
         }
-        star.button.click.addHandler { [weak self] _, _ in
+        plain.star.button.click.addHandler { [weak self] _, _ in
             guard let self, let summary = self.shown?.thread.summary else { return }
             self.apply(.starred(!summary.isStarred))
         }
-        original.button.click.addHandler { [weak self] _, _ in
+        plain.original.button.click.addHandler { [weak self] _, _ in
             guard let self, let url = self.shown?.thread.webURL else { return }
             self.doors.openLink(url)
         }
@@ -197,16 +219,8 @@ final class MailThreadPane {
         ConnectorSetupParts.show(ask, when: !role.isSetAside)
         ConnectorSetupParts.show(notSpam, when: role == .spam)
         ConnectorSetupParts.show(restore, when: role == .trash)
-        archive.show(when: role == .inbox)
-        star.show(when: role != .trash)
-        MailParts.change(read.button, glyph: summary.isUnread ? MailParts.Glyph.openMail : MailParts.Glyph.mail,
-                         name: L10n.string(summary.isUnread ? "Mark as read" : "Mark as unread"))
-        MailParts.change(star.button, glyph: summary.isStarred ? MailParts.Glyph.starred : MailParts.Glyph.star,
-                         name: L10n.string(summary.isStarred ? "Remove star" : "Star"))
-        MailParts.change(original.button, glyph: MailParts.Glyph.outside,
-                         name: L10n.string(state.account.provider == .outlook ? "Open in Outlook" : "Open in Gmail"))
-        original.show(when: state.thread.webURL != nil)
-        tools?.fit()
+        if let plain { show(plain, state) }
+        if let menu = state.menu { toolset?.show(state.thread, menu: menu) }
         showNote(role)
         ConnectorSetupParts.show(state.failure, in: failure)
         WholeWords.show(MailText.subject(summary.subject), in: subject)
@@ -222,6 +236,19 @@ final class MailThreadPane {
         }
         ConnectorSetupParts.show(replies.view, when: last != nil)
         ConnectorSetupParts.show(replyAll, when: last.map { $0.to.count + $0.cc.count > 1 } ?? false)
+    }
+
+    private func show(_ plain: PlainTools, _ state: State) {
+        let summary = state.thread.summary
+        plain.archive.show(when: state.role == .inbox)
+        plain.star.show(when: state.role != .trash)
+        MailParts.change(plain.read.button, glyph: summary.isUnread ? MailParts.Glyph.openMail : MailParts.Glyph.mail,
+                         name: L10n.string(summary.isUnread ? "Mark as read" : "Mark as unread"))
+        MailParts.change(plain.star.button, glyph: summary.isStarred ? MailParts.Glyph.starred : MailParts.Glyph.star,
+                         name: L10n.string(summary.isStarred ? "Remove star" : "Star"))
+        MailParts.change(plain.original.button, glyph: MailParts.Glyph.outside,
+                         name: L10n.string(state.account.provider == .outlook ? "Open in Outlook" : "Open in Gmail"))
+        plain.original.show(when: state.thread.webURL != nil)
     }
 
     private func showNote(_ role: MailFolderRole) {
@@ -251,7 +278,8 @@ final class MailThreadPane {
             block.show(.init(message: message, me: state.account.address,
                              isOpen: isLast || message.isDraft || expanded.contains(message.id),
                              canFold: !isLast && !message.isDraft, readsFiles: state.readsFiles,
-                             pictures: state.pictures[message.id] ?? [:]))
+                             pictures: state.pictures[message.id] ?? [:],
+                             sender: sender(of: message, in: state)))
             block.enableDraft(!state.isBusy)
             next[message.id] = block
             ids.append(message.id)
@@ -264,6 +292,12 @@ final class MailThreadPane {
         blocks = next
         order = ids
         growSoon(isDone: made.isSuperset(of: all))
+    }
+
+    private func sender(of message: MailMessage, in state: State) -> MailMessageBlock.Sender? {
+        guard let favorites = state.favorites, message.from.address.caseInsensitiveCompare(state.account.address) != .orderedSame,
+              let person = MailFavorite.person(message.from.address, named: message.from.name).checked else { return nil }
+        return .init(person: person, isFavorite: favorites.contains(person.id))
     }
 
     private func growSoon(isDone: Bool) {
@@ -295,7 +329,9 @@ final class MailThreadPane {
                 let viewer = self.window.attachments
                 MailAttachmentSaving.saveAll(viewer.items(of: message), viewer: viewer, windowHandle: self.doors.windowHandle)
             },
-            page: .init(openLink: { [doors] in doors.openLink($0) }, scroll: { [weak self] in self?.wheel.turn($0) })))
+            toggleFavorite: { [questions] in questions.toggleFavorite($0) },
+            page: .init(openLink: { [doors] in doors.openLink($0) }, scroll: { [weak self] in self?.wheel.turn($0) },
+                        takeKey: { [weak self] in self?.takeKey($0, $1) ?? false })))
     }
 
     private func askToDiscard(_ id: String) {

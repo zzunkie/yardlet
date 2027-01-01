@@ -136,6 +136,16 @@ On Windows the same switch puts `MailNextList` in the place of `MailListPane`, w
   outlined in red, and Escape ends the drag before anything else hears it.
 - Where the list isn't in the sidebar, as in a paired computer's window, **New message** stays beside the filter.
 
+On Windows the reading side is the same page with Windows' own parts (`MailPane`): the count and the choices for
+several threads (`MailSelectionPage`), Undo and what the service refused over the foot (`MailNotices`), and Archive,
+Delete, Move and More at the top (`MailThreadToolset`). Three things differ:
+
+- **Move to…** opens one list with a field that finds a mailbox by name (`MailMoveFlyout`), also from a menu, where the
+  Mac has a menu in a menu.
+- Ctrl+A selects the text while the keyboard is in a message's words, and every loaded thread elsewhere
+  (`WindowsMailKey`).
+- Ctrl+Z and Escape reach the mailbox from a message's page too (`PageWithOwnKeys`); a key held down acts once.
+
 ## Outlook
 
 - A thread is an Outlook conversation (`conversationId`): a folder's newest messages
@@ -387,7 +397,7 @@ connector › **Mail (IMAP)**, as Apple Mail and Thunderbird add them.
   another app or saves it. On Windows the system's own save and folder dialogs are used.
   A file that is replaced stays until the new one is written in full. A save goes on when another thread is chosen or
   the window leaves the mailbox (`MailFileReading`); one that fails says so, and one that is cancelled says nothing.
-- In the Mac's next design pictures and PDFs come first and the other files start a row under them, and the arrows and
+- In the next design pictures and PDFs come first and the other files start a row under them, and the arrows and
   the count follow that order (`MailAttachmentFiles.inShownOrder`). **Save All…** is a gray button. While a button
   stands in the middle of an open file (**Download**, **Open in Another App** or **Try again**), **Save…** is gray and
   the header has no second **Open in Another App**; a file that is shown has both in the header

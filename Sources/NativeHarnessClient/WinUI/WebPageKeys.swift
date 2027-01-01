@@ -7,6 +7,11 @@ protocol PageInDialog: AnyObject {
 }
 
 @MainActor
+protocol PageWithOwnKeys: AnyObject {
+    func takes(_ chord: WindowsKeyChord, isHeld: Bool) -> Bool
+}
+
+@MainActor
 enum WebPageKeys {
     static weak var panel: BrowserPanel?
     static weak var hostPane: RemoteBrowserPane?
@@ -46,6 +51,7 @@ enum WebPageKeys {
             close()
             return true
         }
+        if let page = view as? any PageWithOwnKeys, page.takes(WindowsKeyChord(press), isHeld: isHeld(message)) { return true }
         return isRepeated(press, in: message) || windowTakes(press, from: message)
     }
 
@@ -58,8 +64,10 @@ enum WebPageKeys {
     }
 
     private static func isRepeated(_ press: TerminalKeys.Press, in message: MSG) -> Bool {
-        message.lParam & 0x4000_0000 != 0 && TaskKeys.actsOnce(press)
+        isHeld(message) && TaskKeys.actsOnce(press)
     }
+
+    private static func isHeld(_ message: MSG) -> Bool { message.lParam & 0x4000_0000 != 0 }
 
     static func takeInPanel(_ press: TerminalKeys.Press, isHeld: Bool) -> Bool {
         let isRepeated = isHeld && TaskKeys.actsOnce(press)

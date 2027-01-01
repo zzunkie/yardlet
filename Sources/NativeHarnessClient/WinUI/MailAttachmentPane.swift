@@ -26,7 +26,10 @@ final class MailAttachmentPane {
     private let next: Button
     private let close: Button
     private let openElsewhere: Button
-    private let save: Button
+    private let mainSave: Button
+    private let quietSave: Button
+    private var savesProminently = true
+    private var drawsPreview: Bool?
     private var shown: State?
     private var drawnFetch: (item: MailAttachmentViewer.Item, fetch: MailAttachmentViewer.Fetch?)?
     private var progress: (item: MailAttachmentViewer.Item, words: TextBlock)?
@@ -44,12 +47,15 @@ final class MailAttachmentPane {
         next = Self.tool(ConversationStyle.Glyph.chevronRight, L10n.string("Next file")) { viewer.showNext() }
         close = Self.tool(ConversationStyle.Glyph.cancel, L10n.string("Close")) { viewer.close() }
         openElsewhere = Self.button(L10n.string("Open in Another App")) {}
-        save = Self.button(L10n.string("Save…"), isMain: true) {}
-        actions = ConnectorSetupParts.line(spacing: MailFileHeader.spacing, [openElsewhere, save])
+        mainSave = Self.button(L10n.string("Save…"), isMain: true) {}
+        quietSave = Self.button(L10n.string("Save…")) {}
+        quietSave.visibility = .collapsed
+        actions = ConnectorSetupParts.line(spacing: MailFileHeader.spacing, [openElsewhere, quietSave, mainSave])
         layOut()
         listen()
     }
 
+    private var save: Button { savesProminently ? mainSave : quietSave }
     var item: MailAttachmentViewer.Item? { shown?.item }
     var hasKeyboard: Bool { held != nil || isFocusInside }
 
@@ -65,9 +71,10 @@ final class MailAttachmentPane {
         for button in [previous, next] { ConnectorSetupParts.show(button, when: state.count > 1) }
         previous.isEnabled = state.index > 0
         next.isEnabled = state.index + 1 < state.count
+        let isNew = drawnFetch?.item != state.item || drawnFetch?.fetch != state.fetch
+        if isNew { drawsPreview = nil }
         showActions(state)
         if before?.saveFailure != state.saveFailure { showFailure(state.saveFailure) }
-        let isNew = drawnFetch?.item != state.item || drawnFetch?.fetch != state.fetch
         let isReplaced = isNew && showContent(state)
         if let held { keep(held, isReplaced: isReplaced) }
         arrange()
@@ -88,7 +95,10 @@ final class MailAttachmentPane {
     private func showActions(_ state: State) {
         var ready: URL?
         if case let .ready(url)? = state.fetch { ready = url }
-        ConnectorSetupParts.show(openElsewhere, when: ready != nil)
+        let stage = ready != nil && drawsPreview == false ? MailAttachmentStage.unsupported
+            : MailAttachmentStage(state.fetch, mimeType: state.item.file.mimeType, drawsPreview: drawsPreview)
+        let header = MailAttachmentHeader(stage, isNewDesign: MailLook.current.isDesign)
+        ConnectorSetupParts.show(openElsewhere, when: header.opensElsewhere)
         if let ready {
             let title = MailAttachmentSaving.openTitle(ready)
             if MailLook.current.isDesign {
@@ -98,7 +108,19 @@ final class MailAttachmentPane {
             }
             try? AutomationProperties.setName(openElsewhere, title)
         }
-        ConnectorSetupParts.show(save, when: !MailAttachmentFiles.isTooLarge(state.item.file))
+        savesProminently = header.savesProminently
+        let canSave = !MailAttachmentFiles.isTooLarge(state.item.file)
+        ConnectorSetupParts.show(mainSave, when: canSave && savesProminently)
+        ConnectorSetupParts.show(quietSave, when: canSave && !savesProminently)
+    }
+
+    private func cannotShow() {
+        guard drawsPreview != false, let shown else { return }
+        let held = held
+        drawsPreview = false
+        showActions(shown)
+        if let held { keep(held, isReplaced: false) }
+        arrange()
     }
 
     private func showFailure(_ words: String?) {
@@ -121,7 +143,7 @@ final class MailAttachmentPane {
         var usable = Set(controls.filter { $0.control.isEnabled && $0.control.visibility == .visible }.map(\.place))
         if !isReplaced { usable.insert(.content) }
         let next = MailFileKeyboard.place(after: held.place, usable: usable)
-        guard next != held.place, let control = controls.first(where: { $0.place == next })?.control else { return }
+        guard let control = controls.first(where: { $0.place == next })?.control, control.focusState == .unfocused else { return }
         try? control.updateLayout()
         WindowKeyboard.give(held.state, to: control)
     }
@@ -166,7 +188,7 @@ final class MailAttachmentPane {
 
     private func listen() {
         openElsewhere.click.addHandler { [weak self] _, _ in self?.openOutside() }
-        save.click.addHandler { [weak self] _, _ in self?.saveShown() }
+        for save in [mainSave, quietSave] { save.click.addHandler { [weak self] _, _ in self?.saveShown() } }
         header.sizeChanged.addHandler { [weak self] _, _ in self?.arrange() }
         actions.sizeChanged.addHandler { [weak self] _, _ in self?.arrange() }
         view.gotFocus.addHandler { [weak self] _, _ in self?.isFocusInside = true }
@@ -228,8 +250,10 @@ final class MailAttachmentPane {
         switch state.fetch {
         case .ready(let url)?:
             let unavailable: @MainActor () -> UIElement = { [weak self] in
-                self?.notice(item.file.name, L10n.string("This kind of file can't be shown here."),
-                             action: (MailAttachmentSaving.openTitle(url), { self?.openOutside() })) ?? Border()
+                guard let self else { return Border() }
+                if self.shown?.item == item { self.cannotShow() }
+                return self.notice(item.file.name, L10n.string("This kind of file can't be shown here."),
+                                   action: (MailAttachmentSaving.openTitle(url), { [weak self] in self?.openOutside() }))
             }
             let home = FilePreviews.Home.here(open: { MailAttachmentSaving.open($0) })
             let kind = WorkspaceFileMedia(url)?.kind

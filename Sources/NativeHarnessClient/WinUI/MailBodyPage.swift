@@ -9,6 +9,7 @@ final class MailBodyPage {
     struct Doors {
         var openLink: @MainActor (URL) -> Void
         var scroll: @MainActor (PageScroll) -> Void
+        var takeKey: @MainActor (WindowsKeyChord, Bool) -> Bool = { _, _ in false }
     }
 
     private static let shortest = 40.0
@@ -141,7 +142,7 @@ final class MailBodyPage {
 }
 
 @MainActor
-private final class LiveMailPage {
+private final class LiveMailPage: PageWithOwnKeys {
     private static let profileName = "Mail"
     private static let host = "mail.invalid"
     private static let address = "http://\(host)/"
@@ -199,6 +200,8 @@ private final class LiveMailPage {
         failedKeyboard.stop()
         try? view.close()
     }
+
+    func takes(_ chord: WindowsKeyChord, isHeld: Bool) -> Bool { owner?.doors.takeKey(chord, isHeld) ?? false }
 
     private func follow(_ core: CoreWebView2, in environment: CoreWebView2Environment) throws {
         let page: WebViewABI.ICoreWebView2 = try WebViewCalls.interface(of: core)

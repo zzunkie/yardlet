@@ -11,6 +11,12 @@ final class MailMessageBlock {
         var canFold: Bool
         var readsFiles = false
         var pictures: [String: URL] = [:]
+        var sender: Sender?
+    }
+
+    struct Sender: Equatable {
+        var person: MailFavorite
+        var isFavorite: Bool
     }
 
     struct Doors {
@@ -20,6 +26,7 @@ final class MailMessageBlock {
         var discardDraft: @MainActor () -> Void
         var openFile: @MainActor (Int) -> Void = { _ in }
         var saveFiles: @MainActor () -> Void = {}
+        var toggleFavorite: @MainActor (MailFavorite) -> Void = { _ in }
         var page: MailBodyPage.Doors
     }
 
@@ -44,6 +51,10 @@ final class MailMessageBlock {
     private var draftButtons: [Button] = []
     private var fileButtons: [Button] = []
     private var pair: (row: Grid, first: TextBlock)?
+    private lazy var star = MailSenderMarker(beside: header) { [weak self] in
+        guard let self, let person = self.drawn?.sender?.person else { return }
+        self.doors.toggleFavorite(person)
+    }
     private var drawn: State?
 
     init(doors: Doors) {
@@ -73,7 +84,8 @@ final class MailMessageBlock {
         draftRow?.children.clear()
         draftRow = nil
         view.child = nil
-        content.children.append(header)
+        let top: UIElement = look.isDesign ? star.view : header
+        content.children.append(top)
         if state.isOpen { fill(state) }
         guard state.message.isDraft else {
             let space = look.space(isOpen: state.isOpen)
@@ -168,22 +180,24 @@ final class MailMessageBlock {
         let inside = look.headerPadding(isOpen: state.isOpen)
         header.padding = Thickness(left: 8, top: inside, right: 8, bottom: inside)
         header.margin = Thickness(left: -8, top: 0, right: -8, bottom: state.isOpen ? -6 : 0)
-        header.content = state.isOpen ? openHeader(message, me: state.me) : foldedHeader(message, me: state.me)
+        header.content = state.isOpen ? openHeader(message, me: state.me, sender: state.sender)
+            : foldedHeader(message, me: state.me)
+        if look.isDesign { star.show(state.isOpen ? state.sender : nil) }
         let name = MailText.name(message.from, me: state.me)
         let rest = state.isOpen ? [MailText.messageTime(message.date), MailText.recipients(of: message, me: state.me)]
             : [message.snippet, MailText.listTime(message.date), L10n.string("Collapsed")]
         try? AutomationProperties.setName(header, ([name] + rest).joined(separator: ", "))
     }
 
-    private func openHeader(_ message: MailMessage, me: String) -> Grid {
+    private func openHeader(_ message: MailMessage, me: String, sender: Sender?) -> Grid {
         let top = Grid()
         top.columnSpacing = 6
         SidebarStyle.columns(top, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
         let address = message.from.name == nil ? nil : ComposerParts.label(message.from.address, size: 12, weight: 400)
         let time = ConversationStyle.steady(ComposerParts.label(MailText.messageTime(message.date), size: 12, weight: 400))
+        let name = ComposerParts.label(MailText.name(message.from, me: me), size: look.nameSize, color: WindowsTheme.text, weight: 600)
         var parts: [FrameworkElement] = [
-            sharing(ComposerParts.label(MailText.name(message.from, me: me), size: look.nameSize, color: WindowsTheme.text,
-                                        weight: 600), address, spacing: 6),
+            look.isDesign && sender != nil ? marking(name, address, in: top) : sharing(name, address, spacing: 6),
             ComposerParts.label(message.isDraft ? L10n.string("Draft") : "", size: 12, color: ComposerParts.orange, weight: 600)
         ]
         if !look.isDesign { parts.append(time) }
@@ -249,6 +263,23 @@ final class MailMessageBlock {
         return row
     }
 
+    private func marking(_ name: TextBlock, _ address: TextBlock?, in top: Grid) -> Grid {
+        let row = Grid(), hole = star.hole()
+        row.columnSpacing = 6
+        row.horizontalAlignment = .left
+        SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
+        name.maxWidth = Self.narrowName
+        for (column, part) in ([name, address, hole] as [FrameworkElement?]).enumerated() {
+            guard let part else { continue }
+            try? Grid.setColumn(part, Int32(column))
+            row.children.append(part)
+        }
+        pair = (top, name)
+        top.sizeChanged.addHandler { [weak self] _, _ in self?.sharePair() }
+        row.sizeChanged.addHandler { [weak self] _, _ in self?.star.place() }
+        return row
+    }
+
     private func sharePair() {
         guard let pair, pair.row.actualWidth > 0 else { return }
         let half = (pair.row.actualWidth / 2).rounded(.down)
@@ -268,13 +299,14 @@ final class MailMessageBlock {
     private func saveAll() -> FrameworkElement {
         let title = L10n.string("Save All…"), save: @MainActor () -> Void = { [doors] in doors.saveFiles() }
         guard look.isDesign else { return ConnectorSetupParts.link(title, action: save) }
-        let button = ConnectorSetupParts.wordButton(title, action: save)
-        button.content = ComposerParts.label(title, size: 12, color: WindowsTheme.accentText, weight: 500)
-        try? AutomationProperties.setName(button, title)
-        button.margin = Thickness(left: -6, top: 0, right: 0, bottom: 0)
+        let button = DesignParts.button(title, size: .small, action: save)
+        button.margin = DesignParts.sides(0, 4, 0, 0)
         button.horizontalAlignment = .left
-        DesignParts.ring(around: button)
         return button
+    }
+
+    private func fileRows(_ files: [MailAttachment]) -> [[FrameworkElement]] {
+        WindowsMailFileRows.of(files, picturesFirst: look.isDesign).map { $0.map { fileButtons[$0] } }
     }
 
     private func fill(_ state: State) {
@@ -286,8 +318,7 @@ final class MailMessageBlock {
             fileButtons = message.attachments.enumerated().map { index, file in
                 MailParts.attachmentButton(file, picture: state.pictures[file.id]) { [doors] in doors.openFile(index) }
             }
-            let files = WrappingRow(spacing: 8, fileButtons)
-            var rows: [FrameworkElement] = [files.view]
+            var rows: [FrameworkElement] = fileRows(message.attachments).map { WrappingRow(spacing: 8, $0).view }
             if message.attachments.count > 1 {
                 rows.append(saveAll())
             }

@@ -25,6 +25,7 @@ final class MailPane {
         case accountsRefused(String)
         case thread(MailThreadPane.State)
         case attachment(MailAttachmentPane.State)
+        case selection(MailSelectionPage.State)
         case opening
         case failure(String)
         case nothing
@@ -45,6 +46,8 @@ final class MailPane {
     private let frame: SidePanelFrame
     private var thread: MailThreadPane?
     private var attachment: MailAttachmentPane?
+    private var selection: MailSelectionPage?
+    private var notices: MailNotices?
     private var writing: (id: UUID, pane: MailComposePane)?
     private var browser: (workspace: TaskWorkspaceState, panel: BrowserPanel)?
     private var drawn: Content?
@@ -70,7 +73,16 @@ final class MailPane {
         frame.onClose = { [weak self] in self?.closeBrowser() }
         frame.onEnter = { [weak self] in self?.browser?.panel.takeKeyboard() }
         layOut()
+        if look.isDesign { placeNotices() }
         followAccounts()
+    }
+
+    private func placeNotices() {
+        let notices = MailNotices(center: center, window: window, log: log)
+        notices.rest = { [weak self] in self?.takeKeyboard() }
+        try? Grid.setColumn(notices.view, 2)
+        columns.children.append(notices.view)
+        self.notices = notices
     }
 
     func show() {
@@ -78,6 +90,7 @@ final class MailPane {
         isShown = true
         window.resume(in: center)
         list.start()
+        notices?.start()
         follow()
         log.write("showing mail")
     }
@@ -87,6 +100,7 @@ final class MailPane {
         isShown = false
         generation += 1
         list.stop()
+        notices?.stop()
         if let writing, writing.id == window.composition?.id { writing.pane.takeTyped() }
         window.rest(in: center)
         clear()
@@ -147,16 +161,48 @@ final class MailPane {
             columns.children.append(part)
         }
         columns.sizeChanged.addHandler { [weak self] _, _ in self?.fitList() }
-        hearSend(in: columns)
-        if !isBesideList { hearSend(in: list.view) }
+        hearKeys(in: columns)
+        if !isBesideList { hearKeys(in: list.view) }
     }
 
-    private func hearSend(in part: Grid) {
+    private func hearKeys(in part: Grid) {
         part.previewKeyDown.addHandler { [weak self] _, args in
-            guard let self, let args, self.isShown, let pane = self.writing?.pane,
-                  TaskKeys.command(args.key, in: .mail) == .sendMail else { return }
-            args.handled = true
-            pane.sendNow()
+            guard let self, let args, self.isShown else { return }
+            if let pane = self.writing?.pane, TaskKeys.command(args.key, in: .mail) == .sendMail {
+                args.handled = true
+                pane.sendNow()
+            } else if self.look.isDesign, self.take(args) {
+                args.handled = true
+            }
+        }
+    }
+
+    private func take(_ args: KeyRoutedEventArgs) -> Bool {
+        guard let chord = TaskKeys.chord(args.key) else { return false }
+        let source = args.originalSource
+        return take(chord, isHeld: args.keyStatus.wasKeyDown,
+                    isInField: source is TextBox || source is RichEditBox || source is PasswordBox,
+                    isInWords: source is TextBlock)
+    }
+
+    private func take(_ chord: WindowsKeyChord, isHeld: Bool, isInField: Bool = false, isInWords: Bool = true) -> Bool {
+        let place = WindowsMailKey.Place(
+            isWriting: window.composition != nil, showsFile: window.attachments.shown != nil, showsFolders: window.showsFolders,
+            isPicking: window.picks.isActive, canUndo: center.undo.hasSomethingToUndo,
+            isInField: isInField, isInWords: isInWords)
+        guard let key = WindowsMailKey.of(chord, at: place) else { return false }
+        if !isHeld { act(on: key) }
+        return true
+    }
+
+    private func act(on key: WindowsMailKey) {
+        switch key {
+        case .undo:
+            log.write("mail: undo")
+            window.undo(in: center)
+        case .pickAll: window.pickAll(in: center)
+        case .closeFolders: window.showsFolders = false
+        case .endPicking: window.picks.clear()
         }
     }
 
@@ -210,16 +256,26 @@ final class MailPane {
             return .attachment(.init(item: item, fetch: files.fetch(of: item), index: position.index, count: position.count,
                                      saveFailure: files.saveFailure))
         }
+        if look.isDesign {
+            let picked = window.picked(in: center)
+            if !picked.isEmpty {
+                return .selection(.init(keys: picked.map(\.id),
+                                        menu: MailThreadMenu(picked, in: window, center)))
+            }
+        }
         if let thread = window.thread, let account = center.account(thread.summary.id.accountID) {
-            let role = window.searchResults == nil ? center.folder(window.mailbox)?.role ?? .inbox : .inbox
+            let role = look.isDesign ? window.role(of: thread.summary, in: center) ?? .label : window.role(in: center)
             var pictures: [String: [String: URL]] = [:]
             for item in files.items {
                 if let url = files.url(of: item), MailAttachmentFiles.showsPicture(item.file) {
                     pictures[item.messageID, default: [:]][item.file.id] = url
                 }
             }
+            let menu = look.isDesign ? MailThreadMenu([thread.summary], in: window, center) : nil
+            let favorites = look.isDesign && center.keepsFavoritesHere ? Set(center.favorites.map(\.id)) : nil
             return .thread(.init(thread: thread, account: account, role: role, failure: window.failure?.message ?? files.saveFailure,
-                                 isBusy: window.draftInHand != nil, readsFiles: files.readsFiles, pictures: pictures))
+                                 isBusy: window.draftInHand != nil, readsFiles: files.readsFiles, pictures: pictures,
+                                 menu: menu, favorites: favorites))
         }
         if window.isOpening { return .opening }
         return window.failure.map { .failure($0.message) } ?? .nothing
@@ -234,6 +290,7 @@ final class MailPane {
             thread.show(state)
             return closeFile()
         }
+        if case let .selection(state) = content, let selection { return selection.show(state) }
         let hadKeyboard = hasKeyboard
         clear()
         defer { if hadKeyboard, writing == nil { focusList() } }
@@ -244,8 +301,15 @@ final class MailPane {
             writing = (id, pane)
             slot.child = pane.view
         case .attachment: break
+        case let .selection(state):
+            let page = MailSelectionPage(center: center, window: window)
+            selection = page
+            page.show(state)
+            slot.child = page.view
+            log.write("mail: a selection is shown")
         case let .thread(state):
             let pane = MailThreadPane(center: center, window: window, doors: doors)
+            if look.isDesign { pane.takeKey = { [weak self] in self?.take($0, isHeld: $1) ?? false } }
             thread = pane
             pane.show(state)
             stage.children.append(pane.view)
@@ -320,6 +384,7 @@ final class MailPane {
         thread?.close()
         thread = nil
         attachment = nil
+        selection = nil
         writing?.pane.stop()
         writing = nil
         slot.child = nil
