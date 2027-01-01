@@ -1602,6 +1602,8 @@
 "Conversation changed. Send the edited message to continue." = "대화가 변경되었습니다. 편집한 메시지를 보내 이어가세요.";
 "Restore files" = "파일 복원";
 "Restore files…" = "파일 복원…";
+"Changing the files…" = "파일을 바꾸는 중…";
+"In use or only online" = "사용 중이거나 온라인에만 있음";
 "Edit message" = "메시지 편집";
 "No saved conversation checkpoints are available." = "저장된 대화 체크포인트가 없습니다.";
 "Conversation checkpoint" = "대화 체크포인트";

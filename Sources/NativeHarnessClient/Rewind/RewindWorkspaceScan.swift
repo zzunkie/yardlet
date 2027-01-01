@@ -77,7 +77,7 @@ struct RewindWorkspaceScan: Sendable {
             return .absent
         case .symbolicLink: return .excluded(.symbolicLink, nil)
         case .other: return .excluded(.notAFile, nil)
-        case let .unreadable(stamp): return .excluded(.unreadable, stamp)
+        case let .unreadable(stamp): return .excluded(.notRead, stamp)
         case let .file(stamp):
             if let start, stamp.modified > start.timeIntervalSince1970 { throw Failure.changedDuringCapture }
             let limit = tracked ? limits.fileByteLimit : limits.newFileByteLimit
@@ -86,10 +86,10 @@ struct RewindWorkspaceScan: Sendable {
                stamp.modified < cache.savedAt.timeIntervalSince1970 - limits.trustedStampAge {
                 return .file(.file(digest: entry.digest, size: stamp.size, executable: stamp.executable), stamp)
             }
-            guard let blob = try? store.ingest(fileSystem.url(of: path)) else { return .excluded(.unreadable, stamp) }
+            guard let blob = try? store.ingest(fileSystem.url(of: path)) else { return .excluded(.notRead, stamp) }
             guard case let .file(after) = fileSystem.kind(of: path), after == stamp, blob.size == stamp.size else {
                 if start != nil { throw Failure.changedDuringCapture }
-                return .excluded(.unreadable, stamp)
+                return .excluded(.notRead, stamp)
             }
             cache.entries[path] = .init(stamp: stamp, digest: blob.digest)
             return .file(.file(digest: blob.digest, size: stamp.size, executable: stamp.executable), stamp)

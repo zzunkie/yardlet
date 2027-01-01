@@ -30,6 +30,7 @@ extension RewindSkipReason {
         case .tooLargeNewFile, .tooLargeFile: L10n.string("Too large to keep")
         case .notAFile: L10n.string("Not a file")
         case .unreadable: L10n.string("Couldn't be read")
+        case .outOfReach: L10n.string("In use or only online")
         case .harnessUnsupported: L10n.string("Changed by a command")
         }
     }

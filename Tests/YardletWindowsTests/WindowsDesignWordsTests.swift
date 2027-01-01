@@ -87,7 +87,8 @@ final class WindowsDesignWordsTests: XCTestCase {
     }
 
     func testAFileThatStaysSaysWhy() {
-        let reasons: [RewindSkipReason] = [.symbolicLink, .outsideWorkspace, .tooLargeFile, .notAFile, .unreadable, .harnessUnsupported]
+        let reasons: [RewindSkipReason] = [.symbolicLink, .outsideWorkspace, .tooLargeFile, .notAFile, .unreadable, .outOfReach,
+                                           .harnessUnsupported]
         XCTAssertEqual(Set(reasons.map(\.words)).count, reasons.count)
         XCTAssertEqual(RewindSkipReason.tooLargeNewFile.words, RewindSkipReason.tooLargeFile.words)
         XCTAssertEqual(RewindSkipReason.outsideWorkspace.words, L10n.string("Outside the task folder"))

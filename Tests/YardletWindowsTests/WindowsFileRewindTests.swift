@@ -56,8 +56,16 @@ final class WindowsFileRewindTests: XCTestCase {
         }
         place.letGo()
         XCTAssertEqual(record.changes, [])
-        XCTAssertEqual(record.skipped, [RewindSkippedFile(path: "a.txt", reason: .unreadable),
-                                        RewindSkippedFile(path: "c.txt", reason: .unreadable)])
+        XCTAssertEqual(record.skipped, [RewindSkippedFile(path: "a.txt", reason: .outOfReach),
+                                        RewindSkippedFile(path: "c.txt", reason: .outOfReach)])
+    }
+
+    func testAReasonALaterYardletWroteDoesNotLoseTheRecord() throws {
+        let kept = Data(#"[{"path":"a.txt","reason":"outOfReach"},{"path":"b.txt","reason":"lentToTheMoon"}]"#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode([RewindSkippedFile].self, from: kept),
+                       [RewindSkippedFile(path: "a.txt", reason: .outOfReach), RewindSkippedFile(path: "b.txt", reason: .unreadable)])
+        let written = try JSONEncoder().encode([RewindSkippedFile(path: "a.txt", reason: .outOfReach)])
+        XCTAssertTrue(String(decoding: written, as: UTF8.self).contains(#""outOfReach""#))
     }
 
     func testANameChangedOnlyInLetterCaseIsOneFile() async throws {

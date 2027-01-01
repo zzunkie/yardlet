@@ -23,7 +23,14 @@ enum RewindSkipReason: String, Codable, Equatable, Sendable {
     case tooLargeFile
     case notAFile
     case unreadable
+    case outOfReach
     case harnessUnsupported
+
+    static var notRead: Self { PathRules.current.isWindows ? .outOfReach : .unreadable }
+
+    init(from decoder: any Decoder) throws {
+        self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .unreadable
+    }
 }
 
 struct RewindSkippedFile: Codable, Equatable, Hashable, Sendable {

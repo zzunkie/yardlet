@@ -1671,6 +1671,8 @@
 "Reapplied %d file" = "Reapplied %d file";
 "Reapplied %d files" = "Reapplied %d files";
 "Restore files…" = "Restore files…";
+"Changing the files…" = "Changing the files…";
+"In use or only online" = "In use or only online";
 "Edit message" = "Edit message";
 "No saved conversation checkpoints are available." = "No saved conversation checkpoints are available.";
 "Conversation checkpoint" = "Conversation checkpoint";

@@ -77,7 +77,7 @@ extension TurnSnapshotEngine {
                 continue
             }
             guard !fingerprint.isUnreadable else {
-                skipped.append(RewindSkippedFile(path: plan.path, reason: .unreadable))
+                skipped.append(RewindSkippedFile(path: plan.path, reason: .notRead))
                 continue
             }
             if fingerprint.matches(plan.target) { continue }
