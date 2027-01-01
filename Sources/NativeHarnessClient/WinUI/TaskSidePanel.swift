@@ -269,6 +269,13 @@ final class TaskSidePanel {
         set { frame.onCover = newValue }
     }
 
+    var isDragged: Bool { frame.isDragged }
+
+    var onDragEnd: @MainActor () -> Void {
+        get { frame.onDragEnd }
+        set { frame.onDragEnd = newValue }
+    }
+
     var wouldCoverTyping: Bool { state.mode == nil && frame.wouldCoverTyping }
 
     func fit() {

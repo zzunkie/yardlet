@@ -47,6 +47,7 @@ final class MainWindow {
     private var keys: TaskKeys?
     private lazy var palette = CommandPalettePane(log: log)
     private var splitter: SidebarSplitter?
+    private var roomReads = 0
     private lazy var placement = WindowPlacement(window: window, key: windows.placementKey(of: splits), keepsPosition: true)
     private let conversations: TaskConversations
     private lazy var panes = SplitTaskPanes(makeSurface: { [unowned self] in self.makeSurface() },
@@ -86,6 +87,7 @@ final class MainWindow {
         didSet {
             model.setShowsTasks(showsTasks && !isInTray, inWindow: windowID)
             placePages()
+            followRoom()
             pauseUnseen()
             if shown != oldValue { followTabs() }
         }
@@ -152,6 +154,7 @@ final class MainWindow {
         self.newTask = newTask
         homeWorkspace = HomeWorkspace(model: model, home: newTask, log: log, window: surfaceWindow) { conversation(.panelTask) }
         homeWorkspace?.sidePanel.offerDrags(drag)
+        homeWorkspace?.sidePanel.onDragEnd = { [weak self] in self?.followRoom() }
         let importPane = ImportConversationPane(model: model, log: log) { [weak self] in self?.windowHandle ?? 0 }
         importPane.onImported = { [weak self] in self?.showSelectedTask() }
         self.importPane = importPane
@@ -245,8 +248,10 @@ final class MainWindow {
         chrome.footer.child = notices.view
         WindowChrome.styleContent(content)
         content.child = chrome.surface
-        let splitter = SidebarSplitter(root: root, sidebar: column.view, content: content, chrome: chrome)
+        let splitter = SidebarSplitter(root: root, sidebar: column.view, content: content, chrome: chrome,
+                                       followsRoom: NewDesign.shows(.windowRoom))
         self.splitter = splitter
+        followRoom()
         column.onShow = { [weak splitter] in splitter?.show() }
         if let agentRows { followPets(in: agentRows, splitter) }
         let keys = TaskKeys(source: .local(model), splits: splits, sidebar: sidebar, splitter: splitter, actions: actions)
@@ -741,9 +746,36 @@ final class MainWindow {
         }
     }
 
+    private func followRoom() {
+        guard !isEnded, let splitter, splitter.followsRoom, shownPanel?.isDragged != true else { return }
+        roomReads += 1
+        let read = roomReads
+        let content = withObservationTracking { readRoom() } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.roomReads == read else { return }
+                self.followRoom()
+            }
+        }
+        splitter.follow(content)
+    }
+
+    private func readRoom() -> SidebarRoomContent {
+        let task = shown == .task ? splits.focusedSessionID : nil
+        guard let owner = task ?? (showsHomeWorkspace ? TaskWorkspaceStore.draftID : nil) else { return SidebarRoomContent() }
+        let workspace = model.taskWorkspaces.state(for: owner)
+        return SidebarRoomContent(wantsInfo: task.map { surface.rail.isWanted(for: $0) } ?? false,
+                                  panel: workspace.panels.trailingSurfaceID == nil ? nil : workspace.layout)
+    }
+
     private func focusPage() {
         if let settings, settings.view.isLoaded { return settings.focusSearch() }
-        if isShowingMail { mail?.focusSearch() } else if isShowingCalendar { calendar?.focus() } else { column?.page?.focus() }
+        if isShowingMail { mail?.focusSearch() } else if isShowingCalendar {
+            calendar?.focus()
+        } else if let splitter, splitter.followsRoom, !splitter.isShown, let body = chrome?.body {
+            KeyboardRest.take(in: body)
+        } else {
+            column?.page?.focus()
+        }
     }
 
     private func giveKeyboard() {
@@ -1692,6 +1724,7 @@ final class MainWindow {
             self.surfaceShowed(session, on: surface)
         }
         surface.drag = drag
+        surface.sidePanel.onDragEnd = { [weak self] in self?.followRoom() }
         return surface
     }
 

@@ -43,6 +43,7 @@ final class SidebarTitleButtons {
     private let bell: FrameworkElement
     private weak var splitter: SidebarSplitter?
     private var place: SidebarTitlePlace?
+    private let keepsKeyboard = NewDesign.shows(.windowRoom)
 
     init(bell: FrameworkElement, splitter: SidebarSplitter, newTask open: @escaping @MainActor () -> Void) {
         self.bell = bell
@@ -78,6 +79,9 @@ final class SidebarTitleButtons {
         place = next
         view.width = next.width
         toggle.visibility = next.showsToggle ? .visible : .collapsed
+        if keepsKeyboard, before?.showsBell == true, !next.showsBell, bell.focusState != .unfocused {
+            _ = try? toggle.focus(.programmatic)
+        }
         bell.visibility = next.showsBell ? .visible : .collapsed
         newTask.visibility = next.showsNewTask ? .visible : .collapsed
         if before?.isShown != next.isShown { describe() }

@@ -67,6 +67,8 @@ final class RailFrame {
     var isWanted: Bool { taskID.map(window.isShown) ?? false }
     var isOnScreen: Bool { place != .hidden }
 
+    func isWanted(for id: UUID) -> Bool { window.isShown(id) }
+
     func show(_ id: UUID?) {
         guard id != taskID else { return }
         if let taskID { window.forget(taskID) }

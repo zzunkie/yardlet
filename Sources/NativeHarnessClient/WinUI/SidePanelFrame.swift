@@ -11,6 +11,7 @@ final class SidePanelFrame {
     var onClose: @MainActor () -> Void = {}
     var onCover: @MainActor (Double) -> Void = { _ in }
     var onEnter: @MainActor () -> Void = {}
+    var onDragEnd: @MainActor () -> Void = {}
     var onPlace: @MainActor (SidePanelPlacement?) -> Void = { _ in }
     private(set) var hasKeyboard = false
     private var conversationHasKeyboard = false
@@ -28,6 +29,7 @@ final class SidePanelFrame {
     private static let shadeFill = ThemeColor(light: .ink(0.12), dark: .ink(0.32))
 
     var isShown: Bool { slot.visibility == .visible }
+    var isDragged: Bool { beforeDrag != nil }
     var isSearched: Bool { hasKeyboard || hidesConversation }
     var hidesConversation: Bool { placement?.hidesConversation == true && slot.child != nil }
 
@@ -70,7 +72,10 @@ final class SidePanelFrame {
         view.sizeChanged.addHandler { [weak self] _, _ in self?.fit() }
         grip.width = { [weak self] in self?.slot.width ?? 0 }
         grip.onDrag = { [weak self] in self?.dragged(to: $0) }
-        grip.onEnd = { [weak self] in self?.beforeDrag = nil }
+        grip.onEnd = { [weak self] in
+            self?.beforeDrag = nil
+            self?.onDragEnd()
+        }
         grip.onStep = { [weak self] in self?.resize(to: $0) }
         grip.onReset = { [weak self] in
             guard let self else { return }

@@ -5,6 +5,7 @@ import WinUI
 
 @MainActor
 final class SidebarSplitter {
+    private static let edge: Double = 1
     private let root: Grid
     private let sidebar: FrameworkElement
     private let chrome: WindowChrome
@@ -15,14 +16,19 @@ final class SidebarSplitter {
     private var isDragging = false
     private var width = DesktopSidebarWidth.saved()
     private var sidebarHasKeyboard = false
-    private(set) var isShown = true
+    private var presence: SidebarPresence
+    private var beside = SidebarRoomContent()
+    private var isApplied = true
+    var isShown: Bool { presence.isShown }
+    var followsRoom: Bool { presence.followsRoom }
     var onLeave: @MainActor () -> Void = {}
     var onApply: @MainActor () -> Void = {}
     var isAvailable = true {
         didSet { apply() }
     }
 
-    init(root: Grid, sidebar: FrameworkElement, content: FrameworkElement, chrome: WindowChrome) {
+    init(root: Grid, sidebar: FrameworkElement, content: FrameworkElement, chrome: WindowChrome, followsRoom: Bool = false) {
+        presence = SidebarPresence(followsRoom: followsRoom)
         self.root = root
         self.sidebar = sidebar
         self.chrome = chrome
@@ -57,23 +63,47 @@ final class SidebarSplitter {
     }
 
     func toggle() {
-        isShown.toggle()
+        measure()
+        presence.toggle()
         apply()
     }
 
     func show() {
-        guard !isShown else { return }
-        isShown = true
-        apply()
+        measure()
+        presence.reveal()
+        if presence.isShown != isApplied { apply() }
     }
 
-    private func apply() {
+    func follow(_ next: SidebarRoomContent) {
+        guard followsRoom, next != beside else { return }
+        beside = next
+        fit()
+    }
+
+    private func measure() {
+        guard followsRoom, root.actualWidth > 0 else { return }
+        let shown = DesktopSidebarWidth.fitting(width, windowWidth: root.actualWidth)
+        presence.take(beside.room(windowWidth: root.actualWidth, windowHeight: root.actualHeight,
+                                  sidebarWidth: shown + Self.edge))
+    }
+
+    private func apply(byItself: Bool = false) {
+        isApplied = isShown
         let visible = isAvailable && isShown, leaves = !visible && (sidebarHasKeyboard || hasKeyboard)
         sidebar.visibility = visible ? .visible : .collapsed
         grip.visibility = visible ? .visible : .collapsed
         chrome.follow(sidebarWidth: sidebar.width, isShown: visible, isOffered: isAvailable)
         onApply()
-        if leaves { onLeave() }
+        guard leaves else { return }
+        if byItself { leaveOnceSettled() } else { onLeave() }
+    }
+
+    private func leaveOnceSettled() {
+        Task { @MainActor [weak self] in
+            guard let self, !self.isShown,
+                  WindowKeyboard.mayMove(in: self.root, later: { [weak self] in self?.onLeave() }) else { return }
+            self.onLeave()
+        }
     }
 
     private func drawLine() {
@@ -84,17 +114,19 @@ final class SidebarSplitter {
         slider.follow(sidebar.width, in: DesktopSidebarWidth.minimum...DesktopSidebarWidth.maximum)
     }
 
-    private func fit() {
-        let next = DesktopSidebarWidth.fitting(width, windowWidth: root.actualWidth)
-        guard next != sidebar.width else { return }
-        sidebar.width = next
-        apply()
-        followWidth()
+    private func fit(byHand: Bool = false) {
+        let next = DesktopSidebarWidth.fitting(width, windowWidth: root.actualWidth), changes = next != sidebar.width
+        measure()
+        if byHand { presence.resized() }
+        guard changes || presence.isShown != isApplied else { return }
+        if changes { sidebar.width = next }
+        apply(byItself: !byHand)
+        if changes { followWidth() }
     }
 
     private func choose(_ next: Double) {
         width = DesktopSidebarWidth.clamped(next)
-        fit()
+        fit(byHand: true)
     }
 
     private func step(to next: Double) {
