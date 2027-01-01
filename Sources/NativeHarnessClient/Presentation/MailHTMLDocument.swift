@@ -1,6 +1,28 @@
 import Foundation
 
 enum MailHTMLDocument {
+    static let pageExtensions: Set<String> = ["html", "htm", "xhtml", "xht", "shtml"]
+    static let pageTypes: Set<String> = ["text/html", "application/xhtml+xml"]
+    static let archiveExtensions: Set<String> = ["webarchive", "mht", "mhtml", "eml"]
+    static let archiveTypes: Set<String> = ["application/x-webarchive", "multipart/related", "message/rfc822"]
+
+    static func isPage(_ url: URL, mimeType: String = "") -> Bool {
+        pageExtensions.contains(url.pathExtension.lowercased()) || pageTypes.contains(baseType(mimeType))
+    }
+
+    static func forbidsQuickLook(_ url: URL, mimeType: String = "") -> Bool {
+        isPage(url, mimeType: mimeType) || archiveExtensions.contains(url.pathExtension.lowercased())
+            || archiveTypes.contains(baseType(mimeType))
+    }
+
+    private static func baseType(_ mimeType: String) -> String {
+        mimeType.split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespaces).lowercased() } ?? ""
+    }
+
+    static func html(of data: Data) -> String {
+        String(decoding: data, as: UTF8.self)
+    }
+
     static func hasRemoteContent(_ html: String) -> Bool {
         html.range(of: #"(src|background)\s*=\s*["']?\s*https?:"#, options: [.regularExpression, .caseInsensitive]) != nil
             || html.range(of: #"url\(\s*["']?https?:"#, options: [.regularExpression, .caseInsensitive]) != nil

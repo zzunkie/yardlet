@@ -13,7 +13,28 @@ struct IMAPMailTransport: MailAccountTransport {
     func search(_ query: String, pageToken: String?) async throws -> MailPage { try await session.search(query) }
     func search(_ query: String, in folder: MailFolder) async throws -> MailPage { try await session.search(query, in: folder.id) }
     func thread(_ threadID: String) async throws -> MailThread { try await session.thread(threadID) }
-    func change(_ threadID: String, _ change: MailThreadChange) async throws { try await session.change(threadID, change) }
+    func change(_ threadID: String, _ change: MailThreadChange) async throws {
+        if let failure = await session.change([threadID], change).failed[threadID] { throw failure }
+    }
+    func change(_ threadIDs: [String], _ change: MailThreadChange) async -> MailChangeResult {
+        await session.change(threadIDs, change)
+    }
+    var abilities: MailAbilities {
+        let gmail = session.isGmailHost
+        return MailAbilities(movesThreads: true, managesFolders: true, canEmptyFolder: true, supportsPromotionsSplit: gmail,
+                             searchesByConditions: true, folderDeletion: gmail ? .keepsMessages : .deletesMessages)
+    }
+    func inbox(_ part: MailInboxPart, pageToken: String?) async throws -> MailPage {
+        try await session.inbox(part, pageToken: pageToken)
+    }
+    func find(_ query: MailSearchQuery, pageToken: String?) async throws -> MailPage { try await session.find(query) }
+    func createFolder(_ name: String, under parentID: String?) async throws -> String {
+        try await session.createFolder(name, under: parentID)
+    }
+    func renameFolder(_ folderID: String, to name: String) async throws { try await session.renameFolder(folderID, to: name) }
+    func deleteFolder(_ folderID: String) async throws { try await session.deleteFolder(folderID) }
+    func messageCount(in folderID: String) async throws -> Int { try await session.messageCount(in: folderID) }
+    func emptyFolder(_ folderID: String) async throws -> MailEmptyResult { try await session.emptyFolder(folderID) }
     func saveDraft(_ composition: MailComposition) async throws -> String { try await session.saveDraft(composition) }
     func sendDraft(_ draftID: String) async throws -> MailSentDraft { try await session.sendDraft(draftID) }
     func discardDraft(_ draftID: String) async throws { try await session.discardDraft(draftID) }
@@ -58,9 +79,9 @@ actor IMAPMailSession {
     private let now: @Sendable () -> Date
 
     private var client: IMAPClient?
-    private var selected: String?
+    var selected: String?
     private var lastUsed = Date.distantPast
-    private var mailboxes: [IMAPMailbox]?
+    var mailboxes: [IMAPMailbox]?
     private var busy = false
     private var waiting: [CheckedContinuation<Void, Never>] = []
 
@@ -69,7 +90,7 @@ actor IMAPMailSession {
     static let idleCheck: TimeInterval = 120
     static let recentCount = 20
 
-    private static let listItems = "UID FLAGS INTERNALDATE RFC822.SIZE ENVELOPE BODYSTRUCTURE BODY.PEEK[TEXT]<0.2048>"
+    static let listItems = "UID FLAGS INTERNALDATE RFC822.SIZE ENVELOPE BODYSTRUCTURE BODY.PEEK[TEXT]<0.2048>"
 
     init(id: UUID, address: String, settings: MailServerSettings, credentials: any ConnectorCredentialStoring,
          sockets: any MailSocketOpening, refused: @escaping @Sendable () async -> Void = {},
@@ -179,14 +200,14 @@ actor IMAPMailSession {
         return levels
     }
 
-    private func mailboxList(_ client: IMAPClient, fresh: Bool = false) async throws -> [IMAPMailbox] {
+    func mailboxList(_ client: IMAPClient, fresh: Bool = false) async throws -> [IMAPMailbox] {
         if !fresh, let mailboxes { return mailboxes }
         let boxes = try await client.list()
         mailboxes = boxes
         return boxes
     }
 
-    private func folder(_ client: IMAPClient, _ role: MailFolderRole) async throws -> String? {
+    func folder(_ client: IMAPClient, _ role: MailFolderRole) async throws -> String? {
         Self.roles(try await mailboxList(client)).first { $0.value == role }?.key
     }
 
@@ -195,21 +216,23 @@ actor IMAPMailSession {
     }
 
     func list(_ folderID: String?, pageToken: String?) async throws -> MailPage {
-        try await run { client in
-            let raw = try await self.resolved(client, folderID)
-            let selection = try await self.select(client, raw, fresh: pageToken == nil)
-            guard let validity = selection.uidValidity else { throw IMAPFailure.unexpected("The folder has no UIDVALIDITY.") }
-            var end = selection.exists
-            if let pageToken {
-                let parts = pageToken.split(separator: ":")
-                if parts.count == 2, UInt32(parts[0]) == validity, let left = Int(parts[1]) { end = min(left, end) }
-            }
-            guard end > 0 else { return MailPage(threads: [], nextPageToken: nil) }
-            let start = max(1, end - Self.pageSize + 1)
-            let fetched = try await client.fetch(sequence: Array(UInt32(start)...UInt32(end)), items: Self.listItems)
-            let threads = fetched.compactMap { self.summary($0, folder: raw, validity: validity) }.sorted { $0.date > $1.date }
-            return MailPage(threads: threads, nextPageToken: start > 1 ? "\(validity):\(start - 1)" : nil)
+        try await run { client in try await self.page(client, folderID, pageToken: pageToken) }
+    }
+
+    func page(_ client: IMAPClient, _ folderID: String?, pageToken: String?) async throws -> MailPage {
+        let raw = try await resolved(client, folderID)
+        let selection = try await select(client, raw, fresh: pageToken == nil)
+        guard let validity = selection.uidValidity else { throw IMAPFailure.unexpected("The folder has no UIDVALIDITY.") }
+        var end = selection.exists
+        if let pageToken {
+            let parts = pageToken.split(separator: ":")
+            if parts.count == 2, UInt32(parts[0]) == validity, let left = Int(parts[1]) { end = min(left, end) }
         }
+        guard end > 0 else { return MailPage(threads: [], nextPageToken: nil) }
+        let start = max(1, end - Self.pageSize + 1)
+        let fetched = try await client.fetch(sequence: Array(UInt32(start)...UInt32(end)), items: Self.listItems)
+        let threads = fetched.compactMap { summary($0, folder: raw, validity: validity) }.sorted { $0.date > $1.date }
+        return MailPage(threads: threads, nextPageToken: start > 1 ? "\(validity):\(start - 1)" : nil)
     }
 
     func search(_ query: String, in folderID: String? = nil) async throws -> MailPage {
@@ -242,9 +265,9 @@ actor IMAPMailSession {
         }
     }
 
-    private nonisolated func summary(_ fetch: IMAPFetch, folder: String, validity: UInt32) -> MailThreadSummary? {
-        guard let uid = fetch.uid else { return nil }
+    nonisolated func summary(_ fetch: IMAPFetch, folder: String, validity: UInt32) -> MailThreadSummary? {
         let flags = Set(fetch.flags.map { $0.lowercased() })
+        guard let uid = fetch.uid, !flags.contains("\\deleted") else { return nil }
         let envelope = fetch.envelope
         let structure = fetch.bodyStructure
         let snippet = fetch.sections["TEXT"].map { text in
@@ -467,26 +490,7 @@ actor IMAPMailSession {
         String(text.split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(MIMESnippet.limit))
     }
 
-    func change(_ threadID: String, _ change: MailThreadChange) async throws {
-        let ref = try IMAPMessageRef.parse(threadID)
-        let flagChange: Bool = switch change {
-        case .read, .starred: true
-        case .archived, .notSpam, .untrash: false
-        }
-        try await run(retrying: flagChange) { client in
-            try await self.open(client, ref)
-            switch change {
-            case let .read(read): try await client.uidStore([ref.uid], adding: read, flags: ["\\Seen"])
-            case let .starred(starred): try await client.uidStore([ref.uid], adding: starred, flags: ["\\Flagged"])
-            case .archived: try await client.uidMove([ref.uid], to: try await self.archive(client))
-            case .notSpam, .untrash:
-                guard let inbox = try await self.folder(client, .inbox) else { throw Self.gone }
-                try await client.uidMove([ref.uid], to: inbox)
-            }
-        }
-    }
-
-    private func archive(_ client: IMAPClient) async throws -> String {
+    func archive(_ client: IMAPClient) async throws -> String {
         if let archive = try await folder(client, .archive) { return archive }
         let inbox = try await mailboxList(client).first { $0.rawName.caseInsensitiveCompare("INBOX") == .orderedSame }
         do {
@@ -593,7 +597,7 @@ actor IMAPMailSession {
         try await client.uidExpunge(moved.uids)
     }
 
-    private static func isGmail(_ client: IMAPClient) async -> Bool {
+    static func isGmail(_ client: IMAPClient) async -> Bool {
         await client.capabilities.contains("X-GM-EXT-1")
     }
 
@@ -751,11 +755,11 @@ actor IMAPMailSession {
         return "\(status.uidValidity ?? 0):\(status.uidNext ?? 0):\(status.messages):\(status.unseen)"
     }
 
-    private static var gone: MailFailure { .gone }
-    private static let noSearch = MailFailure(kind: .unavailable,
+    static var gone: MailFailure { .gone }
+    static let noSearch = MailFailure(kind: .unavailable,
                                               message: L10n.string("This mail server does not answer searches, so its mail cannot be searched here."))
 
-    private func run<T: Sendable>(retrying: Bool = true, _ work: (IMAPClient) async throws -> T) async throws -> T {
+    func run<T: Sendable>(retrying: Bool = true, _ work: (IMAPClient) async throws -> T) async throws -> T {
         while busy { await withCheckedContinuation { waiting.append($0) } }
         busy = true
         defer {
@@ -798,7 +802,7 @@ actor IMAPMailSession {
         return fresh
     }
 
-    private func drop() {
+    func drop() {
         client = nil
         selected = nil
     }
@@ -810,13 +814,13 @@ actor IMAPMailSession {
         return credential.accessToken
     }
 
-    private func resolved(_ client: IMAPClient, _ folderID: String?) async throws -> String {
+    func resolved(_ client: IMAPClient, _ folderID: String?) async throws -> String {
         if let folderID { return folderID }
         guard let inbox = try await folder(client, .inbox) else { throw Self.gone }
         return inbox
     }
 
-    private func select(_ client: IMAPClient, _ raw: String, fresh: Bool = false) async throws -> IMAPSelection {
+    func select(_ client: IMAPClient, _ raw: String, fresh: Bool = false) async throws -> IMAPSelection {
         if !fresh, selected == raw, let selection = await client.selection { return selection }
         selected = nil
         let selection = try await client.select(raw, readOnly: false)
@@ -824,7 +828,7 @@ actor IMAPMailSession {
         return selection
     }
 
-    private func open(_ client: IMAPClient, _ ref: IMAPMessageRef) async throws {
+    func open(_ client: IMAPClient, _ ref: IMAPMessageRef) async throws {
         guard try await select(client, ref.folder).uidValidity == ref.validity else { throw Self.gone }
     }
 

@@ -419,9 +419,14 @@ actor FixtureMailTransport: MailAccountTransport {
     private var history = 0
     private var arrivals: [(step: Int, thread: String)] = []
 
+    nonisolated let abilities: MailAbilities
+    private var failing: Set<String> = []
+    private var promoted: Set<String> = []
+
     init(account: MailAccount, threads: [MailThread], spam: [MailThread] = [], trash: [MailThread] = [],
-         labels: [(id: String, path: String)] = []) {
+         labels: [(id: String, path: String)] = [], abilities: MailAbilities = .basic) {
         self.account = account
+        self.abilities = abilities
         self.threads = Dictionary(uniqueKeysWithValues: (threads + spam + trash).map { ($0.summary.id.threadID, $0) })
         for thread in spam { places[thread.summary.id.threadID] = "SPAM" }
         for thread in trash { places[thread.summary.id.threadID] = "TRASH" }
@@ -539,14 +544,31 @@ actor FixtureMailTransport: MailAccountTransport {
                            arrivedThreadIDs: arrivals.filter { $0.step > from }.map(\.thread))
     }
 
+    func fail(_ threadIDs: Set<String>) { failing = threadIDs }
+    func promote(_ threadIDs: Set<String>) { promoted = threadIDs }
+    func place(of threadID: String) -> String { places[threadID] ?? "INBOX" }
+
+    func inbox(_ part: MailInboxPart, pageToken: String?) async throws -> MailPage {
+        guard part != .all, abilities.supportsPromotionsSplit else {
+            return part == .promotions ? MailPage(threads: [], nextPageToken: nil) : try await inbox(pageToken: pageToken)
+        }
+        let page = try await inbox(pageToken: pageToken)
+        return MailPage(threads: page.threads.filter { promoted.contains($0.id.threadID) == (part == .promotions) },
+                        nextPageToken: page.nextPageToken)
+    }
+
     func change(_ threadID: String, _ change: MailThreadChange) async throws {
         changes.append((threadID, change))
+        if failing.contains(threadID) { throw MailFailure(kind: .unavailable, message: "The server refused this one") }
         guard var thread = threads[threadID] else { return }
         switch change {
         case let .read(read): thread.summary.isUnread = !read
         case let .starred(starred): thread.summary.isStarred = starred
         case .archived: places[threadID] = "ALL"
         case .notSpam, .untrash: places[threadID] = nil
+        case .trashed: places[threadID] = "TRASH"
+        case .spam: places[threadID] = "SPAM"
+        case let .moved(_, to): places[threadID] = to
         }
         threads[threadID] = thread
     }

@@ -41,6 +41,9 @@ the service does not have yet is kept on disk (see "What is kept").
   folder (`~/.yardlet/drafts` on the Mac, `%LOCALAPPDATA%\Yardlet\drafts` on Windows; only the person can read it)
   holds its recipients, subject, words with the original a reply quotes, and the paths of its files. It comes back
   when the mailbox is shown.
+- Also on disk: the last five searches made with conditions (`Yardlet.mailRecentSearches`): the words and conditions
+  typed, never what they found. Removing an account forgets those made in it. Whether the inbox keeps promotions and
+  social mail apart is `Yardlet.mailGroupsPromotions`, off until it is turned on.
 - An HTML message's content rule list is compiled into the temporary folder, not the person's Library.
 
 ## The sidebar
@@ -77,7 +80,11 @@ the service does not have yet is kept on disk (see "What is kept").
   their HTML and files. Search is Graph's (`$search`, KQL).
 - Outlook keeps read state per message, so marking a thread read or unread changes each message that
   differs; Star flags the newest message and taking it away clears every flag; Archive, Not spam and Move
-  out of the Trash move the conversation's messages in the inbox, Junk Email or Deleted Items.
+  out of the Trash move the conversation's messages in the inbox, Junk Email or Deleted Items. Delete and
+  Report spam move its messages outside Sent Items and Drafts to Deleted Items or Junk Email (`move` with the
+  well-known name), or all of them when it has messages only there, and a move takes only those in the folder it is
+  moved from. Undo names the folders by their Graph IDs, as the folder list does. A moved message gets a new ID, so an
+  open thread is read again.
 - A reply, reply to all or forward starts from Graph's own (`createReply`, `createReplyAll`,
   `createForward`), which threads it and carries a forward's files; what was written then replaces its
   fields, as text. Chosen files are added once each, a file from 3 MB through an upload session. A new draft
@@ -150,7 +157,14 @@ connector › **Mail (IMAP)**, as Apple Mail and Thunderbird add them.
   search, rather than shown as no results.
 - **Changes.** Read and Star are the `\Seen` and `\Flagged` flags; Archive moves the message to the
   archive folder, made as "Archive" the first time on an account without one, as Mail and Thunderbird
-  do; Not spam and Move out of the Trash move it to the inbox. There is no **Open in** button: these
+  do; Not spam and Move out of the Trash move it to the inbox; Delete and Report spam move it to the trash
+  or spam folder. Several messages of one folder go in one command (`UID STORE`, `UID MOVE`), 400 UIDs at most so the
+  line stays within what servers take. Without
+  `MOVE` a message is copied, marked `\Deleted` and removed with `UID EXPUNGE`; a server without UIDPLUS is
+  asked first which messages are marked, and the folder is expunged only when they are all ones being moved.
+  A message marked `\Deleted` and not yet expunged is not listed. The server's `COPYUID` gives the moved messages'
+  new IDs, so they can be moved back; without it they can't.
+  A move goes only to a folder the server lists as selectable. There is no **Open in** button: these
   services have no web address for one message.
 - **Writing and sending.** A draft is a message saved in the account's Drafts (`APPEND`, `\Draft`), with
   its own `From`, `Date` and `Message-ID`; saving again saves a new one and deletes the one before.
@@ -204,6 +218,53 @@ connector › **Mail (IMAP)**, as Apple Mail and Thunderbird add them.
   Spam offers **Not spam** (back to the inbox) and Trash **Move out of the Trash** (`threads.untrash`)
   in Archive's place, and neither offers **Ask an agent**.
 
+## Changing mail
+
+- `MailboxCenter.change` archives, deletes, reports as spam, moves, stars or unstars, marks read or unread, marks
+  not spam and moves out of the Trash one thread or many. The lists change at once, in one assignment per list
+  (a hundred threads moved redraw the lists a few times, not a hundred), and the threads go to each account's
+  transport together: Gmail's thread calls, Graph's message calls and IMAP's commands per folder, a few at a time.
+  What an account refused comes back to the lists where it was, with why (`MailChangeOutcome`); what it did stays
+  done. A thread whose ID the move changed, as IMAP's does, is listed under its new ID once the mailbox it went to
+  is read again.
+- Gmail: Delete is `threads.trash`, Report spam adds `SPAM` and removes `INBOX`, and a move adds the label moved to
+  and removes the one moved from (All Mail adds and removes none). Out of the Trash, `threads.untrash` is followed by
+  the label moved to, or by taking `INBOX` away when it goes to All Mail. `SENT` and `DRAFT` are never added or
+  removed, and no service moves mail into Sent or Drafts. Only the `gmail.modify` scope the account already has is
+  used. Graph moves messages (`deleteditems`, `junkemail` or the folder's ID). IMAP is under
+  "Mail accounts over IMAP". A move goes only to a mailbox of the same account; another account's is refused
+  before anything is sent, and so is a change the account's service can't make (`MailAbilities`).
+- **Undo.** Each change the person made is a step, newest last, kept until Yardlet quits (at most 100;
+  `MailUndoStack`). The newest step is offered for five seconds, then stays for the next Undo. Undo takes back only
+  what was done: read and star only on the threads that changed, a move back to the very mailbox it came from, a
+  delete or spam report back where it was (`threads.untrash` and the labels on Gmail, the messages' folder on
+  Graph, the IDs `COPYUID` gave on IMAP). What an undo could not take back stays as a step of its own, offered again
+  without the five seconds. Once a thread is back, the lists it left that a window has open are read again. An
+  automatic change, such as marking an opened thread read, is not a step.
+- **Mailboxes.** Labels on Gmail (`labels`, a nested one named `Parent/Name`; renaming one renames those under it),
+  folders on Graph (`mailFolders`, `childFolders`) and folders on IMAP (`CREATE`, `RENAME`, `DELETE`, named in
+  modified UTF-7 under the parent's delimiter) are made, renamed and deleted; the system folders are not. A name is
+  refused when it is empty, longer than 200 characters, or holds a control character, `*`, `%` or the server's
+  delimiter. Deleting a Gmail label keeps its mail; deleting a Graph or IMAP folder deletes what is in it
+  (`MailAbilities.folderDeletion`), and its count (`messageCount(in:)`) can be shown first.
+- **Empty.** The Trash and Spam of a Graph or IMAP account can be emptied: Graph deletes each message for good
+  (`permanentDelete`, 20 to a `$batch`, from the first page again after each batch and on to the next page when a page
+  holds only refused mail), IMAP marks that folder's messages `\Deleted` and expunges them.
+  What the service refused is counted and said, never reported as deleted. Gmail has no call for it, so its
+  mailboxes offer the folder on Gmail's web app instead (`folderWebURL`, a label by its whole name). Emptying and deleting a mailbox can't be
+  undone and are not Undo steps.
+- **Promotions and social.** With `Yardlet.mailGroupsPromotions` on, an account whose service sorts mail keeps the
+  sorted mail out of its inbox and in a list of its own (`MailboxSelection.promotions`): Gmail's `CATEGORY_PROMOTIONS`
+  and `CATEGORY_SOCIAL`, Outlook's Other inbox (`inferenceClassification`), and Gmail over IMAP through
+  `X-GM-RAW` when the server offers `X-GM-EXT-1`. Other IMAP servers don't sort mail, and their inbox stays whole.
+- **Search with conditions** (`MailSearchQuery`): words, sender, recipient, subject, a file, a time span, an account and
+  a mailbox, and `from:`, `to:`, `subject:` and `has:attachment` typed with the words. Gmail takes them as its own
+  search (`q`), Graph as KQL (`$search`) or, without words, a `$filter`, and IMAP as `UID SEARCH` criteria
+  (`X-GM-RAW` on Gmail). What a service found is shown as found; only IMAP's results are narrowed to those with files,
+  which its search can't ask for. A search with no words or conditions asks nothing. Quotation marks, backslashes
+  and line breaks typed in a search are escaped or dropped before they reach a server, and a word with a colon, a
+  parenthesis or, for Gmail, a dash goes in quotation marks, so it is searched as text.
+
 ## Files in a message
 
 - A message lists its files under its text: a picture or PDF as a small preview, anything else as its kind's
@@ -215,10 +276,15 @@ connector › **Mail (IMAP)**, as Apple Mail and Thunderbird add them.
   The arrows, or the left and right arrow keys, go to the same message's other files, and Escape closes it; on the
   Mac the keys are left to a text field being edited. Pictures, PDFs, films and sound are drawn with the same views
   as a workspace file (`WorkspaceFileMediaView`, and `FilePreviews` and `PDFPages` on Windows); on the Mac any other
-  kind Quick Look draws is shown through it, and on Windows texts, tables and Markdown are shown as an agent's file is
-  (`FileContentPreview`). A kind nothing here draws offers only **Open in Another App**. On Windows a file that would
-  run when opened offers **Show in File Explorer** in its place (`WindowsFileExplorer.openOrReveal`). A file's kind is
-  read from its name as text only, never by asking the file system about the sender's name.
+  kind Quick Look draws is shown through it, except an HTML file (`.html`, `.htm`, `.xhtml`, `.xht`, `.shtml`, or
+  sent as `text/html` or `application/xhtml+xml`): Quick Look fetches the pictures and styles such a file names on
+  the web, so it is drawn as a message's HTML is, with nothing fetched, and its links open in the mailbox's browser
+  panel (`MailAttachmentPage`). Web archives and saved messages (`.webarchive`, `.mht`, `.mhtml`, `.eml`) are neither
+  previewed nor drawn small by Quick Look (`MailHTMLDocument.forbidsQuickLook`). On Windows texts, tables and Markdown
+  are shown as an agent's file is (`FileContentPreview`). A kind nothing here draws offers only **Open in Another
+  App**. On Windows a file that would run when opened offers **Show in File Explorer** in its place
+  (`WindowsFileExplorer.openOrReveal`). A file's kind is read from its name as text only, never by asking the file
+  system about the sender's name.
 - On Windows the thread stays as it was behind an open file, with its scrolling place, its unfolded messages and its
   shown pictures, and closing the file gives the keyboard back to the file's button (`MailFileRules`).
 - **Save…** asks where to put one file; **Save All…**, shown with two or more, asks for a folder and gives a file
@@ -337,18 +403,21 @@ mail and calendar"). Either may be a Mac or a Windows PC.
 | Location | Contents |
 |---|---|
 | `Domain/Mail.swift`, `Domain/MailComposition.swift` | Accounts, folders, threads and messages; the transport contract (`MailAccountTransport`); addresses (`MailAddressList`); what is being written and how a reply or forward is addressed |
-| `Connectors/GmailMailTransport.swift` | The Gmail API behind the contract: folders and labels, lists, threads, label changes, drafts, history |
-| `Connectors/OutlookMailTransport.swift` | Microsoft Graph behind the contract: folders, conversations, per-message changes, replies from Graph's own, the inbox's delta |
-| `Connectors/IMAPMailTransport.swift` | IMAP and SMTP behind the contract: the account's connection (`IMAPMailSession`), folders by role, messages as threads, flags and moves, drafts in Drafts, sending and the Sent copy, the inbox's `STATUS` |
+| `Domain/MailOperations.swift`, `Domain/MailSearchQuery.swift` | What a service can do (`MailAbilities`), a batch's results, a mailbox name's check; a search's conditions in each service's words |
+| `Connectors/GmailMailTransport.swift`, `Connectors/GmailMailTransport+Folders.swift` | The Gmail API behind the contract: folders and labels, lists, threads, label changes, drafts, history; making and changing labels |
+| `Connectors/OutlookMailTransport.swift`, `Connectors/OutlookMailTransport+Changes.swift`, `Connectors/OutlookMailTransport+Folders.swift` | Microsoft Graph behind the contract: folders, conversations, per-message changes and moves, replies from Graph's own, the inbox's delta; folders, the Other inbox, search and emptying |
+| `Connectors/IMAPMailTransport.swift`, `Connectors/IMAPMailSession+Changes.swift`, `Connectors/IMAPMailSession+Folders.swift` | IMAP and SMTP behind the contract: the account's connection (`IMAPMailSession`), folders by role, messages as threads, flags and moves, drafts in Drafts, sending and the Sent copy, the inbox's `STATUS`; changes per folder, `X-GM-RAW`, search, folders and emptying |
 | `Connectors/MailServerPreset.swift`, `Connectors/MailAccountTools.swift` | The services' servers and setup steps; the tools an IMAP account offers agents |
 | `Domain/IMAPClient.swift`, `Domain/IMAPResponse.swift`, `Domain/SMTPClient.swift`, `Domain/MIMEMessage.swift`, `Domain/MailSocket.swift` | The IMAP and SMTP clients, reading the server's responses, reading MIME, and the byte stream they use (`Platform/macOS/MacMailSocket.swift` on the Mac) |
 | `Domain/MailStreamCalls.swift`, `Platform/macOS/MacMailSocket.swift`, `Platform/Windows/WindowsMailSocket.swift` | The connections on the Mac and Windows, and ending what waits on one that closes |
 | `Presentation/Connectors/MailAccountDraft.swift`, `MailAccountWords.swift`, `Views/AppShell/MailAccountSetupPage.swift`, `WinUI/MailConnectorPage.swift` | Adding an IMAP account: what is typed and its words, and the page on the Mac and on Windows |
-| `Presentation/MailboxCenter.swift` | The app's mailbox (`MailboxCenter`: accounts, lists, opened threads, watch, writing) and a window's view of it (`MailWindowState`) |
+| `Presentation/MailboxCenter.swift`, `Presentation/MailboxCenter+*.swift` | The app's mailbox (`MailboxCenter`): accounts and opened threads, then lists and pages, the watch, writing, changes and Undo, the lists' local state, mailboxes, and search, a file each |
+| `Presentation/MailUndoStack.swift` | Undo's steps and the newest one's five seconds |
+| `Presentation/MailWindowState.swift`, `Presentation/MailWindowState+*.swift` | A window's view of the mailbox: what it shows and chose, changes from it, writing and sending |
 | `Presentation/MailText.swift`, `Presentation/MailListProjection.swift` | Names, subjects, times and the hand-off text; the folder list's lines, what a list says and a sender's mark |
 | `Presentation/MailHTMLDocument.swift` | The document and policy an HTML message is shown with, and whether it names anything on the web |
 | `Presentation/MailAttachmentViewer.swift`, `Presentation/MailFileReading.swift`, `Presentation/MailAttachmentFiles.swift`, `Connectors/MailAttachmentDownload.swift` | A window's files: reading them once, the 25 MB question, progress and cancelling, saving; one thread's reading, which a save keeps alive; the launch's preview folder and its cleanup; safe names and the download mark |
-| `Views/Mail/MailAttachmentList.swift`, `Views/Mail/MailAttachmentPreview.swift`, `WinUI/MailAttachmentPane.swift`, `WinUI/FileContentPreview.swift`, `WinUI/MailFileRules.swift` | A message's files and a file shown large, on the Mac and on Windows; on Windows also texts, tables and Markdown, and where the keyboard goes and how the header is laid out |
+| `Views/Mail/MailAttachmentList.swift`, `Views/Mail/MailAttachmentPreview.swift`, `Views/Mail/MailAttachmentPage.swift`, `WinUI/MailAttachmentPane.swift`, `WinUI/FileContentPreview.swift`, `WinUI/MailFileRules.swift` | A message's files and a file shown large, on the Mac and on Windows; an HTML file drawn without the web; on Windows also texts, tables and Markdown, and where the keyboard goes and how the header is laid out |
 | `AppModel+Mailbox.swift` | Following the setting and the connectors, notifications and their clicks |
 | `AppModel+ExternalLinks.swift` | Where a link chosen in mail opens (`openMailLink`), and closing the mailbox's browser panel (`closeMailBrowser`) |
 | `Views/Mail/` | The sidebar (`MailSidebar`, `MailFolderTree`), the thread (`MailContent`, `MailThreadView`) and its browser panel (`MailWorkspace`), HTML (`MailHTMLBody`) and writing (`MailComposeView`) |
@@ -357,7 +426,10 @@ mail and calendar"). Either may be a Mac or a Windows PC.
 Tests: `GmailMailTransportTests`, `OutlookMailTransportTests` and `IMAPMailTransportTests` (requests and answers
 against a fake Gmail, a fake Graph and a scripted IMAP and SMTP server), `IMAPClientTests`, `SMTPClientTests` and
 `MIMEMessageTests`, `MailboxCenterTests` (the
-watch, sending, Undo and Drafts), `MailHTMLBodyTests` (no remote content before Show images), `MailAttachmentViewerTests` (a file read once and marked, the limit each read names and a file larger than it said, the arrows within one message, the folder emptied on close and on leaving the mailbox and cleaned after a launch without following links, names taken when saving all, a saved preview keeping its mark) and
+watch, sending, Undo and Drafts), `MailboxCenterChangesTests` (a hundred moved at once, failures put back, Undo's
+steps and five seconds, moves within one account, promotions, recent searches), `MailServiceChangesTests` and
+`IMAPMailChangesTests` (each service's changes, mailboxes, emptying, search words, `X-GM-RAW` and a lost connection),
+`MailHTMLBodyTests` (no remote content before Show images, nor from an HTML file), `MailAttachmentViewerTests` (a file read once and marked, the limit each read names and a file larger than it said, the arrows within one message, the folder emptied on close and on leaving the mailbox and cleaned after a launch without following links, names taken when saving all, a saved preview keeping its mark) and
 `MailboxRenderingTests` (the list, a thread, writing, the hand-off, the folders and spam, and a link in the
 mailbox's own browser panel with no task's panel taking it, drawn under `.build/mailbox-qa/` in both appearances at
 1280×800 and 920×680).

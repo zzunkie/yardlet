@@ -60,6 +60,7 @@ struct MailFolder: Identifiable, Codable, Hashable, Sendable {
 
 enum MailboxSelection: Hashable, Sendable {
     case allInboxes
+    case promotions
     case folder(accountID: UUID, folderID: String)
 
     var accountID: UUID? {
@@ -130,6 +131,23 @@ enum MailThreadChange: Codable, Hashable, Sendable {
     case archived
     case notSpam
     case untrash
+    case trashed
+    case spam
+    case moved(from: String, to: String)
+
+    var movesThread: Bool {
+        switch self {
+        case .read, .starred: false
+        case .archived, .notSpam, .untrash, .trashed, .spam, .moved: true
+        }
+    }
+
+    var needsMovingAbility: Bool {
+        switch self {
+        case .trashed, .spam, .moved: true
+        case .read, .starred, .archived, .notSpam, .untrash: false
+        }
+    }
 }
 
 struct MailChanges: Codable, Equatable, Sendable {
@@ -162,6 +180,22 @@ struct MailFailure: Error, Hashable, Sendable {
                     message: L10n.string("This draft is open in another window. Go on there, or close it there first."))
     }
 
+    static var unsupported: MailFailure {
+        MailFailure(kind: .unavailable, message: L10n.string("This account can't do that here."))
+    }
+
+    static var otherAccount: MailFailure {
+        MailFailure(kind: .unavailable, message: L10n.string("Mail moves only to a mailbox of the same account."))
+    }
+
+    static var noSuchFolder: MailFailure {
+        MailFailure(kind: .gone, message: L10n.string("This mailbox is no longer in the account."))
+    }
+
+    static var accountGone: MailFailure {
+        MailFailure(kind: .unavailable, message: L10n.string("This account is no longer in the mailbox."))
+    }
+
     static var perhapsSent: String {
         L10n.string("This message may already have been sent. Check your sent mail before you send it again.")
     }
@@ -182,6 +216,16 @@ protocol MailAccountTransport: Sendable {
     func search(_ query: String, pageToken: String?) async throws -> MailPage
     func thread(_ threadID: String) async throws -> MailThread
     func change(_ threadID: String, _ change: MailThreadChange) async throws
+    var abilities: MailAbilities { get }
+    func inbox(_ part: MailInboxPart, pageToken: String?) async throws -> MailPage
+    func change(_ threadIDs: [String], _ change: MailThreadChange) async -> MailChangeResult
+    func find(_ query: MailSearchQuery, pageToken: String?) async throws -> MailPage
+    func createFolder(_ name: String, under parentID: String?) async throws -> String
+    func renameFolder(_ folderID: String, to name: String) async throws
+    func deleteFolder(_ folderID: String) async throws
+    func messageCount(in folderID: String) async throws -> Int
+    func emptyFolder(_ folderID: String) async throws -> MailEmptyResult
+    func folderWebURL(_ folder: MailFolder) async -> URL?
     func saveDraft(_ composition: MailComposition) async throws -> String
     func sendDraft(_ draftID: String) async throws -> MailSentDraft
     func discardDraft(_ draftID: String) async throws

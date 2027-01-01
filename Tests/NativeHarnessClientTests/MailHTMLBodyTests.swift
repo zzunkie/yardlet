@@ -1,6 +1,7 @@
 import AppKit
 import Network
 import SwiftUI
+import WebKit
 import XCTest
 @testable import NativeHarnessClient
 
@@ -20,11 +21,49 @@ final class MailHTMLBodyTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(300))
         XCTAssertEqual(server.requests, 0, "Nothing is fetched before the person shows the images")
 
+        let link = #"<link rel="stylesheet" href="http://127.0.0.1:\#(server.port)/style.css">"#
+        let file = MailAttachment(id: "f", name: "letter", size: 200, mimeType: "text/html; charset=utf-8")
+        let account = MailAccount(id: UUID(), address: "dana@example.com", provider: .imap)
+        let center = MailboxCenter(defaults: nil)
+        center.setAccounts([(account, StoredFiles(contents: ["f": Data((link + html).utf8)]))])
+        let message = MailMessage(id: "m1", from: MailAddress(address: "ana@example.com"), to: [], cc: [], date: Date(),
+                                  subject: "Files", snippet: "", text: "", html: nil, attachments: [file], isDraft: false,
+                                  isUnread: false)
+        let summary = MailThreadSummary(id: MailThreadKey(accountID: account.id, threadID: "m1"), subject: "Files", senders: [],
+                                        snippet: "", date: Date(), messageCount: 1, isUnread: false, isStarred: false,
+                                        hasAttachments: true, hasDraft: false)
+        let viewer = MailAttachmentViewer()
+        viewer.follow(MailThread(summary: summary, messages: [message], webURL: nil), in: center)
+        let item = try XCTUnwrap(viewer.items.first)
+        viewer.show(item)
+        let page = WindowlessRender.Host(MailAttachmentPreview(viewer: viewer, item: item).frame(width: 600, height: 400),
+                                         size: NSSize(width: 600, height: 400))
+        defer {
+            page.close()
+            viewer.follow(nil, in: center)
+        }
+        var text = ""
+        try await waitUntil {
+            guard let web = Self.webView(in: page.hosting), !web.isLoading,
+                  let shown = try? await web.evaluateJavaScript("document.body ? document.body.innerText : ''") as? String
+            else { return false }
+            text = shown
+            return shown.contains("Quarterly report")
+        }
+        XCTAssertTrue(text.contains("Quarterly report"))
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(server.requests, 0, "An HTML file sent with a message fetches nothing either")
+
         let shown = MeasuredHTML()
         let second = WindowlessRender.Host(MeasuredHTMLView(html: html, allowsRemoteContent: true, measured: shown)
             .frame(width: 600, height: 400), size: NSSize(width: 600, height: 400))
         defer { second.close() }
         try await waitUntil { server.requests > 0 }
+    }
+
+    private static func webView(in view: NSView) -> WKWebView? {
+        if let web = view as? WKWebView { return web }
+        return view.subviews.lazy.compactMap { webView(in: $0) }.first
     }
 }
 

@@ -22,7 +22,7 @@ struct MailContent: View {
             if window.composition != nil {
                 MailComposeView(center: center, window: window)
             } else if let shown = window.attachments.shown {
-                MailAttachmentPreview(viewer: window.attachments, item: shown)
+                MailAttachmentPreview(viewer: window.attachments, item: shown, openLink: actions.openLink)
             } else if center.accounts.isEmpty {
                 noAccounts
             } else if NewDesign.isOn, let thread = window.thread, let account = center.account(thread.summary.id.accountID) {

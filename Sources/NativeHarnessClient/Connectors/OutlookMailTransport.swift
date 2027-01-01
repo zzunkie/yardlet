@@ -57,14 +57,15 @@ struct OutlookMailTransport: MailAccountTransport {
                         nextPageToken: json["@odata.nextLink"]?.stringValue)
     }
 
-    private func page(_ path: [String], pageToken: String?) async throws -> MailPage {
-        let json = if let pageToken {
-            try await api.get(page: pageToken)
+    func page(_ path: [String], pageToken: String?, filter: String? = nil) async throws -> MailPage {
+        var query = [URLQueryItem(name: "$top", value: String(Self.pageSize)), URLQueryItem(name: "$select", value: Self.listFields)]
+        if let filter {
+            query += [URLQueryItem(name: "$filter", value: filter),
+                      URLQueryItem(name: "$orderby", value: "inferenceClassification,receivedDateTime desc")]
         } else {
-            try await api.get(path, [URLQueryItem(name: "$top", value: String(Self.pageSize)),
-                                     URLQueryItem(name: "$select", value: Self.listFields),
-                                     URLQueryItem(name: "$orderby", value: "receivedDateTime desc")])
+            query.append(URLQueryItem(name: "$orderby", value: "receivedDateTime desc"))
         }
+        let json = if let pageToken { try await api.get(page: pageToken) } else { try await api.get(path, query) }
         return MailPage(threads: Self.threads(json["value"]?.arrayValue ?? [], account: account),
                         nextPageToken: json["@odata.nextLink"]?.stringValue)
     }
@@ -159,7 +160,7 @@ struct OutlookMailTransport: MailAccountTransport {
         return messages
     }
 
-    private func conversation(_ id: String, fields: String, html: Bool = false) async throws -> [ToolJSON] {
+    func conversation(_ id: String, fields: String, html: Bool = false) async throws -> [ToolJSON] {
         let quoted = id.replacingOccurrences(of: "'", with: "''")
         var json = try await api.get(["me", "messages"], [URLQueryItem(name: "$filter", value: "conversationId eq '\(quoted)'"),
                                                           URLQueryItem(name: "$top", value: "100"),
@@ -249,38 +250,6 @@ struct OutlookMailTransport: MailAccountTransport {
             messageID: json["internetMessageId"]?.stringValue,
             replyTo: people(json["replyTo"]))
         return (message, json["hasAttachments"] == .bool(true), id)
-    }
-
-    func change(_ threadID: String, _ change: MailThreadChange) async throws {
-        let messages = try await conversation(threadID, fields: "id,isRead,isDraft,flag,parentFolderId")
-        func patch(_ message: ToolJSON, _ body: ToolJSON) async throws {
-            guard let id = message["id"]?.stringValue else { return }
-            _ = try await api.patch(["me", "messages", try GraphAPI.segment(id)], body)
-        }
-        func move(from folder: String, to destination: String) async throws {
-            let source = try await api.get(["me", "mailFolders", folder], [URLQueryItem(name: "$select", value: "id")])["id"]?.stringValue
-            for message in messages where message["parentFolderId"]?.stringValue == source {
-                guard let id = message["id"]?.stringValue else { continue }
-                _ = try await api.post(["me", "messages", try GraphAPI.segment(id), "move"], .object(["destinationId": .string(destination)]))
-            }
-        }
-        switch change {
-        case let .read(read):
-            for message in messages where message["isDraft"] != .bool(true) && message["isRead"] != .bool(read) {
-                try await patch(message, .object(["isRead": .bool(read)]))
-            }
-        case .starred(true):
-            if let newest = messages.last(where: { $0["isDraft"] != .bool(true) }) {
-                try await patch(newest, .object(["flag": .object(["flagStatus": .string("flagged")])]))
-            }
-        case .starred(false):
-            for message in messages where message["flag"]?["flagStatus"]?.stringValue == "flagged" {
-                try await patch(message, .object(["flag": .object(["flagStatus": .string("notFlagged")])]))
-            }
-        case .archived: try await move(from: "inbox", to: "archive")
-        case .notSpam: try await move(from: "junkemail", to: "inbox")
-        case .untrash: try await move(from: "deleteditems", to: "inbox")
-        }
     }
 
     func saveDraft(_ composition: MailComposition) async throws -> String {
