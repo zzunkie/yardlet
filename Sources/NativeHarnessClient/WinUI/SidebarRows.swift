@@ -370,6 +370,9 @@ final class SidebarRowPlate {
             onChosen(isChosen)
         }
     }
+    var isMarked = false {
+        didSet { if isMarked != oldValue { draw() } }
+    }
 
     init(cornerRadius: Double = SidebarStyle.rowCornerRadius, isOutlined: Bool = true) {
         view.isHitTestVisible = false
@@ -392,7 +395,7 @@ final class SidebarRowPlate {
     }
 
     private func draw() {
-        view.background = isChosen ? WindowsTheme.selectedFill.brush
+        view.background = isChosen || isMarked ? WindowsTheme.selectedFill.brush
             : isHovering ? WindowsTheme.hoverFill.brush : SidebarStyle.clear
         view.borderBrush = isChosen ? WindowsTheme.separator.brush : SidebarStyle.clear
     }

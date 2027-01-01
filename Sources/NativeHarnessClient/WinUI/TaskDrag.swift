@@ -13,6 +13,7 @@ final class TaskDrag {
         case split(UUID)
         case combine(UUID)
         case railCard(SessionRailCardKind)
+        case mail(WindowsMailDrop)
     }
 
     struct Spot: Equatable {
@@ -20,6 +21,7 @@ final class TaskDrag {
             case area(radius: Double)
             case row
             case line
+            case refused(radius: Double)
         }
 
         let place: Place
@@ -36,6 +38,8 @@ final class TaskDrag {
     struct Inside {
         let spot: @MainActor (CGPoint, UIElement) -> Spot?
         let drop: @MainActor (Place) -> Void
+        var scroll: (@MainActor (CGPoint, UIElement, Double) -> Bool)?
+        var ended: @MainActor () -> Void = {}
     }
 
     struct Handle {
@@ -57,6 +61,17 @@ final class TaskDrag {
         let drag: TaskDrag
         let handle: UInt64
         let takesDrops: @MainActor () -> Bool
+    }
+
+    private struct Made {
+        weak var drag: TaskDrag?
+    }
+
+    private static var made: [Made] = []
+
+    static func inWindow(of element: UIElement) -> TaskDrag? {
+        guard let window = TaskKeys.window(of: element) else { return nil }
+        return made.lazy.compactMap(\.drag).first { TaskKeys.window(of: $0.root) == window }
     }
 
     private enum Sight {
@@ -87,6 +102,7 @@ final class TaskDrag {
     private var spot: Spot?
     private var held: (start: Start, at: CGPoint)?
     private var scrolling: Task<Void, Never>?
+    private var inside: Inside?
     private var onStopped: @MainActor () -> Void = {}
     private static let slop: Double = 6
     private static let apart = 0
@@ -101,6 +117,8 @@ final class TaskDrag {
         self.root = root
         self.log = log
         layer = TaskDragLayer(root: root)
+        Self.made.removeAll { $0.drag == nil }
+        Self.made.append(Made(drag: self))
         root.previewKeyDown.addHandler { [weak self] _, args in
             guard let self, self.isDragging, let args, args.key == .escape else { return }
             args.handled = true
@@ -164,6 +182,7 @@ final class TaskDrag {
 
     func begin(_ start: Start, at point: CGPoint, stopped: @escaping @MainActor () -> Void = {}) {
         isDragging = true
+        inside = start.inside
         onStopped = stopped
         log.write("task drag: \(QAEventLog.masked(start.preview.title))")
         onStart()
@@ -175,7 +194,7 @@ final class TaskDrag {
         guard isDragging else { return }
         if case let .listedTask(task) = start.subject, !targets.holds(task) { return stop() }
         show(start, at: point)
-        guard case .listedTask = start.subject else { return }
+        if start.inside?.scroll == nil { guard case .listedTask = start.subject else { return } }
         held = (start, point)
         guard scrolling == nil, scroll(at: point, Self.scrollPause) else { return }
         log.write("task drag: the sidebar scrolls")
@@ -259,7 +278,8 @@ final class TaskDrag {
     }
 
     private func scroll(at point: CGPoint, _ seconds: Double) -> Bool {
-        switch sight {
+        if let scroll = inside?.scroll { return scroll(point, root, seconds) }
+        return switch sight {
         case .own: targets.scroll(point, seconds)
         case let .other(drag, there): drag.targets.showsSidebar() && drag.targets.scroll(there, seconds)
         case .nothing: false
@@ -301,7 +321,8 @@ final class TaskDrag {
     }
 
     func cancel() {
-        let source = press?.source, wasDragging = isDragging
+        let source = press?.source, wasDragging = isDragging, inside = inside
+        self.inside = nil
         press = nil
         isDragging = false
         onStopped = {}
@@ -312,6 +333,7 @@ final class TaskDrag {
         leaveOther()
         layer.hide()
         guard wasDragging else { return }
+        inside?.ended()
         targets.carried(nil)
         try? source?.releasePointerCaptures()
     }
@@ -454,6 +476,7 @@ final class TaskDrag {
         case .split: "a split view's row"
         case .combine: "a task's row"
         case let .railCard(kind): "the card \(kind.rawValue)"
+        case let .mail(drop): drop.logWords
         case nil: "nothing"
         }
     }
@@ -570,6 +593,8 @@ final class TaskDragLayer {
         if let icon = preview.harness.flatMap({ HarnessIcon.element(for: $0, size: 14) }) {
             icon.verticalAlignment = .center
             content.children.append(icon)
+        } else if preview.systemName == MailNextDrag.sign {
+            content.children.append(SidebarStyle.glyph(MailParts.Glyph.mail, size: 13))
         }
         let title = SidebarStyle.label(preview.title, size: 12.5, color: WindowsTheme.text)
         title.maxWidth = 216
@@ -592,8 +617,15 @@ final class TaskDragLayer {
         case .line:
             (outline, radius) = (0, 1.25)
             mark.background = WindowsTheme.accent.brush
+        case let .refused(corners):
+            (outline, radius) = (1.5, corners)
+            mark.background = SidebarStyle.clear
         }
-        mark.borderBrush = WindowsTheme.dropBorder.brush
+        if case .refused = spot.shape {
+            mark.borderBrush = WindowsTheme.bad.brush
+        } else {
+            mark.borderBrush = WindowsTheme.dropBorder.brush
+        }
         mark.borderThickness = Thickness(left: outline, top: outline, right: outline, bottom: outline)
         mark.cornerRadius = ConversationStyle.corners(radius)
     }

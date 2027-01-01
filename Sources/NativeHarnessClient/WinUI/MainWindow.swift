@@ -1165,7 +1165,7 @@ final class MainWindow {
         case let .window(.pane(pane, direction)):
             splits.place(task, beside: pane, direction: direction, pinned: selectedSession?.isPinned ?? false)
         case let .window(.swapPane(pane)): splits.swap(task, withPane: pane)
-        case .window(.panelTabs), .railCard: return
+        case .window(.panelTabs), .railCard, .mail: return
         case let .split(id): splits.add(task, to: id)
         case let .combine(target):
             splits.combine(task, with: target, pinned: model.store.sessions.first { $0.id == target }?.isPinned ?? false)

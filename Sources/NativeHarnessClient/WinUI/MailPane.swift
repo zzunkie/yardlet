@@ -37,7 +37,7 @@ final class MailPane {
     private let doors: Doors
     private let log: QAEventLog
     private let look = MailLook.current
-    private let list: MailListPane
+    private let list: any MailListing
     private let columns = Grid()
     private let listColumn = ColumnDefinition()
     private let slot = Border()
@@ -56,13 +56,14 @@ final class MailPane {
         self.doors = doors
         self.log = log
         let window = window
-        list = MailListPane(center: center, window: window, doors: .init(
+        list = MailLists.make(center: center, window: window, doors: .init(
             newMessage: {
                 guard let account = center.accountForNewMail(in: window.mailbox) else { return }
                 window.write(.new, account: account, center: center)
             },
             googleAccounts: doors.googleAccounts, addGoogleAccounts: doors.addGoogleAccounts,
-            openConnectors: doors.openConnectors, openInNewTab: doors.openInNewTab))
+            openConnectors: doors.openConnectors, openInNewTab: doors.openInNewTab),
+            isInSidebar: doors.sidebar != nil, openLink: doors.openLink, log: log)
         frame = SidePanelFrame(beside: columns)
         frame.preferences = { [weak self] in self?.browser?.workspace.layout ?? TaskWorkspacePreferences() }
         frame.keep = { [weak self] in self?.browser?.workspace.layout = $0 }
