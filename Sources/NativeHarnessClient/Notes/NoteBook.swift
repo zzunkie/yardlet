@@ -224,7 +224,11 @@ final class NoteBook {
         saveTask = nil
         unresolved = [:]
         forgetAttempts()
+        let hadEdits = isDirty
         isDirty = false
+        if hadEdits, let name = selection {
+            if let file = try? library.read(name) { show(file) } else { close() }
+        }
         refresh()
     }
 

@@ -106,6 +106,8 @@ final class WindowsNoteFilesTests: XCTestCase {
         XCTAssertEqual(book.unsavedTitles, ["Other", "Plan"])
         book.dropUnsaved()
         XCTAssertFalse(book.hasUnsavedEdits)
+        XCTAssertEqual(book.selection, "Other.md")
+        XCTAssertEqual(book.text, "Other")
         book.close()
         CloseHandle(plan)
         CloseHandle(other)
@@ -117,6 +119,21 @@ final class WindowsNoteFilesTests: XCTestCase {
         XCTAssertEqual(try words(of: "Other.md"), "Other")
         book.open("Plan.md")
         XCTAssertEqual(book.text, "Plan\none")
+    }
+
+    func testANoteThatCannotBeReadIsPutAwayWithItsDroppedEdits() throws {
+        try write("Plan\none", to: "Plan.md")
+        let book = try makeBook()
+        book.refresh()
+        book.open("Plan.md")
+        let handle = try hold("Plan.md", sharing: 0)
+        book.edit("Plan\ntwo")
+        book.dropUnsaved()
+        XCTAssertNil(book.selection)
+        XCTAssertEqual(book.text, "")
+        XCTAssertFalse(book.hasUnsavedEdits)
+        CloseHandle(handle)
+        XCTAssertEqual(try words(of: "Plan.md"), "Plan\none")
     }
 
     func testANoteNobodyElseMayReadIsNotMissing() throws {
