@@ -21,10 +21,11 @@ extension WorkspaceFileLocation {
 
     static func onDrive(_ path: String, from workspace: URL?) -> String {
 #if os(Windows)
-        guard path.hasPrefix("/"), RemoteFileReader.isDrivePath(ofShell: path) else { return path }
+        guard path.hasPrefix("/"), RemoteFileReader.isDrivePath(ofShell: path) || RemoteFileReader.isTemporaryPath(ofShell: path)
+        else { return path }
         if let own = workspace.flatMap({ DiskLook.root(of: PathRules.current.path(of: $0)) }), !own.hasPrefix("//"),
            DiskLook.isQuick(own + path), FileManager.default.fileExists(atPath: own + path) { return own + path }
-        return RemoteFileReader.drivePath(ofShellPath: path) ?? path
+        return RemoteFileReader.drivePath(ofShellPath: path) ?? RemoteFileReader.temporaryPath(ofShellPath: path) ?? path
 #else
         return path
 #endif

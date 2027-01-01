@@ -80,6 +80,54 @@ final class WindowsCommandActionTests: XCTestCase {
             .text(bash: "bash.exe", terminal: "pwsh.exe"), "& 'bash.exe' -c 'powershell -Command ''Get-Date'''")
     }
 
+    func testABlockOfOneWindowsToolIsACommandWithoutSayingSo() {
+        for code in ["winget install Git.Git", "dotnet build", "choco install nodejs", "scoop install ripgrep"] {
+            XCTAssertEqual(AgentCommandInTerminal(language: nil, code: code)?.text(bash: nil, terminal: "pwsh.exe"), code)
+        }
+    }
+
+    func testACodeBlockForTheCommandPromptRunsInIt() {
+        func typed(_ code: String, _ language: String = "cmd") -> String? {
+            AgentCommandInTerminal(language: language, code: code)?.text(bash: nil, terminal: "pwsh.exe")
+        }
+        for language in ["cmd", "bat", "batch", "dos"] { XCTAssertEqual(typed("npm test\n", language), "npm test", language) }
+        XCTAssertEqual(typed("dir /b *.txt"), "cmd /c 'dir /b *.txt'")
+        XCTAssertEqual(typed(#"C:\work>copy a.txt b.txt && echo it's done"#), "cmd /c 'copy a.txt b.txt && echo it''s done'")
+        for prompted in [#"C:\my work>dir"#, #"C:\>dir"#, #"C:\work> dir"#, "> dir"] {
+            XCTAssertEqual(typed(prompted), "cmd /c 'dir'", prompted)
+        }
+        XCTAssertEqual(typed("> npm test"), "npm test")
+        XCTAssertEqual(typed("cd work"), "cd work")
+        for redirected in [#"C:\tools\list.exe > run.bat"#, #"C:\tools\list.exe>run.bat"#, #"C:\tools\list.exe /q>out.txt"#,
+                           #"C:\tools\list > out.txt"#, #"C:\Python312\python.exe dump.py > data.json"#] {
+            XCTAssertEqual(typed(redirected), "cmd /c '\(redirected)'")
+        }
+        for left in ["cd work\nnpm test", "set NAME=1", "@echo off", ":again", "pushd ..", "rem nothing", "", " \n",
+                     #"copy "a b.txt" c.txt"#, "copy a.txt ^", #"cd C:\work"#, #"cd /d D:\work"#, "D:",
+                     #"venv\Scripts\activate"#, #"call venv\Scripts\activate.bat"#, "for %%i in (*.txt) do echo %%i",
+                     "echo %~dp0build", "echo %1", "echo %*", "> out.txt echo hi", ">> out.txt echo hi",
+                     #"C:\work>setup.exe /quiet"#, #"C:\tools\list>out.txt"#, #"C:\work>"#] {
+            XCTAssertNil(typed(left), left)
+        }
+    }
+
+    func testAPromptOfPowerShellIsNotPartOfTheCommand() {
+        XCTAssertEqual(AgentCommandInTerminal(language: "console", code: #"PS C:\work> git status"# + "\nclean")?
+            .text(bash: nil, terminal: "pwsh.exe"), "git status")
+        for language in ["powershell", "console", "text", nil] {
+            XCTAssertEqual(AgentCommandInTerminal(language: language, code: "PS> ls | select -First 1\n\nPS> Get-Date\r\nPS>")?
+                .text(bash: nil, terminal: "pwsh.exe"), "ls | select -First 1\nGet-Date", language ?? "")
+        }
+        XCTAssertEqual(AgentCommandInTerminal(language: "powershell", code: #"(venv) PS C:\work> python a.py"#)?
+            .text(bash: nil, terminal: "pwsh.exe"), "python a.py")
+        for open in ["git commit -m \"first line", "git add a.txt,", "$a =", "git add . &&"] {
+            XCTAssertNil(AgentCommandInTerminal(language: "powershell", code: "PS> \(open)\nrest\nPS> git push"), open)
+        }
+        XCTAssertNil(AgentCommandInTerminal(language: "swift", code: "PS> ls"))
+        XCTAssertNil(AgentCommandInTerminal(language: "powershell", code: "PS C:\\> git log `\n  --oneline"))
+        XCTAssertNil(AgentCommandInTerminal(language: "powershell", code: "PS C:\\> foreach ($a in 1..2) {\n>> $a\n>> }"))
+    }
+
     func testGitBashIsFoundOnceItIsInstalled() {
         var search = WindowsGitBash.Search(), looks = 0
         let start = ContinuousClock.now

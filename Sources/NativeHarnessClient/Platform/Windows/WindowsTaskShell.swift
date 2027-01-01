@@ -143,13 +143,17 @@ final class TaskShellProcess: NativeSurfaceResource, TaskShell {
 
     private func setup(in folder: String, _ commandFolder: URL) -> String {
         let file = ExecutableLookup.current.nativePath(commandFolder.appending(path: "command"))
+        let chains = L10n.string("Windows PowerShell 5.1 doesn't know && and ||. Use ; instead, or install PowerShell 7.")
         return """
         Remove-Module PSReadLine -ErrorAction Ignore
         function global:__yardlet {
         [Console]::Clear()
         [Console]::Write("\(mark("S"))")
         try { [scriptblock]::Create([IO.File]::ReadAllText(\(PowerShellText.literal(file)))) }
-        catch { $e = $_.Exception; if ($e.InnerException) { $e = $e.InnerException }; Write-Host $e.Message -ForegroundColor Red; {} } }
+        catch { $e = $_.Exception; if ($e.InnerException) { $e = $e.InnerException }; Write-Host $e.Message -ForegroundColor Red
+        if ($PSVersionTable.PSVersion.Major -lt 6 -and ($e.Errors | Where-Object { $_.ErrorId -eq 'InvalidEndOfLine' })) {
+        Write-Host \(PowerShellText.literal(chains)) }
+        {} } }
         function global:__yardletPrompt {
         $ok = $?
         $code = if ($ok) { 0 } elseif ($global:LASTEXITCODE) { $global:LASTEXITCODE } else { 1 }

@@ -82,6 +82,34 @@ final class AgentToolPathsTests: XCTestCase {
         XCTAssertFalse(GoogleWorkspaceMCPBridge.isVisibleInput(bash + "/.tasks/one/a.txt", under: [workspace]))
     }
 
+    @MainActor
+    func testTheTemporaryFolderOfGitBashIsTheOneOfWindows() throws {
+        let shelled = "/tmp/" + workspace.lastPathComponent
+        let file = shelled + "/a.txt"
+        let real = try XCTUnwrap(RemoteFileReader.temporaryPath(ofShellPath: file))
+        XCTAssertEqual(try Data(contentsOf: URL(filePath: real)), Data("one".utf8))
+        XCTAssertNil(RemoteFileReader.temporaryPath(ofShellPath: shelled + "/missing.txt"))
+        XCTAssertNil(RemoteFileReader.temporaryPath(ofShellPath: "/tmpfiles/a.txt"))
+        XCTAssertNotNil(RemoteFileReader.temporaryPath(ofShellPath: "/tmp"))
+        XCTAssertTrue(AppModel.isSessionToolPath(shelled))
+        XCTAssertFalse(AppModel.isSessionToolPath(shelled + "/missing"))
+        XCTAssertNotNil(AppModel.sessionToolPathWithoutADrive(shelled + "/missing"))
+
+        let uploaded = try BrowserAgentWorkspaceFile.resolve(file, roots: [workspace], mode: .open)
+        XCTAssertEqual(try Data(contentsOf: URL(filePath: uploaded)), Data("one".utf8))
+        XCTAssertEqual(try GmailAttachmentFiles.load([file], roots: [workspace]).map(\.data), [Data("one".utf8)])
+        XCTAssertThrowsError(try GmailAttachmentFiles.resolve(file, roots: [workspace.appending(path: "other")]))
+        XCTAssertThrowsError(try BrowserAgentWorkspaceFile.resolve("/tmp/../" + workspace.lastPathComponent,
+                                                                   roots: [workspace], mode: .open))
+        let address = try XCTUnwrap(URL(string: try BrowserURLPolicy.resolve(file)))
+        XCTAssertEqual(try Data(contentsOf: address), Data("one".utf8))
+        XCTAssertTrue(BrowserURLPolicy.looksLikeAddress(file))
+        let coded = "file:///tmp/" + workspace.lastPathComponent.replacingOccurrences(of: " ", with: "%20") + "/a.txt"
+        XCTAssertEqual(try BrowserURLPolicy.resolve(coded), address.absoluteString)
+        XCTAssertEqual(try BrowserURLPolicy.resolve(coded + "?x=1#top"), address.absoluteString + "?x=1#top")
+        XCTAssertEqual(try BrowserURLPolicy.resolve(coded + ".missing"), coded + ".missing")
+    }
+
     func testAFileClaudeNamesAsGitBashDoesIsTheSameFile() throws {
         let input = JSONValue.object(["file_path": .string("/c/work/a.swift"), "content": .string("one")])
         XCTAssertEqual(ClaudeEventProjector.fileChange(toolName: "Write", input: input)?.path, #"C:\work\a.swift"#)

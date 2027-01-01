@@ -90,6 +90,7 @@ enum TaskWorktreeError: LocalizedError, Equatable, Sendable {
     case noCommits
     case missingFolder(String)
     case timedOut
+    case gitIsTooOld
     case gitFailed(String)
 
     var errorDescription: String? {
@@ -102,6 +103,7 @@ enum TaskWorktreeError: LocalizedError, Equatable, Sendable {
             L10n.format("“%@” isn't in the repository's committed files, so the new worktree doesn't have it.", folder)
         case .timedOut:
             L10n.string("Git didn't finish in time.")
+        case .gitIsTooOld: GitFailureWords.tooOld
         case let .gitFailed(message):
             L10n.format("Couldn't create the worktree: %@", message)
         }

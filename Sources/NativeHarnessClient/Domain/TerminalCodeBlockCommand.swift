@@ -11,7 +11,13 @@ enum TerminalCodeBlockCommand {
     static let shellLanguages = unixShells
 #endif
 
-    static let commonTools: Set<String> = [
+#if os(Windows)
+    static let commonTools = everywhere.union(["choco", "dotnet", "scoop", "winget"])
+#else
+    static let commonTools = everywhere
+#endif
+
+    private static let everywhere: Set<String> = [
         "aws", "brew", "bun", "bunx", "cargo", "cd", "chmod", "claude", "cp", "curl", "deno", "docker", "gcloud",
         "gh", "git", "grep", "kubectl", "ls", "mkdir", "mv", "node", "npm", "npx", "pip", "pip3", "pnpm", "python",
         "python3", "rg", "rm", "sed", "ssh", "tar", "uv", "wget", "yarn"
@@ -46,6 +52,8 @@ enum TerminalCodeBlockCommand {
         let trimmed = command.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
     }
+
+    static func hasOnlyVisibleLetters(_ code: String) -> Bool { !hasHiddenCharacters(code) }
 
     private static func promptedCommands(_ lines: [String]) -> [String] {
         var commands: [String] = []

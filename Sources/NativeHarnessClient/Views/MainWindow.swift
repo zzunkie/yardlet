@@ -379,6 +379,13 @@ struct MainWindow: View {
         harnessSettingsSession = session
     }
 
+    private func presentProgramOrHarnessSettings(_ session: SessionRecord) {
+        guard model.runtimeSelections.knownURL(for: session.harness) != nil else {
+            return presentSettings(.harnesses, harness: session.harness)
+        }
+        presentHarnessSettings(session)
+    }
+
     private func renameFromRecentConversation(_ session: SessionRecord) {
         Task { await model.renameFromRecentConversation(session) }
     }
@@ -1931,7 +1938,7 @@ struct MainWindow: View {
             providerUsage: model.providerUsageBySessionID[session.id],
             restoredCodexTokenUsage: model.restoredCodexTokenUsageBySessionID[session.id],
             isProviderAttached: model.isAttached(session.id),
-            onShowCodexCapabilities: { presentHarnessSettings(session) },
+            onShowCodexCapabilities: { presentProgramOrHarnessSettings(session) },
             conversationActions: homeReply.map { hooks in
                 conversationActions(for: session).replying(hooks, waitsBeyond: { requestID in
                     let task = sessionRecord(session.id) ?? session
@@ -2131,7 +2138,7 @@ struct MainWindow: View {
                 previewFiles: { try await model.previewClaudeFiles(pointID: $0, in: session) },
                 restoreFiles: { try await model.restoreClaudeFiles($0) }
             ),
-            showHarnessSettings: { presentHarnessSettings(session) },
+            showHarnessSettings: { presentProgramOrHarnessSettings(session) },
             signIn: signInRecovery(for: session),
             providerNotices: model.providerNotices(for: session),
             readSubtask: { activity in

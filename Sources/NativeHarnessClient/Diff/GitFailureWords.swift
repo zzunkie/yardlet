@@ -1,6 +1,8 @@
 import Foundation
 
 enum GitFailureWords {
+    static var tooOld: String { L10n.string("This version of Git is too old for Yardlet. Update Git, then try again.") }
+
     static func of(_ text: String, shown: String? = nil) -> String? {
         if let words = GitLeftLock.words(in: text) { return words }
         let shown = shown ?? text
@@ -17,6 +19,7 @@ enum GitFailureWords {
         if text.contains("You have not concluded your merge") || text.contains("resolve your current index first") {
             return L10n.format("A merge or rebase is still under way in this repository. Finish or cancel it, then try again: %@", shown)
         }
+        if text.contains("'restore' is not a git command") { return tooOld }
         if text.contains("not a git repository") { return L10n.string("This folder isn't in a Git repository.") }
         if text.contains(/: Permission denied(?! \()/) || text.contains(/unable to unlink old '.+': Invalid argument/) {
             return L10n.format("Git may not read or change a file here, or another program has it open: %@", shown)

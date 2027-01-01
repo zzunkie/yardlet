@@ -820,6 +820,15 @@ final class WindowsReviewTests: XCTestCase {
         XCTAssertEqual(GitFailureWords.of(full), L10n.string("There isn't enough space on the disk."))
     }
 
+    func testAGitThatIsTooOldIsNamed() throws {
+        let old = "git: 'restore' is not a git command. See 'git --help'.\n"
+        XCTAssertEqual(GitFailureWords.of(old), GitFailureWords.tooOld)
+        XCTAssertThrowsError(try TaskWorktreeService.lines(ofPaths: "--path-format=absolute\n.git\n")) {
+            XCTAssertEqual($0.localizedDescription, GitFailureWords.tooOld)
+        }
+        XCTAssertEqual(try TaskWorktreeService.lines(ofPaths: "\nC:/work\nC:/work/.git\n"), ["", "C:/work", "C:/work/.git", ""])
+    }
+
     func testARepositoryThatKeepsItsBranchesElsewhereShowsNone() throws {
         try write("ref: refs/heads/.invalid\n", to: ".git/HEAD")
         XCTAssertNil(GitWorktreeOriginResolver.resolve(workspaceURL: root).branch)

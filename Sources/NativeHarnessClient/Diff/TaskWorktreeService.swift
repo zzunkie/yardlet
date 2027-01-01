@@ -46,11 +46,19 @@ actor TaskWorktreeService {
         let repositoryFolder: String
     }
 
+    private static let absolutePaths = "--path-format=absolute"
+
+    static func lines(ofPaths text: String) throws -> [String] {
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        guard !lines.contains(absolutePaths) else { throw TaskWorktreeError.gitIsTooOld }
+        return lines
+    }
+
     private func place(of folder: URL) async throws -> Place {
-        let location = try await run(["rev-parse", "--show-prefix", "--path-format=absolute",
+        let location = try await run(["rev-parse", "--show-prefix", Self.absolutePaths,
                                       "--show-toplevel", "--git-common-dir"], in: folder)
         guard location.status == 0 else { throw Self.refusal(location.errorText) }
-        let lines = location.text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        let lines = try Self.lines(ofPaths: location.text)
         guard lines.count >= 3, !lines[1].isEmpty, !lines[2].isEmpty else { throw TaskWorktreeError.notARepository }
         let toplevel = URL(filePath: lines[1], directoryHint: .isDirectory)
         let commonDirectory = URL(filePath: lines[2], directoryHint: .isDirectory)
@@ -363,9 +371,9 @@ actor TaskWorktreeService {
     }
 
     private func sharedFolder(of repositoryURL: URL) async throws -> URL {
-        let common = try await run(["rev-parse", "--path-format=absolute", "--git-common-dir"], in: repositoryURL)
+        let common = try await run(["rev-parse", Self.absolutePaths, "--git-common-dir"], in: repositoryURL)
         try check(common)
-        return URL(filePath: firstLine(common.text), directoryHint: .isDirectory)
+        return URL(filePath: try Self.lines(ofPaths: common.text)[0], directoryHint: .isDirectory)
     }
 
     private static func asideForSubmodules(of worktreeURL: URL, in shared: URL) -> URL {
@@ -571,10 +579,10 @@ actor TaskWorktreeService {
     }
 
     private func commonDirectory(ofLinked worktreeURL: URL) async throws -> URL? {
-        let result = try await run(["rev-parse", "--path-format=absolute", "--show-toplevel",
+        let result = try await run(["rev-parse", Self.absolutePaths, "--show-toplevel",
                                     "--git-common-dir", "--git-dir"], in: worktreeURL)
         guard result.status == 0 else { return nil }
-        let lines = result.text.split(separator: "\n").map(String.init)
+        let lines = try Self.lines(ofPaths: result.text)
         guard lines.count >= 3,
               Self.comparablePath(URL(filePath: lines[0])) == Self.comparablePath(worktreeURL),
               Self.comparablePath(URL(filePath: lines[1])) != Self.comparablePath(URL(filePath: lines[2])) else { return nil }

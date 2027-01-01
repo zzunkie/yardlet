@@ -66,6 +66,19 @@ final class WindowsTaskShellTests: XCTestCase {
         }
     }
 
+    func testAnOlderPowerShellSaysWhatToWriteInsteadOfAChain() async {
+        let told = L10n.string("Windows PowerShell 5.1 doesn't know && and ||. Use ; instead, or install PowerShell 7.")
+        for (name, launch) in Self.shells() {
+            let shell = shell(launch)
+            for chain in ["'one' && 'two'", "'one' || 'two'"] {
+                let chained = await run(chain, in: shell)
+                XCTAssertEqual(chained.output.contains(told), name == "powershell", "\(name): \(chained.output)")
+            }
+            let broken = await run("if (", in: shell)
+            XCTAssertFalse(broken.output.contains(told), name)
+        }
+    }
+
     func testACommandThatChangesThePromptEnds() async {
         for (name, launch) in Self.shells() {
             let shell = shell(launch)

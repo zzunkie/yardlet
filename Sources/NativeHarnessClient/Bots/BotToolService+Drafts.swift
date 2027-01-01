@@ -57,7 +57,7 @@ extension BotToolService {
                                subject: arguments[Key.subject]?.stringValue ?? "",
                                body: arguments[Key.body]?.stringValue ?? "",
                                attachments: mailOnly ? Self.list(arguments[Key.attachments]).map {
-                                   BotDraftAttachment(location: $0)
+                                   BotDraftAttachment(location: WorkspaceFileLocation.namedByAgent($0))
                                } : [],
                                details: details)
     }

@@ -3048,6 +3048,8 @@
 "Background terminal" = "백그라운드 터미널";
 "Changes need a Git repository" = "변경 사항을 보려면 Git 저장소가 필요합니다";
 "Git isn't installed on this PC. Install Git for Windows from git-scm.com, then try again." = "이 PC에 Git이 설치되어 있지 않습니다. git-scm.com에서 Git for Windows를 설치한 뒤 다시 시도하세요.";
+"Windows PowerShell 5.1 doesn't know && and ||. Use ; instead, or install PowerShell 7." = "Windows PowerShell 5.1은 &&와 ||를 모릅니다. 대신 ;를 쓰거나 PowerShell 7을 설치하세요.";
+"This version of Git is too old for Yardlet. Update Git, then try again." = "이 Git은 Yardlet에서 쓰기에 너무 오래된 버전입니다. Git을 업데이트한 뒤 다시 시도하세요.";
 "%@ runs its commands in Git Bash, which isn't on this PC. Install Git for Windows from git-scm.com first." = "%@의 명령은 Git Bash에서 실행되는데, 이 PC에는 Git Bash가 없습니다. 먼저 git-scm.com에서 Git for Windows를 설치하세요.";
 "Without Git for Windows, Claude Code runs its commands in PowerShell, and hooks written for bash can fail." = "Git for Windows가 없으면 Claude Code는 PowerShell에서 명령을 실행하며, bash용으로 작성된 훅은 실패할 수 있습니다.";
 "Claude Code doesn't use this project's allow rules, because this folder isn't trusted yet." = "아직 이 폴더를 신뢰한다고 표시하지 않아서, Claude Code가 이 프로젝트의 허용 규칙을 쓰지 않습니다.";

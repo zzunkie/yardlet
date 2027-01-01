@@ -3165,6 +3165,8 @@
 "Background terminal" = "Background terminal";
 "Changes need a Git repository" = "Changes need a Git repository";
 "Git isn't installed on this PC. Install Git for Windows from git-scm.com, then try again." = "Git isn't installed on this PC. Install Git for Windows from git-scm.com, then try again.";
+"Windows PowerShell 5.1 doesn't know && and ||. Use ; instead, or install PowerShell 7." = "Windows PowerShell 5.1 doesn't know && and ||. Use ; instead, or install PowerShell 7.";
+"This version of Git is too old for Yardlet. Update Git, then try again." = "This version of Git is too old for Yardlet. Update Git, then try again.";
 "%@ runs its commands in Git Bash, which isn't on this PC. Install Git for Windows from git-scm.com first." = "%@ runs its commands in Git Bash, which isn't on this PC. Install Git for Windows from git-scm.com first.";
 "Without Git for Windows, Claude Code runs its commands in PowerShell, and hooks written for bash can fail." = "Without Git for Windows, Claude Code runs its commands in PowerShell, and hooks written for bash can fail.";
 "Claude Code doesn't use this project's allow rules, because this folder isn't trusted yet." = "Claude Code doesn't use this project's allow rules, because this folder isn't trusted yet.";

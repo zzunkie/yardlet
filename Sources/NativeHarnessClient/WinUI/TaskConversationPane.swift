@@ -176,8 +176,11 @@ final class TaskConversationPane {
     }
 
     private func showHarnessSettings() {
-        guard let id = session?.id else { return }
-        window.actions()?.showHarnessSettings(id)
+        guard let session else { return }
+        guard model.runtimeSelections.knownURL(for: session.harness) != nil else {
+            return window.openSettings(SettingsDestination(.harnesses, anchor: session.harness.rawValue))
+        }
+        window.actions()?.showHarnessSettings(session.id)
     }
 
     private func connectComposer() {

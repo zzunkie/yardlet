@@ -20,10 +20,75 @@ struct AgentCommandInTerminal: Equatable {
     }
 
     init?(language: String?, code: String) {
+        let name = TerminalCodeBlockCommand.name(of: language)
+        let isForCommandPrompt = Self.commandPrompts.contains(name)
+        if isForCommandPrompt || Self.showsPowerShell(code, in: name) {
+            guard let script = isForCommandPrompt ? Self.commandPromptScript(code) : Self.scriptAfterPrompts(code)
+            else { return nil }
+            needsBash = false
+            self.script = script
+            return
+        }
         guard let script = TerminalCodeBlockCommand.command(language: language, code: code) else { return nil }
-        let isForPowerShell = TerminalCodeBlockCommand.powerShells.contains(TerminalCodeBlockCommand.name(of: language))
+        let isForPowerShell = TerminalCodeBlockCommand.powerShells.contains(name)
         needsBash = !isForPowerShell && !Self.readsTheSameInPowerShell(script)
         self.script = script
+    }
+
+    private static func showsPowerShell(_ code: String, in language: String) -> Bool {
+        let languages = TerminalCodeBlockCommand.powerShells.union(TerminalCodeBlockCommand.sessionLanguages)
+            .union(TerminalCodeBlockCommand.plainLanguages)
+        return languages.contains(language) && !commandsAfterPrompts(code).isEmpty
+    }
+
+    private static func commandsAfterPrompts(_ code: String) -> [String] {
+        code.linesAtLineFeeds.compactMap { line in
+            line.withoutTrailingReturn.wholeMatch(of: /(?:\([^)]*\) )?PS(?: [^>]*)?> ?(.*)/)
+                .map { $0.1.trimmingCharacters(in: .whitespaces) }
+        }.filter { !$0.isEmpty }
+    }
+
+    private static func scriptAfterPrompts(_ code: String) -> String? {
+        let commands = commandsAfterPrompts(code)
+        guard !code.linesAtLineFeeds.contains(where: { $0.hasPrefix(">>") }), !commands.contains(where: goesOn),
+              TerminalCodeBlockCommand.hasOnlyVisibleLetters(code) else { return nil }
+        return commands.joined(separator: "\n")
+    }
+
+    private static func goesOn(_ command: String) -> Bool {
+        ["`", "|", "{", "(", "[", ",", "=", "+", "&&", "-and", "-or", "@\"", "@'"].contains { command.hasSuffix($0) }
+            || ["\"", "'"].contains { quote in command.count { String($0) == quote } % 2 == 1 }
+    }
+
+    private static let commandPrompts: Set<String> = ["cmd", "bat", "batch", "dos"]
+    private static let lastsOnlyInside: Set<String> = [
+        "call", "cd", "chdir", "doskey", "endlocal", "exit", "goto", "path", "popd", "prompt", "pushd", "rem", "set",
+        "setlocal", "title"
+    ]
+
+    private static func commandPromptScript(_ code: String) -> String? {
+        let lines = code.linesAtLineFeeds.map { $0.withoutTrailingReturn.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        guard lines.count == 1, TerminalCodeBlockCommand.hasOnlyVisibleLetters(code) else { return nil }
+        guard let line = afterCommandPrompt(lines[0]) else { return nil }
+        if readsTheSameInPowerShell(line) { return line }
+        guard let name = line.split(whereSeparator: { " =".contains($0) }).first?.lowercased(), !changesItsOwnPrompt(name),
+              !name.hasPrefix("@"), !name.hasPrefix(":"), !line.contains("\""), !line.hasSuffix("^"),
+              line.firstMatch(of: /%[%~*0-9]/) == nil else { return nil }
+        return "cmd /c " + PowerShellText.literal(line)
+    }
+
+    private static func afterCommandPrompt(_ line: String) -> String? {
+        guard let parts = line.wholeMatch(of: /((?:[A-Za-z]:\\[^>"|&<]*)?)> ?(.*)/) else { return line }
+        let sendsOutput = parts.1.hasSuffix(" ") || parts.1.contains("/")
+            || parts.1.firstMatch(of: /\.(?i:exe|com|cmd|bat|ps1)\b/) != nil
+        if sendsOutput { return line }
+        let command = String(parts.2)
+        return command.prefixMatch(of: /[^\s.>]+(?:\s|$)/) == nil ? nil : command
+    }
+
+    private static func changesItsOwnPrompt(_ name: String) -> Bool {
+        lastsOnlyInside.contains(name) || name.wholeMatch(of: /[a-z]:|(?:.*[\\\/])?activate(?:\.bat)?/) != nil
     }
 
     func text(bash: String?, terminal: String) -> String? {

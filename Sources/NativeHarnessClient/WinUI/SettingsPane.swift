@@ -154,6 +154,9 @@ final class SettingsPane {
         show(destination.section)
         if section == .keyboardShortcuts { shortcuts.search(destination.shortcutQuery ?? "") }
         if section == .accounts { accounts.makeVisible(destination.anchor) }
+        if section == .harnesses, let harness = HarnessCatalog.builtIns.map(\.id).first(where: { $0.rawValue == destination.anchor }) {
+            harnesses.open(harness)
+        }
         let place = section == destination.section ? destination.anchor.flatMap { places[$0] } : nil
         if section == .connectors, let connectors {
             connectors.whenRowsAreMade { [weak self] in

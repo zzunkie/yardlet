@@ -42,7 +42,7 @@ extension RemoteFileReader {
         if path == "~" { return home }
         if path.hasPrefix("~/") || path.hasPrefix("~\\") { return home + "\\" + path.dropFirst(2) }
         if rules.isAbsolute(path) { return path }
-        return rules.isRelative(path) ? folder + "\\" + path : drivePath(ofShellPath: path)
+        return rules.isRelative(path) ? folder + "\\" + path : drivePath(ofShellPath: path) ?? temporaryPath(ofShellPath: path)
     }
 
     public static func isDrivePath(ofShell path: String) -> Bool { path.wholeMatch(of: /\/[A-Za-z]\/.*/) != nil }
@@ -51,6 +51,15 @@ extension RemoteFileReader {
         guard let match = path.wholeMatch(of: /\/([A-Za-z])(\/.*)/), let letter = match.1.uppercased().utf8.first,
               GetLogicalDrives() & (1 << DWORD(letter - UInt8(ascii: "A"))) != 0 else { return nil }
         return "\(match.1.uppercased()):\(match.2)"
+    }
+
+    public static func isTemporaryPath(ofShell path: String) -> Bool { path == "/tmp" || path.hasPrefix("/tmp/") }
+
+    public static func temporaryPath(ofShellPath path: String) -> String? {
+        guard isTemporaryPath(ofShell: path) else { return nil }
+        let folder = PathRules.windows.path(of: FileManager.default.temporaryDirectory)
+        let place = (folder.hasSuffix("/") ? String(folder.dropLast()) : folder) + path.dropFirst(4)
+        return FileManager.default.fileExists(atPath: place) ? place : nil
     }
 
     static func windowsNames(_ relative: String) -> [String] {

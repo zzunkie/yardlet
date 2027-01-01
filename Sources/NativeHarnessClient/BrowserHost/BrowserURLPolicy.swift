@@ -25,8 +25,10 @@ enum BrowserURLPolicy {
 
     static func onDrive(_ value: String) -> String {
         guard value.lowercased().hasPrefix("file:///") else { return WorkspaceFileLocation.onDrive(value, from: nil) }
-        let path = String(value.dropFirst(7)), placed = WorkspaceFileLocation.onDrive(path, from: nil)
-        return placed == path ? value : "file:///" + placed
+        let address = value.dropFirst(7), end = address.firstIndex { $0 == "?" || $0 == "#" } ?? address.endIndex
+        let path = String(address[..<end]), name = path.removingPercentEncoding ?? path
+        let placed = WorkspaceFileLocation.onDrive(name, from: nil)
+        return placed == name ? value : URL(filePath: placed).absoluteString + address[end...]
     }
 
     static func isFilePath(_ value: String) -> Bool {

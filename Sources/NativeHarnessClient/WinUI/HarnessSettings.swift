@@ -298,7 +298,7 @@ final class HarnessSettings {
         return state
     }
 
-    private func open(_ harness: HarnessKind?) {
+    func open(_ harness: HarnessKind?) {
         still.appear()
         opened = harness
         detail.close()

@@ -3048,6 +3048,8 @@
 "Background terminal" = "バックグラウンドターミナル";
 "Changes need a Git repository" = "変更の表示には Git リポジトリが必要です";
 "Git isn't installed on this PC. Install Git for Windows from git-scm.com, then try again." = "この PC に Git がインストールされていません。git-scm.com から Git for Windows をインストールして、もう一度お試しください。";
+"Windows PowerShell 5.1 doesn't know && and ||. Use ; instead, or install PowerShell 7." = "Windows PowerShell 5.1 では && と || を使えません。代わりに ; を使うか、PowerShell 7 をインストールしてください。";
+"This version of Git is too old for Yardlet. Update Git, then try again." = "この Git は Yardlet で使うには古すぎます。Git を更新してから、もう一度お試しください。";
 "%@ runs its commands in Git Bash, which isn't on this PC. Install Git for Windows from git-scm.com first." = "%@ は Git Bash でコマンドを実行しますが、この PC には Git Bash がありません。先に git-scm.com から Git for Windows をインストールしてください。";
 "Without Git for Windows, Claude Code runs its commands in PowerShell, and hooks written for bash can fail." = "Git for Windows がない場合、Claude Code は PowerShell でコマンドを実行し、bash 用に書かれたフックは失敗することがあります。";
 "Claude Code doesn't use this project's allow rules, because this folder isn't trusted yet." = "このフォルダがまだ信頼されていないため、Claude Code はこのプロジェクトの許可ルールを使いません。";
