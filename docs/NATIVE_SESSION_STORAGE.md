@@ -74,7 +74,10 @@ sessions belong to the task and in what order (`Domain/TaskSessionChain.swift`).
   and a sync with nothing in the range changes nothing. A rewind recorded while a range is in use, such as an edit,
   never goes back past the range's start. A range starts at the last item still in the conversation, so a rewind just
   before a switch does not leave it anchored to a dropped item. Each write to the archive also brings the task's segment
-  in step with its chain, so a task brought back from the archive keeps its range. A Codex task's archive is written only from Codex's own thread.
+  in step with its chain, so a task brought back from the archive keeps its range. While a switch is only prepared,
+  nothing has run on the target, so the archive follows the range of the harness the task came from
+  (`AppModel.followArchiveSegment`). A Codex task's archive is written only from Codex's own thread, and a task prepared
+  to move to Codex still writes the transcript of the harness it came from, also while Codex's earlier thread is shown.
   Changed files sent with a switch come from Yardlet's per-turn snapshots inside the range (`TurnScopedChangedFiles`, net of reverted
   edits). Claude Code's own file rewind is used only for turns that ran in the same Claude Code session; other turns use
   Yardlet's snapshots. In a chained task, reading a harness's saved conversation adds only the turns that are new in
@@ -116,6 +119,102 @@ provider fails the send itself, Yardlet checks first and gives the message back 
 `HarnessSwitchKillLiveTests` (run with `NHC_SWITCH_KILL_LIVE=1`) kills the real Claude Code, Codex and Antigravity CLI
 processes before the send, right after it, once the request is saved and after the turn, and checks that each verdict
 matches what the provider saved and that the message ends up saved once.
+
+### Choosing another AI and what goes with it
+
+In the new design, the model picker of an existing task lists the harnesses with their remaining limits, read for the
+account a return would use (`AppModel.harnessSwitchConnection`). A harness that needs sign-in or has no limit left says
+so on its row and opens the Account Center instead (`HarnessSwitchChoice`). The picker stays reachable on a harness
+that offers no model menu. Choosing a harness while a turn runs or an approval waits only plans the switch, in memory
+on the composer draft (`TaskComposerDraft.plannedSwitch`): queued messages wait, and the switch is prepared when the
+task settles (`AppModel.taskMayHaveSettled`), or when any action on a queued message lets go of it: the queue says so
+whenever a claim ends (`FollowUpQueueStore.finish`, `claimDidEnd`), so no path can leave a plan waiting. The draft marks the switch as starting until it has finished
+(`TaskComposerDraft.startsPlannedSwitch`) and holds settings changes meanwhile. Nothing in the queue moves while the
+switch is planned or starting, including "send now", "stop and send" and steering into the running turn, also from
+Codex's composer, which queues the message instead (`AppModel.waitsForPlannedSwitch`). A queued message that was
+already on its way asks again after every wait before it reaches the agent (checking files, connecting, saving the
+journal, taking back a message Claude Code held), and one that meets a plan stays in the queue once, pending, so the
+first queued message goes to the new harness. A message Claude Code gave back is pending again at once, before
+anything else is awaited. Codex's composer checks for a plan also when no turn is running, before it starts one or
+refuses a steer, and a turn it marked as started for the message ends again when a plan stops it, also when the
+turn it followed ended while it looked, whether the plan came before or after the look. A switch journal written just before a plan turned up is taken back to prepared, only when it still
+holds that message's id (`AppModel.takeBackHarnessSwitchSend`); when that save fails, the message was never handed to
+the agent, so it stays pending and the composer shows the save error. The message's id stays on the draft
+(`TaskComposerDraft.untakenSwitchSend`), and the next choice of a harness, send or queue step takes the journal back
+first (`AppModel.retakeHarnessSwitchSend`), so the task recovers once saving works again, without a restart. Output of a Claude Code shell command that is
+still to be delivered goes before a planned switch without waiting for the queue, and planning a switch or resuming a
+paused queue starts it, so the three never wait on each other. When the planned switch fails, the plan stays and is
+marked as failed (`TaskComposerDraft.plannedSwitchFailed`): the queue keeps waiting and the composer shows why, and
+nothing starts it again until the person chooses a harness again or cancels the plan
+(`AppModel.endPlannedHarnessSwitch`). The failed mark is cleared only once the chosen switch or cancel has been saved,
+and choosing a harness while the task is busy is refused. Choosing a harness while the plan is failed marks the switch
+as starting, as a planned switch does (`TaskComposerDraft.dropsFailedSwitch`); cancelling the plan meanwhile takes effect
+once that save is over: the task is put back as it was, and only once that is saved are the mark and the queue let go. While
+a switch is starting, choosing the harness the task is on cancels the plan in the same way, and choosing another one is
+refused as busy (`AppModel.chooseHarnessForNextMessage`), so two switches never run at once. A retry that goes
+back to the harness the task came from (`AppModel.cancelHarnessSwitch`) is put back the same way when it is cancelled
+meanwhile. Until then a new message from the person goes back to the
+composer with that reason, also while the chosen switch is being saved. A failed plan is saved with the drafts (`ComposerDraftSnapshot.heldSwitches`), so after a restart the queue
+still waits and nothing continues the task on its own. Archiving the task drops the plan and its failed mark
+together (`TaskComposerDraft.clearPlannedSwitch`), as every path that lets go of a plan does, and no
+switch can be chosen while the last one is unsettled. Choosing the harness the task came from before anything was
+sent cancels the prepared switch (`AppModel.chooseHarnessForNextMessage`). The plan and the choice of what goes are let
+go only once the switch or the cancel has been saved. Choosing a third harness replaces a prepared switch in one save,
+worked out in memory from the task as it was before the first switch (`AppModel.switchHarness`), so a failed save
+leaves the first prepared switch as it was. It reads what the first harness's own app added meanwhile under that
+harness's session, as the first switch did, also a Codex thread (`AppModel.preparedSwitchOrigin`), so the new handoff
+carries it. A switch saved after its plan was cancelled is undone by saving what was
+there before; when that save fails too, the switch counts as failed: a message waiting for it is given back, the
+composer shows why, and the plan is kept as failed on the harness the task was on, so the queue keeps waiting. Nothing moves a task to another harness on
+its own: "Continue with another AI" on the limit banner and limit card only opens the picker.
+
+- **What goes:** preparing a switch builds the handoff once and keeps it on the pending switch (`PendingHarnessSwitch.carry`,
+  `HarnessSwitchCarry`) and on the target's range (`TaskHandoffRange.handoff`), so the conversation can later show what
+  was sent. Before sending, the person can view it and choose the key record, a short summary (a 4,000-token budget) or
+  nothing (`HarnessSwitchContextMode`, `AppModel.setHarnessSwitchMode`); the choice rebuilds the context from the archive
+  up to where the switch began, and a return that has to start a new session keeps it. Changing the choice is a
+  settings change (`FollowUpQueue.changeSettings`). The choice is also noted on the draft at once
+  (`TaskComposerDraft.switchMode`), and every send applies it before shaping the message
+  (`AppModel.applyChosenHarnessSwitchMode`); when it cannot be saved, the message is not sent and comes back to the
+  composer with a note, so a failed save never sends the whole record. A switch prepared before the handoff was kept
+  (`PendingHarnessSwitch.carry` is missing) offers no choice, and a choice found for it stops the send in the same
+  way, also when the return's session cannot be loaded: such a switch does not start over with the whole record
+  (`AppModel.harnessSwitchStartsOver`), and the task stays with the harness it came from. The count of left-out
+  messages includes the agent's replies. When the target gets Yardlet's tools, the record says how to search the rest.
+- **Files and images:** files from earlier messages go by their paths. The images of the person's own last message
+  (after the return point, and still readable files on disk) are attached again when the target takes images
+  (`HarnessComposerInputPolicy.carriesImages`, with the image input the connected agent reported) and when something
+  goes with the message, also from the queue; otherwise only their paths go, and the preview says so.
+- **Delivery the person decides:** when a send is uncertain, the composer asks whether to stay with the new harness or
+  go back. Staying counts it as delivered without a reply, so the same message is still refused; going back takes the
+  message out of the conversation and the archive and returns it to the composer. The journal keeps the id of the
+  message's entry (`PendingSwitchSend.transcriptEntryID`), so going back removes that entry and what followed it,
+  however long the new harness took to start. Neither choice sends it again
+  (`AppModel.keepHarnessSwitch`, `AppModel.undoHarnessSwitch`). A message that arrived without a reply is not offered
+  a way back.
+- **In the conversation:** a divider marks where each harness took over or picked up again, with a read-only view of
+  what was sent then (`HarnessSwitchMark`), also in the home reply drawer, the side panel and archived tasks. With the
+  new design off, none of this is shown.
+- **Codex in a chain:** Codex draws its own thread, so a chained task shows the other harnesses' turns beside it, by
+  time (`ChainedConversation`). An entry belongs to Codex when its id is one of the Codex thread's entries or its exact
+  time falls in a Codex range. Codex's saved transcript keeps those turns, and leaving Codex adds its turns to
+  the transcript the next harness shows. The saved transcript holds only its latest entries, so when a chained task's
+  conversation is read again (`AppModel.restoreChainedHistory`), and when an archived chained task is opened, the
+  messages it left out are read back from the conversation archive by their ranges (`TaskHandoffRange.start`, `end`;
+  `ChainedConversation.archivedEntries`): on Codex, the other harnesses' ranges, also before Codex's thread has been
+  read; on any other harness, every range. Quitting saves Codex's transcript the same way
+  (`ChainedConversation.snapshot`).
+  An archived task whose harness has no history of its own to read, such as Pi, is read from the archive alone. Only
+  the person's messages and the agents' replies come back this way, not tool calls.
+- **Dividers and the merged order:** Codex dates its turns to the whole second, so a Codex turn that seems to start
+  up to a second before its range is taken to start with the range (`ChainedConversation.codexTime`): for the Codex
+  divider, only for turns of the Codex thread; in the merged order; and for Codex entries kept in a transcript or
+  read back from the archive from a Codex range; entries from other harnesses' ranges keep their time. A turn of the
+  harness before the switch stays above the divider, even at a whole second. An entry takes the time either list gives its id. One
+  without a time sorts just after the entry before it in its own list, and one before the first timed entry just
+  ahead of that entry, worked out before the two lists drop their shared entries. The merged order, the Codex entry ids and the divider places
+  are kept for the last few inputs they were worked out for, keyed by every turn's id and start and, for the dividers,
+  whether each turn is Codex's, so two windows on different tasks do not make each other sort again.
 
 ### Turns made in the harness's own app
 

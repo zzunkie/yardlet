@@ -1,9 +1,9 @@
 import Foundation
 
 extension AppModel {
-    func readNativeAppTurns(of session: SessionRecord) async {
+    func readNativeAppTurns(of session: SessionRecord, replacing: Bool = false) async {
         guard !isVisualFixture, let providerID = session.providerSessionID else { return }
-        let chained = isChainedAcrossHarnesses(session)
+        let chained = replacing || isChainedAcrossHarnesses(session)
         switch NativeAppTurnReading.of(session.harness) {
         case .providerFile:
             switch session.harness {
@@ -56,8 +56,8 @@ extension AppModel {
 
     private func appendNativeAppTurns(of session: SessionRecord,
                                       _ read: () async throws -> (entries: [TranscriptEntry], isComplete: Bool)) async {
-        guard let native = try? await read(), let current = store.session(session.id),
-              current.providerSessionID == session.providerSessionID, handlesBySessionID[session.id] == nil else { return }
+        guard let native = try? await read(), let current = readingRecord(of: session),
+              handlesBySessionID[session.id] == nil else { return }
         let ranges = current.sessionChain?.entryInUse?.ranges
         let inRanges = { (date: Date) in ranges.map { $0.contains { $0.contains(date) } } ?? true }
         let shown = (transcriptBySessionID[session.id] ?? []).filter { inRanges($0.createdAt) }
@@ -67,12 +67,23 @@ extension AppModel {
         let added = NativeAppTurnReading.addedTurns(native: native.entries, shown: shown, archivedRequests: archivedRequests,
                                                     nativeIsComplete: native.isComplete)
             .map { $0.createdAt == TranscriptEntry.unrecordedTime || !inRanges($0.createdAt) ? $0.made(at: now) : $0 }
-        guard !added.isEmpty, store.session(session.id)?.providerSessionID == session.providerSessionID,
-              handlesBySessionID[session.id] == nil else { return }
+        guard !added.isEmpty, readingRecord(of: session) != nil, handlesBySessionID[session.id] == nil else { return }
         mutateTranscript(for: session.id, publishImmediately: true) { builder in
             let entries = Array(builder.entries) + added
             builder = TranscriptBuilder(entries: entries, limit: entries.count + 2_000)
         }
+    }
+
+    private func readingRecord(of session: SessionRecord) -> SessionRecord? {
+        guard let stored = store.session(session.id) else { return nil }
+        return stored.providerSessionID == session.providerSessionID ? stored : preparedSwitchOrigin(of: session)
+    }
+
+    func preparedSwitchOrigin(of session: SessionRecord) -> SessionRecord? {
+        guard let stored = store.session(session.id) else { return nil }
+        let origin = Self.withoutPreparedSwitch(stored)
+        return origin != stored && origin.providerSessionID == session.providerSessionID
+            && origin.harness == session.harness ? origin : nil
     }
 
     nonisolated static func museSessionTurns(executable: URL, connection: ProviderConnection?,

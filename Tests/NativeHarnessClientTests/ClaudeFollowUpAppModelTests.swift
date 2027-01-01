@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import XCTest
 import YardletRemote
 @testable import NativeHarnessClient
@@ -124,6 +125,52 @@ import YardletRemote
         composer.clear()
         XCTAssertEqual(model.editQueued(held.id, for: task)?.text, "Later")
         XCTAssertEqual(composer.text, "Later")
+    }
+
+    func testAMessageTakenBackWhenAnotherAIIsChosenStaysInTheQueueForIt() async throws {
+        let fixture = try await makeFixture()
+        let model = fixture.model, task = fixture.task, transport = fixture.transport
+        await model.send(HarnessUserInput(text: "Use Python instead"), to: task)
+        let item = try XCTUnwrap(model.followUps.queue(for: task.id).first)
+        XCTAssertEqual(item.state, .sent)
+        await transport.holdCancelAsyncMessage()
+        let press = Task { await model.stopAndSendQueued(item.id, for: task) }
+        try await waitUntil { await !self.cancelledIDs(transport).isEmpty }
+        model.composerDrafts.tasks.draft(for: task.id).plannedSwitch = .grokBuild
+        await transport.answerHeldCancel()
+        await press.value
+        let queued = model.followUps.queue(for: task.id)
+        XCTAssertEqual(queued.map(\.state), [.pending])
+        XCTAssertNil(queued.first?.providerMessageID)
+        let sent = await transport.sentValues
+        XCTAssertEqual(sent.count, 2, "Not written again")
+    }
+
+    func testAMessageTakenBackStaysInTheQueueWhenAnotherAIIsChosenWhileItsFilesAreChecked() async throws {
+        let fixture = try await makeFixture()
+        let model = fixture.model, task = fixture.task, transport = fixture.transport
+        let picture = FileManager.default.temporaryDirectory.appending(path: "switch-\(UUID().uuidString).tiff")
+        try Data([0x49, 0x49, 0x2A, 0, 8, 0, 0, 0]).write(to: picture)
+        addTeardownBlock { try? FileManager.default.removeItem(at: picture) }
+        let gate = RedrawGate()
+        AttachmentCheck.redrawsPictures(with: gate.redraw)
+        defer { AttachmentCheck.redrawsPictures(with: nil) }
+        await model.send(HarnessUserInput(text: "Look at this", images: [.init(url: picture, mimeType: "image/tiff")]), to: task)
+        let item = try XCTUnwrap(model.followUps.queue(for: task.id).first)
+        XCTAssertEqual(item.state, .sent)
+        gate.closes()
+        let press = Task { await model.stopAndSendQueued(item.id, for: task) }
+        try await waitUntil { gate.isWaiting }
+        let cancelled = await cancelledIDs(transport)
+        XCTAssertFalse(cancelled.isEmpty)
+        model.composerDrafts.tasks.draft(for: task.id).plannedSwitch = .grokBuild
+        gate.opens()
+        await press.value
+        let queued = model.followUps.queue(for: task.id)
+        XCTAssertEqual(queued.map(\.state), [.pending])
+        XCTAssertNil(queued.first?.providerMessageID)
+        let sent = await transport.sentValues
+        XCTAssertEqual(sent.count, 2, "Not written again")
     }
 
     func testStopAndSendWhileAToolRunsEndsThatTurnAtTheToolResultInTheRecordedOrder() async throws {
@@ -743,5 +790,41 @@ import YardletRemote
 
     private func json(_ text: String) throws -> JSONValue {
         try JSONDecoder().decode(JSONValue.self, from: Data(text.utf8))
+    }
+}
+
+private final class RedrawGate: Sendable {
+    private struct State {
+        var closed = false
+        var waiting: CheckedContinuation<Void, Never>?
+    }
+
+    private let state = Mutex(State())
+
+    var isWaiting: Bool { state.withLock { $0.waiting != nil } }
+
+    func closes() { state.withLock { $0.closed = true } }
+
+    func opens() {
+        let waiting = state.withLock { state -> CheckedContinuation<Void, Never>? in
+            state.closed = false
+            defer { state.waiting = nil }
+            return state.waiting
+        }
+        waiting?.resume()
+    }
+
+    var redraw: AttachmentCheck.Redraw {
+        { [self] _, _ in
+            await withCheckedContinuation { continuation in
+                let runs = state.withLock { state -> Bool in
+                    guard state.closed else { return true }
+                    state.waiting = continuation
+                    return false
+                }
+                if runs { continuation.resume() }
+            }
+            return nil
+        }
     }
 }

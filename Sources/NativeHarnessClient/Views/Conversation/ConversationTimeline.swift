@@ -26,6 +26,7 @@ struct ConversationTimeline: View {
     var turnWindowCount = ConversationTurnWindow.initialTurnCount
     var isLoading = false
     var renderState: ConversationRenderState? = nil
+    var interleaved: ChainedConversationTurns? = nil
 
     @State private var ownRenderState = ConversationRenderState()
     @State private var addedTurnCount = 0
@@ -46,6 +47,7 @@ struct ConversationTimeline: View {
     @State private var marks = ConversationMarkTracker()
 
     @Environment(\.conversationFind) private var find
+    @Environment(\.harnessSwitch) private var harnessSwitch
     @Environment(\.conversationPlace) private var place
     @Environment(\.transcriptWorkspaceURL) private var transcriptWorkspaceURL
 
@@ -70,6 +72,9 @@ struct ConversationTimeline: View {
         let rowIDs = rendering.keep(turnIDs: turns.map(\.id))
         let context = itemContext(presentation, dockedPlanTurnID: planTurnID)
         let _ = NewDesign.isOn ? marks.update(rows: turns) : ()
+        let switchMarks = harnessSwitch.map { services in
+            HarnessSwitchMark.placements(services.marks, in: loaded.rows.turns.turns, codexTurnIDs: codexTurnIDs)
+        } ?? [:]
         let latestRequestID = latestRequest.id(
             firstTurnID: whole.turns.first?.id, latestTurnID: railTurns.last?.id,
             holds: { id in loaded.whole.turns.contains { $0.id == id } },
@@ -81,7 +86,9 @@ struct ConversationTimeline: View {
                     return ConversationTurnHost(turn: turn, part: loaded.rows.part(of: turn.id), context: context,
                                          handlers: handlers(for: turn, turnID: loaded.rows.turnID(of: turn.id),
                                                             isLatest: turn.id == loaded.whole.turns.last?.id),
-                                         renderState: rendering)
+                                         renderState: rendering,
+                                         switchMark: loaded.rows.part(of: turn.id).continuesTurn ? nil
+                                            : switchMarks[loaded.rows.turnID(of: turn.id)])
                 },
                 renderState: rendering, scrollState: $scrollState, latestRequestID: latestRequestID,
                 pendingRequestIDs: presentation.pendingRequestIDs, readingTracker: readingTracker,
@@ -230,12 +237,23 @@ struct ConversationTimeline: View {
 
     private var rendering: ConversationRenderState { renderState ?? ownRenderState }
 
+    private var codexTurnIDs: (() -> Set<String>)? {
+        guard case let .codex(state, _, _) = source else { return nil }
+        return { Set(state.thread?.turns.map(\.id) ?? []) }
+    }
+
     private func project() -> ConversationPresentation {
         let cache = rendering.projection
         var presentation: ConversationPresentation
         switch source {
         case let .codex(state, workspaceURL, historySelection):
             presentation = cache.codex(state, workspaceURL: workspaceURL, historySelection: historySelection)
+            if let interleaved {
+                let others = cache.transcript(interleaved.turns, harness: interleaved.harness, status: .ready,
+                                              latestTurnIsComplete: true)
+                presentation.turns = ChainedConversation.mergedTurns(others.turns, into: presentation.turns,
+                                                                     codexStarts: interleaved.codexStarts)
+            }
         case let .transcript(transcript, harness, status, latestTurnIsComplete, latestTurnWasCutOff):
             presentation = cache.transcript(
                 transcript, harness: harness, status: status, latestTurnIsComplete: latestTurnIsComplete,

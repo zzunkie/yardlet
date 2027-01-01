@@ -857,7 +857,7 @@ final class TaskContinuationCoordinator {
             model.taskMayHaveSettled(id)
             model.scheduleShellDelivery(for: id)
         }
-        guard let session = model.store.sessions.first(where: { $0.id == id }),
+        guard let session = model.store.sessions.first(where: { $0.id == id }), !model.waitsForPlannedSwitch(id),
               model.firstBlocker(of: session, among: TaskBlocker.holdingOffContinuations) == nil else { return false }
         if let unsent = model.followUps.takeUnsent(id) { return await sendUnsent(unsent, to: session) }
         if model.handlesBySessionID[id] == nil { await model.resume(session) }

@@ -41,6 +41,17 @@ final class TaskComposerDraft {
     var diffComments: [DiffComment] = [] { didSet { if diffComments != oldValue { onChange?() } } }
     var browserComments: [BrowserComment] = [] { didSet { if browserComments != oldValue { onChange?() } } }
     var nextMessageSuggestion: String?
+    var plannedSwitch: HarnessKind? { didSet { if plannedSwitch != oldValue, plannedSwitchFailed { onChange?() } } }
+    var startsPlannedSwitch = false
+    var plannedSwitchFailed = false { didSet { if plannedSwitchFailed != oldValue { onChange?() } } }
+    @ObservationIgnored var untakenSwitchSend: String?
+    @ObservationIgnored var dropsFailedSwitch: Bool?
+
+    func clearPlannedSwitch() {
+        plannedSwitchFailed = false
+        plannedSwitch = nil
+    }
+    var switchMode: HarnessSwitchContextMode?
     @ObservationIgnored var onChange: (() -> Void)?
     @ObservationIgnored private var commentEdits: [UUID: String] = [:]
     @ObservationIgnored private var savedSelection: NSRange?
@@ -338,6 +349,10 @@ final class TaskComposerDraftStore {
         drafts.mapValues(\.snapshot).filter { !$0.value.isEmpty }
     }
 
+    var heldSwitches: [UUID: HarnessKind] {
+        drafts.compactMapValues { $0.plannedSwitchFailed ? $0.plannedSwitch : nil }
+    }
+
     func existingDraft(for sessionID: UUID) -> TaskComposerDraft? {
         drafts[sessionID]
     }
@@ -359,12 +374,21 @@ final class TaskComposerDraftStore {
         onChange?(sessionID)
     }
 
-    func apply(_ snapshots: [UUID: TaskDraftSnapshot], excluding editedIDs: Set<UUID>) {
+    func apply(_ snapshots: [UUID: TaskDraftSnapshot], holding heldSwitches: [UUID: HarnessKind],
+               excluding editedIDs: Set<UUID>) {
         for (id, snapshot) in snapshots where !editedIDs.contains(id) {
             let draft = draft(for: id)
             let callback = draft.onChange
             draft.onChange = nil
             draft.apply(snapshot)
+            draft.onChange = callback
+        }
+        for (id, harness) in heldSwitches where !editedIDs.contains(id) {
+            let draft = draft(for: id)
+            let callback = draft.onChange
+            draft.onChange = nil
+            draft.plannedSwitch = harness
+            draft.plannedSwitchFailed = true
             draft.onChange = callback
         }
     }

@@ -61,7 +61,10 @@ struct ModelPickerLayout: Equatable {
         let harness: HarnessKind
         let limits: [Limit]
         let isSelected: Bool
-        var height: CGFloat { limits.isEmpty ? 38 : 32 + 16 * CGFloat(limits.count) }
+        var note: String? = nil
+        var isNow = false
+        var lines: Int { note == nil ? limits.count : 1 }
+        var height: CGFloat { lines == 0 ? 38 : 32 + 16 * CGFloat(lines) }
     }
 
     struct Row: Equatable, Identifiable {
@@ -104,7 +107,8 @@ struct ModelPickerLayout: Equatable {
     static func make(harness: HarnessKind, isNewTask: Bool, menu: ComposerModelMenu?, isLoading: Bool,
                      harnesses: [HarnessKind], usage: [HarnessKind: [AccountUsageMetric]],
                      recents: [ModelPickerCombination],
-                     modelName: (HarnessKind, String) -> String? = { _, _ in nil }) -> ModelPickerLayout {
+                     modelName: (HarnessKind, String) -> String? = { _, _ in nil },
+                     switching: [HarnessSwitchChoice]? = nil) -> ModelPickerLayout {
         var layout = ModelPickerLayout(harness: harness)
         let choosable = menu.flatMap { $0.canChoose && !$0.isEmpty ? $0 : nil }
         layout.models = choosable?.model.map(choices)
@@ -119,6 +123,11 @@ struct ModelPickerLayout: Equatable {
         if isNewTask {
             layout.harnesses = harnesses.map { kind in
                 HarnessRow(harness: kind, limits: limits(usage[kind] ?? []), isSelected: kind == harness)
+            }
+        } else if let switching {
+            layout.harnesses = switching.map { choice in
+                HarnessRow(harness: choice.harness, limits: choice.limits, isSelected: choice.harness == harness,
+                           note: choice.note, isNow: choice.isNow && choice.harness != harness)
             }
         }
         let current = ModelPickerCombination(harness: harness, model: layout.models?.current ?? "",

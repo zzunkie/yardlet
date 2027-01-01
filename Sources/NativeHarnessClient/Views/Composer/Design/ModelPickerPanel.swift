@@ -9,6 +9,7 @@ struct ModelPickerPanel: View {
     var shownRecents: [ModelPickerCombination]?
 
     @Environment(\.modelPickerHistory) private var history
+    @Environment(\.harnessSwitch) private var harnessSwitch
     @Environment(\.sessionRail) private var rail
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     @State private var recents: [ModelPickerCombination] = []
@@ -21,7 +22,8 @@ struct ModelPickerPanel: View {
     private static let maxMiddleHeight: CGFloat = DesignPickerMetrics.middleMaximumHeight
 
     var body: some View {
-        let layout = source.layout(menu: menu, isLoading: isLoading, recents: shownRecents ?? recents)
+        let layout = source.layout(menu: menu, isLoading: isLoading, recents: shownRecents ?? recents,
+                                   switching: switching?.choices)
         VStack(alignment: .leading, spacing: 0) {
             if !layout.recents.isEmpty {
                 HStack(spacing: 8) {
@@ -41,11 +43,15 @@ struct ModelPickerPanel: View {
                 ModelPickerModelColumn(layout: layout, search: $search, highlighted: highlighted, searchFocus: $isSearching,
                                        onChoose: chooseModel, onRetry: onRetry)
             }
-            .frame(height: layout.middleHeight(matching: search, managesHarnesses: source.manageHarnesses != nil,
+            .frame(height: layout.middleHeight(matching: search, managesHarnesses: source.manageHarnesses != nil || switching?.manage != nil,
                                                maximum: Self.maxMiddleHeight, scale: interfaceScale))
             if layout.showsBottom || hasAccount {
                 DesignRule()
                 bottomRow(layout)
+            }
+            if let switching, let note = switching.state.pickerNote {
+                DesignRule()
+                HarnessSwitchPickerNote(harness: switching.state.target, text: note)
             }
         }
         .frame(width: DesignPickerMetrics.width * interfaceScale)
@@ -63,14 +69,32 @@ struct ModelPickerPanel: View {
         }
         .onChange(of: search) { _, _ in highlighted = nil }
         .onAppear {
-            if shownRecents == nil, let history {
-                recents = ModelPickerCombination.recent(from: history.sessions(),
-                                                        harness: source.isNewTask ? nil : source.harness)
-            }
+            loadRecents()
             isFocused = true
         }
+        .onChange(of: source.harness) { _, _ in loadRecents() }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(L10n.string("Select model"))
+    }
+
+    private func loadRecents() {
+        guard shownRecents == nil, let history else { return }
+        recents = ModelPickerCombination.recent(from: history.sessions(), harness: source.isNewTask ? nil : source.harness)
+    }
+
+    private var switching: HarnessSwitchServices? { source.isNewTask ? nil : harnessSwitch }
+
+    private func chooseHarness(_ harness: HarnessKind) {
+        search = ""
+        guard let switching else {
+            source.chooseHarness?(harness)
+            return
+        }
+        if switching.choices.blocks(harness) {
+            switching.fix(harness)
+        } else {
+            Task { await switching.choose(harness) }
+        }
     }
 
     private var hasAccount: Bool {
@@ -81,12 +105,9 @@ struct ModelPickerPanel: View {
         ScrollView(.vertical) {
             VStack(spacing: 2) {
                 ForEach(layout.harnesses) { row in
-                    ModelPickerHarnessButton(row: row) {
-                        search = ""
-                        source.chooseHarness?(row.harness)
-                    }
+                    ModelPickerHarnessButton(row: row) { chooseHarness(row.harness) }
                 }
-                if let manage = source.manageHarnesses { ModelPickerManageRow(action: manage) }
+                if let manage = source.manageHarnesses ?? switching?.manage { ModelPickerManageRow(action: manage) }
             }
             .padding(8)
         }

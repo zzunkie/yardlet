@@ -1959,6 +1959,8 @@ struct MainWindow: View {
         .environment(\.composerConnectors, composerConnectors(for: session))
         .environment(\.sessionRail, conversationOnly ? nil : sessionRailServices(for: session))
         .environment(\.modelPickerHistory, modelPickerHistory)
+        .environment(\.harnessSwitch, model.store.isTemporary(session.id) || !NewDesign.isOn ? nil : HarnessSwitchServices.make(
+            model: model, session: session, openAccounts: { presentAccounts($0) }, manage: { presentHarnesses() }))
         .environment(\.simulatorPanel, conversationOnly ? nil : simulatorPanelServices)
         .task(id: "\(session.id)|\(model.isAttached(session.id))|\(session.workspaceURL.path)") {
             await model.followDetachedConversation(for: session)

@@ -23,9 +23,11 @@ struct ArchivedTaskConversation: View {
                     providerSessionID: session.providerSessionID,
                     actions: actions,
                     isReadingSavedConversation: reading.outcome == .reading,
-                    placement: .archivedTask
+                    placement: .archivedTask,
+                    sessionChain: session.sessionChain
                 )
                 .environment(\.transcriptWorkspaceURL, session.workspaceURL)
+                .environment(\.harnessSwitch, NewDesign.isOn ? .readOnly(session) : nil)
             case .unsupported, .unavailable:
                 Text(unreadableMessage)
                     .font(.callout)

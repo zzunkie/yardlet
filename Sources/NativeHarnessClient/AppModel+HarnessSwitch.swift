@@ -2,37 +2,85 @@ import Foundation
 
 extension AppModel {
     @discardableResult
-    func switchHarness(of source: SessionRecord, to target: HarnessSwitchTarget) async throws -> SessionRecord {
-        guard var current = store.session(source.id), !store.isTemporary(current.id) else { throw HarnessSwitchError.busy }
-        if let pending = current.sessionChain?.pending, pending.phase == .prepared {
-            let restored = try await cancelHarnessSwitch(of: current.id) ?? current
-            guard restored.harness != target.harness else { return restored }
-            current = restored
+    func switchHarness(of source: SessionRecord, to target: HarnessSwitchTarget,
+                       while keeps: (() -> Bool)? = nil) async throws -> SessionRecord {
+        guard let current = store.session(source.id), !store.isTemporary(current.id) else { throw HarnessSwitchError.busy }
+        let wanted = { keeps?() ?? true }
+        guard wanted() else { return current }
+        if let chain = current.sessionChain, let pending = chain.pending, pending.phase == .prepared,
+           chain.entry(pending.originEntryID)?.harness == target.harness {
+            return try await cancelHarnessSwitch(of: current.id, while: wanted) ?? current
         }
+        guard let switched = try await prepareSwitch(of: current, to: target, while: wanted) else {
+            return store.session(current.id) ?? current
+        }
+        guard wanted() else { return try await undoSwitch(back: current) }
+        return switched
+    }
+
+    private func undoSwitch(back previous: SessionRecord) async throws -> SessionRecord {
+        do {
+            let updated = try await store.changeSessionChain(id: previous.id) { record in
+                if let chain = previous.sessionChain {
+                    record.sessionChain = chain
+                    if let entry = chain.entryInUse { record.use(entry) }
+                } else if var chain = record.sessionChain, let origin = chain.cancelPrepared(at: Date()) {
+                    record.sessionChain = chain
+                    record.use(origin)
+                }
+            }
+            forgetRuntimeState(of: previous.id)
+            if let updated { followArchiveSegment(of: updated) }
+            return updated ?? previous
+        } catch {
+            if let draft = composerDrafts.tasks.existingDraft(for: previous.id) {
+                draft.plannedSwitch = previous.harness
+                draft.plannedSwitchFailed = true
+            }
+            throw error
+        }
+    }
+
+    static func withoutPreparedSwitch(_ record: SessionRecord) -> SessionRecord {
+        guard var chain = record.sessionChain, chain.pending?.phase == .prepared,
+              let origin = chain.cancelPrepared(at: Date()) else { return record }
+        var record = record
+        record.sessionChain = chain
+        record.use(origin)
+        return record
+    }
+
+    private func prepareSwitch(of current: SessionRecord, to target: HarnessSwitchTarget,
+                               while wanted: () -> Bool) async throws -> SessionRecord? {
         guard isIdleForHarnessSwitch(current) else { throw HarnessSwitchError.busy }
-        if current.sessionChain?.pending != nil { throw HarnessSwitchError.alreadySwitching }
-        guard current.harness != target.harness else { throw HarnessSwitchError.sameHarness }
+        let base = Self.withoutPreparedSwitch(current)
+        if base.sessionChain?.pending != nil { throw HarnessSwitchError.alreadySwitching }
+        guard base.harness != target.harness else { throw HarnessSwitchError.sameHarness }
         await detachRuntime(of: current.id, reason: .harnessSwitch)?.value
-        await readNativeAppTurns(of: current)
+        await readNativeAppTurns(of: base, replacing: base.sessionChain != current.sessionChain)
+        keepCodexTurnsInTranscript(of: base)
         await flushConversationArchive()
         let archive = (try? await conversationArchive.loadItems(for: current.id)) ?? []
-        guard let latest = store.session(current.id), latest.harness == current.harness, latest.sessionChain?.pending == nil,
+        guard let latest = store.session(current.id), latest.harness == current.harness,
+              latest.sessionChain?.pending == current.sessionChain?.pending,
               isIdleForHarnessSwitch(latest), handlesBySessionID[latest.id] == nil else { throw HarnessSwitchError.busy }
+        let origin = Self.withoutPreparedSwitch(latest)
         let now = Date()
-        var chain = latest.sessionChain ?? .starting(from: latest, device: TaskSessionChain.thisDevice, at: now)
+        var chain = origin.sessionChain ?? .starting(from: origin, device: TaskSessionChain.thisDevice, at: now)
         if let entry = chain.returnEntry(for: target, device: TaskSessionChain.thisDevice),
-           await nativeSessionIsGone(entry, workspaceURL: latest.workspaceURL) {
+           await nativeSessionIsGone(entry, workspaceURL: origin.workspaceURL) {
             chain.markSessionGone(entry.id)
         }
-        try await prepare(&chain, of: latest, to: target, archive: archive, at: now)
+        try await prepare(&chain, of: origin, to: target, archive: archive, at: now)
         guard let unchanged = store.session(latest.id), unchanged.harness == latest.harness,
               unchanged.providerSessionID == latest.providerSessionID, unchanged.sessionChain == latest.sessionChain,
               isIdleForHarnessSwitch(unchanged), handlesBySessionID[latest.id] == nil else { throw HarnessSwitchError.busy }
+        guard wanted() else { return nil }
         return try await adopt(chain, in: unchanged)
     }
 
     @discardableResult
-    func cancelHarnessSwitch(of id: UUID) async throws -> SessionRecord? {
+    func cancelHarnessSwitch(of id: UUID, while keeps: (() -> Bool)? = nil) async throws -> SessionRecord? {
         guard let record = store.session(id) else { return nil }
         guard record.sessionChain?.pending?.phase == .prepared else { return record }
         await detachRuntime(of: id, reason: .harnessSwitch)?.value
@@ -43,23 +91,26 @@ extension AppModel {
         }
         forgetRuntimeState(of: id)
         if let updated { followArchiveSegment(of: updated) }
+        if let keeps, !keeps() { return try await undoSwitch(back: record) }
         return updated
     }
 
     func harnessSwitchStartsOver(_ session: SessionRecord, after error: any Error) async -> Bool {
         guard let record = store.session(session.id), var chain = record.sessionChain, let pending = chain.pending,
               pending.phase == .prepared, pending.isReturn, chain.entryInUse?.id == pending.targetEntryID,
-              let entry = chain.entry(pending.targetEntryID), HarnessSwitchResume.meansSessionGone(error) else { return false }
+              let entry = chain.entry(pending.targetEntryID), HarnessSwitchResume.meansSessionGone(error),
+              pending.carry != nil || composerDrafts.tasks.existingDraft(for: record.id)?.switchMode == nil else { return false }
         await flushConversationArchive()
         let archive = ((try? await conversationArchive.loadItems(for: record.id)) ?? [])
             .filter { $0.sequence <= pending.boundary.sequence }
         let now = Date()
         let preparedAt = pending.preparedAt
+        let mode = pending.carry?.mode ?? .full
         chain.markSessionGone(entry.id)
         chain.cancelPrepared(at: now)
         let target = HarnessSwitchTarget(harness: entry.harness, connection: entry.storage.connection,
                                          scope: entry.storage.scope, runtimeExecutableURL: entry.storage.runtimeExecutableURL)
-        guard (try? await prepare(&chain, of: record, to: target, archive: archive, at: preparedAt)) != nil,
+        guard (try? await prepare(&chain, of: record, to: target, archive: archive, mode: mode, at: preparedAt)) != nil,
               chain.pending?.isReturn == false, matchingSession(session) != nil,
               (try? await adopt(chain, in: record)) != nil else { return false }
         return true
@@ -83,7 +134,8 @@ extension AppModel {
         for record in store.sessions where record.sessionChain != nil { followArchiveSegment(of: record) }
     }
 
-    func followArchiveSegment(of record: SessionRecord) {
+    func followArchiveSegment(of shown: SessionRecord) {
+        let record = Self.withoutPreparedSwitch(shown)
         guard let chain = record.sessionChain, chain.spansHarnesses || chain.pending != nil,
               let range = chain.entryInUse?.ranges.last else {
             conversationArchive.startSegment(nil, for: record.id)
@@ -91,6 +143,45 @@ extension AppModel {
         }
         conversationArchive.startSegment(
             ConversationArchiveSegment(afterKey: range.start.itemKey, startedAt: range.startedAt), for: record.id)
+    }
+
+    private func keepCodexTurnsInTranscript(of record: SessionRecord) {
+        keepCodexTurnsInTranscript(of: record, adding: [])
+    }
+
+    func keepCodexTurnsInTranscript(of record: SessionRecord, adding archived: [TranscriptEntry]) {
+        let transcript = transcriptBySessionID[record.id] ?? []
+        let ranges = ChainedConversation.codexRanges(in: record.sessionChain)
+        let codex = record.harness != .codex ? []
+            : codexPresentationBySessionID[record.id].map(CodexTranscriptSnapshotProjection.entries(from:)) ?? []
+        let merged: [TranscriptEntry]
+        if codex.isEmpty {
+            merged = ChainedConversation.merged(archived, transcript)
+        } else {
+            let others = ranges.map {
+                ChainedConversation.otherHarnessEntries(transcript, codexRanges: $0, codexIDs: Set(codex.map(\.id)))
+            } ?? []
+            merged = ChainedConversation.merged(ChainedConversation.merged(archived, others),
+                                                ChainedConversation.codexEntries(codex, in: ranges))
+        }
+        guard merged != transcript else { return }
+        mutateTranscript(for: record.id, publishImmediately: true) { builder in
+            builder = TranscriptBuilder(entries: merged, limit: merged.count + 2_000)
+        }
+    }
+
+    func restoreChainedHistory(of id: UUID) async {
+        guard let record = store.session(id), !store.isTemporary(id) else { return }
+        let ranges = ChainedConversation.archivedRanges(in: record.sessionChain,
+                                                        otherThan: record.harness == .codex ? .codex : nil)
+        guard !ranges.isEmpty else { return }
+        await flushConversationArchive()
+        guard let items = try? await conversationArchive.loadItems(for: id) else { return }
+        let archived = ChainedConversation.archivedEntries(items, in: ranges)
+        let shown = Set((transcriptBySessionID[id] ?? []).map(\.id))
+        guard archived.contains(where: { !shown.contains($0.id) }), let current = store.session(id),
+              current.harness == record.harness, handlesBySessionID[id] == nil else { return }
+        keepCodexTurnsInTranscript(of: current, adding: archived)
     }
 
     func isChainedAcrossHarnesses(_ record: SessionRecord) -> Bool {
@@ -104,20 +195,21 @@ extension AppModel {
         errorBySessionID.removeValue(forKey: id)
     }
 
-    private func isIdleForHarnessSwitch(_ record: SessionRecord) -> Bool {
+    func isIdleForHarnessSwitch(_ record: SessionRecord) -> Bool {
         record.status != .running && record.status != .waitingForApproval && !isRunning(record.id)
             && !isHeld(record, by: TaskBlocker.holdingOffRuntimeUse)
             && !isHeld(record, by: [.conversationChange, .edit, .shellCommand, .shellOutput, .messageOnItsWay])
     }
 
     private func prepare(_ chain: inout TaskSessionChain, of record: SessionRecord, to target: HarnessSwitchTarget,
-                         archive: [ConversationArchiveItem], at date: Date) async throws {
+                         archive: [ConversationArchiveItem], mode: HarnessSwitchContextMode = .full,
+                         at date: Date) async throws {
         guard let origin = chain.activeEntry else { throw HarnessSwitchError.busy }
         let returning = chain.returnEntry(for: target, device: TaskSessionChain.thisDevice)
         let changed = await changedFiles(of: record.id, since: returning?.ranges.last?.endedAt ?? .distantPast)
-        let bundle = HarnessSwitchContext.bundle(archive: archive, nativeTurns: [],
-                                                 returningAfter: returning?.lastBoundary, changedFiles: changed)
-        let envelope = HarnessSwitchContext.envelope(bundle, isReturn: returning != nil, from: origin.harness)
+        let carried = HarnessSwitchContext.carried(archive: archive, returningAfter: returning?.lastBoundary,
+                                                   changedFiles: changed, from: origin.harness, to: target.harness,
+                                                   mode: mode, hasYardletTools: hasYardletTools(target.harness))
         let leavingStage = HarnessSwitchPermissions.leavingStage(origin, harness: origin.harness,
                                                                  options: origin.providerOptions)
         let options = HarnessSwitchPermissions.options(
@@ -125,8 +217,9 @@ extension AppModel {
             to: target.harness, returningTo: returning)
         let entry = try chain.prepareSwitch(
             to: target, workspaceURL: record.workspaceURL, options: options,
-            boundary: HarnessSwitchContext.boundary(of: archive), context: envelope.isEmpty ? "" : envelope.text,
+            boundary: HarnessSwitchContext.boundary(of: archive), context: carried.text,
             device: TaskSessionChain.thisDevice, originContext: nil, at: date)
+        chain.noteHandoff(carried.text, carry: carried.carry)
         if let index = chain.entries.firstIndex(where: { $0.id == entry.id }) {
             chain.entries[index].carriedStage = HarnessSwitchPermissions.stage(
                 harness: entry.harness, options: entry.providerOptions) ?? leavingStage

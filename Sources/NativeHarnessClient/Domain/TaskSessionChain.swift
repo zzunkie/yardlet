@@ -33,9 +33,14 @@ struct TaskHandoffRange: Codable, Hashable, Sendable {
     var end: TaskArchiveBoundary?
     var startedAt: Date
     var endedAt: Date?
+    var handoff: String?
 
     func contains(_ date: Date) -> Bool {
         date >= startedAt && endedAt.map { date <= $0 } ?? true
+    }
+
+    func holds(_ sequence: Int64) -> Bool {
+        sequence > start.sequence && end.map { sequence <= $0.sequence } ?? true
     }
 }
 

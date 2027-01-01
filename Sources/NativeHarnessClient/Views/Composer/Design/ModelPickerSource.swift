@@ -35,10 +35,12 @@ struct ModelPickerSource {
     }
 
     @MainActor
-    func layout(menu: ComposerModelMenu?, isLoading: Bool, recents: [ModelPickerCombination]) -> ModelPickerLayout {
+    func layout(menu: ComposerModelMenu?, isLoading: Bool, recents: [ModelPickerCombination],
+                switching: [HarnessSwitchChoice]? = nil) -> ModelPickerLayout {
         var usage: [HarnessKind: [AccountUsageMetric]] = [:]
         if isNewTask { for harness in harnesses { usage[harness] = self.usage(harness) } }
         return ModelPickerLayout.make(harness: harness, isNewTask: isNewTask, menu: menu, isLoading: isLoading,
-                                      harnesses: harnesses, usage: usage, recents: recents, modelName: modelName)
+                                      harnesses: harnesses, usage: usage, recents: recents, modelName: modelName,
+                                      switching: switching)
     }
 }

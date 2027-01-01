@@ -22,7 +22,8 @@ final class ArchivedTaskReading {
 
     init(record: ArchivedSessionRecord) {
         self.record = record
-        outcome = AppModel.readsSavedConversation(of: record.session.harness) ? .reading : .unsupported
+        outcome = AppModel.readsSavedConversation(of: record.session.harness)
+            || record.session.sessionChain?.spansHarnesses == true ? .reading : .unsupported
     }
 
     var hasEarlierHistory: Bool {

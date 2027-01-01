@@ -189,6 +189,33 @@ import YardletRemote
         XCTAssertTrue(model.followUps.queue(for: task.id).isEmpty)
     }
 
+    func testAStopAndSendThatEndsAfterAnotherAIWasChosenLetsTheSwitchGoAndSendsThereOnce() async throws {
+        let (adapter, _, model, task) = try await makeFixture("StopAndSendPlanned", suspendInterrupt: true)
+        model.runtimeSelections.select(URL(filePath: "/usr/bin/true"), for: .grokBuild)
+
+        await model.send(HarnessUserInput(text: "Initial"), to: task)
+        await adapter.emit(.sessionStatusChanged(.running))
+        try await waitUntil { model.store.sessions.first?.status == .running }
+        await model.send(HarnessUserInput(text: "Urgent"), to: task)
+        let item = try XCTUnwrap(model.followUps.queue(for: task.id).first)
+
+        let press = Task { await model.stopAndSendQueued(item.id, for: task) }
+        try await waitUntil { await adapter.interrupts == 1 }
+        try await model.chooseHarnessForNextMessage(.grokBuild, in: task.id)
+        XCTAssertEqual(model.composerDrafts.tasks.draft(for: task.id).plannedSwitch, .grokBuild)
+        await adapter.emit(.turnCompleted)
+        await adapter.emit(.sessionStatusChanged(.ready))
+        try await waitUntil { model.store.sessions.first?.status == .ready }
+        await adapter.resumeInterrupt()
+        await press.value
+
+        try await waitUntil { await adapter.sent.count == 2 }
+        let sent = await adapter.sent
+        XCTAssertTrue(sent.last?.hasSuffix("Urgent") == true)
+        XCTAssertEqual(model.store.session(task.id)?.harness, .grokBuild)
+        XCTAssertTrue(model.followUps.queue(for: task.id).isEmpty)
+    }
+
     func testConcurrentStopAndSendDoesNotFireDuplicateInterrupts() async throws {
         let (adapter, _, model, task) = try await makeFixture("StopAndSendConcurrent", suspendInterrupt: true)
 

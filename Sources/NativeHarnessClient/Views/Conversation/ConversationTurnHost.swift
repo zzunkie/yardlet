@@ -8,10 +8,12 @@ struct ConversationTurnHost: Equatable {
     let context: ConversationItemContext
     let handlers: ConversationTurnHandlers
     let renderState: ConversationRenderState?
+    var switchMark: HarnessSwitchMark?
     fileprivate let offers: ConversationTurnOffers
 
     init(turn: ConversationTurn, part: ConversationRowPart = .whole, context: ConversationItemContext,
-         handlers: ConversationTurnHandlers, renderState: ConversationRenderState?) {
+         handlers: ConversationTurnHandlers, renderState: ConversationRenderState?, switchMark: HarnessSwitchMark? = nil) {
+        self.switchMark = switchMark
         self.turn = turn
         self.part = part
         self.context = context
@@ -23,7 +25,7 @@ struct ConversationTurnHost: Equatable {
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.part == rhs.part && lhs.renderState === rhs.renderState && lhs.offers == rhs.offers
-            && lhs.turn.isUnchanged(from: rhs.turn)
+            && lhs.switchMark == rhs.switchMark && lhs.turn.isUnchanged(from: rhs.turn)
     }
 }
 
@@ -67,7 +69,7 @@ final class ConversationTurnHosting {
         let look = ConversationTurnLook(environment)
         if let shown, shown == host, look == shownLook { return }
         if let shown, look == shownLook, shown.offers == host.offers, shown.renderState === host.renderState,
-           shown.part == host.part, let change = host.turn.streamedTextChange(from: shown.turn) {
+           shown.part == host.part, shown.switchMark == host.switchMark, let change = host.turn.streamedTextChange(from: shown.turn) {
             self.shown = host
             streamedText.set(change.message, for: change.itemID)
             clearHeights()
@@ -80,10 +82,19 @@ final class ConversationTurnHosting {
 #endif
         clearHeights()
         streamedText.clear()
+        let turnView = ConversationTurnView(turn: host.turn, part: host.part, context: host.context,
+                                            handlers: host.handlers, offers: host.offers).equatable()
         controller.rootView = AnyView(
-            ConversationTurnView(turn: host.turn, part: host.part, context: host.context, handlers: host.handlers,
-                                 offers: host.offers)
-                .equatable()
+            Group {
+                if let mark = host.switchMark {
+                    VStack(alignment: .leading, spacing: 0) {
+                        HarnessSwitchDivider(mark: mark)
+                        turnView
+                    }
+                } else {
+                    turnView
+                }
+            }
                 .environment(\.conversationStreamedText, streamedText)
                 .fixedSize(horizontal: false, vertical: true)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [weak self] height in

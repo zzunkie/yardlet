@@ -119,6 +119,7 @@ struct PromptComposer: View {
     @Environment(\.composerConnectors) private var yardletConnectors
     @Environment(\.taskAccountMove) private var accountMove
     @Environment(\.botCenter) private var botCenter
+    @Environment(\.harnessSwitch) private var harnessSwitch
     @AppStorage(FollowUpMode.preferenceKey) private var followUpModeValue = FollowUpMode.steer.rawValue
     @AppStorage(SendShortcut.preferenceKey) private var sendShortcut = SendShortcut.return
     @AppStorage(NextMessageSuggestionPreference.key) private var showsNextMessageSuggestions = true
@@ -317,9 +318,15 @@ struct PromptComposer: View {
         ) {
             if let action = composerDraft.blockedAction, !currentDraft.isEmpty, !isBashMode,
                let limit = actions.planLimit?(action), let sendOnce = actions.sendOnce {
-                PlanLimitBanner(limit: limit, switchAccount: actions.switchAccount?()) {
+                PlanLimitBanner(limit: limit, switchAccount: actions.switchAccount?(),
+                                continueElsewhere: NewDesign.isOn && harnessSwitch != nil ? {
+                                    modelPickerRequest = CodexModelPickerRequest(list: .effort)
+                                } : nil) {
                     sendOnce(action, limit)
                 }
+            }
+            if NewDesign.isOn, let harnessSwitch {
+                HarnessSwitchComposerHeader(services: harnessSwitch)
             }
             if NewDesign.isOn, isRunning, !isBashMode, let approvalWait {
                 DesignApprovalWaitHint(hasText: !currentDraft.isEmpty, wait: approvalWait)
@@ -862,6 +869,7 @@ struct PlanLimitBanner: View {
     @Environment(\.yardletInterfaceScale) private var scale
     let limit: PlanLimit
     let switchAccount: (() -> Void)?
+    var continueElsewhere: (() -> Void)? = nil
     let send: () -> Void
     @State private var expired: Date?
 
@@ -889,6 +897,10 @@ struct PlanLimitBanner: View {
     }
 
     @ViewBuilder private var actions: some View {
+        if let continueElsewhere {
+            Button(L10n.string("Continue with another AI"), action: continueElsewhere)
+                .buttonStyle(.bordered).controlSize(.small).parityPointer()
+        }
         if let switchAccount {
             Button(L10n.string("Switch account"), action: switchAccount)
                 .buttonStyle(.bordered).controlSize(.small).parityPointer()

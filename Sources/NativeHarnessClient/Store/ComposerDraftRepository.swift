@@ -124,6 +124,7 @@ struct ComposerDraftSnapshot: Codable, Equatable {
     var version = 1
     var home = HomeDraftSnapshot()
     var tasks: [UUID: TaskDraftSnapshot] = [:]
+    var heldSwitches: [UUID: HarnessKind]?
 }
 
 @MainActor
@@ -153,13 +154,15 @@ struct FileComposerDraftRepository: ComposerDraftRepository {
             let home: SavedEntry<HomeDraftSnapshot>
             let tasks: SavedEntriesByID<TaskDraftSnapshot>
         }
+        struct Held: Decodable { let heldSwitches: [UUID: HarnessKind]? }
         return try StateFile.readOrSetAside(fileURL) { data in
             guard try JSONDecoder().decode(Header.self, from: data).version == 1 else {
                 throw CocoaError(.coderReadCorrupt)
             }
             let saved = try JSONDecoder().decode(Saved.self, from: data)
             if saved.home.entry == nil || !saved.tasks.isWhole { StateFile.setPartAside(fileURL) }
-            return ComposerDraftSnapshot(home: saved.home.entry ?? HomeDraftSnapshot(), tasks: saved.tasks.entries)
+            return ComposerDraftSnapshot(home: saved.home.entry ?? HomeDraftSnapshot(), tasks: saved.tasks.entries,
+                                         heldSwitches: (try? JSONDecoder().decode(Held.self, from: data))?.heldSwitches)
         } ?? ComposerDraftSnapshot()
     }
 

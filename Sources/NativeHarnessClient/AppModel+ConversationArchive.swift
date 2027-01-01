@@ -33,9 +33,14 @@ extension AppModel {
         keepArchiveSegment(of: sessionID)
         if let codex = codexPresentationBySessionID[sessionID], codex.thread != nil {
             conversationArchive.syncCodexState(codex, for: sessionID, force: true)
-        } else if store.session(sessionID)?.harness != .codex, let entries = transcriptBySessionID[sessionID], !entries.isEmpty {
+        } else if archivesTranscript(of: sessionID), let entries = transcriptBySessionID[sessionID], !entries.isEmpty {
             conversationArchive.syncTranscript(entries, change: nil, for: sessionID)
         }
+    }
+
+    func archivesTranscript(of id: UUID) -> Bool {
+        guard let record = store.session(id), record.harness == .codex else { return true }
+        return Self.withoutPreparedSwitch(record).harness != .codex
     }
 
     private func keepArchiveSegment(of id: UUID) {
@@ -43,8 +48,7 @@ extension AppModel {
     }
 
     func syncTranscriptToArchive(_ entries: [TranscriptEntry], change: TranscriptChange?, for sessionID: UUID) {
-        guard !isVisualFixture, !store.isTemporary(sessionID), !entries.isEmpty,
-              store.session(sessionID)?.harness != .codex else { return }
+        guard !isVisualFixture, !store.isTemporary(sessionID), !entries.isEmpty, archivesTranscript(of: sessionID) else { return }
         keepArchiveSegment(of: sessionID)
         conversationArchive.syncTranscript(
             entries,

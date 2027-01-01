@@ -221,7 +221,8 @@ struct TaskDetail: View {
                     codexReading: workspaceState.codex,
                     actions: chatActions,
                     isReadingSavedConversation: isReadingSavedConversation,
-                    renderState: workspaceState.conversationRender
+                    renderState: workspaceState.conversationRender,
+                    sessionChain: session.sessionChain
                 )
                 .onPreferenceChange(DockedRequestWaitsKey.self) { dockedWaits = $0 }
                 .onChange(of: Self.runningSubtasks(
@@ -1022,6 +1023,7 @@ struct TaskConversationView: View {
     var isReadingSavedConversation = false
     var renderState: ConversationRenderState? = nil
     var placement: ConversationPlacement = .task
+    var sessionChain: TaskSessionChain? = nil
 
     var body: some View {
         if HarnessPresentationPolicy(harness: harness).usesCodexTimeline {
@@ -1040,7 +1042,9 @@ struct TaskConversationView: View {
                 actions: actions,
                 turnWindowCount: turnWindowCount,
                 isLoading: isReadingSavedConversation,
-                renderState: renderState
+                renderState: renderState,
+                interleaved: codexThread == nil ? nil : ChainedConversationTurns.others(
+                    of: transcript, chain: sessionChain, codex: codexThread)
             )
         } else {
             TranscriptConversationView(

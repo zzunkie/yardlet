@@ -16,6 +16,7 @@ struct PendingSwitchSend: Codable, Hashable, Sendable {
     let startedAt: Date
     var receivedFirstReply: Bool
     let messageText: String
+    var transcriptEntryID: UUID? = nil
 }
 
 struct PendingHarnessSwitch: Codable, Hashable, Sendable {
@@ -35,6 +36,7 @@ struct PendingHarnessSwitch: Codable, Hashable, Sendable {
     let preparedAt: Date
     var send: PendingSwitchSend?
     var originContext: SideChatContext?
+    var carry: HarnessSwitchCarry?
 
     var blocksResend: Bool { phase == .deliveredWithoutReply || phase == .uncertain }
 }
@@ -45,14 +47,17 @@ enum HarnessSwitchError: Error, Equatable, LocalizedError {
     case alreadySwitching
     case deliveryUnknown
     case alreadyDelivered
+    case modeNotSaved
+    case planned
 
     var errorDescription: String? {
         switch self {
-        case .busy: L10n.string("Wait for the current turn to end before choosing another AI.")
+        case .busy, .planned: L10n.string("Wait for the current turn to end before choosing another AI.")
         case .sameHarness: L10n.string("This task already uses that AI.")
         case .alreadySwitching, .deliveryUnknown:
             L10n.string("Yardlet is still checking whether the last message reached the other AI.")
         case .alreadyDelivered: L10n.string("This message already reached the other AI.")
+        case .modeNotSaved: L10n.string("Yardlet couldn't save what goes with this message, so it wasn't sent. Choose again, then send.")
         }
     }
 }
@@ -133,6 +138,12 @@ extension TaskSessionChain {
     mutating func markSent(_ send: PendingSwitchSend) {
         pending?.phase = .sent
         pending?.send = send
+    }
+
+    mutating func takeBackSend(_ clientMessageUUID: String) {
+        guard pending?.phase == .sent, pending?.send?.clientMessageUUID == clientMessageUUID else { return }
+        pending?.phase = .prepared
+        pending?.send = nil
     }
 
     mutating func noteTargetSession(_ providerSessionID: String?) {

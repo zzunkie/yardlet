@@ -1,7 +1,8 @@
 import Foundation
 
 extension AppModel {
-    func harnessSwitchWillSend(_ id: UUID, sending text: String, person: String) async throws -> String? {
+    func harnessSwitchWillSend(_ id: UUID, sending text: String, person: String,
+                               entryID: UUID? = nil) async throws -> String? {
         guard let record = store.session(id), let pending = record.sessionChain?.pending else { return nil }
         switch pending.phase {
         case .sent:
@@ -23,12 +24,30 @@ extension AppModel {
             targetProviderSessionID: handlesBySessionID[id]?.providerSessionID ?? record.providerSessionID,
             targetStorageLocation: TaskStorageLocation(of: record), clientMessageUUID: UUID().uuidString.lowercased(),
             promptFingerprint: SwitchDeliveryCheck.fingerprint(text), startedAt: Date(), receivedFirstReply: false,
-            messageText: person)
+            messageText: person, transcriptEntryID: entryID)
         try await store.changeSessionChain(id: id) { record in
             record.sessionChain?.markSent(send)
             record.sessionChain?.noteTargetSession(send.targetProviderSessionID)
         }
         return send.clientMessageUUID
+    }
+
+    func takeBackHarnessSwitchSend(_ id: UUID, sent clientMessageUUID: String?) async {
+        guard let clientMessageUUID, store.session(id) != nil else { return }
+        composerDrafts.tasks.draft(for: id).untakenSwitchSend = clientMessageUUID
+        do {
+            try await retakeHarnessSwitchSend(id)
+        } catch {
+            composerDrafts.tasks.existingDraft(for: id)?.notice = error.localizedDescription
+        }
+    }
+
+    func retakeHarnessSwitchSend(_ id: UUID) async throws {
+        guard let draft = composerDrafts.tasks.existingDraft(for: id), let sent = draft.untakenSwitchSend else { return }
+        if store.session(id)?.sessionChain?.pending?.send?.clientMessageUUID == sent {
+            try await store.changeSessionChain(id: id) { $0.sessionChain?.takeBackSend(sent) }
+        }
+        if draft.untakenSwitchSend == sent { draft.untakenSwitchSend = nil }
     }
 
     func sendRefusal(for session: SessionRecord, queueing: Bool) -> TaskSendRefusal? {
@@ -116,6 +135,9 @@ extension AppModel {
 
     func settleHarnessSwitch(_ id: UUID, as verdict: SwitchDeliveryVerdict, restoring text: String?) async {
         if verdict == .notDelivered { await detachRuntime(of: id, reason: .harnessSwitch)?.value }
+        if verdict == .notDelivered, let pending = store.session(id)?.sessionChain?.pending {
+            dropUndeliveredSwitchMessage(pending, of: id)
+        }
         let updated = try? await store.changeSessionChain(id: id) { record in
             guard var chain = record.sessionChain else { return }
             let entry = chain.settle(verdict, at: Date())
@@ -131,5 +153,18 @@ extension AppModel {
         followArchiveSegment(of: updated)
         let draft = composerDrafts.tasks.draft(for: id)
         if let text, !text.isEmpty, draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { draft.text = text }
+    }
+
+    private func dropUndeliveredSwitchMessage(_ pending: PendingHarnessSwitch, of id: UUID) {
+        let entries = transcriptBySessionID[id] ?? []
+        let first = pending.send?.transcriptEntryID.flatMap { entryID in entries.firstIndex { $0.id == entryID } }
+            ?? entries.firstIndex { $0.createdAt >= pending.preparedAt }
+        if let first {
+            mutateTranscript(for: id, publishImmediately: true) { builder in
+                let kept = Array(builder.entries.prefix(first))
+                builder = TranscriptBuilder(entries: kept, limit: kept.count + 2_000)
+            }
+        }
+        recordConversationArchiveRevision(for: id, kind: .rewind, rewoundToKey: pending.boundary.itemKey)
     }
 }
