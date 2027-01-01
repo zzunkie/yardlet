@@ -160,7 +160,7 @@ package enum KeptFile {
     private static let renameFlagIgnoringReadOnly: Int32 = 0x40
     private static let unflushable = [ERROR_INVALID_FUNCTION, ERROR_NOT_SUPPORTED, ERROR_INVALID_PARAMETER, ERROR_CALL_NOT_IMPLEMENTED]
 
-    private static func rename(_ handle: HANDLE, to target: [UInt16]) -> DWORD? {
+    package static func rename(_ handle: HANDLE, to target: [UInt16]) -> DWORD? {
         let nameSize = (target.count - 1) * MemoryLayout<UInt16>.size
         let size = MemoryLayout<FILE_RENAME_INFO>.size + target.count * MemoryLayout<UInt16>.size
         return withUnsafeTemporaryAllocation(byteCount: size, alignment: MemoryLayout<FILE_RENAME_INFO>.alignment) { buffer in

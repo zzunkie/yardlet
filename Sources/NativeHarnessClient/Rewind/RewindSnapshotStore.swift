@@ -69,6 +69,7 @@ final class RewindSnapshotStore: @unchecked Sendable {
         return try ingestCopying(source)
     }
 
+    #if os(Windows)
     private static let readAtOnceLimit: Int64 = 32 * 1024 * 1024
 
     private func ingestReadingOnce(_ source: URL) throws -> (digest: String, size: Int64) {
@@ -78,20 +79,16 @@ final class RewindSnapshotStore: @unchecked Sendable {
         if case let .file(stamp) = RewindFileSystem.kind(at: destination), stamp.size == Int64(data.count) {
             return (digest, stamp.size)
         }
+        let folder = destination.deletingLastPathComponent()
+        if !KeptFile.exists(folder) { try fileManager.createDirectory(at: folder, withIntermediateDirectories: true) }
         let copy = scratch.appending(path: UUID().uuidString)
-        do { try data.write(to: copy) } catch {
+        do { try WindowsRewindFiles.keep(data, at: copy, as: destination) } catch {
             try fileManager.createDirectory(at: scratch, withIntermediateDirectories: true)
-            try data.write(to: copy)
-        }
-        do { try KeptFile.move(copy, onto: destination) } catch {
-            try? fileManager.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-            do { try KeptFile.move(copy, onto: destination) } catch {
-                try? fileManager.removeItem(at: copy)
-                throw error
-            }
+            try KeptFile.patiently { try WindowsRewindFiles.keep(data, at: copy, as: destination) }
         }
         return (digest, Int64(data.count))
     }
+    #endif
 
     private func ingestCopying(_ source: URL) throws -> (digest: String, size: Int64) {
         let copy = scratch.appending(path: UUID().uuidString)

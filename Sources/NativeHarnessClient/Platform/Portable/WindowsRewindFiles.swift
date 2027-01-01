@@ -56,6 +56,35 @@ enum WindowsRewindFiles {
         }
     }
 
+    static func keep(_ data: Data, at staged: URL, as url: URL) throws {
+        let handle = wide(staged) {
+            CreateFileW($0, DWORD(GENERIC_WRITE) | DWORD(DELETE), DWORD(FILE_SHARE_READ | FILE_SHARE_DELETE), nil, DWORD(CREATE_NEW),
+                        DWORD(FILE_ATTRIBUTE_NORMAL), nil)
+        }
+        guard let handle, handle != INVALID_HANDLE_VALUE else {
+            throw WindowsFileOpening.failure(GetLastError(), .fileWriteUnknown, at: staged.nativePath)
+        }
+        var refusal = write(data, to: handle)
+        if refusal == nil { refusal = KeptFile.rename(handle, to: wide(url) { Array(UnsafeBufferPointer(start: $0, count: wcslen($0) + 1)) }) }
+        CloseHandle(handle)
+        guard let refusal else { return }
+        _ = wide(staged) { DeleteFileW($0) }
+        throw WindowsFileOpening.failure(refusal, .fileWriteUnknown, at: url.nativePath)
+    }
+
+    private static func write(_ data: Data, to handle: HANDLE) -> DWORD? {
+        data.withUnsafeBytes { bytes in
+            var start = 0
+            while start < bytes.count {
+                var count: DWORD = 0
+                guard WriteFile(handle, bytes.baseAddress! + start, DWORD(min(bytes.count - start, 1 << 26)), &count, nil),
+                      count > 0 else { return GetLastError() }
+                start += Int(count)
+            }
+            return nil
+        }
+    }
+
     private static let kept = DWORD(FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_ARCHIVE
         | FILE_ATTRIBUTE_NOT_CONTENT_INDEXED)
     private static let holding = [ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION, ERROR_USER_MAPPED_FILE]
