@@ -21,17 +21,20 @@ enum WindowMailPlace {
 struct WindowPlacesOffered: Equatable {
     var mail: Bool
     var calendar: Bool
+    var notes = false
 
     static func shown(in defaults: UserDefaults) -> Self {
         Self(mail: SidebarTabVisibility.isShown(.mail, in: defaults),
-             calendar: SidebarTabVisibility.isShown(.calendar, in: defaults))
+             calendar: SidebarTabVisibility.isShown(.calendar, in: defaults),
+             notes: SidebarTabVisibility.isShown(.notes, in: defaults))
     }
 
     func keeps(_ item: WindowItem) -> Bool {
         switch item {
         case .mail: mail
         case .calendar: calendar
-        case .bot, .notes: false
+        case .notes: notes
+        case .bot: false
         case .home, .session, .split, .personalAgent, .remoteTask: true
         }
     }

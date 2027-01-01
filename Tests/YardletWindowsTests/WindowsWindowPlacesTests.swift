@@ -117,9 +117,10 @@ final class WindowsWindowPlacesTests: XCTestCase {
         XCTAssertTrue(store.tabs.isEmpty)
     }
 
-    func testNotesAndBotsAreNeverKept() {
+    func testNotesAreKeptOnlyWhereTheyAreOfferedAndBotsNever() {
         let offered = WindowPlacesOffered(mail: true, calendar: true)
         XCTAssertFalse(offered.keeps(.notes("Plan.md")))
+        XCTAssertTrue(WindowPlacesOffered(mail: false, calendar: false, notes: true).keeps(.notes("Plan.md")))
         XCTAssertFalse(offered.keeps(.bot("haru")))
         for item in [WindowItem.home, .session(task), .mail(first), .calendar] { XCTAssertTrue(offered.keeps(item)) }
     }

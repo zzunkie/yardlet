@@ -86,9 +86,8 @@ struct WindowPlaceSync: ViewModifier {
     }
 
     private func followNote(_ name: String?) {
-        guard let own, case let .notes(shown) = own.selection, let name, name != shown,
-              notes.moved.map({ $0.from != shown || $0.to != name }) ?? true else { return }
-        own.activate(.notes(name))
+        guard let own, let item = WindowNotePlace.item(for: name, shown: own.selection, moved: notes.moved) else { return }
+        own.activate(item)
     }
 
     private func adopt(_ screen: BotScreen?) {

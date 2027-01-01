@@ -209,6 +209,16 @@ final class NoteBook {
         refresh()
     }
 
+    func putAway() {
+        flush()
+        guard conflict != nil, isDirty, let name = selection else { return close() }
+        keepUnsaved()
+        let kept = unresolved[NoteKey(name)]
+        close()
+        unresolved[NoteKey(name)] = kept
+        refresh()
+    }
+
     private func leave() {
         flush()
         guard conflict != nil || isOnWindows else { return }
