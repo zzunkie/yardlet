@@ -66,6 +66,7 @@ final class RailCard {
             guard let menu = sender as? MenuFlyout else { return }
             menu.items.clear()
             self?.fillMenu(menu)
+            DesignMenus.dress(menu, of: .rail)
         }
         header.contextFlyout = menu
         stack.children.append(header)

@@ -183,7 +183,7 @@ struct ContextUsageDetails {
         if let description = selector.description, !description.isEmpty {
             HoverHint.show(description, on: control)
         }
-        let menu = MenuFlyout()
+        let menu = DesignMenus.menu(of: .composer)
         let choose = chooseLimit
         for choice in selector.choices {
             let item = RadioMenuFlyoutItem()

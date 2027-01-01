@@ -44,7 +44,7 @@ enum ComposerFollowUps {
             let button = ComposerParts.iconButton(code, name: name, size: 10, foreground: tint, fill: nil, radius: 6, side: 24)
             place(button, action, once: once)
         }
-        let menu = MenuFlyout()
+        let menu = DesignMenus.menu(of: .composer)
         func menuItem(_ title: String, _ action: ComposerQueueRows.Action) {
             menu.items.append(ComposerParts.menuItem(title) { act(action) })
         }
@@ -139,7 +139,7 @@ enum ComposerFollowUps {
     static func menu(policy: FollowUpPolicy, returnMode: FollowUpMode, canSteer: Bool, keys: SendShortcut,
                      pause: (title: String, action: @MainActor () -> Void)? = nil,
                      send: @escaping @MainActor (FollowUpMode) -> Void) -> MenuFlyout {
-        let menu = MenuFlyout()
+        let menu = DesignMenus.menu(of: .composer)
         menu.placement = .top
         if let pause {
             menu.items.append(ComposerParts.menuItem(pause.title, action: pause.action))

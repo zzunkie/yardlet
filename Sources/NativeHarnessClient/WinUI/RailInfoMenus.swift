@@ -10,6 +10,7 @@ enum RailInfoMenus {
             guard let menu = sender as? MenuFlyout else { return }
             menu.items.clear()
             fill(menu)
+            DesignMenus.dress(menu, of: .rail)
         }
         return menu
     }

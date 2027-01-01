@@ -70,7 +70,7 @@ final class NewTaskHostPicker {
         words.text = L10n.format("On %@", name)
         try? AutomationProperties.setItemStatus(view, name)
         try? ToolTipService.setToolTip(view, words.text)
-        let menu = MenuFlyout()
+        let menu = DesignMenus.menu(of: .home)
         for host in hosts { menu.items.append(item(host, isChosen: host.host == chosen)) }
         view.flyout = menu
     }

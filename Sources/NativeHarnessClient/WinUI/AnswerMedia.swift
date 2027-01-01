@@ -179,7 +179,7 @@ enum AnswerMedia {
         button.verticalAlignment = .stretch
         button.horizontalContentAlignment = .stretch
         button.verticalContentAlignment = .stretch
-        let menu = MenuFlyout()
+        let menu = DesignMenus.menu(of: .conversation)
         menu.items.append(TaskActions.item(L10n.string("Show in File Explorer")) { WindowsFileExplorer.reveal(file) })
         button.contextFlyout = menu
         return button

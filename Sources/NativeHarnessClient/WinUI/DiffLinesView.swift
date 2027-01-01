@@ -177,7 +177,11 @@ final class DiffLinesView {
             guard let self, let line = self.plusPlace?.line else { return }
             self.startComment(at: line)
         }
-        menu.opening.addHandler { [weak self] _, _ in self?.fillMenu() }
+        menu.opening.addHandler { [weak self] _, _ in
+            guard let self else { return }
+            self.fillMenu()
+            DesignMenus.dress(self.menu, of: .changes)
+        }
         menu.items.append(MenuFlyoutItem())
         view.contextFlyout = menu
         follow()

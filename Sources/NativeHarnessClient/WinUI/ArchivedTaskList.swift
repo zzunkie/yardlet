@@ -181,7 +181,7 @@ final class ArchivedTaskList {
 
     private func menu(for id: String) -> MenuFlyout? {
         guard let record = record(id) else { return nil }
-        let menu = MenuFlyout()
+        let menu = DesignMenus.menu(of: .settingsLook)
         if onOpen != nil { menu.items.append(TaskActions.item(L10n.string("Open")) { [weak self] in self?.open(id) }) }
         let restore = TaskActions.item(L10n.string("Unarchive")) { [weak self] in self?.unarchive(id) }
         restore.isEnabled = state.canRestore && !state.restoring.contains(record.id)

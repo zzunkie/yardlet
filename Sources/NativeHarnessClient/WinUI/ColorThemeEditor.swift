@@ -246,7 +246,7 @@ final class ColorThemeEditor {
     }
 
     private func menu(_ draft: ColorTheme) -> MenuFlyout {
-        let menu = MenuFlyout()
+        let menu = DesignMenus.menu(of: .settingsLook)
         func add(_ title: String, isChosen: Bool, pick: (@MainActor () -> Void)?) {
             let item = RadioMenuFlyoutItem()
             item.text = title

@@ -847,7 +847,7 @@ final class SettingsGroup {
 
     static func offer(_ options: [(value: String, title: String)], selected: String, on control: Button, title: TextBlock?,
                       pick: @escaping @MainActor (String) -> Void, onClose: (@MainActor () -> Void)? = nil) {
-        let menu = MenuFlyout(), group = Foundation.UUID().uuidString
+        let menu = DesignMenus.menu(of: .settingsLook), group = Foundation.UUID().uuidString
         for option in options {
             let item = RadioMenuFlyoutItem()
             item.text = option.title

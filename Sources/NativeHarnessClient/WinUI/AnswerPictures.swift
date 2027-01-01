@@ -359,7 +359,7 @@ final class AnswerPictures {
 
     private static func menu(for picture: ConversationPicture, link: URL?, links: ConversationLinks,
                              home: FilePreviews.Home, open: @escaping @MainActor (XamlRoot?) -> Void) -> MenuFlyout {
-        let menu = MenuFlyout()
+        let menu = DesignMenus.menu(of: .conversation)
         let root = ImageActions.root(of: menu)
         if let link {
             menu.items.append(TaskActions.item(L10n.string("Open Link")) { links.open(link) })

@@ -717,7 +717,7 @@ final class NewTaskPane {
     }
 
     private func destinationMenu() -> MenuFlyout {
-        let menu = MenuFlyout()
+        let menu = DesignMenus.menu(of: .home)
         menu.items.append(ComposerParts.menuItem(L10n.string("Choose folder…")) { [weak self] in
             self?.chooseFolder()
         })

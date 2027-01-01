@@ -66,7 +66,7 @@ enum DesignHomeParts {
     }
 
     static func menu(open: @escaping @MainActor () -> Void, markRead: (@MainActor () -> Void)?) -> MenuFlyout {
-        let menu = MenuFlyout()
+        let menu = DesignMenus.menu(of: .home)
         menu.items.append(ComposerParts.menuItem(L10n.string("Open task"), action: open))
         if let markRead { menu.items.append(ComposerParts.menuItem(L10n.string("Mark as read"), action: markRead)) }
         return menu

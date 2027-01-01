@@ -116,15 +116,30 @@ enum DesignMenus {
     private static let itemMargin = (side: 4.0, above: 2.0)
     private static let scrollerName = "MenuFlyoutPresenterScrollViewer"
 
+    static func menu(of part: NewDesign.Part) -> MenuFlyout {
+        let menu = MenuFlyout()
+        guard NewDesign.shows(part) else { return menu }
+        menu.opening.addHandler { sender, _ in
+            if let menu = sender as? MenuFlyout { dress(menu) }
+        }
+        return menu
+    }
+
+    static func dress(_ menu: MenuFlyout, of part: NewDesign.Part) {
+        if NewDesign.shows(part) { dress(menu) }
+    }
+
     static func dress(_ menu: MenuFlyout) {
+        let radius = Double(DesignMenuPanelMetrics.rowRadius)
         var isFirst = true
         for index in 0..<menu.items.size {
             guard let item = menu.items.getAt(index) else { continue }
-            if !(item is MenuFlyoutSeparator) {
-                item.cornerRadius = ConversationStyle.corners(Double(DesignMenuPanelMetrics.rowRadius))
-            }
+            guard !(item is MenuFlyoutSeparator) else { continue }
+            let isDressed = item.cornerRadius.topLeft == radius
+            if !isDressed { item.cornerRadius = ConversationStyle.corners(radius) }
             guard isFirst else { continue }
             isFirst = false
+            guard !isDressed else { continue }
             item.loaded.addHandler { sender, _ in
                 if let item = sender as? DependencyObject { round(around: item) }
             }

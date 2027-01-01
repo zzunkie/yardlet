@@ -59,7 +59,7 @@ extension DiffReviewPane {
     }
 
     func fileMenu(_ file: DiffFile) -> MenuFlyout {
-        let menu = MenuFlyout()
+        let menu = DesignMenus.menu(of: .changes)
         menu.items.append(TaskActions.item(L10n.string("Copy path")) { ConversationStyle.copy(file.path) })
         menu.items.append(TaskActions.item(L10n.string("Copy diff")) { ConversationStyle.copy(file.diffText) })
         guard let url = localFile(file) else { return menu }

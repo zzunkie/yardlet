@@ -78,7 +78,9 @@ final class SidebarActivityList {
         let menu = MenuFlyout()
         fill(menu)
         menu.opening.addHandler { [weak self] sender, _ in
-            if let menu = sender as? MenuFlyout { self?.fill(menu) }
+            guard let menu = sender as? MenuFlyout else { return }
+            self?.fill(menu)
+            DesignMenus.dress(menu, of: .sidebarRows)
         }
         options.flyout = menu
         try? Grid.setColumn(options, 1)

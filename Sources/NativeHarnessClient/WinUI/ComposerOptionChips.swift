@@ -187,7 +187,7 @@ final class ComposerOptionChips {
         let control = ComposerParts.control(title: L10n.string("Skills"), glyph: ComposerParts.Glyph.skill, chevron: true)
         HoverHint.show(L10n.string("Insert skill"), on: control)
         attach(key: "skills", to: control, canChoose: true) { [manageSkills] in
-            let menu = MenuFlyout()
+            let menu = DesignMenus.menu(of: .composer)
             for skill in skills {
                 menu.items.append(ComposerParts.menuItem(skill.displayName) { insertSkill(skill) })
             }

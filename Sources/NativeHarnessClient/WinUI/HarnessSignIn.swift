@@ -562,7 +562,7 @@ final class HarnessSignIn {
 enum ProviderMenu {
     static func make(_ providers: [AccountAddition.Provider], chosen: String?,
                      choose: @escaping @MainActor (String) -> Void) -> MenuFlyout {
-        let menu = MenuFlyout()
+        let menu = DesignMenus.menu(of: .settingsLook)
         for provider in providers {
             let item = ToggleMenuFlyoutItem()
             item.text = provider.title

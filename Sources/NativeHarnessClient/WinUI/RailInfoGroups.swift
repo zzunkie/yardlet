@@ -171,6 +171,7 @@ final class RailInfoGroups {
             guard let menu = sender as? MenuFlyout else { return }
             menu.items.clear()
             self?.fill(menu, for: kind)
+            DesignMenus.dress(menu, of: .rail)
         }
         group.body.contextFlyout = menu
         return group

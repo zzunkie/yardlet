@@ -90,6 +90,7 @@ enum TextMenu {
             if menu.items.size > 0 { menu.items.append(MenuFlyoutSeparator()) }
             for item in group { menu.items.append(item) }
         }
+        DesignMenus.dress(menu, of: .conversation)
     }
 
     fileprivate static func empty(_ menu: MenuFlyout?) {

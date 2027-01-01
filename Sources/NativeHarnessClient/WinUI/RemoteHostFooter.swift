@@ -64,7 +64,11 @@ final class RemoteHostFooter {
 
         menu.placement = .topEdgeAlignedLeft
         fillMenu()
-        menu.opening.addHandler { [weak self] _, _ in self?.fillMenu() }
+        menu.opening.addHandler { [weak self] _, _ in
+            guard let self else { return }
+            self.fillMenu()
+            DesignMenus.dress(self.menu, of: .sidebarRows)
+        }
         host.flyout = menu
         follow()
     }

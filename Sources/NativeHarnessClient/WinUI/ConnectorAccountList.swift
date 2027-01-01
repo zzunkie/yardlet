@@ -181,7 +181,7 @@ final class ConnectorAccountList {
 
         private func more(_ row: ServiceAccountRow) -> Button {
             let button = ConnectorSetupParts.more(L10n.format("More for %@", row.name))
-            let menu = MenuFlyout()
+            let menu = DesignMenus.menu(of: .settingsLook)
             @discardableResult
             func add(_ title: String, action: @escaping @MainActor () -> Void) -> MenuFlyoutItem {
                 let item = MenuFlyoutItem()

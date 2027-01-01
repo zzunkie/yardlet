@@ -159,7 +159,7 @@ struct AgentMessageRow {
     }
 
     private func replyMenu() -> MenuFlyout {
-        let menu = MenuFlyout()
+        let menu = DesignMenus.menu(of: .conversation)
         let item = MenuFlyoutItem()
         item.text = L10n.string("Reply")
         item.click.addHandler { [doors, message] _, _ in doors.reply(message.id, nil) }

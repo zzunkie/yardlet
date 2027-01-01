@@ -234,7 +234,7 @@ enum ConversationNotices {
 
     private static func hostAccountMenu(load: @escaping @MainActor () async -> [UsageLimitHostAccount],
                                         choose: @escaping @MainActor (String) -> Void) -> Button {
-        let menu = MenuFlyout(), listed = HostAccountMenuList()
+        let menu = DesignMenus.menu(of: .conversation), listed = HostAccountMenuList()
         menu.items.append(disabledItem(L10n.string("Loading…")))
         menu.opening.addHandler { sender, _ in
             listed.isOpen = true
@@ -275,6 +275,7 @@ enum ConversationNotices {
             menu.items.append(item)
         }
         if accounts.isEmpty { menu.items.append(disabledItem(L10n.string("No other account can continue this task."))) }
+        DesignMenus.dress(menu, of: .conversation)
     }
 
     private static func disabledItem(_ text: String) -> MenuFlyoutItem {

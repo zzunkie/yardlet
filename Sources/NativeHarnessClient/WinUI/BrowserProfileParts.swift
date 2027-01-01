@@ -116,7 +116,7 @@ final class BrowserProfileSettings {
     }
 
     private func menu(_ profile: BrowserTaskProfiles.NamedProfile) -> MenuFlyout {
-        let menu = MenuFlyout(), id = profile.id
+        let menu = DesignMenus.menu(of: .settingsLook), id = profile.id
         menu.items.append(TaskActions.item(L10n.string("Rename…")) { [weak self] in
             guard let self, let profile = self.browser.profiles.namedProfile(id) else { return }
             BrowserProfileParts.askName(L10n.string("Rename Browser Profile"), action: L10n.string("Rename"), name: profile.name,

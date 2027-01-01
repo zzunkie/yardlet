@@ -237,7 +237,7 @@ final class MicrosoftConnectorPage: ConnectorServicePage {
             guard let self else { return }
             _ = self.center.addAccount(services: self.services)
         }
-        let menu = MenuFlyout()
+        let menu = DesignMenus.menu(of: .settingsLook)
         let remove = MenuFlyoutItem()
         remove.text = L10n.string("Remove the Microsoft app")
         remove.click.addHandler { [weak self] _, _ in self?.center.removeMicrosoftApp() }

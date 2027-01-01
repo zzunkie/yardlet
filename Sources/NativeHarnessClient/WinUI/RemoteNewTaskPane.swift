@@ -471,7 +471,7 @@ final class RemoteNewTaskPane {
     }
 
     private func projectMenu() -> MenuFlyout {
-        let menu = MenuFlyout()
+        let menu = DesignMenus.menu(of: .home)
         guard let form else { return menu }
         let isChat = form.isChat
         for project in form.projects where project.kind != .chats {
@@ -574,7 +574,7 @@ final class RemoteNewTaskPane {
         let control = ComposerParts.control(title: setting.choices.first { $0.value == value }?.name ?? value,
                                             chevron: true, tint: WindowsTheme.text, name: setting.name)
         try? ToolTipService.setToolTip(control, setting.name)
-        let menu = MenuFlyout()
+        let menu = DesignMenus.menu(of: .home)
         menu.placement = .top
         for choice in setting.choices {
             let item = RadioMenuFlyoutItem()

@@ -130,7 +130,7 @@ struct ConversationLinks {
 
     @MainActor
     func menu(for url: URL, text: String) -> MenuFlyout {
-        let menu = MenuFlyout()
+        let menu = DesignMenus.menu(of: .conversation)
         for item in menuItems(for: url, text: text) { menu.items.append(item) }
         return menu
     }

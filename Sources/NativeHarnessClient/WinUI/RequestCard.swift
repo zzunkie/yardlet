@@ -792,7 +792,7 @@ final class RequestCard {
         button.click.addHandler { [weak self] _, _ in PressOnce.act { self?.send(first) } }
         try? AutomationProperties.setName(button, title)
         HoverHint.show(first.title, on: button, after: L10n.string("More allow options"))
-        let menu = MenuFlyout()
+        let menu = DesignMenus.menu(of: .requestCards)
         for response in wider {
             let scope = ConversationAllowScope(response)
             let text = scope.map { $0.name + "\n" + $0.scope } ?? response.title

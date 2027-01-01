@@ -126,7 +126,7 @@ final class SidebarAccountFooter {
     private func open() {
         generation += 1
         let current = generation
-        let flyout = MenuFlyout()
+        let flyout = DesignMenus.menu(of: .sidebarRows)
         flyout.placement = .topEdgeAlignedLeft
         let content = source.menu()
         let items = fill(flyout, with: content)

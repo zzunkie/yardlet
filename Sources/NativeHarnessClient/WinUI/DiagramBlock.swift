@@ -110,7 +110,7 @@ final class DiagramBlock {
     }
 
     private func menu() -> MenuFlyout {
-        let menu = MenuFlyout()
+        let menu = DesignMenus.menu(of: .conversation)
         menu.items.append(TaskActions.item(L10n.string("Expand diagram")) { [weak self] in self?.expand() })
         menu.items.append(TaskActions.item(L10n.string("Show source")) { [weak self] in self?.showSource() })
         menu.items.append(TaskActions.item(L10n.string("Copy code")) { [source] in ConversationStyle.copy(source) })

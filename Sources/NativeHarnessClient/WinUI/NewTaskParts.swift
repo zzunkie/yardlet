@@ -77,7 +77,7 @@ enum NewTaskParts {
         try? AutomationProperties.setName(button, L10n.string("Harness"))
         ComposerParts.showValue(name ?? L10n.string("No available harnesses"), of: button)
         try? ToolTipService.setToolTip(button, name ?? L10n.string("No available harnesses"))
-        let menu = MenuFlyout()
+        let menu = DesignMenus.menu(of: .home)
         menu.placement = .top
         for choice in choices {
             let item = RadioMenuFlyoutItem()
@@ -121,7 +121,7 @@ enum NewTaskParts {
         let button = ComposerParts.control(title: name, glyph: ComposerParts.Glyph.place, chevron: true,
                                            name: title + ", " + name) { $0.title.maxWidth = 120 }
         try? ToolTipService.setToolTip(button, title)
-        let menu = MenuFlyout()
+        let menu = DesignMenus.menu(of: .home)
         menu.placement = .top
         for folder in folders {
             let item = RadioMenuFlyoutItem()
@@ -140,7 +140,7 @@ enum NewTaskParts {
         let button = ComposerParts.control(title: title, glyph: startsInNew ? RailCards.Glyph.branch : RailCards.Glyph.computer,
                                            chevron: true, name: L10n.string("Where to run") + ", " + title)
         HoverHint.show(L10n.string("Select where to run the task"), on: button)
-        let menu = MenuFlyout()
+        let menu = DesignMenus.menu(of: .home)
         menu.placement = .top
         for (words, value) in [("Work locally", false), ("New worktree", true)] {
             let item = RadioMenuFlyoutItem()

@@ -49,7 +49,7 @@ final class PasswordFiles {
     }
 
     private func exportMenu() -> MenuFlyout {
-        let menu = MenuFlyout(), backup = MenuFlyoutItem(), table = MenuFlyoutItem()
+        let menu = DesignMenus.menu(of: .settingsLook), backup = MenuFlyoutItem(), table = MenuFlyoutItem()
         backup.text = L10n.string("Encrypted Backup…")
         backup.click.addHandler { [weak self] _, _ in self?.exportBackup() }
         table.text = L10n.string("CSV for Another Password Manager…")

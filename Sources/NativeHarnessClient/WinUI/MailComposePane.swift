@@ -427,7 +427,7 @@ final class MailComposePane {
             $0.title.maxWidth = 320
             if look.isDesign { $0.title.fontSize = Double(DesignTypeMetrics.caption) }
         }
-        let menu = MenuFlyout()
+        let menu = DesignMenus.menu(of: .mail)
         for account in drawing.choices {
             menu.items.append(ComposerParts.menuItem(account.address) { [weak self] in
                 guard let window = self?.window, window.composition?.accountID != account.id else { return }

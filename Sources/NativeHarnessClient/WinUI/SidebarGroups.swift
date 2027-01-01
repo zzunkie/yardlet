@@ -49,6 +49,7 @@ final class SidebarGroupingButton {
         menu.opening.addHandler { sender, _ in
             guard let menu = sender as? MenuFlyout else { return }
             Self.fill(menu)
+            DesignMenus.dress(menu, of: .sidebarRows)
         }
         Self.fill(menu)
         button.flyout = menu

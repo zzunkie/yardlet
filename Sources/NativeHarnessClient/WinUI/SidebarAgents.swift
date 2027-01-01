@@ -212,7 +212,7 @@ final class SidebarAgents {
         let title = next.accounts.first { $0.id == next.accountID }?.title ?? "ChatGPT"
         accountTitle.show(title)
         try? AutomationProperties.setName(account, L10n.string("ChatGPT account") + ", " + title)
-        let menu = MenuFlyout()
+        let menu = DesignMenus.menu(of: .sidebarRows)
         for choice in next.accounts {
             menu.items.append(TaskActions.item(choice.title) { [weak self] in self?.agents.accountID = choice.id })
         }
@@ -324,7 +324,7 @@ final class SidebarAgentRow {
             grid.children.append(part)
         }
         item.content = grid
-        let menu = MenuFlyout()
+        let menu = DesignMenus.menu(of: .sidebarRows)
         menu.items.append(TaskActions.item(L10n.string("Open in New Tab"), action: places.newTab))
         menu.items.append(TaskActions.item(L10n.string("Open in Split View"), action: places.splitView))
         menu.opening.addHandler { sender, _ in

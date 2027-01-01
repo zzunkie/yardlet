@@ -659,7 +659,7 @@ final class ConnectorSettings {
 
     private func more(_ row: Row, canReconnect: Bool) -> Button {
         let button = ConnectorSetupParts.more(L10n.format("More for %@", row.displayName))
-        let menu = MenuFlyout()
+        let menu = DesignMenus.menu(of: .settingsLook)
         for item in row.menu {
             if item == .remove, menu.items.size > 0 { menu.items.append(MenuFlyoutSeparator()) }
             let entry = MenuFlyoutItem()

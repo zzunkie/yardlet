@@ -308,7 +308,7 @@ struct RailPullRequest {
 
     private func mergeMenu(_ detail: PullRequestDetail) -> MenuFlyout {
         let methods = (state?.mergeMethods ?? .all).allowed, request = actions.requestMerge
-        let menu = MenuFlyout()
+        let menu = DesignMenus.menu(of: .rail)
         for method in methods {
             let item = ComposerParts.menuItem(method.title) { request(.merge(method)) }
             item.isEnabled = detail.state != .draft && !detail.hasConflicts

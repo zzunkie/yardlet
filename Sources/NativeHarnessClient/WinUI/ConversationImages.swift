@@ -85,7 +85,7 @@ enum ConversationImages {
         button.click.addHandler { sender, _ in
             view(pictures, at: index, over: (sender as? UIElement)?.xamlRoot, markUp: markUp)
         }
-        let menu = MenuFlyout()
+        let menu = DesignMenus.menu(of: .conversation)
         let root = ImageActions.root(of: menu)
         menu.items.append(TaskActions.item(L10n.string("View the image")) { view(pictures, at: index, over: root(), markUp: markUp) })
         if let markUp {

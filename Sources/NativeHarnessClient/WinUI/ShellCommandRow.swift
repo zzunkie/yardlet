@@ -115,7 +115,7 @@ final class ShellCommandRow {
     }
 
     private func menu() -> MenuFlyout {
-        let menu = MenuFlyout()
+        let menu = DesignMenus.menu(of: .conversation)
         for copy in shown?.copies ?? [] {
             menu.items.append(TaskActions.item(copy.title) { ConversationStyle.copy(copy.text) })
         }

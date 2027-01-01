@@ -177,6 +177,7 @@ final class SidebarHostHeader {
             guard let self, let state = self.drawn else { return }
             self.menu.items.clear()
             self.fillMenu(self.menu, state)
+            DesignMenus.dress(self.menu, of: .sidebarRows)
         }
         options.flyout = menu
         header.contextFlyout = menu

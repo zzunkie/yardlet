@@ -53,7 +53,7 @@ struct AnswerTable {
         card.contextRequested.addHandler { sender, args in
             guard let card = sender as? Border, let args else { return }
             args.handled = true
-            let menu = MenuFlyout()
+            let menu = DesignMenus.menu(of: .conversation)
             menu.items.append(TaskActions.item(L10n.string("Copy table")) { table.now.copy() })
             menu.items.append(TaskActions.item(L10n.string("Expand table")) { table.now.expand(over: card, links: links) })
             let options = FlyoutShowOptions()
@@ -256,7 +256,7 @@ final class FileTableCells {
                   let words = cells.shownValue(row: first + row, column: column)
             else { return }
             args.handled = true
-            let menu = MenuFlyout()
+            let menu = DesignMenus.menu(of: .conversation)
             menu.items.append(TaskActions.item(L10n.string("Copy cell")) {
                 ConversationStyle.copy(words)
             })

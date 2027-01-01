@@ -64,7 +64,7 @@ final class ComposerAttachments {
         if offersFolders {
             HoverHint.show(L10n.string("Add files and more · Type @ to mention a file"), on: plusButton)
         }
-        let menu = MenuFlyout()
+        let menu = DesignMenus.menu(of: .composer)
         menu.placement = .topEdgeAlignedLeft
         let fileItem = ComposerParts.menuItem(
             policy.carriesImages ? L10n.string("Add files or photos") : L10n.string("Add files"),
@@ -263,7 +263,7 @@ final class ComposerAttachments {
     }
 
     private func removalMenu(_ comments: [DiffComment]) -> MenuFlyout {
-        let menu = MenuFlyout()
+        let menu = DesignMenus.menu(of: .composer)
         for comment in comments {
             let id = comment.id, words = comment.summary(limit: 60)
             menu.items.append(TaskActions.item(L10n.format("Remove %@", words)) { [weak self] in self?.removeReviewComment(id) })

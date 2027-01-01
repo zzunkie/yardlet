@@ -478,7 +478,7 @@ final class AccountEntryView {
     private func menu(_ state: AccountRowState,
                       perform: @escaping @MainActor (AccountRowAction, AccountChoice) -> Void) -> MenuFlyout? {
         let choice = state.choice
-        let menu = MenuFlyout()
+        let menu = DesignMenus.menu(of: .settingsLook)
         func add(_ title: String, _ action: AccountRowAction) {
             menu.items.append(ComposerParts.menuItem(title) { perform(action, choice) })
         }

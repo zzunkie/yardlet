@@ -176,7 +176,7 @@ struct RailCards {
     }
 
     static func menu(_ items: [MenuEntry]) -> MenuFlyout {
-        let menu = MenuFlyout()
+        let menu = DesignMenus.menu(of: .rail)
         for item in items { menu.items.append(ComposerParts.menuItem(item.title, action: item.action)) }
         return menu
     }

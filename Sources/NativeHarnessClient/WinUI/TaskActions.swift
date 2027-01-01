@@ -434,6 +434,7 @@ final class TaskActions {
             guard let menu = sender as? MenuFlyout else { return }
             menu.items.clear()
             fill(menu)
+            DesignMenus.dress(menu, of: .sidebarRows)
         }
         return menu
     }

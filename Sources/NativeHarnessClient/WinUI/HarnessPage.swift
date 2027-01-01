@@ -305,7 +305,7 @@ final class HarnessPage {
     }
 
     private func hostChoices(_ state: Runtime) -> Button {
-        let menu = MenuFlyout()
+        let menu = DesignMenus.menu(of: .settingsLook)
         for choice in state.choices {
             let item = ToggleMenuFlyoutItem()
             item.text = choice.label
