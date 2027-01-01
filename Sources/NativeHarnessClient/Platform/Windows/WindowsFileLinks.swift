@@ -65,7 +65,7 @@ enum FileLinks {
     }
 
     static func removeEmptyFolder(at path: String) -> Bool {
-        native(path).withCString(encodedAs: UTF16.self) { RemoveDirectoryW($0) }
+        WindowsFileOpening.extended(native(path)).withCString(encodedAs: UTF16.self) { RemoveDirectoryW($0) }
     }
 
     private static func native(_ path: String) -> String { PathRules.current.nativePath(path) }

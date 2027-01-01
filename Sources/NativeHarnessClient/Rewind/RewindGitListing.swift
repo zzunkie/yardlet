@@ -37,8 +37,9 @@ struct RewindGitListing: Sendable {
         let process = Process()
         process.executableURL = executable
         process.currentDirectoryURL = folder.standardizedFileURL
+        let longPaths = PathRules.current.isWindows ? ["-c", "core.longpaths=true"] : []
         process.arguments = ["--no-optional-locks", "-c", "core.quotePath=false", "-c", "core.untrackedCache=false",
-                             "-c", "core.fsmonitor=false"] + arguments
+                             "-c", "core.fsmonitor=false"] + longPaths + arguments
         process.environment = GitExecutableLocator.environment(for: executable,
                                                                overrides: ["GIT_PAGER": "cat", "GIT_OPTIONAL_LOCKS": "0"])
         process.standardInput = FileHandle.childNullDevice()

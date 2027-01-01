@@ -166,7 +166,7 @@ struct RewindFileSystem: Sendable {
     }
 
     static func digest(of url: URL) throws -> String {
-        let handle = try FileHandle(forReadingFrom: url)
+        let handle = try FileHandle.reading(url)
         defer { try? handle.close() }
         var hasher = SHA256()
         while let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty {
