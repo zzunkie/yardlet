@@ -81,7 +81,7 @@ final class MailServiceChangesTests: XCTestCase {
         _ = try await transport.inbox(.primary, pageToken: nil)
         _ = try await transport.inbox(.promotions, pageToken: nil)
         var query = MailSearchQuery(text: "from:boss quarterly", to: "team@example.com", hasAttachment: true,
-                                    after: Self.day(2026, 12, 1), before: Self.day(2027, 1, 1))
+                                    after: Self.day(2026, 12, 1, in: .current), before: Self.day(2027, 1, 1, in: .current))
         query.folderID = "Label_7"
         _ = try await transport.find(query, pageToken: nil)
         let lists = http.calls.filter { $0.path == "/gmail/v1/users/me/threads" }
@@ -207,11 +207,15 @@ final class MailServiceChangesTests: XCTestCase {
         XCTAssertFalse(query.admits(without), "IMAP has no attachment search, so found mail is filtered here")
     }
 
-    static func day(_ year: Int, _ month: Int, _ day: Int) -> Date {
+    static func day(_ year: Int, _ month: Int, _ day: Int, in calendar: Calendar = seoul) -> Date {
+        calendar.date(from: DateComponents(year: year, month: month, day: day))!
+    }
+
+    static let seoul: Calendar = {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = TimeZone(identifier: "Asia/Seoul")!
-        return calendar.date(from: DateComponents(year: year, month: month, day: day))!
-    }
+        return calendar
+    }()
 
     private static func graphMessage(_ id: String, _ folder: String) -> ToolJSON {
         .object(["id": .string(id), "parentFolderId": .string(folder), "isRead": .bool(true), "isDraft": .bool(false),
