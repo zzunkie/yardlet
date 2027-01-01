@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 struct ClaudeTaskOutputReader: Sendable {
     var roots: [URL]
@@ -46,7 +47,7 @@ struct ClaudeTaskOutputReader: Sendable {
 
     func read(taskID: String, sessionID: String) -> Output? {
         guard let url = file(taskID: taskID, sessionID: sessionID),
-              let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+              let handle = try? FileHandle.reading(url) else { return nil }
         defer { try? handle.close() }
         let size = (try? handle.seekToEnd()) ?? 0
         let start = size > UInt64(limit) ? size - UInt64(limit) : 0

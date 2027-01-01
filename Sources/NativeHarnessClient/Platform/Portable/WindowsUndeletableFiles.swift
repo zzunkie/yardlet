@@ -31,6 +31,44 @@ enum UndeletableFiles {
         return path.hasPrefix("\\\\") ? "\\\\?\\UNC\\" + path.dropFirst(2) : "\\\\?\\" + path
     }
 
+    static func removeLinks(leftIn folder: URL) {
+        let path = extended(folder.nativePath)
+        let attributes = path.withCString(encodedAs: UTF16.self) { GetFileAttributesW($0) }
+        guard attributes != INVALID_FILE_ATTRIBUTES, attributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT) == 0 else { return }
+        removeLinks(in: path)
+    }
+
+    private static func removeLinks(in folder: String) {
+        var found = WIN32_FIND_DATAW()
+        let search = (folder + "\\*").withCString(encodedAs: UTF16.self) {
+            FindFirstFileExW($0, FindExInfoBasic, &found, FindExSearchNameMatch, nil, 0)
+        }
+        guard let search, search != INVALID_HANDLE_VALUE else { return }
+        var left: [(path: String, isFolder: Bool, isLink: Bool)] = []
+        repeat {
+            let name = Self.name(of: found)
+            guard name != ".", name != ".." else { continue }
+            left.append((folder + "\\" + name, found.dwFileAttributes & DWORD(FILE_ATTRIBUTE_DIRECTORY) != 0,
+                         WindowsScopedFolder.isLink(found.dwFileAttributes, tag: found.dwReserved0)))
+        } while FindNextFileW(search, &found)
+        FindClose(search)
+        for item in left {
+            switch (item.isLink, item.isFolder) {
+            case (true, true): _ = item.path.withCString(encodedAs: UTF16.self) { RemoveDirectoryW($0) }
+            case (true, false): _ = item.path.withCString(encodedAs: UTF16.self) { DeleteFileW($0) }
+            case (false, true): removeLinks(in: item.path)
+            case (false, false): continue
+            }
+        }
+        _ = folder.withCString(encodedAs: UTF16.self) { RemoveDirectoryW($0) }
+    }
+
+    private static func name(of found: WIN32_FIND_DATAW) -> String {
+        withUnsafeBytes(of: found.cFileName) {
+            String(decoding: $0.bindMemory(to: UInt16.self).prefix { $0 != 0 }, as: UTF16.self)
+        }
+    }
+
     private static func find(in root: String) -> String? {
         var folders = [root]
         while let folder = folders.popLast() {
@@ -41,9 +79,7 @@ enum UndeletableFiles {
             guard let search, search != INVALID_HANDLE_VALUE else { return shown(folder, in: root) }
             defer { FindClose(search) }
             repeat {
-                let name = withUnsafeBytes(of: found.cFileName) {
-                    String(decoding: $0.bindMemory(to: UInt16.self).prefix { $0 != 0 }, as: UTF16.self)
-                }
+                let name = Self.name(of: found)
                 guard name != ".", name != ".." else { continue }
                 let path = folder + "\\" + name
                 let isFolder = found.dwFileAttributes & DWORD(FILE_ATTRIBUTE_DIRECTORY) != 0

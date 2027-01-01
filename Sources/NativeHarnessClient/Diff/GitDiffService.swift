@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 actor GitDiffService {
     private let outputLimit = 2 * 1024 * 1024
@@ -162,7 +163,7 @@ actor GitDiffService {
         let isFound = FileManager.default.fileExists(atPath: file.nativePath, isDirectory: &isFolder)
         guard !isFolder.boolValue else { return false }
         do {
-            try FileHandle(forReadingFrom: file).close()
+            try FileHandle.reading(file).close()
             return false
         } catch {
             return isFound || (error as? CocoaError)?.code == .fileReadNoPermission

@@ -177,7 +177,8 @@ final class WindowsConnectorSignInTests: XCTestCase {
         let port = UInt16(bigEndian: address.sin_port)
         XCTAssertThrowsError(try WindowsOAuthLoopback.start(port: port, state: "a")) {
             XCTAssertEqual($0.localizedDescription, L10n.format(
-                "Port %@ is in use by another app, and this sign-in needs it. Close that app or restart the PC, then try again.",
+                "Port %@ is in use by another app or by another person signed in to this PC, and this sign-in needs it. "
+                    + "Close that app or restart the PC, then try again.",
                 String(port)))
         }
     }

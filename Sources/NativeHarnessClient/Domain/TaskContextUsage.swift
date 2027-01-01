@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 struct TaskContextUsageSnapshot: Codable, Equatable, Sendable {
     var providerSessionID: String?
@@ -77,7 +78,7 @@ enum CodexRolloutTokenUsage {
     static let maximumBytes = 8 << 20
 
     static func latest(in file: URL) -> CodexThreadTokenUsage? {
-        guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
+        guard let handle = try? FileHandle.reading(file) else { return nil }
         defer { try? handle.close() }
         guard let size = try? handle.seekToEnd(), size > 0 else { return nil }
         var budget = UInt64(initialBytes)

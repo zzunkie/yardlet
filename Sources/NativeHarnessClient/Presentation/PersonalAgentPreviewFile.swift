@@ -9,7 +9,7 @@ final class PersonalAgentPreviewFile: Identifiable {
     init(download: PersonalAgentDownload) throws {
         directory = FileManager.default.temporaryDirectory.appending(path: "yardlet-dot-" + UUID().uuidString)
         #if os(Windows)
-        url = directory.appending(path: MailAttachmentDownload.safeName(download.name))
+        url = directory.appending(path: MailAttachmentDownload.safeName(download.name, longest: MailAttachmentDownload.shortName))
         #else
         let name = RemoteFileDownload.visible(URL(filePath: download.name).lastPathComponent)
         url = directory.appending(path: name.isEmpty || name == "." || name == ".." ? "attachment" : name)

@@ -4,6 +4,7 @@ import YardletRemote
 
 enum MailAttachmentDownload {
     static let maximumBytes = 25 * 1024 * 1024
+    static let shortName = 100
     static let largestBytes = 150 * 1024 * 1024
     private static let folderPrefix = "yardlet-mail-"
 
@@ -51,7 +52,11 @@ enum MailAttachmentDownload {
         try manager.createDirectory(at: folder, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700])
         #endif
         do {
+            #if os(Windows)
+            let name = safeName(filename, longest: shortName)
+            #else
             let name = safeName(filename)
+            #endif
             let url = folder.appending(component: name, directoryHint: .notDirectory)
             try data.write(to: url, options: .withoutOverwriting)
             #if !os(Windows)

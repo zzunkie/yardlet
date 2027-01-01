@@ -1,5 +1,6 @@
 import Foundation
 import Synchronization
+import YardletRemote
 
 enum AttachmentRefusal: LocalizedError, Equatable {
     case unreadable(String)
@@ -38,13 +39,13 @@ struct AttachmentFile: Equatable, Sendable {
         let found = try? FileManager.default.attributesOfItem(atPath: url.resolvingSymlinksInPath().nativePath)
         guard found?[.type] as? FileAttributeType == .typeRegular else { return nil }
 #endif
-        guard let file = try? FileHandle(forReadingFrom: url) else { return nil }
+        guard let file = try? FileHandle.reading(url) else { return nil }
         defer { try? file.close() }
         return (try? file.seekToEnd()).map { Int($0) }
     }
 
     static func head(of url: URL) -> Data? {
-        guard let file = try? FileHandle(forReadingFrom: url) else { return nil }
+        guard let file = try? FileHandle.reading(url) else { return nil }
         defer { try? file.close() }
         return try? file.read(upToCount: ImageFileKind.drawingHeadLength)
     }

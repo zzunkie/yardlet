@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 actor TokenUsageLedger {
     struct Roots: Equatable, Sendable {
@@ -336,7 +337,8 @@ actor TokenUsageLedger {
             state = TokenUsageStore.FileState(inode: inode, offset: copied.offset, carry: copied.carry)
             if size == state.offset { batch.files[path] = state }
         }
-        guard size > state.offset, let handle = FileHandle(forReadingAtPath: path) else { return }
+        guard size > state.offset,
+              let handle = try? FileHandle.reading(URL(filePath: path, directoryHint: .notDirectory)) else { return }
         defer { try? handle.close() }
         var carry = CodexUsageReader.Carry()
         var grokCarry = GrokUsageReader.Carry()

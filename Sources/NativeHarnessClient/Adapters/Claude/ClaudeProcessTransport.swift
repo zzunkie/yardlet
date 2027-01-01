@@ -185,7 +185,7 @@ actor ClaudeProcessTransport: ClaudeTransport {
     }
 
     private func environment(for configuration: ClaudeLaunchConfiguration) -> [String: String] {
-        let base = RuntimeProcessEnvironment.withPythonInUTF8(RuntimeProcessEnvironment.app)
+        let base = RuntimeProcessEnvironment.withOwnDefaults(RuntimeProcessEnvironment.app)
         var environment = Self.environment(base: base, overrides: environmentOverrides,
                                            claudeAIConnectors: ClaudeAIConnectorPreference.isEnabled(),
                                            contextLimit: configuration.contextLimit, sessionName: configuration.sessionName)

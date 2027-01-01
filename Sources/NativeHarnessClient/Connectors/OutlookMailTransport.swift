@@ -1,5 +1,6 @@
 import Foundation
 import YardletAgentTools
+import YardletRemote
 
 struct OutlookMailTransport: MailAccountTransport {
     let api: GraphAPI
@@ -368,7 +369,7 @@ struct OutlookMailTransport: MailAccountTransport {
         for url in files {
             let name = GmailAttachmentFiles.displayName(url.path)
             let type = FileTypes.mimeType(forExtension: url.pathExtension) ?? "application/octet-stream"
-            let file = try FileHandle(forReadingFrom: url)
+            let file = try FileHandle.reading(url)
             defer { try? file.close() }
             let size = Int(try file.seekToEnd())
             try file.seek(toOffset: 0)

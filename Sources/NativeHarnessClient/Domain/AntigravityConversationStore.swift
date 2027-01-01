@@ -1,5 +1,6 @@
 import CSQLite
 import Foundation
+import YardletRemote
 
 struct AntigravityConversationStore: Sendable {
     let root: URL
@@ -261,7 +262,7 @@ struct AntigravityConversationStore: Sendable {
     }
 
     private static func newestLines(of url: URL) throws -> Data {
-        let handle = try FileHandle(forReadingFrom: url)
+        let handle = try FileHandle.reading(url)
         defer { try? handle.close() }
         let size = try handle.seekToEnd()
         let start = size > UInt64(maximumTranscriptBytes) ? size - UInt64(maximumTranscriptBytes) : 0
@@ -355,7 +356,7 @@ struct AntigravityConversationStore: Sendable {
     }
 
     private static func lastRecordIsAtRest(of url: URL) -> Bool {
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return false }
+        guard let handle = try? FileHandle.reading(url) else { return false }
         defer { try? handle.close() }
         guard let size = try? handle.seekToEnd(), size > 0 else { return false }
         let tailWindow: UInt64 = 64 * 1024

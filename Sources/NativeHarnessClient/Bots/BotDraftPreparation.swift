@@ -61,7 +61,7 @@ struct BotDraftPreparation: Sendable {
 struct BotDraftLocalFiles: BotDraftFileReading {
     func read(_ location: String) async throws -> (size: Int, digest: String) {
         let url = try Self.checked(location)
-        let handle = try FileHandle(forReadingFrom: url)
+        let handle = try FileHandle.reading(url)
         defer { try? handle.close() }
         var hash = SHA256()
         var size = 0

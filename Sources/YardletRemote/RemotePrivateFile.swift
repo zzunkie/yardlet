@@ -185,11 +185,12 @@ package enum KeptFile {
         case ERROR_WRITE_PROTECT: .fileWriteVolumeReadOnly
         default: .fileWriteUnknown
         }
-        return CocoaError(reason, userInfo: [NSFilePathErrorKey: PathRules.current.nativePath(of: file),
-                                             NSUnderlyingErrorKey: NSError(domain: "org.swift.Foundation.WindowsError", code: Int(code))])
+        return refusal(reason, file, code)
     }
 
-    static func wide(_ file: URL) -> [UInt16] {
+    static func wide(_ file: URL) -> [UInt16] { Array(extendedPath(of: file).utf16) + [0] }
+
+    static func extendedPath(of file: URL, from length: Int = 240) -> String {
         let written = PathRules.current.nativePath(of: file)
         var path = written.withCString(encodedAs: UTF16.self) { name in
             let size = GetFullPathNameW(name, 0, nil, nil)
@@ -198,10 +199,38 @@ package enum KeptFile {
             }
             return letters.isEmpty ? written : String(decoding: letters, as: UTF16.self)
         }
-        if path.utf16.count >= 240, !path.hasPrefix(#"\\?\"#) {
+        if path.utf16.count >= length, !path.hasPrefix(#"\\?\"#) {
             path = path.hasPrefix(#"\\"#) ? #"\\?\UNC\"# + path.dropFirst(2) : #"\\?\"# + path
         }
-        return Array(path.utf16) + [0]
+        return path
+    }
+
+    static func openLong(_ file: URL) throws -> FileHandle {
+        let handle = wide(file).withUnsafeBufferPointer {
+            CreateFileW($0.baseAddress, DWORD(GENERIC_READ), DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE), nil,
+                        DWORD(OPEN_EXISTING), DWORD(FILE_ATTRIBUTE_NORMAL), nil)
+        }
+        guard let handle, handle != INVALID_HANDLE_VALUE else { throw notRead(file, GetLastError()) }
+        let descriptor = _open_osfhandle(intptr_t(bitPattern: handle), 0)
+        guard descriptor >= 0 else {
+            CloseHandle(handle)
+            throw notRead(file, DWORD(ERROR_TOO_MANY_OPEN_FILES))
+        }
+        return FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+    }
+
+    private static func notRead(_ file: URL, _ code: DWORD) -> any Error {
+        let reason: CocoaError.Code = switch Int32(bitPattern: code) {
+        case ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND: .fileReadNoSuchFile
+        case ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION: .fileReadNoPermission
+        default: .fileReadUnknown
+        }
+        return refusal(reason, file, code)
+    }
+
+    private static func refusal(_ reason: CocoaError.Code, _ file: URL, _ code: DWORD) -> any Error {
+        CocoaError(reason, userInfo: [NSFilePathErrorKey: PathRules.current.nativePath(of: file),
+                                      NSUnderlyingErrorKey: NSError(domain: "org.swift.Foundation.WindowsError", code: Int(code))])
     }
     #endif
 
@@ -277,5 +306,14 @@ package enum KeptFile {
         func insert(_ file: URL) { lock.withLock { _ = paths.insert(key(file)) } }
         func remove(_ file: URL) { lock.withLock { _ = paths.remove(key(file)) } }
         func contains(_ file: URL) -> Bool { lock.withLock { paths.contains(key(file)) } }
+    }
+}
+
+extension FileHandle {
+    public static func reading(_ file: URL) throws -> FileHandle {
+        #if os(Windows)
+        if PathRules.current.nativePath(of: file).utf16.count >= 240 { return try KeptFile.openLong(file) }
+        #endif
+        return try FileHandle(forReadingFrom: file)
     }
 }

@@ -133,7 +133,7 @@ final class WindowsOAuthLoopback: OAuthLoopbackReceiving, @unchecked Sendable {
             return L10n.string("Another sign-in is still waiting for the browser. Finish or cancel it, then try again.")
         }
         return L10n.format(
-            "Port %@ is in use by another app, and this sign-in needs it. Close that app or restart the PC, then try again.", String(port))
+            "Port %@ is in use by another app or by another person signed in to this PC, and this sign-in needs it. Close that app or restart the PC, then try again.", String(port))
     }
 
     func callback() async throws -> URL {

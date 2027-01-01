@@ -90,7 +90,7 @@ enum WindowsFileOpening {
             "“%@” is read-only. Turn off Read-only in its properties in File Explorer, then save again.", name)])
     }
 
-    private static func extended(_ path: String) -> String {
+    static func extended(_ path: String) -> String {
         path.utf16.count > longestPlainPath ? UndeletableFiles.extended(path) : path
     }
 

@@ -3,6 +3,7 @@ import Observation
 import UWP
 @preconcurrency import WindowsFoundation
 import WinUI
+import YardletRemote
 
 @MainActor
 final class AnswerPictureReading {
@@ -75,7 +76,7 @@ final class AnswerPictureReading {
     }
 
     @concurrent nonisolated static func size(ofFile url: URL) async -> ImagePixelSize? {
-        guard let file = try? FileHandle(forReadingFrom: url) else { return nil }
+        guard let file = try? FileHandle.reading(url) else { return nil }
         defer { try? file.close() }
         return (try? file.read(upToCount: ImagePixelSize.headLength)).flatMap { ImagePixelSize(head: $0) }
     }

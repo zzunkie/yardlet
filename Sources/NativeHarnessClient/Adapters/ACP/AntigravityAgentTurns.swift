@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 struct AntigravityAgentTurnFollower: Sendable {
     static let quietLimit: Duration = .seconds(300)
@@ -165,7 +166,7 @@ struct AntigravityAgentTurnFollower: Sendable {
             place = AntigravityLogPlace(url: url, offset: size)
             return []
         }
-        guard size > place.offset, let handle = try? FileHandle(forReadingFrom: url) else { return [] }
+        guard size > place.offset, let handle = try? FileHandle.reading(url) else { return [] }
         defer { try? handle.close() }
         guard (try? handle.seek(toOffset: place.offset)) != nil,
               let data = try? handle.readToEnd(),

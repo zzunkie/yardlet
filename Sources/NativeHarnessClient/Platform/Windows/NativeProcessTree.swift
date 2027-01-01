@@ -14,7 +14,8 @@ enum NativeProcessTree {
         }
         process.arguments = process.arguments.map(WindowsCommandLine.keepingEmptyValues)
         do { try EndedProcesses.shared.run(process) } catch {
-            throw WindowsProgramStart.failure(error, of: program, running: process.executableURL, arguments: process.arguments ?? [])
+            throw WindowsProgramStart.failure(error, of: program, running: process.executableURL, arguments: process.arguments ?? [],
+                                              in: process.currentDirectoryURL)
         }
         ProcessJobs.shared.contain(process.processIdentifier)
     }

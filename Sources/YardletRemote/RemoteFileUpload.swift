@@ -11,7 +11,7 @@ public enum RemoteFileUpload {
     @concurrent
     public static func send(_ url: URL, name: String? = nil, mediaType: String, uploadID: String = UUID().uuidString,
                             through send: @Sendable (RemoteUploadPart) async -> RemoteResponse) async -> Result<String, Failure> {
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return .failure(.unreadable) }
+        guard let handle = try? FileHandle.reading(url) else { return .failure(.unreadable) }
         defer { try? handle.close() }
         guard let size = try? Int(handle.seekToEnd()), size >= 0 else { return .failure(.unreadable) }
         guard size <= RemoteProtocol.maxFileBytes else { return .failure(.tooLarge) }

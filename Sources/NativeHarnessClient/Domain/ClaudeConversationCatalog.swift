@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 struct ImportableConversation: Identifiable, Equatable, Sendable {
     let harness: HarnessKind
@@ -99,7 +100,7 @@ enum ClaudeConversationCatalog {
     }
 
     static func workingFolder(of url: URL) -> URL? {
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        guard let handle = try? FileHandle.reading(url) else { return nil }
         defer { try? handle.close() }
         let head = (try? handle.read(upToCount: 65_536)) ?? Data()
         let marker = Data(#""cwd":"#.utf8)
@@ -123,7 +124,7 @@ enum ClaudeConversationCatalog {
     }
 
     static func title(of url: URL) -> String? {
-        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        guard let handle = try? FileHandle.reading(url) else { return nil }
         defer { try? handle.close() }
         let chunk = 262_144
         let size = (try? handle.seekToEnd()) ?? 0

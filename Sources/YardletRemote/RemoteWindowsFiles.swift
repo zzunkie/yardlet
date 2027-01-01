@@ -286,7 +286,7 @@ extension RemoteFileReader {
 
 public enum DownloadMark {
     public static func set(on url: URL) {
-        let stream = PathRules.windows.nativePath(of: url) + ":Zone.Identifier"
+        let stream = KeptFile.extendedPath(of: url, from: 220) + ":Zone.Identifier"
         let file = stream.withCString(encodedAs: UTF16.self) {
             CreateFileW($0, DWORD(GENERIC_WRITE), 0, nil, DWORD(CREATE_ALWAYS), DWORD(FILE_ATTRIBUTE_NORMAL), nil)
         }

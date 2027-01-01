@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 @MainActor
 enum DrawingPictures {
@@ -29,7 +30,7 @@ enum DrawingPictures {
     @concurrent private nonisolated static func text(_ data: Data) async -> String { data.base64EncodedString() }
 
     @concurrent nonisolated static func source(at file: URL) async -> Data? {
-        guard let opened = try? FileHandle(forReadingFrom: file) else { return nil }
+        guard let opened = try? FileHandle.reading(file) else { return nil }
         defer { try? opened.close() }
         guard let head = try? opened.read(upToCount: ImageFileKind.drawingHeadLength), isDrawing(head) else { return nil }
         let rest = (try? opened.read(upToCount: sizeLimit)) ?? Data()

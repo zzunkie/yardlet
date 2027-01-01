@@ -1,5 +1,6 @@
 import Crypto
 import Foundation
+import YardletRemote
 
 struct BotInvitation: Equatable, Sendable {
     var title: String
@@ -120,7 +121,7 @@ struct BotDraftSender: BotDraftSending {
 
     private static func copyHashing(_ source: URL, to copy: URL) throws -> (Int, String) {
         try StateFile.write(Data(), to: copy)
-        let input = try FileHandle(forReadingFrom: source)
+        let input = try FileHandle.reading(source)
         defer { try? input.close() }
         let output = try FileHandle(forWritingTo: copy)
         defer { try? output.close() }

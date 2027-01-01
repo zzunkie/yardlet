@@ -305,14 +305,14 @@ final class WindowsFolderWatcher: TokenUsageWatching, @unchecked Sendable {
     private static func mayStayOpen(_ path: String) -> Bool { path.hasSuffix(".jsonl") || path.hasSuffix("-wal") }
 
     private static func isPlainFolder(_ path: String) -> Bool {
-        let attributes = path.withCString(encodedAs: UTF16.self) { GetFileAttributesW($0) }
+        let attributes = WindowsFileOpening.extended(path).withCString(encodedAs: UTF16.self) { GetFileAttributesW($0) }
         return attributes != INVALID_FILE_ATTRIBUTES && attributes & DWORD(FILE_ATTRIBUTE_DIRECTORY) != 0
             && attributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT) == 0
     }
 
     private static func eachFile(in folder: String, _ visit: (_ path: String, _ written: Date) -> Void) {
         var found = WIN32_FIND_DATAW()
-        let search = (folder + "\\*").withCString(encodedAs: UTF16.self) {
+        let search = (WindowsFileOpening.extended(folder) + "\\*").withCString(encodedAs: UTF16.self) {
             FindFirstFileExW($0, FindExInfoBasic, &found, FindExSearchNameMatch, nil, DWORD(FIND_FIRST_EX_LARGE_FETCH))
         }
         guard let search, search != INVALID_HANDLE_VALUE else { return }
@@ -338,7 +338,7 @@ final class WindowsFolderWatcher: TokenUsageWatching, @unchecked Sendable {
 
     private static func size(of path: String) -> (size: UInt64?, isGone: Bool) {
         var data = WIN32_FILE_ATTRIBUTE_DATA()
-        let refusal = path.withCString(encodedAs: UTF16.self) {
+        let refusal = WindowsFileOpening.extended(path).withCString(encodedAs: UTF16.self) {
             GetFileAttributesExW($0, GetFileExInfoStandard, &data) ? DWORD(ERROR_SUCCESS) : GetLastError()
         }
         guard refusal == DWORD(ERROR_SUCCESS) else {

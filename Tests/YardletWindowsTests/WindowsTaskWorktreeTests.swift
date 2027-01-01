@@ -75,6 +75,46 @@ final class WindowsTaskWorktreeTests: XCTestCase {
         XCTAssertTrue(exists(worktree.workspaceURL.appending(path: "main.txt")))
     }
 
+    func testAWorktreeWithALinkedFolderIsClearedAwayAndTheFolderStays() async throws {
+        let repository = try repository()
+        try write("node_modules\n", to: ".gitignore", in: repository)
+        try git(["add", "-A"], in: repository)
+        try git(["commit", "-q", "-m", "Leave the packages out"], in: repository)
+        let packages = root.appending(path: "packages", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: packages, withIntermediateDirectories: true)
+        try write("kept", to: "index.js", in: packages)
+        let worktree = try await service.create(from: repository, prompt: "Fix the login")
+        let nested = worktree.worktreeURL.appending(path: "앱/node_modules", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: nested, withIntermediateDirectories: true)
+        for link in [worktree.worktreeURL.appending(path: "node_modules"), nested.appending(path: "shared")] {
+            let made = Process()
+            made.executableURL = URL(filePath: ProcessInfo.processInfo.environment["ComSpec"] ?? "C:\\Windows\\System32\\cmd.exe")
+            made.arguments = ["/c", "mklink", "/J", link.nativePath, packages.nativePath]
+            made.standardOutput = FileHandle.nullDevice
+            try made.run()
+            made.waitUntilExit()
+            XCTAssertEqual(made.terminationStatus, 0, link.nativePath)
+        }
+        let removed = await service.cleanUp(workspaceURL: worktree.workspaceURL, recordedBranch: worktree.branch)
+        XCTAssertEqual(removed, .removed)
+        XCTAssertFalse(exists(worktree.worktreeURL))
+        XCTAssertEqual(try String(contentsOf: packages.appending(path: "index.js"), encoding: .utf8), "kept")
+    }
+
+    func testOnlyLinksAndEmptyFoldersAreTakenAway() throws {
+        let folder = root.appending(path: "left", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder.appending(path: "empty/deep"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: folder.appending(path: "held"), withIntermediateDirectories: true)
+        try write("mine", to: "held/note.txt", in: folder)
+        UndeletableFiles.removeLinks(leftIn: folder)
+        XCTAssertFalse(exists(folder.appending(path: "empty")))
+        XCTAssertTrue(exists(folder.appending(path: "held/note.txt")))
+        try FileManager.default.removeItem(at: folder.appending(path: "held/note.txt"))
+        UndeletableFiles.removeLinks(leftIn: folder)
+        XCTAssertFalse(exists(folder))
+        UndeletableFiles.removeLinks(leftIn: folder)
+    }
+
     private func branches(in repository: URL) throws -> Set<String> {
         let folder = repository.appending(path: ".git/refs/heads/yardlet")
         return Set((try? FileManager.default.contentsOfDirectory(atPath: folder.nativePath)) ?? [])

@@ -299,6 +299,9 @@ actor TaskWorktreeService {
             }
             guard removed.status == 0 || Self.isEmptyFolder(path) else { return .failed(message(of: removed)) }
             if removed.status != 0 { try? FileManager.default.removeItem(at: worktreeURL) }
+            #if os(Windows)
+            UndeletableFiles.removeLinks(leftIn: worktreeURL)
+            #endif
             removeEmptyRepositoryFolder(of: worktreeURL)
             return .removed
         } catch {

@@ -91,13 +91,30 @@ final class WindowsCommandTextTests: XCTestCase {
 
     func testAPythonAnAgentStartsPrintsInUTF8() {
         let windows = ExecutableLookup.windows()
-        XCTAssertEqual(RuntimeProcessEnvironment.forProgram(["A": "1"], lookup: windows),
-                       ["A": "1", "PYTHONIOENCODING": "utf-8"])
+        XCTAssertEqual(RuntimeProcessEnvironment.forProgram(["A": "1"], lookup: windows)["PYTHONIOENCODING"], "utf-8")
         for own in [["pythonioencoding": "cp949"], ["PYTHONUTF8": "0"]] {
-            XCTAssertEqual(RuntimeProcessEnvironment.forProgram(own, lookup: windows), own)
+            let given = RuntimeProcessEnvironment.forProgram(own, lookup: windows)
+            XCTAssertEqual(given.filter { $0.key.lowercased().hasPrefix("python") }, own)
         }
         let terminal = ShellLaunchEnvironment(executable: "pwsh", arguments: []).windowsEnvironment(base: [:])
         XCTAssertNil(terminal["PYTHONIOENCODING"], "The person's own terminal stays as it is")
+    }
+
+    func testAnAgentsGitTakesLongPaths() {
+        let windows = ExecutableLookup.windows()
+        XCTAssertEqual(RuntimeProcessEnvironment.withOwnDefaults(["PYTHONUTF8": "1"], lookup: windows),
+                       ["PYTHONUTF8": "1", "GIT_CONFIG_PARAMETERS": "'core.longpaths=true'"])
+        let given = RuntimeProcessEnvironment.withOwnDefaults(
+            ["PYTHONUTF8": "1", "Git_Config_Parameters": "'user.name=Fixture'"], lookup: windows)
+        XCTAssertEqual(given.count, 2)
+        XCTAssertEqual(windows.value(of: "GIT_CONFIG_PARAMETERS", in: given), "'user.name=Fixture' 'core.longpaths=true'")
+        XCTAssertEqual(RuntimeProcessEnvironment.withOwnDefaults(given, lookup: windows), given)
+        let refused = ["PYTHONUTF8": "1", "GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.longPaths", "GIT_CONFIG_VALUE_0": "false"]
+        XCTAssertEqual(RuntimeProcessEnvironment.withOwnDefaults(refused, lookup: windows), refused)
+        let git = GitExecutableLocator.environment(for: URL(filePath: #"C:\Git\cmd\git.exe"#))
+        XCTAssertEqual(Set(git.filter { $0.key.hasPrefix("GIT_CONFIG_KEY_") }.values).intersection(["core.longpaths", "core.fsmonitor"]).count, 2)
+        let terminal = ShellLaunchEnvironment(executable: "pwsh", arguments: []).windowsEnvironment(base: [:])
+        XCTAssertNil(terminal["GIT_CONFIG_PARAMETERS"], "The person's own terminal stays as it is")
     }
 
     func testADefaultAccountIsKnownByItsFolderUnlessAKeyIsSet() throws {

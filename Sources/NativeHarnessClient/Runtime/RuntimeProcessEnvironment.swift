@@ -134,10 +134,24 @@ enum RuntimeProcessEnvironment {
     }
 
     static func forProgram(_ environment: [String: String], lookup: ExecutableLookup = .current) -> [String: String] {
-        withPythonInUTF8(accountScoped(environment, lookup: lookup), lookup: lookup)
+        withOwnDefaults(accountScoped(environment, lookup: lookup), lookup: lookup)
     }
 
-    static func withPythonInUTF8(_ environment: [String: String], lookup: ExecutableLookup = .current) -> [String: String] {
+    static func withOwnDefaults(_ environment: [String: String], lookup: ExecutableLookup = .current) -> [String: String] {
+        withLongPathsInGit(withPythonInUTF8(environment, lookup: lookup), lookup: lookup)
+    }
+
+    private static func withLongPathsInGit(_ environment: [String: String], lookup: ExecutableLookup) -> [String: String] {
+        let name = "GIT_CONFIG_PARAMETERS", given = lookup.value(of: name, in: environment) ?? ""
+        guard lookup.isWindows, !given.lowercased().contains("core.longpaths"), !environment.contains(where: {
+            $0.key.uppercased().hasPrefix("GIT_CONFIG_KEY_") && $0.value.lowercased() == "core.longpaths"
+        }) else { return environment }
+        var values = environment
+        lookup.set(name, to: (given.isEmpty ? "" : given + " ") + "'core.longpaths=true'", in: &values)
+        return values
+    }
+
+    private static func withPythonInUTF8(_ environment: [String: String], lookup: ExecutableLookup = .current) -> [String: String] {
         guard lookup.isWindows, lookup.value(of: "PYTHONIOENCODING", in: environment) == nil,
               lookup.value(of: "PYTHONUTF8", in: environment) == nil else { return environment }
         var values = environment
