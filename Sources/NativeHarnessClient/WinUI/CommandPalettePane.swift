@@ -201,8 +201,8 @@ final class CommandPalettePane {
         guard isShown else { return }
         query = field.text
         if notes == nil, query.hasWords { notes = offer.notes() }
-        shown = CommandPaletteSelection.shown(commands: offer.commands, tasks: offer.tasks, notes: notes ?? [], settings: offer.settings,
-                                              query: query)
+        shown = CommandPaletteSelection.shown(commands: offer.commands, tasks: offer.tasks, notes: notes ?? [],
+                                              settings: offer.settings, query: query)
         rows.clear(isShown: !shown.isEmpty)
         nothing.visibility = shown.isEmpty ? .visible : .collapsed
         for (index, item) in shown.enumerated() {

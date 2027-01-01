@@ -81,12 +81,14 @@ final class MainWindow {
     private let showsPlaces = NewDesign.shows(.windowPlaces)
     private var sidebarTabs: WindowSidebarTabs?
     private lazy var mailSync = WindowMailSync(splits, in: model.splitWindows, mailbox: model.mailbox) { [weak self] in
-        self?.followedPlace()
+        self?.followedPlace(in: .mail)
     }
     private var notes: NotesPane?
     private(set) var noteBook: NoteBook?
     private var isShowingNotes = false
-    private lazy var noteSync = WindowNoteSync(splits, in: model.splitWindows) { [weak self] in self?.followedPlace() }
+    private lazy var noteSync = WindowNoteSync(splits, in: model.splitWindows) { [weak self] in
+        self?.followedPlace(in: .notes)
+    }
     private let agents: PersonalAgentsWindowState?
     private var agentScreen: AgentScreen?
     private let agentTitle = AgentTitle()
@@ -596,9 +598,10 @@ final class MainWindow {
         WindowMailPlace.staysOpen(from: old, to: new) || WindowNotePlace.staysOpen(from: old, to: new)
     }
 
-    private func followedPlace() {
-        guard shown == .place, Self.staysOpen(from: shownItem, to: splits.selection) else { return }
-        shownItem = splits.selection
+    private func followedPlace(in section: ShellSection) {
+        let item = splits.selection
+        guard shown == .place, item.section == section, Self.staysOpen(from: shownItem, to: item) else { return }
+        shownItem = item
     }
 
     private func leaveTurnedOffPlaces() {
@@ -1569,7 +1572,7 @@ final class MainWindow {
     private func openNote(_ name: String) {
         openPlace(.notes, opening: .notes(name))
         noteSync.show()
-        followedPlace()
+        followedPlace(in: .notes)
     }
 
     private func createNote() {
