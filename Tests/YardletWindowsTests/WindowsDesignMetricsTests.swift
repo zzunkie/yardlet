@@ -180,7 +180,7 @@ final class WindowsDesignMetricsTests: XCTestCase {
         let (wasOn, parts) = (NewDesign.isOn, NewDesign.parts)
         defer { (NewDesign.isOn, NewDesign.parts) = (wasOn, parts) }
         NewDesign.isOn = true
-        NewDesign.parts = [.windowRoom]
+        NewDesign.parts = [.rail]
         XCTAssertEqual(SessionRailPlacement.minimumAloneWidth, DesignMetrics.info + NarrowWindowLayout.conversationMinimum)
         XCTAssertEqual(SessionRailPlacement.minimumAloneWidth, 748)
     }
