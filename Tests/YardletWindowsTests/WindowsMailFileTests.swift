@@ -31,6 +31,30 @@ final class WindowsMailFileTests: XCTestCase {
         }
     }
 
+    func testAHostsRefusalOfAFileIsToldInThePersonsLanguage() async {
+        let closed = L10n.string("This file can't be opened here.")
+        let refusals: [(RemoteError, MailFailure.Kind, String)] = [
+            (RemoteError(.notFound, "The file's account is no longer read here"), .gone, closed),
+            (RemoteError(.badRequest, "The offset is past the file's end"), .unavailable, closed),
+            (RemoteError(.notFound, "지운 메일입니다.", reason: .failed), .gone, "지운 메일입니다."),
+            (RemoteError(.notAllowed, "Full access only", reason: .mailCalendar), .unavailable,
+             RemoteHostModel.message(for: RemoteError(.notAllowed, "", reason: .mailCalendar), host: "Studio")),
+        ]
+        for (refusal, kind, words) in refusals {
+            let transport = RemoteMailTransport(accountID: Foundation.UUID(),
+                                                told: RemoteMailWire.Abilities(.basic, readsAttachments: true),
+                                                hostName: "Studio", call: { _, _, _ in Data() },
+                                                readPart: { _ in .failure("r", refusal) })
+            do {
+                _ = try await transport.attachment(file("a", "글.txt"), of: "m", limit: MailAttachmentFiles.asksAbove) { _ in }
+                XCTFail("read in spite of: \(refusal.message)")
+            } catch {
+                XCTAssertEqual((error as? MailFailure)?.kind, kind, refusal.message)
+                XCTAssertEqual((error as? MailFailure)?.message, words, refusal.message)
+            }
+        }
+    }
+
     func testAnOldFileStaysWhenTheNewOneCannotBeWritten() async throws {
         let (viewer, _) = open([file("a", "새 글.txt")])
         let place = temporary.appending(path: "옛 글.txt")

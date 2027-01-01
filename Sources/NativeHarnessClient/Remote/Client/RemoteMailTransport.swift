@@ -202,14 +202,20 @@ struct RemoteMailTransport: MailAccountTransport {
             throw MailFailure(kind: .signInRequired,
                               message: L10n.format("Sign in to this account again in %@'s Settings › Connectors.", hostName))
         case let .failure(.refused(error?)) where error.code == .notFound:
-            throw MailFailure(kind: .gone, message: error.message)
+            throw MailFailure(kind: .gone, message: await words(for: error))
         case let .failure(.refused(error?)) where error.code == .tooLarge:
             throw ConnectorResponseLimit(maximumBytes: limit)
         case let .failure(.refused(error?)):
-            throw MailFailure(kind: .unavailable, message: error.message)
+            throw MailFailure(kind: .unavailable, message: await words(for: error))
         case .failure:
             throw MailFailure(kind: .unavailable, message: L10n.string("This file could not be downloaded"))
         }
+    }
+
+    private func words(for error: RemoteError) async -> String {
+        guard error.reason == nil else { return await RemoteHostModel.message(for: error, host: hostName) }
+        guard error.code != .rateLimited else { return L10n.string("Too many requests. Try again in a moment.") }
+        return L10n.string("This file can't be opened here.")
     }
 
     private func ask<Value: Decodable>(_ action: String, _ arguments: Call) async throws -> Value {
