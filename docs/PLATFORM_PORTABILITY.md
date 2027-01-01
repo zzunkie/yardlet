@@ -429,7 +429,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   and Send, and a host's window the same card and chips (`WinUI/RemoteComposer.swift`). New task, under Home (`WinUI/NewTaskPane.swift`), is the Mac's home and starts a task
   as the Mac's does, from the Mac's home draft. Over it is one of the Mac's two views, **Now** until **Projects** is
   chosen (`NewTaskHomeView`, `WinUI/NewTaskHomeFrame.swift`). Now is the desk (`WinUI/NewTaskHomeDesk.swift`): what
-  waits for the person, what runs, what finished, and today's events and scheduled runs. Projects are as the Mac's home
+  waits for the person, what runs, what finished, and today's events and scheduled runs. With the new design, which no
+  released Windows app shows yet, one column takes the place of both (`WinUI/DesignHomePane.swift`). Projects are as the Mac's home
   lists them
   (`WinUI/NewTaskHomeListsView.swift`, from the engine's `NewTaskHomeListsProjection` and `NewTaskHomeListsLayout` over
   `AppModel.newTaskHomeActivity`), side by side in as many columns as fit: each project, then the chats, with the
