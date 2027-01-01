@@ -8,7 +8,28 @@ struct GmailMailTransport: MailAccountTransport {
     static let pageSize = 50
 
     func inbox(pageToken: String?) async throws -> MailPage {
-        try await list([URLQueryItem(name: "labelIds", value: "INBOX")], pageToken: pageToken)
+        try await inbox(.all, pageToken: pageToken)
+    }
+
+    static let promotionsQuery = "category:promotions OR category:social"
+
+    func inbox(_ part: MailInboxPart, pageToken: String?) async throws -> MailPage {
+        var query = [URLQueryItem(name: "labelIds", value: "INBOX")]
+        switch part {
+        case .all: break
+        case .primary: query.append(URLQueryItem(name: "q", value: "-category:promotions -category:social"))
+        case .promotions: query.append(URLQueryItem(name: "q", value: Self.promotionsQuery))
+        }
+        return try await list(query, pageToken: pageToken)
+    }
+
+    func find(_ search: MailSearchQuery, pageToken: String?) async throws -> MailPage {
+        var query = [URLQueryItem(name: "q", value: search.gmailQuery())]
+        if let folder = search.folderID, folder != Self.allMail {
+            query.append(URLQueryItem(name: "labelIds", value: try GmailAPI.segment(folder)))
+            if folder == "SPAM" || folder == "TRASH" { query.append(URLQueryItem(name: "includeSpamTrash", value: "true")) }
+        }
+        return try await list(query, pageToken: pageToken)
     }
 
     func folders() async throws -> [MailFolder] {
@@ -112,23 +133,53 @@ struct GmailMailTransport: MailAccountTransport {
     }
 
     func change(_ threadID: String, _ change: MailThreadChange) async throws {
-        if change == .untrash {
-            _ = try await api.post("users/me/threads/\(try GmailAPI.segment(threadID))/untrash", .object([:]))
+        let path = "users/me/threads/\(try GmailAPI.segment(threadID))"
+        let labels: (add: [String], remove: [String])
+        switch change {
+        case .untrash, .moved("TRASH", _):
+            _ = try await api.post(path + "/untrash", .object([:]))
+            guard case let .moved(_, to) = change, to != "INBOX", to != Self.allMail else { return }
+            labels = ([to], [])
+        case .trashed, .moved(_, "TRASH"):
+            _ = try await api.post(path + "/trash", .object([:]))
             return
+        case .read(true): labels = ([], ["UNREAD"])
+        case .read(false): labels = (["UNREAD"], [])
+        case .starred(true): labels = (["STARRED"], [])
+        case .starred(false): labels = ([], ["STARRED"])
+        case .archived: labels = ([], ["INBOX"])
+        case .notSpam: labels = (["INBOX"], ["SPAM"])
+        case .spam: labels = (["SPAM"], ["INBOX"])
+        case let .moved(from, to):
+            let added = to == Self.allMail ? [] : [to]
+            let removed = (from == Self.allMail || from == to ? [] : [from]) + (to == "SPAM" && from != "INBOX" ? ["INBOX"] : [])
+            labels = (added, removed)
         }
-        let (add, remove): ([String], [String]) = switch change {
-        case .read(true): ([], ["UNREAD"])
-        case .read(false): (["UNREAD"], [])
-        case .starred(true): (["STARRED"], [])
-        case .starred(false): ([], ["STARRED"])
-        case .archived: ([], ["INBOX"])
-        case .notSpam: (["INBOX"], ["SPAM"])
-        case .untrash: ([], [])
-        }
-        _ = try await api.post("users/me/threads/\(try GmailAPI.segment(threadID))/modify", .object([
-            "addLabelIds": .array(add.map { .string($0) }),
-            "removeLabelIds": .array(remove.map { .string($0) }),
+        _ = try await api.post(path + "/modify", .object([
+            "addLabelIds": .array(try labels.add.map { .string(try GmailAPI.segment($0)) }),
+            "removeLabelIds": .array(try labels.remove.map { .string(try GmailAPI.segment($0)) }),
         ]))
+    }
+
+    var abilities: MailAbilities {
+        MailAbilities(movesThreads: true, managesFolders: true, canEmptyFolder: false, supportsPromotionsSplit: true,
+                      searchesByConditions: true, folderDeletion: .keepsMessages)
+    }
+
+    func change(_ threadIDs: [String], _ change: MailThreadChange) async -> MailChangeResult {
+        await MailBatch.each(threadIDs, limit: Self.parallelReads) { id in
+            try await self.change(id, change)
+            return MailChangeResult.Done(threadID: id, undo: Self.undo(of: change))
+        }
+    }
+
+    static func undo(of change: MailThreadChange) -> MailThreadChange? {
+        switch change {
+        case .archived: .moved(from: allMail, to: "INBOX")
+        case .notSpam: .spam
+        case .untrash: .trashed
+        default: change.plainUndo
+        }
     }
 
     func saveDraft(_ composition: MailComposition) async throws -> String {
@@ -369,7 +420,7 @@ struct GmailMailTransport: MailAccountTransport {
 }
 
 extension GmailMailTransport {
-    fileprivate static func integer(_ value: ToolJSON?) -> Int? {
+    static func integer(_ value: ToolJSON?) -> Int? {
         switch value {
         case .integer(let number)?: Int(exactly: number)
         case .number(let number)?: Int(exactly: number.rounded())

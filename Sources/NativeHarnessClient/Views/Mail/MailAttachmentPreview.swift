@@ -81,6 +81,9 @@ struct MailAttachmentPreview: View {
         switch fetch {
         case .ready(let url)? where WorkspaceFileMedia(url) != nil:
             if let media = WorkspaceFileMedia(url) { WorkspaceFileMediaView(media: media) }
+        case .ready(let url)? where MailHTMLDocument.isPage(url):
+            MailAttachmentPage(url: url)
+                .clipShape(RoundedRectangle(cornerRadius: ParityRadius.surface, style: .continuous))
         case .ready(let url)? where drawsPreview == true:
             MailQuickLook(url: url)
                 .clipShape(RoundedRectangle(cornerRadius: ParityRadius.surface, style: .continuous))

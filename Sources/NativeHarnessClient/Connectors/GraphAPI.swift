@@ -65,6 +65,29 @@ struct GraphAPI: Sendable {
         _ = try await json("DELETE", url(path, []), body: nil, headers: [:])
     }
 
+    static let batchLimit = 20
+
+    func batch(_ requests: [(id: String, method: String, path: [String])]) async throws -> [String: Int] {
+        var statuses: [String: Int] = [:]
+        for start in stride(from: 0, to: requests.count, by: Self.batchLimit) {
+            let slice = requests[start..<min(start + Self.batchLimit, requests.count)]
+            let body = ToolJSON.object(["requests": .array(slice.map { request in
+                .object(["id": .string(request.id), "method": .string(request.method),
+                         "url": .string("/" + request.path.joined(separator: "/"))])
+            })])
+            let answer = try await post(["$batch"], body)
+            for response in answer["responses"]?.arrayValue ?? [] {
+                guard let id = response["id"]?.stringValue else { continue }
+                switch response["status"] {
+                case let .integer(status)?: statuses[id] = Int(status)
+                case let .number(status)?: statuses[id] = Int(status)
+                default: break
+                }
+            }
+        }
+        return statuses
+    }
+
     func put(_ path: [String], _ query: [URLQueryItem], content: Data, contentType: String) async throws -> ToolJSON {
         let (data, response) = try await send("PUT", url(path, query), body: content,
                                               headers: ["Content-Type": contentType, "Accept": "application/json"])

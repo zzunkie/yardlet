@@ -1,6 +1,7 @@
 import AppKit
 import Network
 import SwiftUI
+import WebKit
 import XCTest
 @testable import NativeHarnessClient
 
@@ -20,11 +21,38 @@ final class MailHTMLBodyTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(300))
         XCTAssertEqual(server.requests, 0, "Nothing is fetched before the person shows the images")
 
+        let folder = FileManager.default.temporaryDirectory.appending(path: "MailHTMLBodyTests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let attached = folder.appending(path: "letter.htm")
+        let link = #"<link rel="stylesheet" href="http://127.0.0.1:\#(server.port)/style.css">"#
+        try Data((link + html).utf8).write(to: attached)
+        XCTAssertTrue(MailHTMLDocument.isPage(attached))
+        let page = WindowlessRender.Host(MailAttachmentPage(url: attached).frame(width: 600, height: 400),
+                                         size: NSSize(width: 600, height: 400))
+        defer { page.close() }
+        var text = ""
+        try await waitUntil {
+            guard let web = Self.webView(in: page.hosting), !web.isLoading,
+                  let shown = try? await web.evaluateJavaScript("document.body ? document.body.innerText : ''") as? String
+            else { return false }
+            text = shown
+            return shown.contains("Quarterly report")
+        }
+        XCTAssertTrue(text.contains("Quarterly report"))
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(server.requests, 0, "An HTML file sent with a message fetches nothing either")
+
         let shown = MeasuredHTML()
         let second = WindowlessRender.Host(MeasuredHTMLView(html: html, allowsRemoteContent: true, measured: shown)
             .frame(width: 600, height: 400), size: NSSize(width: 600, height: 400))
         defer { second.close() }
         try await waitUntil { server.requests > 0 }
+    }
+
+    private static func webView(in view: NSView) -> WKWebView? {
+        if let web = view as? WKWebView { return web }
+        return view.subviews.lazy.compactMap { webView(in: $0) }.first
     }
 }
 

@@ -1,6 +1,16 @@
 import Foundation
 
 enum MailHTMLDocument {
+    static let pageExtensions: Set<String> = ["html", "htm", "xhtml", "xht", "shtml"]
+
+    static func isPage(_ url: URL) -> Bool {
+        pageExtensions.contains(url.pathExtension.lowercased())
+    }
+
+    static func html(of data: Data) -> String {
+        String(decoding: data, as: UTF8.self)
+    }
+
     static func hasRemoteContent(_ html: String) -> Bool {
         html.range(of: #"(src|background)\s*=\s*["']?\s*https?:"#, options: [.regularExpression, .caseInsensitive]) != nil
             || html.range(of: #"url\(\s*["']?https?:"#, options: [.regularExpression, .caseInsensitive]) != nil

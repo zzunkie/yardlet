@@ -98,6 +98,18 @@ actor IMAPClient {
         }
     }
 
+    func rename(_ rawName: String, to newName: String) async throws {
+        await acquire()
+        defer { release() }
+        try await run("RENAME \(Self.quoted(rawName)) \(Self.quoted(newName))")
+    }
+
+    func delete(_ rawName: String) async throws {
+        await acquire()
+        defer { release() }
+        try await run("DELETE \(Self.quoted(rawName))")
+    }
+
     func select(_ rawName: String, readOnly: Bool) async throws -> IMAPSelection {
         await acquire()
         defer { release() }
@@ -171,6 +183,23 @@ actor IMAPClient {
         return found
     }
 
+    func uidSearch(_ criteria: String) async throws -> [UInt32] {
+        await acquire()
+        defer { release() }
+        return try await searchUIDs(criteria)
+    }
+
+    private func searchUIDs(_ criteria: String) async throws -> [UInt32] {
+        let parts = Self.parts(criteria)
+        var command = "UID SEARCH "
+        if parts.contains(where: \.isLiteral) { command += "CHARSET UTF-8 " }
+        var found: [UInt32] = []
+        for case let .search(numbers) in try await run([.text(Array(command.utf8))] + parts).untagged {
+            found += numbers
+        }
+        return found
+    }
+
     func uidStore(_ uids: [UInt32], adding: Bool, flags: [String]) async throws {
         await acquire()
         defer { release() }
@@ -179,7 +208,7 @@ actor IMAPClient {
     }
 
     @discardableResult
-    func uidMove(_ uids: [UInt32], to rawName: String) async throws -> (validity: UInt32, uids: [UInt32])? {
+    func uidMove(_ uids: [UInt32], to rawName: String) async throws -> (validity: UInt32, uids: [UInt32], sources: [UInt32])? {
         await acquire()
         defer { release() }
         guard !uids.isEmpty else { return nil }
@@ -196,7 +225,8 @@ actor IMAPClient {
         guard let copied = conditions.first(where: { $0.code == "COPYUID" }), copied.codeArguments.count >= 3,
               let validity = copied.codeArguments[0].number32, let set = copied.codeArguments[2].text else { return nil }
         let moved = Self.numbers(set)
-        return moved.isEmpty ? nil : (validity, moved)
+        let sources = copied.codeArguments[1].text.map(Self.numbers) ?? copied.codeArguments[1].number32.map { [$0] } ?? []
+        return moved.isEmpty ? nil : (validity, moved, sources.count == moved.count ? sources : [])
     }
 
     func uidExpunge(_ uids: [UInt32]) async throws {
@@ -381,7 +411,7 @@ actor IMAPClient {
         try await store(uids, adding: true, flags: ["\\Deleted"])
         if capabilities.contains("UIDPLUS") {
             try await run("UID EXPUNGE \(Self.sequenceSet(uids))")
-        } else {
+        } else if try await searchUIDs("DELETED").allSatisfy(uids.contains) {
             try await run("EXPUNGE")
         }
     }
