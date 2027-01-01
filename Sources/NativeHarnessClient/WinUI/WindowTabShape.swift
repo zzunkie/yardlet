@@ -10,7 +10,7 @@ enum WindowTabShape {
     private static let steps = 6
 
     @MainActor
-    static var shownHeight: Double { TextScale.shared.value.height(height, holding: 13) }
+    static var shownHeight: Double { TextScale.shared.value.height(TitleBarLook.shown.tabHeight, holding: 13) }
 
     static func points(width: Double, height: Double = WindowTabShape.height) -> [CGPoint] {
         let left = footRadius + 0.5, right = footRadius + width - 0.5, top = 0.5, base = height - 0.5

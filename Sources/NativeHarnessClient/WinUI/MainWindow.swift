@@ -364,7 +364,8 @@ final class MainWindow {
         WindowsSight.shared.follow(self) { [weak self] in self?.sightChanged() }
         let bell = ActivityButton(sidebar: sidebar, splitter: splitter) { [model] in model.attentionBadgeCount > 0 }
         activityButton = bell
-        let buttons = SidebarTitleButtons(bell: bell.view, splitter: splitter) { [weak self] in self?.startNewTask() }
+        let buttons = SidebarTitleButtons(bell: bell.view, splitter: splitter, search: { [weak keys] in keys?.openPalette(nil) },
+                                          newTask: { [weak self] in self?.startNewTask() })
         chrome.frame(window, title: YardletProduct.name, sidebar: column.view, buttons: buttons, content: root, keys: keys)
         window.activated.addHandler { [weak self] _, args in
             guard let self, !self.isEnded else { return }
@@ -644,7 +645,8 @@ final class MainWindow {
             chrome?.show(tabs: isShown ? tabRow.view : nil)
             header?.isBelowTabs = isShown
             agentTitle.isBelowTabs = isShown
-            archivedTitle.margin = Thickness(left: 12, top: isShown ? 9 : 0, right: 12, bottom: isShown ? 9 : 0)
+            let above = isShown ? TitleBarLook.shown.archivedTitleAbove : 0
+            archivedTitle.margin = Thickness(left: 12, top: above, right: 12, bottom: above)
             placePaneHeaders()
             log.write("window tabs: \(isShown ? "\(tabs.row.tabs.count) shown" : "hidden")")
         }

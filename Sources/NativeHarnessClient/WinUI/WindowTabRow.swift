@@ -32,8 +32,6 @@ final class WindowTabRow {
         var isMoving = false
     }
 
-    private static let leadWidth: Double = 9
-    private static let inset: Double = 10
     private static let addWidth: Double = 32
     private static let dragRoom: Double = 56
     private static let dragSlop: Double = 6
@@ -46,8 +44,9 @@ final class WindowTabRow {
     private let row = StackPanel()
     private let headLine = WindowTabShape.line()
     private let tailLine = WindowTabShape.line()
-    private let add = ComposerParts.iconButton("\u{E710}", name: L10n.string("New Tab"), size: 11,
-                                               foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
+    private let look = TitleBarLook.shown
+    private let track = Border()
+    private let add = WindowTabRow.addButton()
     private var ends: [Border] = []
     private var elements: [WindowItem: WindowTabElement] = [:]
     private var placed: [WindowItem] = []
@@ -55,35 +54,37 @@ final class WindowTabRow {
     private var drag: Drag?
 
     init() {
-        SidebarStyle.columns(view, [SidebarStyle.pixels(Self.leadWidth), SidebarStyle.auto, SidebarStyle.star])
-        let lead = Border()
-        lead.width = 1
-        lead.height = 16
-        lead.horizontalAlignment = .right
-        lead.verticalAlignment = .center
-        lead.background = WindowsTheme.separator.brush
-        view.children.append(lead)
-        view.children.append(WindowTabShape.line())
+        SidebarStyle.columns(view, [SidebarStyle.pixels(look.tabLead), SidebarStyle.auto, SidebarStyle.star])
+        if !look.isDesign { drawLead() }
         let strip = StackPanel()
         strip.orientation = .horizontal
         row.orientation = .horizontal
-        ends = [headLine, tailLine].map(Self.end)
+        ends = [headLine, tailLine].map { Self.end(look.isDesign ? nil : $0, width: look.tabInset) }
         strip.children.append(ends[0])
         strip.children.append(row)
         strip.children.append(ends[1])
-        scroller.content = strip
+        if look.isDesign {
+            track.background = DesignPartColors.track.brush
+            strip.verticalAlignment = .center
+            track.child = strip
+            scroller.content = track
+        } else {
+            scroller.content = strip
+        }
         scroller.horizontalScrollMode = .enabled
         scroller.horizontalScrollBarVisibility = .hidden
         scroller.verticalScrollMode = .disabled
         scroller.verticalScrollBarVisibility = .disabled
-        scroller.verticalAlignment = .bottom
+        scroller.verticalAlignment = look.isDesign ? .center : .bottom
         try? Grid.setColumn(scroller, 1)
         view.children.append(scroller)
-        let rest = WindowTabShape.line()
-        try? Grid.setColumn(rest, 2)
-        view.children.append(rest)
+        if !look.isDesign {
+            let rest = WindowTabShape.line()
+            try? Grid.setColumn(rest, 2)
+            view.children.append(rest)
+        }
         add.horizontalAlignment = .left
-        add.verticalAlignment = .bottom
+        add.verticalAlignment = look.isDesign ? .center : .bottom
         WindowsShortcutPreferences.follow { [weak self] in
             guard let self else { return false }
             try? ToolTipService.setToolTip(self.add, WindowsShortcut.newTab.named(L10n.string("New Tab")))
@@ -100,18 +101,37 @@ final class WindowTabRow {
         TextScale.shared.follow(self) { [weak self] in self?.fitHeight() }
     }
 
+    private func drawLead() {
+        let lead = Border()
+        lead.width = 1
+        lead.height = 16
+        lead.horizontalAlignment = .right
+        lead.verticalAlignment = .center
+        lead.background = WindowsTheme.separator.brush
+        view.children.append(lead)
+        view.children.append(WindowTabShape.line())
+    }
+
+    private static func addButton() -> Button {
+        let name = L10n.string("New Tab"), glyph = "\u{E710}"
+        guard !TitleBarLook.shown.isDesign else { return DesignParts.iconButton(glyph, name: name) {} }
+        return ComposerParts.iconButton(glyph, name: name, size: 11, foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
+    }
+
     private func fitHeight() {
         let height = WindowTabShape.shownHeight
         view.height = TitleBarRow(tabHeight: height).height
-        scroller.height = height
+        scroller.height = height + 2 * look.trackInset
+        if look.isDesign { track.cornerRadius = ConversationStyle.corners(height / 2 + look.trackInset) }
         for end in ends { end.height = height }
-        add.margin = Thickness(left: 4, top: 0, right: 0, bottom: (height - ComposerParts.buttonSize) / 2)
+        add.margin = Thickness(left: 4, top: 0, right: 0,
+                               bottom: look.isDesign ? 0 : (height - ComposerParts.buttonSize) / 2)
         for element in elements.values { element.show(height: height) }
     }
 
-    private static func end(_ line: Border) -> Border {
+    private static func end(_ line: Border?, width: Double) -> Border {
         let end = Border()
-        end.width = inset
+        end.width = width
         end.child = line
         return end
     }
@@ -170,7 +190,7 @@ final class WindowTabRow {
         let width = view.actualWidth
         guard width > 0, !drawing.tabs.isEmpty else { return }
         let pinned = Double(drawing.tabs.filter(\.isPinned).count) * WindowTabWidths.pinned
-        let room = max(0, width - Self.leadWidth - 2 * Self.inset - Self.addWidth - Self.dragRoom)
+        let room = max(0, width - look.tabLead - 2 * look.tabInset - Self.addWidth - Self.dragRoom)
         let widths = WindowTabWidths.widths(count: drawing.tabs.count(where: { !$0.isPinned }), room: room - pinned)
         var total: Double = 0
         let shown = drawing.tabs.firstIndex { $0.id == drawing.selection }
@@ -186,7 +206,7 @@ final class WindowTabRow {
         headLine.margin = Thickness(left: 0, top: 0, right: shown == 0 ? WindowTabShape.footRadius : 0, bottom: 0)
         let endsShown = shown == drawing.tabs.count - 1
         tailLine.margin = Thickness(left: endsShown ? WindowTabShape.footRadius : 0, top: 0, right: 0, bottom: 0)
-        scroller.width = min(total, room) + 2 * Self.inset
+        scroller.width = min(total, room) + 2 * look.tabInset
     }
 
     private func make(_ item: WindowItem) -> WindowTabElement {
@@ -359,6 +379,7 @@ final class WindowTabRow {
         add(L10n.string("Reopen Closed Tab"), enabled: drawing.canReopenClosed) { [weak self] in
             self?.actions.reopenClosed()
         }
+        DesignMenus.dress(menu, of: .titleBar)
     }
 }
 
@@ -378,6 +399,7 @@ private final class WindowTabElement {
     var onSelect: @MainActor () -> Void = {}
     var onClose: @MainActor () -> Void = {}
     var isMiddlePressed = false
+    private let look = TitleBarLook.shown
     private let plate = Border()
     private let divider = Rectangle()
     private let button = Button()
@@ -393,23 +415,22 @@ private final class WindowTabElement {
     private var ground: WindowTabGround?
     private var drawn: State?
     private var isHovering = false
+    private var closeHint = ""
 
     init(makeMenu: @escaping @MainActor () -> MenuFlyout?) {
         self.makeMenu = makeMenu
         view.height = WindowTabShape.shownHeight
         view.background = SidebarStyle.clear
         plate.isHitTestVisible = false
-        plate.margin = Thickness(left: 2, top: 3, right: 2, bottom: 3)
-        plate.cornerRadius = ConversationStyle.corners(6)
         view.children.append(plate)
-        view.children.append(line)
-        divider.width = 1
-        divider.height = 12
-        divider.horizontalAlignment = .left
-        divider.verticalAlignment = .center
-        divider.fill = WindowsTheme.strongSeparator.brush
-        divider.isHitTestVisible = false
-        view.children.append(divider)
+        if look.isDesign {
+            roundPlate()
+            plate.borderThickness = DesignParts.even(DesignPanel.Kind.lifted.border)
+        } else {
+            plate.margin = Thickness(left: 2, top: 3, right: 2, bottom: 3)
+            plate.cornerRadius = ConversationStyle.corners(6)
+            drawLines()
+        }
 
         SidebarStyle.leastSquare(16, of: mark)
         SidebarStyle.leastSquare(14, of: status)
@@ -430,13 +451,26 @@ private final class WindowTabElement {
         view.children.append(button)
 
         close.horizontalAlignment = .right
-        close.margin = Thickness(left: 0, top: 0, right: 5, bottom: 0)
+        close.margin = Thickness(left: 0, top: 0, right: look.tabCloseEnd, bottom: 0)
         close.isTabStop = false
         close.click.addHandler { [weak self] _, _ in self?.onClose() }
         view.children.append(close)
         view.pointerEntered.addHandler { [weak self] _, _ in self?.hover(true) }
         view.pointerExited.addHandler { [weak self] _, _ in self?.hover(false) }
     }
+
+    private func drawLines() {
+        view.children.append(line)
+        divider.width = 1
+        divider.height = 12
+        divider.horizontalAlignment = .left
+        divider.verticalAlignment = .center
+        divider.fill = WindowsTheme.strongSeparator.brush
+        divider.isHitTestVisible = false
+        view.children.append(divider)
+    }
+
+    private func roundPlate() { plate.cornerRadius = ConversationStyle.corners(view.height / 2) }
 
     private func hover(_ isHovering: Bool) {
         self.isHovering = isHovering
@@ -446,7 +480,7 @@ private final class WindowTabElement {
     func show(_ tab: WindowTab, look: AgentAvatar.Look?, isSelected: Bool, width: Double, showsDivider: Bool,
               isAfterShown: Bool, isBeforeShown: Bool) {
         if view.width != width { view.width = width }
-        if isSelected { showGround(width: width) }
+        if isSelected, !self.look.isDesign { showGround(width: width) }
         let state = State(tab: tab, look: look, isSelected: isSelected,
                           showsTitle: !tab.isPinned && (isSelected || width >= WindowTabWidths.titled),
                           showsDivider: showsDivider, isAfterShown: isAfterShown, isBeforeShown: isBeforeShown)
@@ -485,6 +519,7 @@ private final class WindowTabElement {
     func show(height: Double) {
         view.height = height
         if ground != nil { showGround(width: view.width) }
+        if look.isDesign { roundPlate() }
         drawPlate()
     }
 
@@ -516,18 +551,31 @@ private final class WindowTabElement {
     private func drawPlate() {
         guard let state = drawn else { return }
         let closeRoom = TextScale.shared.value.room(18, holding: 9) + 8
-        let showsClose = !state.tab.isPinned && state.showsTitle && (isHovering || state.isSelected)
+        let showsClose = look.showsClose(isPinned: state.tab.isPinned, showsTitle: state.showsTitle,
+                                         isSelected: state.isSelected, isHovering: isHovering)
         close.visibility = showsClose ? .visible : .collapsed
         status.visibility = state.showsTitle && !showsClose && state.tab.status != nil ? .visible : .collapsed
         button.padding = state.showsTitle
             ? Thickness(left: Self.leading, top: 0, right: showsClose ? closeRoom : 7, bottom: 0)
             : Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        guard !look.isDesign else { return drawDesignPlate(state, showsClose: showsClose) }
         divider.visibility = state.showsDivider && !isHovering ? .visible : .collapsed
         ground?.view.visibility = state.isSelected ? .visible : .collapsed
         plate.background = isHovering && !state.isSelected ? WindowsTheme.hoverFill.brush : SidebarStyle.clear
         line.visibility = state.isSelected ? .collapsed : .visible
         line.margin = Thickness(left: state.isAfterShown ? WindowTabShape.footRadius : 0, top: 0,
                                 right: state.isBeforeShown ? WindowTabShape.footRadius : 0, bottom: 0)
+    }
+
+    private func drawDesignPlate(_ state: State, showsClose: Bool) {
+        plate.background = state.isSelected ? DesignPartColors.lifted.brush
+            : isHovering ? WindowsTheme.hoverFill.brush : SidebarStyle.clear
+        plate.borderBrush = state.isSelected ? DesignPartColors.plateLine.brush : SidebarStyle.clear
+        let hint = showsClose || state.tab.isPinned ? "" : L10n.string("Open this tab's menu to close it")
+        if hint != closeHint {
+            closeHint = hint
+            try? AutomationProperties.setHelpText(button, hint)
+        }
     }
 
     private static let leading: Double = 9

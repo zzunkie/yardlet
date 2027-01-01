@@ -1131,6 +1131,7 @@
 "Connection to %@ ended. This chat keeps no history, so it starts over with your next message." = "与 %@ 的连接已结束。此聊天不保留历史记录，因此会从你的下一条消息重新开始。";
 "Expired" = "已过期";
 "Close tab" = "关闭标签页";
+"Open this tab's menu to close it" = "要关闭此标签页，请打开它的菜单";
 "Open panel" = "打开面板";
 "Show side panel" = "显示侧边面板";
 "Hide side panel" = "隐藏侧边面板";

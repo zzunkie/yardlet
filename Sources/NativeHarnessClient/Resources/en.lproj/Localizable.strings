@@ -1153,6 +1153,7 @@
 "Expired" = "Expired";
 
 "Close tab" = "Close tab";
+"Open this tab's menu to close it" = "Open this tab's menu to close it";
 "Open panel" = "Open panel";
 "Show side panel" = "Show side panel";
 "Hide side panel" = "Hide side panel";

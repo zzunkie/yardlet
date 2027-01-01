@@ -149,7 +149,8 @@ final class RemoteHostWindow {
         activity.followSight()
         let bell = ActivityButton(sidebar: sidebar, splitter: splitter) { [model] in model.attentionBadgeCount > 0 }
         activityButton = bell
-        let buttons = SidebarTitleButtons(bell: bell.view, splitter: splitter) { [weak self] in self?.startNewTask() }
+        let buttons = SidebarTitleButtons(bell: bell.view, splitter: splitter, search: { [weak keys] in keys?.openPalette(nil) },
+                                          newTask: { [weak self] in self?.startNewTask() })
         chrome.frame(window, title: model.name, subtitle: connectionLine, sidebar: column.view, buttons: buttons,
                      content: root, keys: keys)
         window.activated.addHandler { [weak self, activity] _, args in

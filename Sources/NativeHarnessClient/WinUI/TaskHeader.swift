@@ -5,7 +5,9 @@ import WinUI
 @MainActor
 final class TaskHeader {
     let view = Grid()
+    private let look = TitleBarLook.shown
     private let line = Grid()
+    private let below: TaskHeaderBelow?
     private let panelButtons = HeaderPanelButtons()
     private weak var panel: TaskSidePanel?
     private var actions: TaskActions
@@ -31,7 +33,8 @@ final class TaskHeader {
     var isCompact = false {
         didSet {
             guard isCompact != oldValue else { return }
-            titleText.fontSize = isCompact ? 12 : 13
+            dressTitle()
+            placeBelow()
             showHarness()
         }
     }
@@ -39,7 +42,7 @@ final class TaskHeader {
         didSet { title.opacity = isFaded ? Self.fadedOpacity : 1 }
     }
     static let fadedOpacity: Double = 0.7
-    static var heightBelowTabs: Double { TextScale.shared.value.height(36, holding: 13, around: 8) }
+    static var heightBelowTabs: Double { TextScale.shared.value.height(TitleBarLook.shown.belowTabs, holding: 13, around: 8) }
 
     struct Host: Equatable {
         var name: String
@@ -58,18 +61,19 @@ final class TaskHeader {
 
     init(actions: TaskActions, servers: (@MainActor (UUID) -> [TaskServerPort])? = nil) {
         self.actions = actions
+        below = look.isDesign ? TaskHeaderBelow() : nil
         view.height = WindowChrome.titleBarHeight
         view.padding = Thickness(left: 4, top: 0, right: 12, bottom: 0)
         SidebarStyle.columns(view, [SidebarStyle.star, SidebarStyle.auto])
         view.columnSpacing = 8
         line.horizontalAlignment = .left
-        SidebarStyle.columns(line, [SidebarStyle.star] + Array(repeating: SidebarStyle.auto, count: 5))
+        let place = below?.view ?? line
+        SidebarStyle.columns(line, [SidebarStyle.star] + Array(repeating: SidebarStyle.auto, count: below == nil ? 5 : 1))
         view.children.append(line)
         try? Grid.setColumn(panelButtons.view, 1)
         view.children.append(panelButtons.view)
 
-        titleText.fontSize = 13
-        titleText.fontWeight = UWP.FontWeight(weight: 500)
+        dressTitle()
         titleText.foreground = WindowsTheme.text.brush
         titleText.textWrapping = .noWrap
         titleText.textTrimming = .characterEllipsis
@@ -87,19 +91,27 @@ final class TaskHeader {
         harness.orientation = .horizontal
         harness.spacing = 6
         harness.verticalAlignment = .center
+        if let below {
+            harness.children.append(below.dot)
+            line.rowDefinitions.append(Self.autoRow())
+            line.rowDefinitions.append(Self.autoRow())
+            line.verticalAlignment = .center
+            line.children.append(below.view)
+        }
         harness.children.append(harnessMark)
         harnessName.fontSize = 12
         harnessName.foreground = WindowsTheme.secondaryText.brush
         harnessName.verticalAlignment = .center
         harness.children.append(harnessName)
-        SidebarStyle.gap(8, before: [harness, activity, hostBadge])
+        SidebarStyle.gap(8, before: [activity, hostBadge])
+        SidebarStyle.gap(below == nil ? 8 : Double(DesignSpaceMetrics.s4), before: [harness])
         try? Grid.setColumn(harness, 1)
-        line.children.append(harness)
+        place.children.append(harness)
 
         SidebarStyle.leastSquare(16, of: activity)
         try? Grid.setColumn(activity, 4)
         activity.visibility = .collapsed
-        line.children.append(activity)
+        place.children.append(activity)
 
         hostBadge.orientation = .horizontal
         hostBadge.spacing = 5
@@ -117,7 +129,7 @@ final class TaskHeader {
         hostBadge.children.append(hostDot)
         hostBadge.visibility = .collapsed
         try? Grid.setColumn(hostBadge, 5)
-        line.children.append(hostBadge)
+        place.children.append(hostBadge)
         view.visibility = .collapsed
         let pullRequest = HeaderPullRequest { [weak self] id in
             guard let actions = self?.actions else { return .init() }
@@ -129,9 +141,10 @@ final class TaskHeader {
         hostBadge.sizeChanged.addHandler { [weak self] _, _ in self?.fitWidth() }
         SidebarStyle.gap(8, before: [pullRequest.view])
         try? Grid.setColumn(pullRequest.view, 2)
-        line.children.append(pullRequest.view)
+        place.children.append(pullRequest.view)
         self.pullRequest = pullRequest
-        if let servers { add(servers) }
+        if let servers { add(servers, to: place) }
+        placeBelow()
         view.sizeChanged.addHandler { [weak self] _, _ in self?.fitWidth() }
         panelButtons.view.sizeChanged.addHandler { [weak self] _, _ in self?.fitStatus() }
         TextScale.shared.follow(self) { [weak self] in
@@ -142,9 +155,36 @@ final class TaskHeader {
 
     private func fitHeight() {
         view.height = isBelowTabs ? Self.heightBelowTabs : WindowChrome.titleBarHeight
+        placeBelow()
     }
 
-    private func add(_ read: @escaping @MainActor (UUID) -> [TaskServerPort]) {
+    private func dressTitle() {
+        titleText.fontSize = isCompact ? 12 : look.titleSize
+        titleText.fontWeight = UWP.FontWeight(weight: isCompact ? 500 : look.titleWeight)
+    }
+
+    private static func autoRow() -> RowDefinition {
+        let row = RowDefinition()
+        row.height = SidebarStyle.auto
+        return row
+    }
+
+    private func placeBelow() {
+        guard let below else { return }
+        let stacks = look.stacksTitle(in: view.height, scale: TextScale.shared.value, isCompact: isCompact)
+        guard below.stacks != stacks else { return }
+        below.stacks = stacks
+        line.rowSpacing = stacks ? Double(DesignTitleBarMetrics.titleGap) : 0
+        try? Grid.setColumnSpan(title, stacks ? 2 : 1)
+        try? Grid.setRow(below.view, stacks ? 1 : 0)
+        try? Grid.setColumn(below.view, stacks ? 0 : 1)
+        try? Grid.setColumnSpan(below.view, stacks ? 2 : 1)
+        below.view.margin = Thickness(left: stacks ? title.padding.left : 0, top: 0, right: 0, bottom: 0)
+        let room: Double = stacks ? 0 : 4
+        title.padding = Thickness(left: title.padding.left, top: room, right: title.padding.right, bottom: room)
+    }
+
+    private func add(_ read: @escaping @MainActor (UUID) -> [TaskServerPort], to place: Grid) {
         let servers = HeaderServers(read: read) { [weak self] server in
             guard let panel = self?.panel else {
                 _ = WindowsBrowser.openLink(server.url)
@@ -156,14 +196,15 @@ final class TaskHeader {
         servers.fallback = title
         SidebarStyle.gap(8, before: [servers.view])
         try? Grid.setColumn(servers.view, 3)
-        line.children.append(servers.view)
+        place.children.append(servers.view)
         self.servers = servers
     }
 
     private func fitWidth() {
         let isFolded = HeaderPanelButtons.folds(
             view.actualWidth, showsPullRequest: pullRequest?.isShown ?? false, otherPullRequests: pullRequest?.othersCount ?? 0,
-            hostWidth: hostBadge.visibility == .visible ? hostBadge.actualWidth : 0, textFactor: TextScale.shared.value.ratio(12))
+            hostWidth: hostBadge.visibility == .visible ? hostBadge.actualWidth : 0, textFactor: TextScale.shared.value.ratio(12),
+            tools: look.panelTools)
         let next: Visibility = isFolded ? .collapsed : .visible
         if harnessName.visibility != next { harnessName.visibility = next }
         panelButtons.isFolded = isFolded
@@ -225,11 +266,12 @@ final class TaskHeader {
             return
         }
         view.visibility = .visible
-        if before?.id != state.id || swapped { title.flyout = self.actions.titleMenu(for: state.id) }
+        if before?.id != state.id || swapped { offerMenu(of: state.id) }
         if before?.title != state.title {
             titleText.text = state.title
             try? AutomationProperties.setName(title, state.title)
         }
+        if before == nil || before?.project != state.project { below?.show(project: state.project) }
         if before?.project != state.project || before?.status != state.status {
             try? AutomationProperties.setItemStatus(title, [state.project, state.status.displayName].compactMap { $0 }
                 .joined(separator: ", "))
@@ -243,6 +285,16 @@ final class TaskHeader {
         }
         if before?.status != state.status { showActivity(state.status) }
         if before == nil || before?.host != state.host { showHost(state.host) }
+    }
+
+    private func offerMenu(of task: UUID) {
+        let menu = actions.titleMenu(for: task)
+        if look.isDesign {
+            menu.opening.addHandler { sender, _ in
+                if let menu = sender as? MenuFlyout { DesignMenus.dress(menu) }
+            }
+        }
+        title.flyout = menu
     }
 
     private func showHarness() {

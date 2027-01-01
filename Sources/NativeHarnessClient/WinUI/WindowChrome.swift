@@ -12,7 +12,7 @@ final class WindowChrome {
         var hasTabs: Bool
     }
 
-    static let titleBarHeight = TitleBarRow.plain
+    static var titleBarHeight: Double { TitleBarLook.shown.bar }
 
     let surface = Grid()
     let body = Border()
@@ -53,6 +53,7 @@ final class WindowChrome {
     private var layerPlace: LayerPlace?
     private var scaled: ScaledWindowRoot?
     private var zoom = 1.0
+    private let look = TitleBarLook.shown
 
     init(header: FrameworkElement, leading: FrameworkElement? = nil, passthrough: @escaping () -> [FrameworkElement]) {
         self.passthrough = passthrough
@@ -117,7 +118,7 @@ final class WindowChrome {
     }
 
     var titleRow: SplitTitleRow {
-        SplitTitleRow(width: surface.actualWidth, leading: layout.leading + HistoryButtons.width, trailing: layout.trailing)
+        SplitTitleRow(width: surface.actualWidth, leading: layout.leading + look.historyRoom, trailing: layout.trailing)
     }
 
     func raiseBody(_ isRaised: Bool) {
@@ -144,13 +145,14 @@ final class WindowChrome {
         guard next != layerPlace else { return }
         layerPlace = next
         let isParted = next.leading > 0
-        titleLayer.visibility = isParted ? .visible : .collapsed
+        let hasLine = next.hasTabs && !look.isDesign
+        titleLayer.visibility = isParted && !look.isDesign ? .visible : .collapsed
         titleLayer.margin = Thickness(left: next.leading, top: 0, right: 0, bottom: 0)
         titleLayer.background = next.hasTabs ? SidebarStyle.clear : WindowsTheme.canvas.brush
         lines[1].width = next.leading
         lines[2].width = next.trailing
-        for line in lines { line.visibility = next.hasTabs ? .visible : .collapsed }
-        let coversTitle = !next.hasTabs && !isParted
+        for line in lines { line.visibility = hasLine ? .visible : .collapsed }
+        let coversTitle = look.isDesign || !next.hasTabs && !isParted
         try? Grid.setRow(layer, coversTitle ? 0 : 1)
         try? Grid.setRowSpan(layer, coversTitle ? 4 : 3)
         onTitleRow()
@@ -165,7 +167,7 @@ final class WindowChrome {
         self.sidebar = sidebar
         let root = Grid()
         self.root = root
-        keys?.titleButtons = buttons.interactive
+        keys?.titleButtons = buttons.all
         keys?.install(on: root)
         root.children.append(content)
         connection = subtitle
@@ -267,6 +269,7 @@ final class WindowChrome {
         buttons?.show(place)
         brand?.margin = Thickness(left: place.brandLeading, top: 0, right: 0, bottom: 0)
         brand?.width = place.brandWidth
+        if look.isDesign { brand?.visibility = place.brandWidth > 0 ? .visible : .collapsed }
     }
 
     private func applyLayout() {

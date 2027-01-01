@@ -40,22 +40,21 @@ final class HeaderPanelButtons {
     }
 
     nonisolated static let foldedWidth: Double = 362
-    nonisolated private static let buttonsWidth: Double = 124
+    nonisolated private static let buttonsWidth = TitleBarLook.plain.panelTools
 
     nonisolated static func folds(_ width: Double, showsPullRequest: Bool = false, otherPullRequests others: Int = 0,
-                                  hostWidth: Double = 0, textFactor: Double = 1) -> Bool {
+                                  hostWidth: Double = 0, textFactor: Double = 1,
+                                  tools: Double = TitleBarLook.plain.panelTools) -> Bool {
         let badge = showsPullRequest ? HeaderServers.Extent.badgeWidth : 0
         let count = showsPullRequest && others > 0 ? HeaderOtherPullRequests.countWidth : 0
-        return width < buttonsWidth + hostWidth + max(1, textFactor) * (foldedWidth - buttonsWidth + badge + count)
+        return width < tools + hostWidth + max(1, textFactor) * (foldedWidth - buttonsWidth + badge + count)
     }
 
     let view = StackPanel()
-    private let buttons = Kind.allCases.map { kind in
-        (kind: kind, button: ComposerParts.iconButton(kind.glyph, name: kind.name(isOn: false), size: 13,
-                                                      foreground: WindowsTheme.secondaryText, fill: nil, radius: 7))
-    }
-    private let more = ComposerParts.iconButton("\u{E712}", name: L10n.string("More"), size: 13,
-                                                foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
+    private let look = TitleBarLook.shown
+    private let tools: HeaderToolGroups?
+    private let buttons: [(kind: Kind, button: Button)]
+    private let more: Button
     private let menu = MenuFlyout()
     var fallback: WinUI.Control?
     private weak var find: ConversationFindDoor?
@@ -67,21 +66,34 @@ final class HeaderPanelButtons {
     }
 
     init() {
+        let tools = look.isDesign ? HeaderToolGroups() : nil
+        self.tools = tools
+        buttons = tools?.buttons ?? Kind.allCases.map { kind in
+            (kind: kind, button: ComposerParts.iconButton(kind.glyph, name: kind.name(isOn: false), size: 13,
+                                                          foreground: WindowsTheme.secondaryText, fill: nil, radius: 7))
+        }
+        more = tools?.more.button ?? ComposerParts.iconButton("\u{E712}", name: L10n.string("More"), size: 13,
+                                                              foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
         view.orientation = .horizontal
-        view.spacing = 4
+        view.spacing = tools == nil ? 4 : TitleBarLook.toolGap
         view.verticalAlignment = .center
         view.xyFocusKeyboardNavigation = .enabled
         view.visibility = .collapsed
         for (kind, button) in buttons {
-            button.visibility = .collapsed
             button.click.addHandler { [weak self] _, _ in self?.press(kind) }
+            guard tools == nil else { continue }
+            button.visibility = .collapsed
             view.children.append(button)
         }
-        more.visibility = .collapsed
+        if let tools {
+            for group in tools.groups { view.children.append(group) }
+        } else {
+            more.visibility = .collapsed
+        }
         menu.placement = .bottomEdgeAlignedRight
         menu.opening.addHandler { [weak self] _, _ in self?.fillMenu() }
         more.flyout = menu
-        view.children.append(more)
+        if tools == nil { view.children.append(more) }
         WindowsShortcutPreferences.follow { [weak self] in
             self?.describeKeys()
             return self != nil
@@ -90,6 +102,7 @@ final class HeaderPanelButtons {
 
     var interactive: [FrameworkElement] {
         guard view.visibility == .visible else { return [] }
+        if let tools { return tools.groups.filter { $0.visibility == .visible } }
         return isFolded ? [more] : buttons.filter { drawn[$0.kind] != nil }.map(\.button)
     }
 
@@ -128,16 +141,25 @@ final class HeaderPanelButtons {
         drawn = next
         for (kind, button) in buttons where before[kind] != next[kind] {
             guard let isOn = next[kind] else { continue }
-            button.background = isOn ? WindowsTheme.selectedFill.brush : SidebarStyle.clear
-            (button.content as? FontIcon)?.foreground = (isOn ? WindowsTheme.text : WindowsTheme.secondaryText).brush
+            if let tools {
+                tools.show(kind, isOn: isOn)
+            } else {
+                button.background = isOn ? WindowsTheme.selectedFill.brush : SidebarStyle.clear
+                (button.content as? FontIcon)?.foreground = (isOn ? WindowsTheme.text : WindowsTheme.secondaryText).brush
+            }
             try? AutomationProperties.setName(button, kind.name(isOn: isOn))
-            try? AutomationProperties.setItemStatus(button, isOn ? L10n.string("Selected") : "")
+            if tools == nil { try? AutomationProperties.setItemStatus(button, isOn ? L10n.string("Selected") : "") }
             describeKeys(of: kind, button, isOn: isOn)
         }
         if Set(before.keys) != Set(next.keys) { place() }
     }
 
     private func place() {
+        if let tools {
+            tools.place(Set(drawn.keys), isFolded: isFolded, or: fallback)
+            view.visibility = drawn.isEmpty ? .collapsed : .visible
+            return
+        }
         if isFolded { more.visibility = .visible }
         for (kind, button) in buttons {
             KeptKeyboard.show(button, when: !isFolded && drawn[kind] != nil, or: isFolded ? more : fallback)
@@ -166,10 +188,12 @@ final class HeaderPanelButtons {
 
     private func fillMenu() {
         menu.items.clear()
-        for kind in Kind.allCases {
+        for kind in buttons.map(\.kind) {
             guard let isOn = drawn[kind] else { continue }
-            menu.items.append(ComposerParts.menuItem(kind.title(isOn: isOn), glyph: kind.glyph,
+            let glyph = look.panelGlyph(kind.glyph, isRail: kind == .rail)
+            menu.items.append(ComposerParts.menuItem(kind.title(isOn: isOn), glyph: glyph,
                                                      keys: kind.shortcut(isOn: isOn)?.keys) { [weak self] in self?.press(kind) })
         }
+        DesignMenus.dress(menu, of: .titleBar)
     }
 }

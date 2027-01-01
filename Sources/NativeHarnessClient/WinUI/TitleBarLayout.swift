@@ -22,8 +22,12 @@ struct TitleBarRow: Equatable {
     static let slackOfLines: Double = 3
 
     var tabHeight: Double?
+    var look = TitleBarLook.shown
 
-    var height: Double { tabHeight.map { $0 + Self.aboveTabs } ?? Self.plain }
+    var height: Double {
+        if look.isDesign { return max(look.bar, (tabHeight ?? 0) + 2 * look.trackInset) }
+        return tabHeight.map { $0 + Self.aboveTabs } ?? Self.plain
+    }
 
     func holdsTwoLines(_ scale: WindowsTextScale) -> Bool {
         (scale.size(12) + scale.size(11)) * 4 / 3 - Self.slackOfLines <= height

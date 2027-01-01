@@ -9,26 +9,44 @@ final class HistoryButtons {
         var canGoForward = false
     }
 
-    static let width: Double = 66
-
     let view = StackPanel()
     var goBack: @MainActor () -> Void = {}
     var goForward: @MainActor () -> Void = {}
     var isCovered: @MainActor () -> Bool = { false }
     var onLeave: @MainActor () -> Void = {}
-    private let back = HistoryButtons.button("\u{E72B}", L10n.string("Back"))
-    private let forward = HistoryButtons.button("\u{E72A}", L10n.string("Forward"))
+    private let back: Button
+    private let forward: Button
+    private let tools: [DesignTool]
+    private let group: DesignPanel?
     private var state: State?
 
     init() {
+        let look = TitleBarLook.shown, backGlyph = "\u{E72B}", forwardGlyph = "\u{E72A}"
+        if look.isDesign {
+            let first = DesignTool(.grouped, backGlyph, name: L10n.string("Back")) {}
+            let second = DesignTool(.grouped, forwardGlyph, name: L10n.string("Forward")) {}
+            tools = [first, second]
+            group = DesignTool.group(tools)
+            back = first.button
+            forward = second.button
+        } else {
+            tools = []
+            group = nil
+            back = Self.button(backGlyph, L10n.string("Back"))
+            forward = Self.button(forwardGlyph, L10n.string("Forward"))
+        }
         view.orientation = .horizontal
         view.spacing = 2
         view.verticalAlignment = .center
-        view.margin = Thickness(left: 8, top: 0, right: 0, bottom: 0)
+        view.margin = Thickness(left: look.historyLead, top: 0, right: 0, bottom: 0)
         back.click.addHandler { [weak self] _, _ in self?.goBack() }
         forward.click.addHandler { [weak self] _, _ in self?.goForward() }
-        view.children.append(back)
-        view.children.append(forward)
+        if let group {
+            view.children.append(group.view)
+        } else {
+            view.children.append(back)
+            view.children.append(forward)
+        }
         show(State())
         WindowsShortcutPreferences.follow { [weak self] in
             guard let self else { return false }
@@ -48,7 +66,11 @@ final class HistoryButtons {
         }
     }
 
-    var interactive: [FrameworkElement] { [back, forward].filter(\.isEnabled) }
+    var interactive: [FrameworkElement] {
+        let enabled = [back, forward].filter(\.isEnabled)
+        guard let group, !enabled.isEmpty else { return enabled }
+        return [group.view]
+    }
 
     func show(_ next: State) {
         guard next != state else { return }
@@ -60,6 +82,7 @@ final class HistoryButtons {
     private func enable(_ button: Button, _ enabled: Bool) {
         if !enabled, button.focusState != .unfocused { onLeave() }
         button.isEnabled = enabled
+        guard group == nil else { return }
         (button.content as? FontIcon)?.foreground = (enabled ? WindowsTheme.secondaryText : WindowsTheme.tertiaryText).brush
     }
 

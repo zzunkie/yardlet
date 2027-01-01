@@ -1131,6 +1131,7 @@
 "Connection to %@ ended. This chat keeps no history, so it starts over with your next message." = "%@ への接続が終了しました。このチャットは履歴を残さないため、次のメッセージから最初に戻って始まります。";
 "Expired" = "期限切れ";
 "Close tab" = "タブを閉じる";
+"Open this tab's menu to close it" = "タブを閉じるには、このタブのメニューを開きます";
 "Open panel" = "パネルを開く";
 "Show side panel" = "サイドパネルを表示";
 "Hide side panel" = "サイドパネルを非表示";
