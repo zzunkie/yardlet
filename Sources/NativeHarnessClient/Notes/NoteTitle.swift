@@ -1,4 +1,7 @@
 import Foundation
+#if os(Windows)
+import YardletRemote
+#endif
 
 enum NoteTitle {
     static let fileExtension = "md"
@@ -93,5 +96,16 @@ enum NoteTitle {
     static func isNoteName(_ name: String) -> Bool {
         !name.isEmpty && !name.hasPrefix(".") && !name.contains("/") && !name.contains("\\")
             && name != "." && name != ".." && (name as NSString).pathExtension.lowercased() == fileExtension
+            && isPlain(name)
     }
+
+    static func isPlain(_ name: String) -> Bool {
+#if os(Windows)
+        WindowsScopedFolder.isPlainName(name)
+#else
+        true
+#endif
+    }
+
+    static func ofFile(_ name: String) -> String { (name as NSString).deletingPathExtension }
 }

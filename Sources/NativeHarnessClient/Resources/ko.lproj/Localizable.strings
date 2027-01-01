@@ -5195,6 +5195,10 @@
 "This note changed in another app. Your edits are kept here." = "다른 앱에서 이 노트가 바뀌었습니다. 여기서 고친 내용은 그대로 남아 있습니다.";
 "This note is not a Markdown file in the notes folder." = "이 노트는 노트 폴더에 있는 Markdown 파일이 아닙니다.";
 "This note is too large to open here." = "이 노트는 너무 커서 여기서 열 수 없습니다.";
+"Some notes have edits that aren't saved yet. Open them and save or close them first." = "아직 저장하지 않은 노트가 있습니다. 먼저 해당 노트를 열어 저장하거나 닫으세요.";
+"This folder belongs to a project. Choose or make another one for your notes." = "프로젝트에서 쓰는 폴더입니다. 노트에 쓸 폴더를 따로 선택하거나 만드세요.";
+"Choose the folder itself, not a file or a link to it." = "파일이나 링크가 아니라 폴더를 직접 선택하세요.";
+"This folder doesn't exist anymore." = "이 폴더가 더 이상 없습니다.";
 "This note was moved or deleted in another app." = "다른 앱에서 이 노트를 옮기거나 삭제했습니다.";
 "This note was moved or deleted in another app. Your edits are kept here." = "다른 앱에서 이 노트를 옮기거나 삭제했습니다. 여기서 고친 내용은 그대로 남아 있습니다.";
 "Untitled note" = "제목 없는 노트";

@@ -5195,6 +5195,10 @@
 "This note changed in another app. Your edits are kept here." = "このノートは別のアプリで変更されました。ここでの編集内容は残っています。";
 "This note is not a Markdown file in the notes folder." = "このノートはノートフォルダ内の Markdown ファイルではありません。";
 "This note is too large to open here." = "このノートは大きすぎるため、ここでは開けません。";
+"Some notes have edits that aren't saved yet. Open them and save or close them first." = "まだ保存されていないノートがあります。先にそのノートを開いて、保存するか閉じてください。";
+"This folder belongs to a project. Choose or make another one for your notes." = "このフォルダはプロジェクトで使われています。ノート用に別のフォルダを選ぶか作成してください。";
+"Choose the folder itself, not a file or a link to it." = "ファイルやリンクではなく、フォルダそのものを選んでください。";
+"This folder doesn't exist anymore." = "このフォルダはもうありません。";
 "This note was moved or deleted in another app." = "このノートは別のアプリで移動または削除されました。";
 "This note was moved or deleted in another app. Your edits are kept here." = "このノートは別のアプリで移動または削除されました。ここでの編集内容は残っています。";
 "Untitled note" = "無題のノート";

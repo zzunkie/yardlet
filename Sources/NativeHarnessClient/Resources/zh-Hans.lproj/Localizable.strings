@@ -5195,6 +5195,10 @@
 "This note changed in another app. Your edits are kept here." = "此笔记已在其他 App 中更改。你在这里的编辑会保留。";
 "This note is not a Markdown file in the notes folder." = "此笔记不是笔记文件夹中的 Markdown 文件。";
 "This note is too large to open here." = "此笔记太大，无法在这里打开。";
+"Some notes have edits that aren't saved yet. Open them and save or close them first." = "有些笔记的编辑尚未保存。请先打开这些笔记，保存或关闭它们。";
+"This folder belongs to a project. Choose or make another one for your notes." = "此文件夹属于某个项目。请为笔记另选或新建一个文件夹。";
+"Choose the folder itself, not a file or a link to it." = "请选择文件夹本身，不要选择文件或指向它的链接。";
+"This folder doesn't exist anymore." = "此文件夹已不存在。";
 "This note was moved or deleted in another app." = "此笔记已在其他 App 中被移动或删除。";
 "This note was moved or deleted in another app. Your edits are kept here." = "此笔记已在其他 App 中被移动或删除。你在这里的编辑会保留。";
 "Untitled note" = "无标题笔记";

@@ -64,6 +64,11 @@ platform's layer has to provide:
 The phone remote itself, `RemoteControlService` (`Remote/RemoteControlService.swift`), is engine code on every
 platform, with its keys behind `RemoteIdentityStoring`: the Keychain on the Mac, Credential Manager on Windows.
 
+Notes (`Notes/`) are engine code too; the Windows app has no screen for them yet. On Windows names are compared as NTFS
+does (`NoteKey`), a file keeps its line ends, byte order mark and UTF-16 (`NoteLetters`), a file in other letters isn't
+opened, a file another program holds is saved once it is let go, and a file that is only in the cloud is listed by its
+name without fetching it (`Platform/Portable/WindowsNoteFiles.swift`).
+
 The Windows layer provides most of them, and the Windows app leaves the portable file of each out
 (`portableFilesWindowsReplaces` in `Package.swift`): `NativeProcessTree` (`Platform/Windows/NativeProcessTree.swift`),
 `RemoteHostPlatform.current` (`WindowsRemoteHost.swift`), `LocalSystemNotificationCenter`

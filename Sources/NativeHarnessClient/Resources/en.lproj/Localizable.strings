@@ -5396,6 +5396,10 @@
 "This note changed in another app. Your edits are kept here." = "This note changed in another app. Your edits are kept here.";
 "This note is not a Markdown file in the notes folder." = "This note is not a Markdown file in the notes folder.";
 "This note is too large to open here." = "This note is too large to open here.";
+"Some notes have edits that aren't saved yet. Open them and save or close them first." = "Some notes have edits that aren't saved yet. Open them and save or close them first.";
+"This folder belongs to a project. Choose or make another one for your notes." = "This folder belongs to a project. Choose or make another one for your notes.";
+"Choose the folder itself, not a file or a link to it." = "Choose the folder itself, not a file or a link to it.";
+"This folder doesn't exist anymore." = "This folder doesn't exist anymore.";
 "This note was moved or deleted in another app." = "This note was moved or deleted in another app.";
 "This note was moved or deleted in another app. Your edits are kept here." = "This note was moved or deleted in another app. Your edits are kept here.";
 "Untitled note" = "Untitled note";

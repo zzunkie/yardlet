@@ -9,9 +9,13 @@ final class NoteBook {
     enum Asking: Equatable { case idle, asking(NSRange), failed(String) }
 
     struct Unresolved {
+        let name: String
         let text: String
-        let digest: String?
+        var digest: String?
         let modified: Date
+        var letters = NoteLetters()
+        var attempted: String?
+        var isConflicted = true
     }
 
     struct Edit: Equatable {
@@ -47,8 +51,14 @@ final class NoteBook {
     @ObservationIgnored private var saveTask: Task<Void, Never>?
     @ObservationIgnored private var watchTask: Task<Void, Never>?
     @ObservationIgnored private var askTask: Task<Void, Never>?
-    @ObservationIgnored private var folderDate: Date?
-    @ObservationIgnored private var unresolved: [String: Unresolved] = [:]
+    @ObservationIgnored var retryDelay: Duration = .seconds(2)
+    @ObservationIgnored private let isOnWindows = PathRules.current.isWindows
+    @ObservationIgnored private var letters = NoteLetters()
+    @ObservationIgnored private var attempted: String?
+    @ObservationIgnored private var failures = 0
+    @ObservationIgnored private var triedHeldAt = ContinuousClock.now
+    @ObservationIgnored private var folderMark: NoteFolderMark?
+    @ObservationIgnored private var unresolved: [NoteKey: Unresolved] = [:]
     @ObservationIgnored var commitEditing: (() -> Void)?
 
     init(defaults: UserDefaults, projectRoots: @escaping @MainActor () -> [URL] = { [] }) {
@@ -64,30 +74,66 @@ final class NoteBook {
 
     var ordered: (pinned: [NoteSummary], recent: [NoteSummary]) { NotePins.ordered(notes, pinned: pinned) }
 
+    var hasUnsavedEdits: Bool { isDirty || !unresolved.isEmpty }
+
+    private var reserved: Set<String> { Set(unresolved.values.map(\.name)) }
+
     func url(of name: String) -> URL? { try? library.fileURL(name) }
 
     func refresh() {
         let library = library
+        let mark = library.mark
         var listed = library.list()
-        var held = unresolved.mapValues { (text: $0.text, modified: $0.modified) }
-        if let selection, isDirty, conflict != nil { held[selection] = (text, Date()) }
-        let present = Set(listed.map(\.name))
-        for (name, kept) in held where !present.contains(name) {
-            listed.append(NoteSummary(name: name, title: NoteTitle.shownTitle(of: kept.text), excerpt: NoteTitle.excerpt(of: kept.text),
+        var held = unresolved.mapValues { (name: $0.name, text: $0.text, modified: $0.modified) }
+        if let selection, isDirty, conflict != nil { held[NoteKey(selection)] = (selection, text, Date()) }
+        let present = Set(listed.map { NoteKey($0.name) })
+        for (key, kept) in held where !present.contains(key) {
+            listed.append(NoteSummary(name: kept.name, title: NoteTitle.shownTitle(of: kept.text), excerpt: NoteTitle.excerpt(of: kept.text),
                                       modified: kept.modified, searchText: kept.text))
         }
         notes = listed.sorted { $0.modified == $1.modified ? $0.name < $1.name : $0.modified > $1.modified }
         pinned = NotePins.pinned(in: defaults)
-        folderDate = Self.date(of: library.folder)
+        folderMark = mark
         hasListed = true
+        followSpelling()
+    }
+
+    private func followSpelling() {
+        guard isOnWindows, let name = selection,
+              let shown = notes.first(where: { NoteKey($0.name) == NoteKey(name) })?.name, shown != name else { return }
+        moved = NoteMove(from: name, to: shown)
+        selection = shown
+        defaults.set(shown, forKey: Self.shownKey)
     }
 
     func start() {
+        let folder = library.folder
+        let isReady = hasListed || DiskLook.isQuick(folder)
+        if isReady { showLast() }
+        watch(waking: isReady ? nil : folder)
+    }
+
+    private func showLast() {
         if !hasListed { refresh() }
-        if selection == nil, let shown = defaults.string(forKey: Self.shownKey), notes.contains(where: { $0.name == shown }) {
-            open(shown)
+        if selection == nil, let shown = defaults.string(forKey: Self.shownKey).map({ NoteKey($0) }),
+           let note = notes.first(where: { NoteKey($0.name) == shown }) {
+            open(note.name)
         }
-        watch()
+    }
+
+    func choose(_ folder: URL) {
+        flush()
+        guard !hasUnsavedEdits else {
+            failure = L10n.string("Some notes have edits that aren't saved yet. Open them and save or close them first.")
+            return
+        }
+        if let problem = NoteFolder.problem(choosing: folder, projectRoots: projectRoots()) {
+            failure = problem.localizedDescription
+            return
+        }
+        close()
+        NoteFolder.remember(folder, in: defaults)
+        refresh()
     }
 
     func stop() {
@@ -100,7 +146,7 @@ final class NoteBook {
         leave()
         do {
             let library = library
-            let file = try library.create("", avoiding: Set(unresolved.keys))
+            let file = try library.create("", avoiding: reserved)
             NoteFolder.remember(library.folder, in: defaults)
             refresh()
             show(file)
@@ -110,15 +156,22 @@ final class NoteBook {
     }
 
     func open(_ name: String) {
-        guard name != selection else { return }
+        guard selection.map({ NoteKey($0) }) != NoteKey(name) else { return }
         leave()
-        if let kept = unresolved.removeValue(forKey: name) {
-            let current = library.digest(of: name)
+        if let kept = unresolved.removeValue(forKey: NoteKey(name)) {
+            let look = library.look(at: name)
             selection = name
             text = kept.text
             digest = kept.digest
+            letters = kept.letters
+            forgetAttempts()
+            attempted = kept.attempted
             isDirty = true
-            conflict = current == nil ? .missing : current == kept.digest ? nil : .changed
+            conflict = switch look {
+            case .missing: .missing
+            case .unreadable: nil
+            case let .digest(current): current == kept.digest || current == kept.attempted ? nil : .changed
+            }
             status = .edited
             clearRevision()
             loadID = UUID()
@@ -136,10 +189,13 @@ final class NoteBook {
 
     func close() {
         flush()
-        if let selection { unresolved[selection] = nil }
+        if let selection { unresolved[NoteKey(selection)] = nil }
+        if isOnWindows, conflict == nil { keepUnsaved() }
         selection = nil
         text = ""
         digest = nil
+        letters = NoteLetters()
+        forgetAttempts()
         isDirty = false
         conflict = nil
         clearRevision()
@@ -151,14 +207,27 @@ final class NoteBook {
 
     private func leave() {
         flush()
-        guard let name = selection, conflict != nil, isDirty else { return }
-        unresolved[name] = Unresolved(text: text, digest: digest, modified: Date())
+        guard conflict != nil || isOnWindows else { return }
+        keepUnsaved()
+    }
+
+    private func keepUnsaved() {
+        guard let name = selection, isDirty else { return }
+        unresolved[NoteKey(name)] = Unresolved(name: name, text: text, digest: digest, modified: Date(), letters: letters,
+                                               attempted: attempted, isConflicted: conflict != nil)
+    }
+
+    private func forgetAttempts() {
+        attempted = nil
+        failures = 0
     }
 
     private func show(_ file: NoteFile) {
         selection = file.name
         text = file.text
         digest = file.digest
+        letters = file.letters
+        forgetAttempts()
         isDirty = false
         conflict = nil
         status = .idle
@@ -167,7 +236,8 @@ final class NoteBook {
         defaults.set(file.name, forKey: Self.shownKey)
     }
 
-    func edit(_ newText: String) {
+    func edit(_ typed: String) {
+        let newText = isOnWindows ? NoteLetters.plain(typed).text : typed
         guard selection != nil, newText != text else { return }
         text = newText
         isDirty = true
@@ -186,9 +256,9 @@ final class NoteBook {
         if pendingEdit?.id == edit.id { pendingEdit = nil }
     }
 
-    private func scheduleSave() {
+    private func scheduleSave(after wait: Duration? = nil) {
         saveTask?.cancel()
-        let delay = saveDelay
+        let delay = wait ?? saveDelay
         saveTask = Task { [weak self] in
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled else { return }
@@ -208,12 +278,14 @@ final class NoteBook {
     }
 
     func save() {
+        adoptAttempt()
         guard let name = selection, let digest, isDirty, conflict == nil else { return }
         status = .saving
         let library = library
         do {
-            let saved = try library.save(name, text: text, expectedDigest: digest)
+            let saved = try library.save(name, text: text, expectedDigest: digest, letters: letters)
             self.digest = saved.digest
+            forgetAttempts()
             isDirty = false
             status = .saved
             followTitle(of: name, in: library)
@@ -227,11 +299,43 @@ final class NoteBook {
             refresh()
         } catch {
             status = .failed(error.localizedDescription)
+            tryAgain()
+        }
+    }
+
+    private func tryAgain() {
+        guard isOnWindows else { return }
+        attempted = letters.data(text).map(WorkspaceFileReplacement.digest)
+        failures += 1
+        scheduleSave(after: min(retryDelay * (1 << min(failures - 1, 4)), .seconds(30)))
+    }
+
+    private func adoptAttempt() {
+        guard let attempted, let name = selection, library.look(at: name) == .digest(attempted) else { return }
+        digest = attempted
+        self.attempted = nil
+    }
+
+    private func saveHeld() {
+        guard isOnWindows, unresolved.values.contains(where: { !$0.isConflicted }),
+              triedHeldAt.duration(to: .now) >= retryDelay * 5 else { return }
+        triedHeldAt = .now
+        let library = library
+        for (key, kept) in unresolved where !kept.isConflicted {
+            switch library.look(at: kept.name) {
+            case .unreadable: continue
+            case let .digest(current) where current == kept.digest || current == kept.attempted:
+                unresolved[key]?.attempted = kept.letters.data(kept.text).map(WorkspaceFileReplacement.digest)
+                if (try? library.save(kept.name, text: kept.text, expectedDigest: current, letters: kept.letters)) != nil {
+                    unresolved[key] = nil
+                }
+            case .missing, .digest: unresolved[key]?.isConflicted = true
+            }
         }
     }
 
     private func followTitle(of name: String, in library: NoteLibrary) {
-        guard let next = try? library.rename(name, toTitle: NoteTitle.title(of: text), avoiding: Set(unresolved.keys)), next != name
+        guard let next = try? library.rename(name, toTitle: NoteTitle.title(of: text), avoiding: reserved), next != name
         else { return }
         NotePins.rename(name, to: next, in: defaults)
         moved = NoteMove(from: name, to: next)
@@ -245,14 +349,15 @@ final class NoteBook {
         guard let name = selection else { return }
         let library = library
         do {
-            let saved = try library.replace(name, with: text, avoiding: Set(unresolved.keys))
-            unresolved[name] = nil
+            let saved = try library.replace(name, with: text, avoiding: reserved, letters: letters)
+            unresolved[NoteKey(name)] = nil
             if saved.name != name {
                 NotePins.rename(name, to: saved.name, in: defaults)
                 moved = NoteMove(from: name, to: saved.name)
             }
             selection = saved.name
             digest = saved.digest
+            forgetAttempts()
             isDirty = false
             conflict = nil
             status = .saved
@@ -268,10 +373,12 @@ final class NoteBook {
         guard let name = selection else { return }
         do {
             show(try library.read(name))
-            unresolved[name] = nil
+            unresolved[NoteKey(name)] = nil
             refresh()
         } catch {
-            conflict = .missing
+            guard isOnWindows, library.look(at: name) != .missing else { return conflict = .missing }
+            if conflict == .changed { failure = error.localizedDescription }
+            conflict = .changed
         }
     }
 
@@ -281,21 +388,25 @@ final class NoteBook {
     }
 
     func moveToTrash(_ name: String) {
-        let isShown = name == selection
-        let isHeld = unresolved[name] != nil || (isShown && conflict == .missing)
+        let key = NoteKey(name), isShown = selection.map { NoteKey($0) } == key, hadEdits = isShown && isDirty
+        let isHeld = unresolved[key] != nil || (isShown && conflict == .missing)
         if isShown {
             saveTask?.cancel()
             isDirty = false
         }
         do {
-            if !isHeld || library.digest(of: name) != nil { try library.moveToTrash(name) }
-            unresolved[name] = nil
+            if !isHeld || library.look(at: name) != .missing { try library.moveToTrash(name) }
+            unresolved[key] = nil
             NotePins.forget(name, in: defaults)
             moved = NoteMove(from: name, to: nil)
             if isShown { close() }
             refresh()
         } catch {
-            failure = error.localizedDescription
+            guard isOnWindows else { return failure = error.localizedDescription }
+            failure = L10n.format("Yardlet couldn't move the file to the Recycle Bin: %@", error.localizedDescription)
+            guard hadEdits else { return }
+            isDirty = true
+            if conflict == nil { scheduleSave(after: retryDelay) }
         }
     }
 
@@ -318,7 +429,7 @@ final class NoteBook {
         flush()
         var lines = [request.trimmingCharacters(in: .whitespacesAndNewlines)]
         if let name = selection, let url = url(of: name) {
-            lines.append(L10n.format("This is about my note “%@”, saved at %@.", title, url.path(percentEncoded: false)))
+            lines.append(L10n.format("This is about my note “%@”, saved at %@.", title, url.nativePath))
         }
         let body = String(text.prefix(NoteRevisionPrompt.contextLimit * 2))
         if !body.isEmpty { lines.append("```markdown\n" + body + "\n```") }
@@ -345,7 +456,7 @@ final class NoteBook {
             do {
                 let answer = try await reviser(passage, snapshot, instruction)
                 guard let self, !Task.isCancelled else { return }
-                let proposal = NoteRevision(range: range, replacement: answer.replacement, summary: answer.summary, in: snapshot)
+                let proposal = NoteRevision(range: range, replacement: self.fitting(answer.replacement), summary: answer.summary, in: snapshot)
                 guard proposal.isCurrent(in: self.text) else {
                     self.asking = .failed(L10n.string("The text changed before the suggestion arrived."))
                     return
@@ -358,6 +469,10 @@ final class NoteBook {
                 self.asking = .failed(error.localizedDescription)
             }
         }
+    }
+
+    private func fitting(_ replacement: String) -> String {
+        isOnWindows ? NoteLetters.plain(replacement).text : replacement
     }
 
     func acceptRevision() {
@@ -376,37 +491,51 @@ final class NoteBook {
         asking = .idle
     }
 
-    private func watch() {
+    private func watch(waking folder: URL?) {
         guard watchTask == nil else { return }
         let interval = watchInterval
         watchTask = Task { [weak self] in
+            if let folder {
+                await Self.wake(folder)
+                guard !Task.isCancelled else { return }
+                self?.showLast()
+            }
             while !Task.isCancelled {
                 try? await Task.sleep(for: interval)
+                if let folder = self?.library.folder { await Self.wake(folder) }
                 guard !Task.isCancelled, let self else { return }
                 self.check()
             }
         }
     }
 
+    private static func wake(_ folder: URL) async {
+        guard !DiskLook.isQuick(folder) else { return }
+        _ = await DiskLook.wait(at: folder) { NoteFolder.itemType(at: folder) != nil }
+    }
+
     func check() {
+        adoptAttempt()
+        saveHeld()
         let library = library
-        var needsList = Self.date(of: library.folder) != folderDate
-        if let name = selection, let digest, conflict == nil {
-            if let current = library.digest(of: name) {
-                if current != digest {
-                    if isDirty { conflict = .changed } else { reloadFromDisk() }
+        var needsList = library.mark != folderMark
+        if let name = selection, let digest, conflict == nil || (isOnWindows && conflict == .missing) {
+            switch library.look(at: name) {
+            case let .digest(current) where current == digest:
+                if conflict != nil {
+                    conflict = nil
+                    needsList = true
+                    if isDirty { scheduleSave() }
                 }
-            } else {
+            case .digest:
+                if isDirty { conflict = .changed } else { reloadFromDisk() }
+            case .missing:
+                if conflict == nil { needsList = true }
                 conflict = .missing
-                needsList = true
+            case .unreadable: break
             }
         }
         if needsList { refresh() }
-    }
-
-    private static func date(of folder: URL) -> Date? {
-        guard NoteFolder.itemType(at: folder) == .typeDirectory else { return nil }
-        return (try? FileManager.default.attributesOfItem(atPath: folder.path(percentEncoded: false)))?[.modificationDate] as? Date
     }
 }
 

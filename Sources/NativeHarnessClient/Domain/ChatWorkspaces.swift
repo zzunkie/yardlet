@@ -76,7 +76,7 @@ enum ChatWorkspaces {
         }
     }
 
-    private static func refusal(_ error: any Error, in root: URL, fileManager: FileManager) -> any Error {
+    static func refusal(_ error: any Error, in root: URL, fileManager: FileManager) -> any Error {
         let refused: [CocoaError.Code] = [.fileNoSuchFile, .fileReadNoSuchFile, .fileWriteNoPermission, .fileReadNoPermission]
         let documents = root.deletingLastPathComponent()
         guard PathRules.current.isWindows, let code = (error as? CocoaError)?.code, refused.contains(code),
