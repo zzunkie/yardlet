@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 enum MailAttachmentFiles {
     static let asksAbove = MailAttachmentDownload.maximumBytes
@@ -84,11 +85,13 @@ enum MailAttachmentFiles {
     }
 
     static func copy(_ source: URL, to destination: URL, replacing: Bool) throws {
-        let manager = FileManager.default
-        if replacing, manager.fileExists(atPath: destination.nativePath) { try manager.removeItem(at: destination) }
-        try manager.copyItem(at: source, to: destination)
+        if replacing {
+            try KeptFile.replace(destination, with: Data(contentsOf: source))
+        } else {
+            try FileManager.default.copyItem(at: source, to: destination)
+        }
         #if !os(Windows)
-        try? manager.setAttributes([.posixPermissions: 0o644], ofItemAtPath: destination.nativePath)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: destination.nativePath)
         #endif
         MailAttachmentDownload.mark(destination)
     }

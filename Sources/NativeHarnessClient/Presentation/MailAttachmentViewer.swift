@@ -25,47 +25,37 @@ final class MailAttachmentViewer {
     private(set) var fetches: [Item: Fetch] = [:]
     private(set) var saveFailure: String?
 
-    @ObservationIgnored private var readers: [Item: (task: Task<URL?, Never>, limit: Int)] = [:]
+    @ObservationIgnored private var reading: MailFileReading?
     @ObservationIgnored private var waiting: [Item] = []
     @ObservationIgnored private var oversize: Set<Item> = []
     @ObservationIgnored private var refusedPictures: Set<Item> = []
-    @ObservationIgnored private var folder: URL?
-    @ObservationIgnored private var transport: (any MailAccountTransport)?
-    @ObservationIgnored private var round = 0
-    @ObservationIgnored private var counter = 0
 
     static let parallelPictures = 2
 
     init() {}
 
-    isolated deinit {
-        for reader in readers.values { reader.task.cancel() }
-        if let folder { MailAttachmentFiles.remove(folder) }
-    }
+    isolated deinit { reading?.leave() }
 
-    var readsFiles: Bool { transport?.readsAttachments == true }
+    var readsFiles: Bool { reading?.transport?.readsAttachments == true }
 
     func follow(_ thread: MailThread?, in center: MailboxCenter) {
         let key = thread?.summary.id
         if key != self.thread { leave() }
         guard let thread, let key else { return }
         self.thread = key
-        transport = center.transport(for: key.accountID)
+        let transport = center.transport(for: key.accountID)
+        if let reading { reading.transport = transport } else { reading = MailFileReading(transport) }
         let listed = thread.messages.flatMap { message in message.attachments.map { Item(messageID: message.id, file: $0) } }
         if listed != items { items = listed }
         if let shown, !items.contains(shown) { self.shown = nil }
     }
 
     func leave() {
-        round += 1
-        for reader in readers.values { reader.task.cancel() }
-        readers = [:]
+        reading?.leave()
+        reading = nil
         waiting = []
         oversize = []
         refusedPictures = []
-        if let folder { MailAttachmentFiles.remove(folder) }
-        folder = nil
-        transport = nil
         thread = nil
         if !items.isEmpty { items = [] }
         if shown != nil { shown = nil }
@@ -113,49 +103,61 @@ final class MailAttachmentViewer {
     }
 
     func read(_ item: Item, confirmed: Bool = false) {
-        guard readsFiles, readers[item] == nil else { return }
+        guard readsFiles, let reading, reading.reader(of: item) == nil else { return }
         switch fetches[item] {
         case .ready?: return
         default: break
         }
         if MailAttachmentFiles.isTooLarge(item.file) { return set(.tooLarge, for: item) }
         if MailAttachmentFiles.isLarge(item.file) || oversize.contains(item), !confirmed { return set(.asking, for: item) }
-        start(item, limit: confirmed ? MailAttachmentFiles.largest : MailAttachmentFiles.asksAbove)
+        start(item, limit: confirmed ? MailAttachmentFiles.largest : MailAttachmentFiles.asksAbove, in: reading)
     }
 
     func showPicture(_ item: Item) {
-        guard readsFiles, MailAttachmentFiles.showsPicture(item.file), fetches[item] == nil, readers[item] == nil,
-              !waiting.contains(item), !refusedPictures.contains(item) else { return }
+        guard readsFiles, MailAttachmentFiles.showsPicture(item.file), fetches[item] == nil,
+              reading?.reader(of: item) == nil, !waiting.contains(item), !refusedPictures.contains(item) else { return }
         waiting.append(item)
         startWaiting()
     }
 
     func cancel(_ item: Item) {
-        readers.removeValue(forKey: item)?.task.cancel()
+        reading?.cancel(item)
         waiting.removeAll { $0 == item }
         set(.asking, for: item)
         startWaiting()
     }
 
     func file(for item: Item) async -> URL? {
-        guard readsFiles, !MailAttachmentFiles.isTooLarge(item.file) else { return url(of: item) }
-        while let running = readers[item] {
-            if let url = await running.task.value { return url }
-            if running.limit >= MailAttachmentFiles.largest || readers[item]?.task == running.task { return url(of: item) }
+        guard let reading else { return nil }
+        return try? await source(of: item, in: reading)
+    }
+
+    private func source(of item: Item, in reading: MailFileReading) async throws -> URL {
+        while let running = reading.reader(of: item) {
+            do { return try await running.task.value } catch {
+                if error is CancellationError || running.limit >= MailAttachmentFiles.largest { throw error }
+            }
         }
-        if let url = url(of: item) { return url }
-        start(item, limit: MailAttachmentFiles.largest)
-        return await readers[item]?.task.value
+        if let url = reading.ready[item] { return url }
+        guard reading.transport?.readsAttachments == true, !MailAttachmentFiles.isTooLarge(item.file) else {
+            throw MailFailure(kind: .unavailable, message: L10n.string("This file can't be opened here."))
+        }
+        return try await start(item, limit: MailAttachmentFiles.largest, in: reading).value
     }
 
     func save(_ item: Item, to destination: URL) async -> Bool {
-        saveFailure = nil
-        guard let source = await file(for: item) else { return noteSaveFailure(item) }
+        await save(item) { destination }
+    }
+
+    func save(_ item: Item, asking place: @MainActor () async -> URL?) async -> Bool {
+        guard let reading = hold([item]) else { return false }
+        defer { reading.letGo([item]) }
+        guard let destination = await place() else { return false }
         do {
-            try MailAttachmentFiles.copy(source, to: destination, replacing: true)
+            try await Self.replace(destination, with: source(of: item, in: reading))
             return true
         } catch {
-            saveFailure = error.localizedDescription
+            if !(error is CancellationError) { saveFailure = MailboxCenter.failure(error).message }
             return false
         }
     }
@@ -165,103 +167,102 @@ final class MailAttachmentViewer {
     }
 
     func saveAll(_ items: [Item], to folder: URL) async -> Int {
-        saveFailure = nil
-        var taken: Set<String> = []
-        var saved = 0
+        await saveAll(items) { folder }
+    }
+
+    func saveAll(_ items: [Item], asking place: @MainActor () async -> URL?) async -> Int {
+        guard let reading = hold(items) else { return 0 }
+        defer { reading.letGo(items) }
+        guard let folder = await place() else { return 0 }
+        var taken: Set<String> = [], failure: String?
+        var saved = 0, cancelled = 0
         for item in items where !MailAttachmentFiles.isTooLarge(item.file) {
-            guard let source = await file(for: item) else { continue }
-            for _ in 0..<100 {
-                let destination = MailAttachmentFiles.unusedURL(for: item.file.name, in: folder, besides: taken)
-                taken.insert(destination.lastPathComponent.lowercased())
-                do {
-                    try MailAttachmentFiles.copy(source, to: destination, replacing: false)
-                    saved += 1
-                    break
-                } catch CocoaError.fileWriteFileExists {
-                    continue
-                } catch {
-                    saveFailure = error.localizedDescription
-                    break
-                }
+            let source: URL
+            do { source = try await self.source(of: item, in: reading) } catch {
+                if error is CancellationError { cancelled += 1 }
+                continue
             }
+            do {
+                taken = try await Self.copy(source, named: item.file.name, into: folder, besides: taken)
+                saved += 1
+            } catch { failure = MailboxCenter.failure(error).message }
         }
-        if saved < items.count, saveFailure == nil {
-            saveFailure = L10n.format("%lld of %lld files were saved.", Int64(saved), Int64(items.count))
+        if saved + cancelled < items.count {
+            saveFailure = failure ?? L10n.format("%lld of %lld files were saved.", Int64(saved), Int64(items.count))
         }
         return saved
     }
 
-    private func noteSaveFailure(_ item: Item) -> Bool {
-        if case let .failed(reason) = fetches[item] { saveFailure = reason } else {
+    private func hold(_ items: [Item]) -> MailFileReading? {
+        saveFailure = nil
+        guard let reading, items.allSatisfy(self.items.contains) else {
             saveFailure = L10n.string("This file can't be opened here.")
+            return nil
         }
-        return false
+        reading.hold(items)
+        return reading
     }
 
-    private func start(_ item: Item, limit: Int) {
-        guard let transport, thread != nil, readers[item] == nil else { return }
-        waiting.removeAll { $0 == item }
-        let current = round
-        counter += 1
-        let place = "\(counter)"
-        set(.reading(nil), for: item)
-        let note: @MainActor (Double) -> Void = { [weak self] in self?.note($0, for: item, round: current) }
-        let report: @Sendable (Double) -> Void = { value in Task { @MainActor in note(value) } }
-        let task = Task { [weak self] () -> URL? in
+    @concurrent private nonisolated static func replace(_ destination: URL, with source: URL) async throws {
+        try MailAttachmentFiles.copy(source, to: destination, replacing: true)
+    }
+
+    @concurrent private nonisolated static func copy(_ source: URL, named name: String, into folder: URL,
+                                                     besides taken: Set<String>) async throws -> Set<String> {
+        var taken = taken
+        for _ in 0..<100 {
+            let destination = MailAttachmentFiles.unusedURL(for: name, in: folder, besides: taken)
+            taken.insert(destination.lastPathComponent.lowercased())
             do {
-                let data = try await transport.attachment(item.file, of: item.messageID, limit: limit, progress: report)
-                try Task.checkCancellation()
-                guard let self, self.round == current else { return nil }
-                let folder = try self.folder ?? MailAttachmentFiles.folder(named: UUID().uuidString)
-                self.folder = folder
-                let url = try await Self.write(data, named: item.file.name, in: folder.appending(component: place))
-                guard self.round == current, !Task.isCancelled else { return nil }
-                self.finish(item, with: .ready(url), round: current)
-                return url
-            } catch {
-                guard let self, self.round == current, !Task.isCancelled else { return nil }
-                if error is ConnectorResponseLimit, limit < MailAttachmentFiles.largest {
-                    self.refuse(item, above: limit, round: current)
-                } else {
-                    self.finish(item, with: .failed(MailboxCenter.failure(error).message), round: current)
-                }
-                return nil
-            }
+                try MailAttachmentFiles.copy(source, to: destination, replacing: false)
+                return taken
+            } catch CocoaError.fileWriteFileExists { continue }
         }
-        readers[item] = (task, limit)
+        throw CocoaError(.fileWriteFileExists)
     }
 
-    private func refuse(_ item: Item, above limit: Int, round current: Int) {
-        if limit < MailAttachmentFiles.asksAbove {
-            refusedPictures.insert(item)
-            finish(item, with: nil, round: current)
-            if shown == item { read(item) }
-        } else {
-            oversize.insert(item)
-            finish(item, with: .asking, round: current)
+    @discardableResult
+    private func start(_ item: Item, limit: Int, in reading: MailFileReading) -> Task<URL, any Error> {
+        if let running = reading.reader(of: item) { return running.task }
+        waiting.removeAll { $0 == item }
+        if self.reading === reading { set(.reading(nil), for: item) }
+        let note: @MainActor (Double) -> Void = { [weak self, weak reading] in self?.note($0, for: item, of: reading) }
+        return reading.start(item, limit: limit, progress: { value in Task { @MainActor in note(value) } },
+                             finished: { [weak self, weak reading] in self?.finish(item, limit: limit, with: $0, of: reading) })
+    }
+
+    private func finish(_ item: Item, limit: Int, with result: Result<URL, any Error>, of reading: MailFileReading?) {
+        guard let reading, self.reading === reading else { return }
+        switch result {
+        case let .success(url): set(.ready(url), for: item)
+        case let .failure(error) where error is ConnectorResponseLimit && limit < MailAttachmentFiles.largest:
+            refuse(item, above: limit)
+        case let .failure(error): set(.failed(MailboxCenter.failure(error).message), for: item)
         }
-    }
-
-    @concurrent private nonisolated static func write(_ data: Data, named name: String, in folder: URL) async throws -> URL {
-        try MailAttachmentFiles.write(data, named: name, in: folder)
-    }
-
-    private func note(_ progress: Double, for item: Item, round current: Int) {
-        let rounded = (min(1, max(0, progress)) * 100).rounded() / 100
-        guard round == current, case let .reading(shown)? = fetches[item], rounded > (shown ?? -1) else { return }
-        set(.reading(rounded), for: item)
-    }
-
-    private func finish(_ item: Item, with fetch: Fetch?, round current: Int) {
-        guard round == current else { return }
-        readers[item] = nil
-        set(fetch, for: item)
         startWaiting()
     }
 
+    private func refuse(_ item: Item, above limit: Int) {
+        if limit < MailAttachmentFiles.asksAbove {
+            refusedPictures.insert(item)
+            set(nil, for: item)
+            if shown == item { read(item) }
+        } else {
+            oversize.insert(item)
+            set(.asking, for: item)
+        }
+    }
+
+    private func note(_ progress: Double, for item: Item, of reading: MailFileReading?) {
+        let rounded = (min(1, max(0, progress)) * 100).rounded() / 100
+        guard let reading, self.reading === reading, case let .reading(shown)? = fetches[item],
+              rounded > (shown ?? -1) else { return }
+        set(.reading(rounded), for: item)
+    }
+
     private func startWaiting() {
-        while readers.count < Self.parallelPictures, !waiting.isEmpty {
-            start(waiting.removeFirst(), limit: MailAttachmentFiles.pictureLimit)
+        while let reading, reading.running < Self.parallelPictures, !waiting.isEmpty {
+            start(waiting.removeFirst(), limit: MailAttachmentFiles.pictureLimit, in: reading)
         }
     }
 

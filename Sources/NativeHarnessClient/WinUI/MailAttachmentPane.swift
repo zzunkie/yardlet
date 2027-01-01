@@ -191,19 +191,18 @@ enum MailAttachmentSaving {
 
     static func save(_ item: MailAttachmentViewer.Item, viewer: MailAttachmentViewer, windowHandle: @escaping @MainActor () -> UInt64) {
         Task {
-            guard let place = await WindowsFolderPicker.chooseSavePlace(window: windowHandle(), title: L10n.string("Save"),
-                                                                        name: MailAttachmentDownload.safeName(item.file.name))
-            else { return }
-            _ = await viewer.save(item, to: place)
+            _ = await viewer.save(item) {
+                await WindowsFolderPicker.chooseSavePlace(window: windowHandle(), title: L10n.string("Save"),
+                                                          name: MailAttachmentDownload.safeName(item.file.name))
+            }
         }
     }
 
     static func saveAll(_ items: [MailAttachmentViewer.Item], viewer: MailAttachmentViewer,
                         windowHandle: @escaping @MainActor () -> UInt64) {
+        let title = L10n.format("Choose a folder for %lld files.", Int64(items.count))
         Task {
-            guard let folder = await WindowsFolderPicker.chooseFolder(window: windowHandle(), title: L10n.string("Save All…"))
-            else { return }
-            _ = await viewer.saveAll(items, to: folder)
+            _ = await viewer.saveAll(items) { await WindowsFolderPicker.chooseFolder(window: windowHandle(), title: title) }
         }
     }
 }
