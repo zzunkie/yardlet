@@ -28,6 +28,8 @@ final class ComposerOptionChips {
     private var startsAtModels = false
     private var openModel: ((_ atModels: Bool) -> Void)?
     private var picker: ComposerModelPicker?
+    private var designPicker: DesignModelPicker?
+    private var modelIcon: ImageIcon?
     private var menus: [FlyoutBase] = []
     private var redrawsAfterMenu = false
     private var drawn: [String: Button] = [:]
@@ -48,7 +50,9 @@ final class ComposerOptionChips {
     enum Place { case settings, task, newTask }
 
     var place = Place.settings
+    var modelSource = DesignModelPickerSource()
     private var showsDesignChip: Bool { ComposerLook.shown.isDesign && place != .settings }
+    private var showsDesignPicker: Bool { showsDesignChip && NewDesign.shows(.modelPicker) }
     private(set) var modelLabel: ComposerParts.ControlLabel?
     private var modelWords: ComposerModelWords?
     var relabeled: (() -> Void)?
@@ -67,9 +71,19 @@ final class ComposerOptionChips {
     }
 
     func showInPicker(_ options: ComposerSessionOptions?) {
-        guard let picker else { return }
-        picker.show(options?.model)
-        guard picker.flyout.isOpen, let menu = options?.model?.menu, let label = modelLabel else { return }
+        let flyout: Flyout, slot: ComposerModelSlot?
+        if let designPicker {
+            slot = options.flatMap(modelSlot)
+            designPicker.show(slot, harness: options?.input.harness)
+            flyout = designPicker.flyout
+        } else if let picker {
+            slot = options?.model
+            picker.show(slot)
+            flyout = picker.flyout
+        } else {
+            return
+        }
+        guard flyout.isOpen, let menu = slot?.menu, let label = modelLabel else { return }
         let words = self.words(menu)
         guard words != modelWords else { return }
         modelWords = words
@@ -203,16 +217,20 @@ final class ComposerOptionChips {
     func trailing(_ options: ComposerSessionOptions) -> [UIElement] {
         openModel = nil
         picker = nil
+        designPicker = nil
+        modelIcon = nil
         modelLabel = nil
-        guard let slot = options.model else { return [] }
+        guard let slot = modelSlot(options) else { return [] }
         let menu = slot.menu
         let words = self.words(menu)
         let control = modelControl(words, harness: options.input.harness)
         modelWords = words
         nameModel(control)
-        let canChoose = menu.canChoose && !menu.isEmpty
+        let canChoose = menu.canChoose && !menu.isEmpty || showsDesignPicker
         attach(key: "model", to: control, canChoose: canChoose) { [weak self] in
-            self?.modelPicker(slot) { self?.drawn["model"] }
+            guard let self else { return nil }
+            return self.showsDesignPicker ? self.designModelPicker(slot, harness: options.input.harness)
+                : self.modelPicker(slot) { [weak self] in self?.drawn["model"] }
         }
         openModel = { [weak self] atModels in
             guard let self, control.isEnabled else { return }
@@ -226,6 +244,11 @@ final class ComposerOptionChips {
         return [control]
     }
 
+    private func modelSlot(_ options: ComposerSessionOptions) -> ComposerModelSlot? {
+        guard showsDesignPicker, modelSource.isNewTask else { return options.model }
+        return options.model ?? ComposerModelSlot(menu: ComposerModelMenu(canChoose: false), apply: .providerOption)
+    }
+
     private func words(_ menu: ComposerModelMenu) -> ComposerModelWords {
         ComposerModelWords(menu, isDesign: showsDesignChip, isNewTask: place == .newTask)
     }
@@ -235,7 +258,9 @@ final class ComposerOptionChips {
         guard showsDesignChip else {
             return ComposerParts.control(title: words.title, detail: words.detail, chevron: true, name: name) { self.modelLabel = $0 }
         }
-        let icon = place == .task ? HarnessIcon.element(for: harness, size: Double(DesignComposerMetrics.chipIcon)) : nil
+        let showsIcon = place == .task || showsDesignPicker && modelSource.isNewTask
+        let icon = showsIcon ? HarnessIcon.element(for: harness, size: Double(DesignComposerMetrics.chipIcon)) : nil
+        modelIcon = icon
         let control = ComposerParts.control(title: words.title, detail: words.detail, chevron: true, tint: WindowsTheme.text,
                                             name: name, look: .model(.shown), icon: icon,
                                             chevronTint: WindowsTheme.secondaryText) { self.modelLabel = $0 }
@@ -269,7 +294,7 @@ final class ComposerOptionChips {
         made.placement = .top
         made.opened.addHandler { [weak self] _, _ in self?.drawn[key]?.background = WindowsTheme.selectedFill.brush }
         made.closed.addHandler { [weak self] _, _ in self?.drawn[key]?.background = ComposerParts.clear }
-        if key == "model" {
+        if key == "model", designPicker == nil {
             made.opening.addHandler { [weak self] _, _ in
                 Task { await self?.readModelChoices(hasChoices: true) }
             }
@@ -373,6 +398,17 @@ final class ComposerOptionChips {
         }
         picker.onPick = { [weak self] id, value, apply in self?.pick(value, id: id, apply: apply, confirmation: nil) }
         self.picker = picker
+        return picker.flyout
+    }
+
+    private func designModelPicker(_ slot: ComposerModelSlot, harness: HarnessKind) -> Flyout {
+        let picker = DesignModelPicker(slot, harness: harness, source: modelSource)
+        picker.chip = { [weak self] in self?.drawn["model"] }
+        picker.prepare = { [weak self] in await self?.readModelChoices(hasChoices: $0) }
+        picker.redraw = { [weak self] in self?.redraw() }
+        picker.onHarness = { [weak self] in self?.modelIcon?.source = HarnessIcon.element(for: $0)?.source }
+        picker.onPick = { [weak self] id, value, apply in self?.pick(value, id: id, apply: apply, confirmation: nil) }
+        designPicker = picker
         return picker.flyout
     }
 

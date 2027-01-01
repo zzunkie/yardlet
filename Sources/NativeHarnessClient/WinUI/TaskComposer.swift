@@ -231,6 +231,7 @@ final class TaskComposer {
         chips.choose = { [weak self] id, value, apply in self?.choose(id, value, apply) }
         chips.prepareModels = { [weak self] in await self?.prepareModels(hasChoices: $0) }
         chips.prepare = { [weak self] in await self?.prepareSettings() }
+        if NewDesign.shows(.modelPicker) { chips.modelSource = modelPickerSource() }
         chips.insertSkill = { [weak self] skill in
             guard let self, let session = self.session else { return }
             self.log.write("skill: chosen")
@@ -958,13 +959,45 @@ final class TaskComposer {
     func choose(_ id: String, _ value: String, _ apply: ComposerApplyPath) {
         guard let session, let choice = apply.choice(id: id, value: value) else { return }
         log.write("composer \(id): \(value)")
+        take([choice], in: session)
+    }
+
+    private func take(_ choices: [ComposerSessionChoice], in session: SessionRecord) {
         Task {
-            switch choice {
-            case let .codexModel(selection): await model.selectCodexModel(selection, for: session)
-            case let .codexRunLocation(location): await model.selectCodexRunLocation(location, for: session)
-            case let .providerOption(id, value): await model.setProviderOption(id, value: value, for: session)
+            for choice in choices {
+                switch choice {
+                case let .codexModel(selection): await model.selectCodexModel(selection, for: session)
+                case let .codexRunLocation(location): await model.selectCodexRunLocation(location, for: session)
+                case let .providerOption(id, value): await model.setProviderOption(id, value: value, for: session)
+                }
             }
         }
+    }
+
+    private func modelPickerSource() -> DesignModelPickerSource {
+        var source = DesignModelPickerSource()
+        source.recents = { [weak self] in
+            guard let self, let session = self.session else { return [] }
+            return ModelPickerCombination.recent(from: self.model.store.sessions, harness: session.harness)
+        }
+        source.applyRecent = { [weak self] recent, slot in
+            guard let self, let session = self.session else { return false }
+            self.log.write("composer model: a recent one")
+            self.take(ModelPickerLayout.choices(applying: recent, menu: slot.menu, apply: slot.apply), in: session)
+            return false
+        }
+        guard place == .task else { return source }
+        source.account = { [weak self] leave in
+            guard let self, let session = self.session else { return nil }
+            let account = self.model.connections.railAccount(for: session.harness, connection: session.connection)
+            let choose: @MainActor () -> Void = { [weak self] in
+                leave()
+                self?.onChooseAccount?(session.id)
+            }
+            return DesignModelPickerAccount(key: session.id.uuidString, title: account.label, name: account.name,
+                                            press: TaskAccountSwitch.supports(session.harness) ? choose : nil)
+        }
+        return source
     }
 
     func prepareSettings() async {

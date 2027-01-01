@@ -266,6 +266,7 @@ final class NewTaskPane {
         chips.namesModelKey = true
         chips.choose = { [weak self] id, value, _ in self?.apply(value, to: id) }
         chips.prepare = { [weak self] in await self?.readModels() }
+        if choosesInPicker { chips.modelSource = modelPickerSource() }
     }
 
     func openModelMenu() {
@@ -800,7 +801,8 @@ final class NewTaskPane {
             chips.hold(for: place.flyout)
             card.leading.children.append(place)
         }
-        for control in [harnessControl(), harness.map(accountControl)].compactMap({ $0 }) {
+        let choices = harness.map { choosesInPicker ? [] : [harnessControl(), accountControl($0)] } ?? [harnessControl()]
+        for control in choices {
             chips.hold(for: control.flyout)
             card.leading.children.append(control)
         }
@@ -858,6 +860,78 @@ final class NewTaskPane {
         if let line { accountLine.show(line) }
     }
 
+    private var choosesInPicker: Bool { ComposerLook.shown.isDesign && NewDesign.shows(.modelPicker) }
+
+    private func modelPickerSource() -> DesignModelPickerSource {
+        let model = model
+        var source = DesignModelPickerSource(isNewTask: true)
+        source.harnesses = { [weak self] in self?.harnesses ?? [] }
+        source.usage = { kind in
+            model.connections.choice(for: kind, connection: model.connections.selected(for: kind)).quotas
+        }
+        source.modelName = { kind, value in
+            let catalogs = model.modelCatalogs
+            if kind == .antigravityCLI { return catalogs.antigravity.first { $0.value == value }?.name }
+            let connection = model.connections.selected(for: kind)
+            return HarnessModelNames(harness: kind, claude: catalogs.claudeModels(for: connection),
+                                     codex: catalogs.codexModels(for: connection)).modelName(value)
+        }
+        source.recents = { [weak self] in
+            let harnesses = self?.harnesses ?? []
+            return ModelPickerCombination.recent(from: model.store.sessions.filter { harnesses.contains($0.harness) }, harness: nil)
+        }
+        source.chooseHarness = { [weak self] in self?.choose($0) == true }
+        source.applyRecent = { [weak self] recent, _ in self?.apply(recent) == true }
+        source.manageHarnesses = { [weak self] in self?.onManageHarnesses?() }
+        source.account = { [weak self] leave in self?.pickerAccount(leave) }
+        return source
+    }
+
+    private func apply(_ recent: ModelPickerCombination) -> Bool {
+        var chosen = draft.modelChoices[recent.harness] ?? NewTaskModelChoice(model: nil)
+        chosen.model = recent.model
+        chosen.effort = recent.effort
+        draft.modelChoices[recent.harness] = chosen
+        draft.notice = nil
+        log.write("new task model: a recent one")
+        guard draft.switchHarness(to: recent.harness) else { return false }
+        refreshSettings()
+        return true
+    }
+
+    private func pickerAccount(_ leave: @escaping @MainActor () -> Void) -> DesignModelPickerAccount? {
+        guard let harness = chosenHarness else { return nil }
+        let display = accountDisplay(harness)
+        return DesignModelPickerAccount(key: harness.rawValue, title: display.title, name: display.accessibilityTitle,
+                                        attach: { [weak self] button in
+            self?.makeAccountPicker(for: harness, on: button, leave: leave)
+        })
+    }
+
+    private func accountDisplay(_ harness: HarnessKind) -> ProviderConnectionDisplay {
+        let connections = model.connections
+        let selected = connections.choices(for: [harness]).first { $0.connection?.id == connections.selection[harness] }
+        return ProviderConnectionDisplay(choice: selected, automatic: connections.startsNewTasksAutomatically(for: harness))
+    }
+
+    private func makeAccountPicker(for harness: HarnessKind, on button: Button,
+                                   leave: (@MainActor () -> Void)? = nil) -> NewTaskAccountPicker {
+        var source = NewTaskAccountPicker.Source.local(
+            model, signIn: signIn, harness: harness, chosen: { [weak self] in self?.accountChosen() },
+            manage: { [weak self] adding in
+                leave?()
+                self?.onManageAccounts?(harness, adding)
+            })
+        if let leave {
+            let perform = source.perform
+            source.perform = { action, choice, root in
+                if action == .signIn(.showDetails) { leave() }
+                perform(action, choice, root)
+            }
+        }
+        return NewTaskAccountPicker(button, source, log: log)
+    }
+
     private func harnessControl() -> Button {
         let harness = chosenHarness
         return NewTaskParts.harnessControl(harness, name: harness?.displayName,
@@ -866,24 +940,20 @@ final class NewTaskPane {
                                            choose: { [weak self] in self?.choose($0) })
     }
 
-    private func choose(_ harness: HarnessKind) {
+    @discardableResult
+    private func choose(_ harness: HarnessKind) -> Bool {
         log.write("new task harness: \(harness.displayName)")
-        guard draft.switchHarness(to: harness) else { return }
+        guard draft.switchHarness(to: harness) else { return false }
         refreshSettings()
+        return true
     }
 
     private func accountControl(_ harness: HarnessKind) -> Button {
-        let connections = model.connections
-        let choices = connections.choices(for: [harness])
-        let selected = choices.first { $0.connection?.id == connections.selection[harness] }
-        let startsAutomatically = connections.startsNewTasksAutomatically(for: harness)
-        let display = ProviderConnectionDisplay(choice: selected, automatic: startsAutomatically)
+        let display = accountDisplay(harness)
         let control = ComposerParts.control(title: display.title, glyph: "\u{E77B}", chevron: true,
                                             name: L10n.string("Choose account"))
         try? ToolTipService.setToolTip(control, display.accessibilityTitle)
-        accountPicker = NewTaskAccountPicker(control, .local(
-            model, signIn: signIn, harness: harness, chosen: { [weak self] in self?.accountChosen() },
-            manage: { [weak self] in self?.onManageAccounts?(harness, $0) }), log: log)
+        accountPicker = makeAccountPicker(for: harness, on: control)
         return control
     }
 
