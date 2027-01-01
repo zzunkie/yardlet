@@ -22,6 +22,11 @@ struct WindowPlacesOffered: Equatable {
     var mail: Bool
     var calendar: Bool
 
+    static func shown(in defaults: UserDefaults) -> Self {
+        Self(mail: SidebarTabVisibility.isShown(.mail, in: defaults),
+             calendar: SidebarTabVisibility.isShown(.calendar, in: defaults))
+    }
+
     func keeps(_ item: WindowItem) -> Bool {
         switch item {
         case .mail: mail

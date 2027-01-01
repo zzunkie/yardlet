@@ -239,6 +239,10 @@ struct YardletSetting: Identifiable {
     func value(in context: YardletSettingsContext) -> String? {
         guard isShown(in: context) else { return nil }
         switch storage {
+        case let .flag(key, _) where SidebarTabSettings.tab(storedAt: key) != nil:
+            return SidebarTabSettings.tab(storedAt: key).map {
+                Self.onOff(SidebarTabVisibility.isShown($0, in: context.defaults))
+            }
         case let .flag(key, defaultValue):
             return Self.onOff(context.defaults.object(forKey: key) as? Bool ?? defaultValue)
         case let .choice(key, _) where key == CodeModePreference.key:
@@ -254,6 +258,10 @@ struct YardletSetting: Identifiable {
     func set(_ value: String, in context: YardletSettingsContext) async -> String? {
         switch storage {
         case let .flag(key, _):
+            if let tab = SidebarTabSettings.tab(storedAt: key) {
+                SidebarTabVisibility.set(tab, isShown: value == Self.on, in: context.defaults)
+                return nil
+            }
             context.defaults.set(value == Self.on, forKey: key)
             return nil
         case let .choice(key, _):
@@ -320,14 +328,14 @@ extension YardletSetting {
         id: "mailbox", section: .general, generalGroup: .app, symbol: "envelope", title: L10n.string("Mailbox"),
         detail: L10n.string("Shows the inboxes of mail accounts connected in Connectors beside your tasks."),
         values: .onOff, storage: .flag(key: MailboxPreference.key, defaultValue: false),
-        offered: { _ in !NewDesign.shows(.sidebarTabs) },
+        offered: { _ in SidebarTabSettings.isOffered },
         keywords: "email, mail, inbox, Gmail, Outlook")
 
     static let calendar = YardletSetting(
         id: "calendar", section: .general, generalGroup: .app, symbol: "calendar", title: L10n.string("Calendar"),
         detail: L10n.string("Shows the calendars of accounts connected in Connectors beside your tasks."),
         values: .onOff, storage: .flag(key: CalendarPreference.key, defaultValue: false),
-        offered: { _ in !NewDesign.shows(.sidebarTabs) },
+        offered: { _ in SidebarTabSettings.isOffered },
         keywords: "events, schedule, meetings")
 
     static let simulator = YardletSetting(

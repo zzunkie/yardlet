@@ -3,6 +3,12 @@ import Foundation
 enum SidebarTab: String, CaseIterable, Identifiable, Codable, Sendable {
     case tasks, mail, calendar, notes
 
+#if os(Windows)
+    static let offered: [SidebarTab] = [.tasks, .mail, .calendar]
+#else
+    static let offered = SidebarTab.allCases
+#endif
+
     var id: Self { self }
 
     init(_ section: ShellSection) {
@@ -60,15 +66,16 @@ enum SidebarTab: String, CaseIterable, Identifiable, Codable, Sendable {
 enum SidebarTabVisibility {
     static let notesKey = "YardletNotesTab"
 
-    static var hideableTabs: [SidebarTab] { SidebarTab.allCases.filter { $0.visibilityKey != nil } }
+    static var hideableTabs: [SidebarTab] { SidebarTab.offered.filter { $0.visibilityKey != nil } }
 
     static func isShown(_ tab: SidebarTab, in defaults: UserDefaults = .yardlet) -> Bool {
+        guard SidebarTab.offered.contains(tab) else { return false }
         guard let key = tab.visibilityKey else { return true }
         return defaults.object(forKey: key) as? Bool ?? true
     }
 
     static func shown(in defaults: UserDefaults = .yardlet) -> [SidebarTab] {
-        SidebarTab.allCases.filter { isShown($0, in: defaults) }
+        SidebarTab.offered.filter { isShown($0, in: defaults) }
     }
 
     static func showsStrip(_ shown: [SidebarTab]) -> Bool { shown.contains { $0 != .tasks } }
@@ -80,7 +87,15 @@ enum SidebarTabVisibility {
 
     static func show(_ tab: SidebarTab, in defaults: UserDefaults = .yardlet) {
         guard let key = tab.visibilityKey, !isShown(tab, in: defaults) else { return }
-        defaults.removeObject(forKey: key)
+        if let opened = SidebarTabReading.openedKey(tab), defaults.bool(forKey: opened) {
+            defaults.set(true, forKey: key)
+        } else {
+            defaults.removeObject(forKey: key)
+        }
+    }
+
+    static func set(_ tab: SidebarTab, isShown: Bool, in defaults: UserDefaults = .yardlet) {
+        if isShown { show(tab, in: defaults) } else { hide(tab, in: defaults) }
     }
 
     static func shownTab(_ tab: SidebarTab, in defaults: UserDefaults = .yardlet) -> SidebarTab {

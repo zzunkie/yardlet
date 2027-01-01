@@ -52,7 +52,7 @@ final class WindowsDesignSwitchTests: XCTestCase {
         NewDesign.parts = Set(NewDesign.Part.allCases)
         let all = seen(in: defaults)
         XCTAssertNotEqual(all, before)
-        XCTAssertFalse(all.offersMailbox || all.offersCalendar)
+        XCTAssertTrue(all.offersMailbox && all.offersCalendar)
         XCTAssertEqual(all.themes.first?.background, DesignPalette.standard(in: .light).main)
     }
 
