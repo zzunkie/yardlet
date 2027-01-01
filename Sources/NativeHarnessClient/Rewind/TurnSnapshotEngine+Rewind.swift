@@ -55,7 +55,9 @@ extension TurnSnapshotEngine {
         let fileSystem = RewindFileSystem(root: rootURL)
         var files: [TurnRewindFile] = []
         var skipped = skipped
-        for plan in plans {
+        let renamed = fileSystem.sameFiles(as: plans.filter { $0.target == .absent }.map(\.path),
+                                           among: plans.filter { $0.target != .absent }.map(\.path))
+        for plan in plans where renamed[plan.path] == nil {
             if let problem = fileSystem.containmentProblem(of: plan.path) {
                 skipped.append(RewindSkippedFile(path: plan.path, reason: problem))
                 continue
@@ -122,7 +124,7 @@ extension TurnSnapshotEngine {
             saved.append(RewindReapplyEntry(path: file.path, beforeRewind: current, afterRewind: file.target))
         }
         var written: [RewindReapplyEntry] = []
-        for entry in saved {
+        for entry in saved.filter({ $0.afterRewind == .absent }) + saved.filter({ $0.afterRewind != .absent }) {
             do {
                 try write(entry.afterRewind, to: entry.path, in: fileSystem)
                 written.append(entry)

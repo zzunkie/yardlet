@@ -42,7 +42,12 @@ struct RewindWorkspaceScan: Sendable {
                  cache: inout RewindWorkspaceCache, notChangedAfter start: Date?,
                  deadline: ContinuousClock.Instant) throws -> [String: RewindCapturedFile] {
         var paths = listed
-        for path in extra where paths[path] == nil { paths[path] = true }
+        let earlier = Set(extra)
+        for (path, renamed) in fileSystem.sameFiles(as: earlier, among: earlier.isEmpty ? [] : listed.keys.filter { !earlier.contains($0) }) {
+            paths[path] = paths[path] ?? paths[renamed]
+            paths[renamed] = nil
+        }
+        for path in earlier where paths[path] == nil { paths[path] = true }
         guard paths.count <= limits.fileCountLimit else { throw Failure.tooLarge }
         var captured: [String: RewindCapturedFile] = [:]
         var total: Int64 = 0

@@ -61,6 +61,20 @@ struct RewindFileSystem: Sendable {
         #endif
     }
 
+    func sameFiles(as paths: some Sequence<String>, among others: some Collection<String>) -> [String: String] {
+        guard !others.isEmpty else { return [:] }
+        let known = Dictionary(others.map { (PathRules.windows.key($0), $0) }, uniquingKeysWith: { first, _ in first })
+        let lengths = Set(others.map(\.utf16.count))
+        var same: [String: String] = [:]
+        for path in paths where lengths.contains(path.utf16.count) {
+            guard let other = known[PathRules.windows.key(path)], other != path,
+                  case let .file(volume, number) = FileLinks.identity(at: url(of: path).nativePath),
+                  FileLinks.identity(at: url(of: other).nativePath) == .file(volume: volume, number: number) else { continue }
+            same[path] = other
+        }
+        return same
+    }
+
     func folderProblem(of path: String, known folders: inout [String: RewindSkipReason?]) -> RewindSkipReason? {
         guard Self.isSafeRelativePath(path) else { return .outsideWorkspace }
         guard let slash = path.lastIndex(of: "/") else { return nil }
