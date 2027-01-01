@@ -11,6 +11,7 @@ final class MailListPane {
         var googleAccounts: @MainActor () -> [String] = { [] }
         var addGoogleAccounts: @MainActor () -> Void = {}
         var openConnectors: (@MainActor () -> Void)?
+        var openInNewTab: (@MainActor (MailThreadKey) -> Void)?
     }
 
     private struct Drawing: Equatable {
@@ -437,7 +438,7 @@ final class MailListPane {
         var kept: [MailThreadKey: MailThreadRow] = [:]
         keys = [:]
         let filled = next.rows.filter { made.contains($0.thread.id) }.map { state in
-            let id = state.thread.id, row = rows[id] ?? MailThreadRow()
+            let id = state.thread.id, row = rows[id] ?? makeRow(id)
             row.show(state)
             kept[id] = row
             let key = Self.key(id)
@@ -452,6 +453,16 @@ final class MailListPane {
         list.choose(window.selection.map(Self.key))
         if let held, focused?.view.focusState == .unfocused { threads.holdStill { _ = held.restore(in: [list]) } }
         growSoon(isDone: ListRowSteps.holdsAll(next.rows.map(\.thread.id), made: made))
+    }
+
+    private func makeRow(_ id: MailThreadKey) -> MailThreadRow {
+        let row = MailThreadRow()
+        guard let openInNewTab = doors.openInNewTab else { return row }
+        let menu = MenuFlyout()
+        menu.items.append(TaskActions.item(L10n.string("Open in New Tab")) { openInNewTab(id) })
+        DesignMenus.dress(menu, of: .mail)
+        row.entry.view.contextFlyout = menu
+        return row
     }
 
     private func growSoon(isDone: Bool) {

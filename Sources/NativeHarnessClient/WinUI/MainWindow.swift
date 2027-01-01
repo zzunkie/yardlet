@@ -32,7 +32,9 @@ final class MainWindow {
         didSet {
             guard let shownItem else { return }
             shownContent = splitContent
-            if let lastItem, lastItem != shownItem { notices.leftPage() }
+            if let lastItem, lastItem != shownItem, !WindowMailPlace.staysOpen(from: lastItem, to: shownItem) {
+                notices.leftPage()
+            }
             lastItem = shownItem
         }
     }
@@ -75,13 +77,17 @@ final class MainWindow {
     private var isShowingMail = false
     private var calendar: CalendarPane?
     private var isShowingCalendar = false
+    private let showsPlaces = NewDesign.shows(.windowPlaces)
+    private lazy var mailSync = WindowMailSync(splits, in: model.splitWindows, mailbox: model.mailbox) { [weak self] in
+        self?.followedMail()
+    }
     private let agents: PersonalAgentsWindowState?
     private var agentScreen: AgentScreen?
     private let agentTitle = AgentTitle()
     private var agentsKey: String?
     private var agentsLoading: Task<Void, Never>?
     private let updater: WindowsUpdater?
-    private enum Shown { case task, newTask, remote, agent, other }
+    private enum Shown { case task, newTask, remote, agent, place, other }
     private var pagesShown = 0
     private var shown = Shown.task {
         didSet {
@@ -185,7 +191,7 @@ final class MainWindow {
             self.model.startNestedDraft(under: session)
             self.startNewTask()
         }
-        actions.showsPage = { [weak self] in self?.shown == .other }
+        actions.showsPage = { [weak self] in self?.shown == .other || self?.shown == .place }
         actions.onMovedToProject = { [weak sidebar] project in sidebar?.expand(project) }
         actions.hoverCard = SidebarHoverCard { [weak self] in self?.root }
         sidebar.takeDrags(drag)
@@ -307,7 +313,7 @@ final class MainWindow {
             switch self.shown {
             case .task: self.surface.composer.openModelMenu()
             case .newTask: self.newTask?.openModelMenu()
-            case .remote, .agent, .other: break
+            case .remote, .agent, .place, .other: break
             }
         }
         keys.openSettings = { [weak self] in self?.showSettings() }
@@ -339,7 +345,7 @@ final class MainWindow {
             case .remote: return self.shownDetail?.openFind() ?? false
             case .newTask: return self.newTask?.openFind() ?? false
             case .other: return self.archived?.openFind() ?? false
-            case .agent: return false
+            case .agent, .place: return false
             }
         }
         keys.findNext = { [weak self] backward in
@@ -349,7 +355,7 @@ final class MainWindow {
             case .remote: return self.shownDetail?.findNext(backward: backward) ?? false
             case .newTask: return self.newTask?.findNext(backward: backward) ?? false
             case .other: return self.archived?.findNext(backward: backward) ?? false
-            case .agent: return false
+            case .agent, .place: return false
             }
         }
         self.keys = keys
@@ -389,6 +395,10 @@ final class MainWindow {
     func follow() {
         followRevealRequests()
         followReviewRequests()
+        if showsPlaces {
+            leaveTurnedOffPlaces()
+            mailSync.start()
+        }
         followMail()
         followCalendar()
         followAgents()
@@ -416,7 +426,7 @@ final class MainWindow {
         case let .split(id):
             leaveRemote()
             stopPicker()
-            splits.activate(.split(id))
+            splits.openInSection(.split(id))
             showItem(splits.selection)
         case let .remoteTask(hostID, id):
             showRemoteTask(hostID, id: id)
@@ -441,6 +451,8 @@ final class MainWindow {
             showOther(pane.view)
             column?.show(pane.list)
             log.write("showing scheduled tasks")
+        case .mail where showsPlaces: openPlace(.mail)
+        case .calendar where showsPlaces: openPlace(.calendar)
         case .mail:
             closeArchived()
             leaveRemote()
@@ -457,6 +469,54 @@ final class MainWindow {
             showAgent(identity)
             giveKeyboard()
         }
+    }
+
+    private func openPlace(_ section: ShellSection, opening item: WindowItem? = nil) {
+        closeArchived()
+        if let item {
+            splits.openInSection(item)
+        } else {
+            let thread = mail?.window.selection ?? SidebarTabMemory.stored(in: model.preferences).mailThread
+            splits.showSection(section, fallback: section == .calendar ? .calendar : .mail(thread))
+        }
+        showItem(splits.selection)
+    }
+
+    private func showPlace(_ item: WindowItem) {
+        let isCalendar = item == .calendar
+        SidebarTabReading.noteOpened(isCalendar ? .calendar : .mail, in: model.preferences)
+        leaveRemote()
+        stopPicker()
+        leaveHome()
+        panes.release()
+        header?.show(nil)
+        let view = isCalendar ? (calendar ?? makeCalendar()).view : (mail ?? makeMail()).view
+        mailSync.show()
+        setBody(view)
+        shownItem = splits.selection
+        shown = .place
+        sidebar?.choose(isCalendar ? .calendar : .mail)
+    }
+
+    private func followedMail() {
+        guard shown == .place, WindowMailPlace.staysOpen(from: shownItem, to: splits.selection) else { return }
+        shownItem = splits.selection
+    }
+
+    private func leaveTurnedOffPlaces() {
+        let offered = WindowPlacesOffered(
+            mail: model.mailbox.isEnabled || MailboxPreference.isOn(in: model.preferences),
+            calendar: model.calendar.isEnabled || CalendarPreference.isOn(in: model.preferences))
+        splits.keepPlaces(where: offered.keeps)
+    }
+
+    private func putMailAside(closing items: [WindowItem]) {
+        let closing = WindowTabClosing(closing: items, tabs: splits.tabs, pinned: splits.pinnedTabs, shown: splits.selection)
+        if closing.putsMailAside { mail?.putAside() }
+    }
+
+    private func resumeMail() {
+        if shown == .place, splits.selection.section == .mail { mail?.comeBack() }
     }
 
     private func showOther(_ element: UIElement) {
@@ -492,7 +552,7 @@ final class MainWindow {
         switch shown {
         case .task: surface.timeline.holdKeyboard()
         case .remote: shownDetail?.holdKeyboard()
-        case .newTask, .agent, .other: if let body = chrome?.body { KeyboardRest.take(in: body) }
+        case .newTask, .agent, .place, .other: if let body = chrome?.body { KeyboardRest.take(in: body) }
         }
     }
 
@@ -505,6 +565,10 @@ final class MainWindow {
             showSplit()
             giveKeyboard()
         case let .personalAgent(identity) where agents != nil: show(.personalAgent(identity))
+        case .mail where showsPlaces, .calendar where showsPlaces:
+            let stays = WindowMailPlace.staysOpen(from: shownItem, to: item)
+            showPlace(item)
+            if !stays { giveKeyboard() }
         case .mail: show(.mail)
         case .calendar: show(.calendar)
         case .home, .personalAgent, .remoteTask, .bot, .notes: showNewTaskPage()
@@ -522,11 +586,11 @@ final class MainWindow {
             close: { [weak self] in self?.closeTab($0) },
             closeOthers: { [weak self] in
                 WindowKeyboard.ask()()
-                self?.splits.closeOtherTabs(than: $0)
+                self?.closeOtherTabs(than: $0)
             },
             closeToRight: { [weak self] in
                 WindowKeyboard.ask()()
-                self?.splits.closeTabs(toTheRightOf: $0)
+                self?.closeTabs(toTheRightOf: $0)
             },
             togglePin: { [weak self] in self?.splits.togglePinTab($0) },
             move: { [weak self] in self?.splits.moveTab($0, before: $1) },
@@ -554,7 +618,11 @@ final class MainWindow {
         if let gone = tabs?.gone, !gone.isEmpty { return leaveRemoteTasks(gone) }
         if let tabs { show(tabs) }
         if let shownItem, selection != shownItem {
-            if typesOnInNewTask { showItem(selection) } else { byItself { showItem(selection) } }
+            if typesOnInNewTask || WindowMailPlace.staysOpen(from: shownItem, to: selection) {
+                showItem(selection)
+            } else {
+                byItself { showItem(selection) }
+            }
         } else if shownItem != nil, let split, split != panes.drawing {
             if splitContent == shownContent { showSplit() } else { byItself { showSplit() } }
         }
@@ -634,10 +702,19 @@ final class MainWindow {
         let tabs = WindowTabProjection.tabs(
             splits.tabs, sessions: model.store.sessions, splits: splits.splits, details: model.taskAttentionDetails,
             shellBusy: model.shellBusySessionIDs, pinned: splits.pinnedTabs, agentNames: agents?.names ?? [:],
-            unreadAgents: Set(model.personalAgentWatch.unread.keys), remoteTasks: remoteTitles)
+            unreadAgents: Set(model.personalAgentWatch.unread.keys), remoteTasks: remoteTitles, places: placeTitles)
         let row = WindowTabRow.Drawing(tabs: tabs, selection: isShowingTab ? selection : nil,
                                        canReopenClosed: splits.canReopenClosedTab, looks: agentLooks(splits.tabs))
         return TabsDrawing(row: row, isShown: true, history: history, gone: gone)
+    }
+
+    private var placeTitles: WindowTabPlaceTitles {
+        guard showsPlaces else { return WindowTabPlaceTitles() }
+        let mailbox = model.mailbox, thread = mail?.window.thread
+        return WindowTabPlaceTitles(mail: { key in
+            let subject = thread?.summary.id == key ? thread?.summary.subject : mailbox.subject(of: key)
+            return subject.map(MailText.subject)
+        })
     }
 
     private func agentLooks(_ tabs: [WindowItem]) -> [WindowItem: AgentAvatar.Look] {
@@ -742,6 +819,7 @@ final class MainWindow {
         case .newTask: newTask?.focus()
         case .agent: agentScreen?.focus()
         case .remote: shownDetail?.focus()
+        case .place: if isShowingMail { mail?.takeKeyboard() } else { calendar?.focus() }
         case .other: focusPage()
         }
     }
@@ -783,7 +861,7 @@ final class MainWindow {
         WindowKeyboard.takeAgain(windowHandle)
         Task { @MainActor [weak self] in
             guard let self, !self.isEnded, !self.palette.isShown,
-                  self.isSplitShown || self.shown == .task || self.shown == .remote,
+                  self.isSplitShown || [.task, .remote, .place].contains(self.shown),
                   !SidebarRowSteps.holdsKeyboard(in: self.root), WindowKeyboard.mayMove(in: self.root) else { return }
             self.focusShownPane()
         }
@@ -801,7 +879,7 @@ final class MainWindow {
         if WindowKeyboard.mayMove(in: root) { focusShownPane() }
     }
 
-    private func canSplit(_ direction: SplitDirection) -> Bool { isShowingTab && hasRoom(for: direction) }
+    private func canSplit(_ direction: SplitDirection) -> Bool { isShowingTab && splits.canSplit && hasRoom(for: direction) }
 
     private func hasRoom(for direction: SplitDirection) -> Bool {
         guard let body = chrome?.body else { return false }
@@ -816,7 +894,7 @@ final class MainWindow {
 
     private func splitPane(_ direction: SplitDirection) {
         guard canSplit(direction) else {
-            guard isShowingTab else { return WindowsBeep.refuse() }
+            guard isShowingTab, splits.canSplit else { return WindowsBeep.refuse() }
             return WindowsBeep.refuse(L10n.string("There is no room for another pane here."), about: .splitting)
         }
         LocalRefusals.shared.clear(.splitting)
@@ -951,7 +1029,7 @@ final class MainWindow {
         } else if !isSplitShown, shown == .task || (shown == .remote && shownDetail?.openSession != nil) {
             geometry.windowTabs = header.flatMap { TaskDrag.titleStrip($0.view, in: root) }
         }
-        guard shown != .other, splits.selection != .home else { return geometry }
+        guard shown != .other, shown != .place, splits.selection != .home else { return geometry }
         if isSplitShown {
             geometry.panes = panes.dropPanes(in: root)
         } else if let body = chrome?.body, let frame = TaskDrag.frame(of: body, in: root) {
@@ -987,8 +1065,22 @@ final class MainWindow {
 
     private func closeTab(_ item: WindowItem? = nil) {
         guard item != nil || splits.canCloseTab(isShowingTab: isShowingTab) else { return }
+        putMailAside(closing: [item ?? splits.selection])
         splits.closeTab(item)
         if shown != .other { showItem(splits.selection) }
+        resumeMail()
+    }
+
+    private func closeOtherTabs(than item: WindowItem) {
+        putMailAside(closing: splits.tabs.filter { $0 != item })
+        splits.closeOtherTabs(than: item)
+        resumeMail()
+    }
+
+    private func closeTabs(toTheRightOf item: WindowItem) {
+        putMailAside(closing: Array(splits.tabs.drop { $0 != item }.dropFirst()))
+        splits.closeTabs(toTheRightOf: item)
+        resumeMail()
     }
 
     private func reopenClosedTab() {
@@ -1105,6 +1197,7 @@ final class MainWindow {
             case .newTask: .home
             case .remote: .remoteTask
             case .agent, .other: .settings
+            case .place: .other
             }
             FeedbackDialog.open(.feedback(surface: surface), from: self.root)
         },
@@ -1241,9 +1334,15 @@ final class MainWindow {
         }
         if let revealed, isFront {
             model.mailReveal = nil
+            if showsPlaces {
+                (mail ?? makeMail()).select(revealed)
+                return openPlace(.mail, opening: .mail(revealed))
+            }
             sidebar?.choose(.mail)
             show(.mail)
             mail?.select(revealed)
+        } else if !isOn, showsPlaces {
+            leaveTurnedOffPlaces()
         } else if !isOn, isShowingMail {
             followPanes()
         }
@@ -1251,6 +1350,8 @@ final class MainWindow {
 
     private func makeMail() -> MailPane {
         let center = model.mailbox
+        var newTab: (@MainActor (MailThreadKey) -> Void)?
+        if showsPlaces { newTab = { [weak self] thread in self?.openInNewTab(.mail(thread)) } }
         let pane = MailPane(center: center, doors: .init(
             askAgent: { [weak self] thread in
                 guard let self, let account = center.account(thread.summary.id.accountID) else { return }
@@ -1273,8 +1374,10 @@ final class MainWindow {
             },
             browser: { [model] in model.taskWorkspaces.mail },
             windowHandle: { [weak self] in self?.windowHandle ?? 0 },
-            isInFront: { [weak self] in self?.isFront ?? false }), log: log)
+            isInFront: { [weak self] in self?.isFront ?? false },
+            openInNewTab: newTab), log: log)
         mail = pane
+        if showsPlaces { mailSync.use(pane.window) }
         return pane
     }
 
@@ -1310,7 +1413,11 @@ final class MainWindow {
         let isOn = withObservationTracking { model.calendar.isEnabled } onChange: { [weak self] in
             Task { @MainActor in self?.followCalendar() }
         }
-        if !isOn, isShowingCalendar { followPanes() }
+        if !isOn, showsPlaces {
+            leaveTurnedOffPlaces()
+        } else if !isOn, isShowingCalendar {
+            followPanes()
+        }
     }
 
     private func showEvent(_ event: CalendarEvent) {
@@ -1508,7 +1615,7 @@ final class MainWindow {
     }
 
     private func follow(_ item: WindowItem) {
-        if splits.selection != item { splits.activate(item) }
+        if splits.selection != item { splits.openInSection(item) }
         shownItem = splits.selection
     }
 
@@ -1677,7 +1784,7 @@ final class MainWindow {
 
     private func choose(_ id: SessionRecord.ID) {
         let pressed = ContinuousClock.now, before = panes.current.isResting ? nil : panes.current.sessionID
-        if splits.focusedSessionID != id { splits.activate(.session(id)) }
+        if splits.focusedSessionID != id { splits.openInSection(.session(id)) }
         if isFront, model.store.selectedSessionID != id { model.store.selectedSessionID = id }
         guard splits.activeSplit == nil else { return showSplit() }
         leaveHome()
@@ -1889,6 +1996,7 @@ final class MainWindow {
         newTask?.reply?.end()
         homeWorkspace?.end()
         for detail in hostDetails.values { detail.forget() }
+        if showsPlaces { mailSync.end() }
         if isShowingMail { mail?.hide() }
         mail?.window.leave(model.mailbox)
         model.mailbox.setVisible(false, window: windowID)

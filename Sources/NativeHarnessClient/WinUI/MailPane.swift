@@ -14,6 +14,7 @@ final class MailPane {
         var browser: @MainActor () -> TaskWorkspaceState? = { nil }
         var windowHandle: @MainActor () -> UInt64
         var isInFront: @MainActor () -> Bool = { true }
+        var openInNewTab: (@MainActor (MailThreadKey) -> Void)?
     }
 
     private enum Content: Equatable {
@@ -59,7 +60,7 @@ final class MailPane {
                 window.write(.new, account: account, center: center)
             },
             googleAccounts: doors.googleAccounts, addGoogleAccounts: doors.addGoogleAccounts,
-            openConnectors: doors.openConnectors))
+            openConnectors: doors.openConnectors, openInNewTab: doors.openInNewTab))
         frame = SidePanelFrame(beside: columns)
         frame.preferences = { [weak self] in self?.browser?.workspace.layout ?? TaskWorkspacePreferences() }
         frame.keep = { [weak self] in self?.browser?.workspace.layout = $0 }
@@ -97,6 +98,19 @@ final class MailPane {
 
     func focusSearch() {
         list.focusSearch()
+    }
+
+    func takeKeyboard() {
+        if let writing { writing.pane.takeKeyboard() } else { list.focusChosen() }
+    }
+
+    func putAside() {
+        if let writing, writing.id == window.composition?.id { writing.pane.takeTyped() }
+        window.leave(center)
+    }
+
+    func comeBack() {
+        if isShown { window.resume(in: center) }
     }
 
     private func emptyPage(glyph: String, title: String, detail: String, action: Button? = nil) -> StackPanel {
@@ -317,7 +331,7 @@ final class MailPane {
         fitList()
         browser?.panel.start()
         guard hadKeyboard, browser == nil else { return }
-        if let writing { writing.pane.takeKeyboard() } else { list.focusChosen() }
+        takeKeyboard()
     }
 
     func takePage() {
