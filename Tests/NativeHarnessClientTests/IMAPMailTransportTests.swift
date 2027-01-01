@@ -145,8 +145,10 @@ final class IMAPMailTransportTests: XCTestCase {
             XCTAssertTrue(PDFDocument(url: url)?.string?.contains("December statement") == true)
         }
 
-        for (message, attachment, detail) in [("7:12:INBOX", "1", "size limit"), ("7:12:INBOX", "../2", "No attachment"),
-                                              ("7:13:INBOX", "2", "size limit")] {
+        let tooLarge = L10n.string("Attachment exceeds the download size limit.")
+        let missing = L10n.string("No attachment with that ID on this message.")
+        for (message, attachment, detail) in [("7:12:INBOX", "1", tooLarge), ("7:12:INBOX", "../2", missing),
+                                              ("7:13:INBOX", "2", tooLarge)] {
             let result = try await read(message, attachmentID: .string(attachment))
             XCTAssertTrue(result.isError && result.text.contains(detail), result.text)
         }

@@ -120,7 +120,9 @@ final class MailAttachmentViewerTests: XCTestCase {
         viewer.show(items[1])
         try await waitUntil { viewer.fetch(of: items[1]) == .asking }
         XCTAssertTrue(viewer.isOversize(items[1]))
-        XCTAssertTrue(MailAttachmentFiles.askingWords(understated, oversize: true).contains("larger than"))
+        let limit = ByteCountFormatter.string(fromByteCount: Int64(MailAttachmentFiles.asksAbove), countStyle: .file)
+        XCTAssertEqual(MailAttachmentFiles.askingWords(understated, oversize: true),
+                       L10n.format("This file is larger than %@. It is downloaded only when you ask.", limit))
         let cancelled = MailAttachment(id: "d", name: "notes.pdf", size: 2_000_000, mimeType: "application/pdf")
         XCTAssertEqual(MailAttachmentFiles.askingWords(cancelled, oversize: false),
                        L10n.format("This file is %@. It is downloaded only when you ask.", MailAttachmentFiles.sizeText(cancelled)),
