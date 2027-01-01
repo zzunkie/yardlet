@@ -332,14 +332,15 @@ struct RailPullRequest {
         if asksAboutAutoFix {
             let question = wrapped(L10n.string("When this pull request's checks fail, send the task a message to fix them?"),
                                    color: WindowsTheme.text)
-            let isAsked = isAsked
+            let isAsked = isAsked, isDesign = NewDesign.shows(.rail), title = L10n.string("Turn on auto-fix")
+            let turnOn: @MainActor () -> Void = { if !isAsked { set(true) } }
             let buttons = [
-                parts.keep(ConversationStyle.prominentButton(L10n.string("Turn on auto-fix")) { if !isAsked { set(true) } },
-                           at: .autoFix),
+                parts.keep(isDesign ? DesignParts.button(title, as: .primary, size: .small, action: turnOn)
+                    : ConversationStyle.prominentButton(title, action: turnOn), at: .autoFix),
                 parts.keep(ConversationStyle.grayButton(L10n.string("Not now")) { if !isAsked { set(false) } }, at: .notNow)
             ]
-            for button in buttons {
-                RailCards.shrink(button)
+            for (index, button) in buttons.enumerated() {
+                if index > 0 || !isDesign { RailCards.shrink(button) }
                 PressUnderWay.show(isAsked, on: button)
             }
             let list = RailCards.stack([question, WrappingRow(spacing: 8, buttons).view], spacing: 8)
