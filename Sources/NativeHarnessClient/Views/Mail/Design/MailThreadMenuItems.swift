@@ -60,11 +60,6 @@ struct MailThreadMenuItems: View {
 
     private func forward() {
         guard let key = threads.first?.id else { return }
-        window.select(key, in: center)
-        Task {
-            guard let account = center.account(key.accountID), let full = try? await center.open(key),
-                  window.selection == key, let last = full.messages.last(where: { !$0.isDraft }) else { return }
-            window.write(.forward, account: account, message: last, in: full, center: center)
-        }
+        window.forward(key, in: center)
     }
 }

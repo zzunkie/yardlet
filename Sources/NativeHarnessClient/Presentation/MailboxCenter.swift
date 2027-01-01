@@ -20,7 +20,7 @@ enum MailboxPreference {
         defaults?.object(forKey: promotionsKey) as? Bool ?? groupsPromotionsAtFirst
     }
 
-#if os(macOS)
+#if os(macOS) || os(Windows)
     static let groupsPromotionsAtFirst = true
 #else
     static let groupsPromotionsAtFirst = false

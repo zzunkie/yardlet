@@ -3,7 +3,9 @@ import Foundation
 extension MailWindowState {
     func click(_ key: MailThreadKey, as click: MailListClick, in center: MailboxCenter) {
         switch click {
-        case .open where picks.isPicking, .toggle: picks.toggle(key, besides: selection)
+        case .open where picks.isPicking, .toggle:
+            let open = picks.isActive ? nil : selection.flatMap { id in rows(in: center).first { $0.id == id }?.id }
+            picks.toggle(key, besides: open)
         case .extend: picks.extend(to: key, from: selection, in: rows(in: center))
         case .open:
             if picks.isActive { picks.clear() }
@@ -52,6 +54,15 @@ extension MailWindowState {
             let found = await center.mail(with: address)
             guard let self, !Task.isCancelled, self.person?.address == address else { return }
             self.show(found.threads, found.failures, in: center)
+        }
+    }
+
+    func forward(_ key: MailThreadKey, in center: MailboxCenter) {
+        select(key, in: center)
+        Task {
+            guard let account = center.account(key.accountID), let full = try? await center.open(key),
+                  selection == key, let last = full.messages.last(where: { !$0.isDraft }) else { return }
+            write(.forward, account: account, message: last, in: full, center: center)
         }
     }
 
