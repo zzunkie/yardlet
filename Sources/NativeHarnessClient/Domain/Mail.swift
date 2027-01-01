@@ -85,6 +85,7 @@ struct MailThreadSummary: Identifiable, Codable, Hashable, Sendable {
     var isStarred: Bool
     var hasAttachments: Bool
     var hasDraft: Bool
+    var folderIDs: [String]? = nil
 }
 
 struct MailAttachment: Identifiable, Codable, Hashable, Sendable {

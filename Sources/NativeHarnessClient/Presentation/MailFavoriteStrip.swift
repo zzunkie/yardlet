@@ -46,8 +46,11 @@ extension MailboxCenter {
         async let received = gather(nil) { try await $0.find(MailSearchQuery(from: address), pageToken: nil) }
         async let sent = gather(nil) { try await $0.find(MailSearchQuery(to: address), pageToken: nil) }
         let (from, to) = await (received, sent)
-        var seen: Set<MailThreadKey> = []
-        let threads = (from.threads + to.threads).filter { seen.insert($0.id).inserted }.sorted { $0.date > $1.date }
-        return (threads, from.failures.merging(to.failures) { first, _ in first })
+        let found = Dictionary((from.threads + to.threads).map { ($0.id, $0) }) { first, other in
+            var thread = first
+            if let places = first.folderIDs, let others = other.folderIDs { thread.folderIDs = Set(places + others).sorted() }
+            return thread
+        }
+        return (found.values.sorted { ($0.date, $0.id.threadID) > ($1.date, $1.id.threadID) }, from.failures.merging(to.failures) { first, _ in first })
     }
 }

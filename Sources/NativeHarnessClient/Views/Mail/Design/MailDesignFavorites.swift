@@ -3,7 +3,6 @@ import SwiftUI
 struct MailDesignFavorites: View {
     let center: MailboxCenter
     let window: MailWindowState
-    @State private var carried: MailFavorite.ID?
     @Environment(\.yardletInterfaceScale) private var scale
 
     var body: some View {
@@ -49,12 +48,11 @@ struct MailDesignFavorites: View {
             }
         }
         .onDrag {
-            carried = favorite.id
-            return MailDrag.provider(.yardletMailFavorite, favorite.id)
+            MailDrag.begin(window.draggingFavorite, favorite.id, as: .yardletMailFavorite)
         } preview: {
             MailFavoriteChip(title: MailFavoriteStrip.name(of: favorite, in: center), isOn: false) {}
         }
-        .modifier(MailFavoriteDropTarget(favorite: favorite, center: center, window: window, carried: $carried))
+        .modifier(MailFavoriteDropTarget(favorite: favorite, center: center, window: window))
     }
 
     private func shift(_ favorite: MailFavorite, by step: Int, among favorites: [MailFavorite]) {
@@ -95,7 +93,6 @@ private struct MailFavoriteDropTarget: ViewModifier {
     let favorite: MailFavorite
     let center: MailboxCenter
     let window: MailWindowState
-    @Binding var carried: MailFavorite.ID?
     @State private var isOver = false
 
     func body(content: Content) -> some View {
@@ -110,9 +107,11 @@ private struct MailFavoriteDropTarget: ViewModifier {
         @Binding var isOver: Bool
 
         private func admits(_ info: DropInfo) -> Bool {
-            if info.hasItemsConforming(to: [.yardletMailFavorite]) { return target.carried != nil && target.carried != target.favorite.id }
+            if info.hasItemsConforming(to: [.yardletMailFavorite]) {
+                return target.window.draggingFavorite.held.map { $0.item != target.favorite.id } ?? false
+            }
             guard let place = target.favorite.selection else { return false }
-            return MailDrop.admits(target.window.dragging, into: place, from: target.window.mailbox, in: target.center)
+            return target.window.takes(target.window.dragging.held?.item, on: place, in: target.center)
         }
 
         func dropEntered(info: DropInfo) { isOver = admits(info) }
@@ -122,16 +121,17 @@ private struct MailFavoriteDropTarget: ViewModifier {
         func performDrop(info: DropInfo) -> Bool {
             isOver = false
             guard admits(info) else { return false }
-            if info.hasItemsConforming(to: [.yardletMailFavorite]), let carried = target.carried {
-                target.carried = nil
-                let center = target.center, place = target.favorite.id
-                MailFolderDialogs.attempt { try await center.placeFavorite(carried, at: place) }
-                return true
+            let center = target.center, window = target.window
+            if info.hasItemsConforming(to: [.yardletMailFavorite]) {
+                let place = target.favorite.id
+                return MailDrag.take(window.draggingFavorite, from: info.itemProviders(for: [.yardletMailFavorite]).first,
+                                     as: .yardletMailFavorite) { carried in
+                    MailFolderDialogs.attempt { try await center.placeFavorite(carried, at: place) }
+                }
             }
             guard let place = target.favorite.selection else { return false }
-            let keys = target.window.dragging
-            target.window.dragging = []
-            return target.window.drop(keys, on: place, in: target.center)
+            return MailDrag.take(window.dragging, from: info.itemProviders(for: [.yardletMailReference]).first,
+                                 as: .yardletMailReference) { window.drop($0, on: place, in: center) }
         }
     }
 }

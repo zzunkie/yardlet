@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -6,14 +7,41 @@ extension UTType {
     static let yardletMailFavorite = UTType(exportedAs: "com.zzunkie.yardlet.mail-favorite")
 }
 
+@MainActor
 enum MailDrag {
-    static func provider(_ type: UTType = .yardletMailReference, _ text: String = "") -> NSItemProvider {
+    static func begin<Item>(_ hold: MailDragHold<Item>, _ item: Item, as type: UTType, grace: Duration = .milliseconds(400),
+                            isPressed: @escaping @MainActor () -> Bool = { NSEvent.pressedMouseButtons & 1 == 1 }) -> NSItemProvider {
+        let id = hold.begin(item)
+        Task {
+            while isPressed(), hold.held?.id == id { try? await Task.sleep(for: .milliseconds(100)) }
+            try? await Task.sleep(for: grace)
+            hold.end(id)
+        }
         let provider = NSItemProvider()
+        let token = Data(id.uuidString.utf8)
         provider.registerDataRepresentation(forTypeIdentifier: type.identifier, visibility: .ownProcess) { done in
-            done(Data(text.utf8), nil)
+            done(token, nil)
             return nil
         }
         return provider
+    }
+
+    static func token(from provider: NSItemProvider?, as type: UTType) async -> UUID? {
+        guard let provider else { return nil }
+        return await withCheckedContinuation { continuation in
+            _ = provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { data, _ in
+                continuation.resume(returning: data.flatMap { UUID(uuidString: String(decoding: $0, as: UTF8.self)) })
+            }
+        }
+    }
+
+    static func take<Item>(_ hold: MailDragHold<Item>, from provider: NSItemProvider?, as type: UTType,
+                           _ perform: @escaping @MainActor (Item) -> Void) -> Bool {
+        guard let provider, let held = hold.claim() else { return false }
+        Task {
+            if await token(from: provider, as: type) == held.id { perform(held.item) }
+        }
+        return true
     }
 }
 
@@ -40,7 +68,7 @@ struct MailFolderDrop: DropDelegate {
     let window: MailWindowState
     @Binding var isOver: Bool
 
-    private var admits: Bool { MailDrop.admits(window.dragging, into: place, from: window.mailbox, in: center) }
+    private var admits: Bool { window.takes(window.dragging.held?.item, on: place, in: center) }
 
     func validateDrop(info: DropInfo) -> Bool { info.hasItemsConforming(to: [.yardletMailReference]) }
     func dropEntered(info: DropInfo) { isOver = admits }
@@ -49,11 +77,11 @@ struct MailFolderDrop: DropDelegate {
 
     func performDrop(info: DropInfo) -> Bool {
         isOver = false
-        let keys = window.dragging
-        window.dragging = []
-        guard window.drop(keys, on: place, in: center) else { return false }
-        window.showsFolders = false
-        return true
+        guard admits else { return false }
+        return MailDrag.take(window.dragging, from: info.itemProviders(for: [.yardletMailReference]).first,
+                             as: .yardletMailReference) { carried in
+            if window.drop(carried, on: place, in: center) { window.showsFolders = false }
+        }
     }
 }
 
@@ -66,7 +94,7 @@ private struct MailSpringOpening: ViewModifier {
         content
             .onDrop(of: [.yardletMailReference], isTargeted: $isOver) { _ in false }
             .task(id: isOver) {
-                guard isOver, !window.dragging.isEmpty else { return }
+                guard isOver, window.dragging.held != nil else { return }
                 try? await Task.sleep(for: .milliseconds(450))
                 if !Task.isCancelled { open() }
             }

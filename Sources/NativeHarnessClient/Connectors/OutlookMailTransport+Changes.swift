@@ -89,14 +89,12 @@ extension OutlookMailTransport {
             }
             return .starred(true)
         case .archived:
-            _ = try await move(from: "inbox", to: "archive")
+            guard try await move(from: "inbox", to: "archive") > 0 else { return nil }
             return .moved(from: id("archive"), to: id("inbox"))
         case .notSpam:
-            _ = try await move(from: "junkemail", to: "inbox")
-            return .spam
+            return try await move(from: "junkemail", to: "inbox") > 0 ? .spam : nil
         case .untrash:
-            _ = try await move(from: "deleteditems", to: "inbox")
-            return .trashed
+            return try await move(from: "deleteditems", to: "inbox") > 0 ? .trashed : nil
         case .trashed:
             let origin = try await moveAll(to: "deleteditems")
             return .moved(from: id("deleteditems"), to: origin)

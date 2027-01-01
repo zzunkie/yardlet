@@ -11,10 +11,10 @@ struct MailAttachmentPreview: View {
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
-        let fetch = viewer.fetch(of: item)
         let url = viewer.url(of: item)
+        let stage = MailAttachmentStage(viewer.fetch(of: item), mimeType: item.file.mimeType, drawsPreview: drawsPreview)
         VStack(spacing: 0) {
-            header(MailAttachmentHeader(fetch, drawsPreview: drawsPreview, isNewDesign: NewDesign.isOn))
+            header(MailAttachmentHeader(stage, isNewDesign: NewDesign.isOn))
             if let failure = viewer.saveFailure {
                 Text(failure)
                     .font(.parity(.caption, scale: scale))
@@ -26,7 +26,7 @@ struct MailAttachmentPreview: View {
             }
             HStack(spacing: 14) {
                 turn(previous: true)
-                content(fetch, url: url)
+                content(stage)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 turn(previous: false)
             }
@@ -82,30 +82,29 @@ struct MailAttachmentPreview: View {
         .frame(height: 54 * scale)
     }
 
-    @ViewBuilder private func content(_ fetch: MailAttachmentViewer.Fetch?, url: URL?) -> some View {
-        switch fetch {
-        case .ready(let url)? where MailHTMLDocument.isDrawing(url, mimeType: item.file.mimeType):
+    @ViewBuilder private func content(_ stage: MailAttachmentStage) -> some View {
+        switch stage {
+        case .drawing(let url):
             MailAttachmentPage(url: url, isDrawing: true, openLink: openLink)
                 .clipShape(RoundedRectangle(cornerRadius: ParityRadius.surface, style: .continuous))
-        case .ready(let url)? where WorkspaceFileMedia(url) != nil:
-            if let media = WorkspaceFileMedia(url) { WorkspaceFileMediaView(media: media) }
-        case .ready(let url)? where MailHTMLDocument.isPage(url, mimeType: item.file.mimeType):
+        case .media(let media):
+            WorkspaceFileMediaView(media: media)
+        case .page(let url):
             MailAttachmentPage(url: url, openLink: openLink)
                 .clipShape(RoundedRectangle(cornerRadius: ParityRadius.surface, style: .continuous))
-        case .ready(let url)? where drawsPreview == true:
+        case .quickLook(let url):
             MailQuickLook(url: url)
                 .clipShape(RoundedRectangle(cornerRadius: ParityRadius.surface, style: .continuous))
-        case .ready?:
-            notice(title: item.file.name,
-                   detail: drawsPreview == nil ? nil : L10n.string("This kind of file can't be shown here."),
-                   action: drawsPreview == nil ? nil : (L10n.string("Open in Another App"), {
-                       MailAttachmentSaving.openElsewhere(item, viewer: viewer)
-                   }))
-        case .asking?:
+        case .looking:
+            notice(title: item.file.name, detail: nil, action: nil)
+        case .unsupported:
+            notice(title: item.file.name, detail: L10n.string("This kind of file can't be shown here."),
+                   action: (L10n.string("Open in Another App"), { MailAttachmentSaving.openElsewhere(item, viewer: viewer) }))
+        case .asking:
             notice(title: item.file.name,
                    detail: MailAttachmentFiles.askingWords(item.file, oversize: viewer.isOversize(item)),
                    action: (L10n.string("Download"), { viewer.read(item, confirmed: true) }))
-        case .reading(let share)?:
+        case .reading(let share):
             VStack(spacing: 12) {
                 MailAttachmentIcon(name: item.file.name, side: 56 * scale)
                 if let share {
@@ -118,15 +117,15 @@ struct MailAttachmentPreview: View {
                     .foregroundStyle(ParityTheme.text2)
                 button(L10n.string("Cancel"), prominent: false) { viewer.cancel(item) }
             }
-        case .failed(let reason)?:
+        case .failed(let reason):
             notice(title: L10n.string("This file could not be downloaded"), detail: reason,
                    action: (L10n.string("Try again"), { viewer.read(item, confirmed: true) }))
-        case .tooLarge?:
+        case .tooLarge:
             notice(title: item.file.name,
                    detail: L10n.format("This file is %@, larger than Yardlet opens. Open the message on the service's website to get it.",
                                        MailAttachmentFiles.sizeText(item.file)),
                    action: nil)
-        case nil:
+        case .waiting:
             DesignSpinner(size: 16, label: L10n.string("Downloading"))
         }
     }

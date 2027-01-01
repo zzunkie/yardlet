@@ -37,6 +37,7 @@ extension MailWindowState {
         showsFolders = false
         searchText = ""
         clearSearch()
+        renewListing()
         picks.clear()
         self.person = person
         readMail(with: address, in: center)
@@ -62,16 +63,6 @@ extension MailWindowState {
         Task { await center.load(mailbox) }
     }
 
-    func drop(_ keys: [MailThreadKey], on destination: MailboxSelection, in center: MailboxCenter) -> Bool {
-        guard MailDrop.admits(keys, into: destination, from: mailbox, in: center) else { return false }
-        switch center.folder(destination)?.role {
-        case .trash?: apply(.trashed, to: keys, in: center)
-        case .spam?: apply(.spam, to: keys, in: center)
-        default: move(keys, to: destination, in: center)
-        }
-        return true
-    }
-
     func reflect(_ change: MailThreadChange, on keys: [MailThreadKey]) {
         guard let results = searchResults else { return }
         let changed = Set(keys)
@@ -87,21 +78,6 @@ extension MailWindowState {
         case let .read(read): searchResults = edited { $0.isUnread = !read }
         case let .starred(starred): searchResults = edited { $0.isStarred = starred }
         default: searchResults = results.filter { !changed.contains($0.id) }
-        }
-    }
-}
-
-enum MailDrop {
-    @MainActor
-    static func admits(_ keys: [MailThreadKey], into destination: MailboxSelection, from source: MailboxSelection?,
-                       in center: MailboxCenter) -> Bool {
-        guard !keys.isEmpty, let accountID = destination.accountID, let folder = center.folder(destination),
-              keys.allSatisfy({ $0.accountID == accountID }), center.abilities(of: accountID).movesThreads,
-              destination != source else { return false }
-        switch folder.role {
-        case .sent, .drafts, .starred: return false
-        case .inbox: return source?.accountID != nil
-        case .archive, .spam, .trash, .label: return true
         }
     }
 }

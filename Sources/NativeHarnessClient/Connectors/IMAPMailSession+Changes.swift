@@ -11,7 +11,7 @@ extension IMAPMailSession {
     func change(_ ids: [String], _ change: MailThreadChange) async -> MailChangeResult {
         var result = MailChangeResult()
         var groups: [String: [(id: String, ref: IMAPMessageRef)]] = [:]
-        for id in ids where !(groups.values.contains { $0.contains { $0.id == id } }) {
+        for id in ids.withoutRepeats() {
             guard let ref = try? IMAPMessageRef.parse(id) else { result.failed[id] = .gone; continue }
             groups["\(ref.validity):\(ref.folder)", default: []].append((id, ref))
         }

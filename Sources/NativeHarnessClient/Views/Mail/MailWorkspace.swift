@@ -14,7 +14,7 @@ struct MailWorkspace: View {
 
     var body: some View {
         if NewDesign.isOn {
-            MailDesignWorkspace(header: areaHeader, tools: MailDesignTools(center: center, window: window, actions: actions)) { content($0) }
+            MailDesignWorkspace(header: areaHeader, tools: MailDesignTools(center: center, window: window)) { content($0) }
         } else {
             content(areaHeader)
         }

@@ -43,8 +43,8 @@ the service does not have yet is kept on disk (see "What is kept").
   when the mailbox is shown.
 - Also on disk: the last five searches made with conditions (`Yardlet.mailRecentSearches`): the words and conditions
   typed, never what they found. Removing an account forgets those made in it. Whether the inbox keeps promotions and
-  social mail apart is `Yardlet.mailGroupsPromotions`, off until it is turned on, and on in the Mac's
-  next design until it is turned off.
+  social mail apart is `Yardlet.mailGroupsPromotions`, on until it is turned off on the Mac. It is the
+  person's choice only: the lists follow it in the next design, and the released one always keeps one inbox.
 - Also on disk: the favorites (`Yardlet.mailFavorites`, `MailFavoritesStore`): at most 50 mailboxes and people in
   their order, each a mailbox's account and ID or a person's address, with the name shown. They are kept on the
   computer that holds the accounts, and another computer's window reads and changes that computer's list (below,
@@ -95,16 +95,26 @@ On the Mac, `NewDesign.isOn` puts `MailDesignList` in this list's place. The rel
   message. A person shows the mail received from and sent to their address in every account, newest first; this is not
   kept as a recent search. Renaming a mailbox here keeps its favorite, and deleting it removes the favorite.
 - **Promotions & news** takes one row over an inbox while something in it is unread, or matches the filter when one is
-  on, and no row otherwise. The filter menu turns the grouping off.
+  on, and no row otherwise. The filter menu turns the grouping off. The lists change only once the new ones are read,
+  and a change under way, its failures and its Undo go on through it. Promotions that can't be read stay in the inbox,
+  or keep the list already read, and the list says why.
 - **The filter** narrows the list to unread, starred or with files. It reads only what is loaded, so its foot offers
   **Load more** in place of reading on by itself. The open thread stays listed until another is chosen.
 - **Choosing several.** ⌘-click adds or removes one, ⇧-click takes the range, ⌘A takes every thread loaded, and
   Escape or a plain click ends it (`MailListPicks`). The reading side then shows the count and what can be done to all
   of them. Threads the service refused stay chosen, with the count and reason said at the foot.
-- **A row** shows Archive, Delete and Star under the pointer. Its menu is the thread's More menu with Archive, Delete and
-  Move added. Rows are dragged onto a mailbox in the panel or the strip; holding over the title, an account or the
-  one-line mailboxes opens them. A mailbox of another account refuses the drop (`MailDrop`), and Spam and Trash report
-  and delete.
+- **A row** shows Archive, Delete and Star under the pointer. Its menu and the thread's More menu are the same one
+  (`MailThreadMenu.items`). Rows are dragged onto a mailbox in the panel or the strip; holding over the title, an
+  account or the one-line mailboxes opens them. A mailbox of another account refuses the drop (`MailDrop`), and Spam
+  and Trash report and delete.
+- **A drag** carries an ID of its own, and its window holds what is dragged under that ID (`MailDragHold`) until the
+  mouse is let go. A drop takes it only when the ID it was given is the one held in the same window and the list has
+  not changed since, so a cancelled drag or another window's moves nothing. Favorites are put in order the same way.
+- **In a search or a person's mail** each thread is treated by the mailbox it is in (`MailThreadSummary.folderIDs`,
+  `MailOrigins`): Archive is offered only for what is in an inbox, a move starts from where the thread is, and one
+  whose mailbox isn't known is not moved.
+- A change that fails comes back only to the list it was made in. Once another list, search or person is shown, neither
+  the threads nor the choice of the next one touch what is shown now.
 - When the open thread leaves the list, the next one opens, or the one before it at the end.
 - **Undo** shows at the foot for the newest step's five seconds, and ⌘Z takes back step after step, unless text is being
   edited.
@@ -120,13 +130,16 @@ On the Mac, `NewDesign.isOn` puts `MailDesignList` in this list's place. The rel
   out of the Trash move the conversation's messages in the inbox, Junk Email or Deleted Items. Delete and
   Report spam move its messages outside Sent Items and Drafts to Deleted Items or Junk Email (`move` with the
   well-known name), or all of them when it has messages only there, and a move takes only those in the folder it is
-  moved from. Undo names the folders by their Graph IDs, as the folder list does. A moved message gets a new ID, so an
+  moved from. A change that finds nothing to move is done and leaves nothing to undo. Undo takes a conversation as
+  one: from several folders, its messages go back to the one most of them came from. Undo names the folders by their Graph IDs, as the folder list does. A moved message gets a new ID, so an
   open thread is read again.
 - A reply, reply to all or forward starts from Graph's own (`createReply`, `createReplyAll`,
   `createForward`), which threads it and carries a forward's files; what was written then replaces its
   fields, as text. Chosen files are added once each, a file from 3 MB through an upload session. A new draft
   whose words or files Graph then refuses is deleted again, so tries don't pile up in Drafts. When the line itself is
   gone, so is the way to delete it, and that one stays.
+- Mailboxes are read page by page (`@odata.nextLink`) and down through every `childFolders`, each under its own parent.
+  Those inside Inbox, Sent Items and Archive are listed at the top level.
 - New mail: the inbox's delta query, begun over the last day's mail and followed to its `deltaLink`,
   every minute. Unread mail that came after the link was taken, not a draft and not in the Other inbox,
   is told. A link Graph no longer knows (410) starts again.
@@ -267,14 +280,16 @@ connector › **Mail (IMAP)**, as Apple Mail and Thunderbird add them.
 - Gmail: Delete is `threads.trash`, Report spam adds `SPAM` and removes `INBOX`, and a move adds the label moved to
   and removes the one moved from (All Mail adds and removes none). Out of the Trash, `threads.untrash` is followed by
   the label moved to, or by taking `INBOX` away when it goes to All Mail. `SENT` and `DRAFT` are never added or
-  removed, and no service moves mail into Sent or Drafts. Only the `gmail.modify` scope the account already has is
+  removed, and no service moves mail into Sent or Drafts. Before anything that moves a thread its labels are read
+  (`GmailMovePlan`): mail already where it would go is left alone with nothing to undo, and Undo puts back `INBOX` only
+  on a thread that had it. Only the `gmail.modify` scope the account already has is
   used. Graph moves messages (`deleteditems`, `junkemail` or the folder's ID). IMAP is under
   "Mail accounts over IMAP". A move goes only to a mailbox of the same account; another account's is refused
   before anything is sent, and so is a change the account's service can't make (`MailAbilities`).
 - **Undo.** Each change the person made is a step, newest last, kept until Yardlet quits (at most 100;
   `MailUndoStack`). The newest step is offered for five seconds, then stays for the next Undo. Undo takes back only
   what was done: read and star only on the threads that changed, a move back to the very mailbox it came from, a
-  delete or spam report back where it was (`threads.untrash` and the labels on Gmail, the messages' folder on
+  delete or spam report back where it was (the labels on Gmail, the messages' folder on
   Graph, the IDs `COPYUID` gave on IMAP). What an undo could not take back stays as a step of its own, offered again
   without the five seconds. Once a thread is back, the lists it left that a window has open are read again. An
   automatic change, such as marking an opened thread read, is not a step.
@@ -290,7 +305,7 @@ connector › **Mail (IMAP)**, as Apple Mail and Thunderbird add them.
   What the service refused is counted and said, never reported as deleted. Gmail has no call for it, so its
   mailboxes offer the folder on Gmail's web app instead (`folderWebURL`, a label by its whole name). Emptying and deleting a mailbox can't be
   undone and are not Undo steps.
-- **Promotions and social.** With `Yardlet.mailGroupsPromotions` on, an account whose service sorts mail keeps the
+- **Promotions and social.** With `Yardlet.mailGroupsPromotions` on in the next design, an account whose service sorts mail keeps the
   sorted mail out of its inbox and in a list of its own (`MailboxSelection.promotions`): Gmail's `CATEGORY_PROMOTIONS`
   and `CATEGORY_SOCIAL`, Outlook's Other inbox (`inferenceClassification`), and Gmail over IMAP through
   `X-GM-RAW` when the server offers `X-GM-EXT-1`. Other IMAP servers don't sort mail, and their inbox stays whole.
@@ -336,7 +351,8 @@ connector › **Mail (IMAP)**, as Apple Mail and Thunderbird add them.
 - In the Mac's next design pictures and PDFs come first and the other files start a row under them, and the arrows and
   the count follow that order (`MailAttachmentFiles.inShownOrder`). **Save All…** is a gray button. While a button
   stands in the middle of an open file (**Download**, **Open in Another App** or **Try again**), **Save…** is gray and
-  the header has no second **Open in Another App** (`MailAttachmentHeader`).
+  the header has no second **Open in Another App**; a file that is shown has both in the header
+  (`MailAttachmentStage`, `MailAttachmentHeader`).
 - After a refresh a file is known again by its message, its place there, its name and its size, since a service may
   give it another id.
 - A file is read only when it is shown, saved or dragged, through the transport's `attachment(_:of:limit:progress:)`:
@@ -470,8 +486,8 @@ favorite past the 50 is refused with a message, never dropped. Every window that
 | `Domain/MailOperations.swift`, `Domain/MailSearchQuery.swift` | What a service can do (`MailAbilities`), a batch's results, a mailbox name's check; a search's conditions in each service's words |
 | `Domain/MailFavorites.swift`, `Presentation/MailboxCenter+Favorites.swift` | Favorite mailboxes and people, checked and kept in Yardlet's defaults, or on the host for a remote window |
 | `Remote/RemoteMailWire.swift`, `Remote/AppModelRemoteBridge+MailCalendar.swift`, `Remote/AppModelRemoteBridge+MailMore.swift`, `Remote/Client/RemoteMailTransport.swift` | The mailbox for another computer: the calls' shapes, the host's answers and checks, and the other computer's transport |
-| `Connectors/GmailMailTransport.swift`, `Connectors/GmailMailTransport+Folders.swift` | The Gmail API behind the contract: folders and labels, lists, threads, label changes, drafts, history; making and changing labels |
-| `Connectors/OutlookMailTransport.swift`, `Connectors/OutlookMailTransport+Changes.swift`, `Connectors/OutlookMailTransport+Folders.swift` | Microsoft Graph behind the contract: folders, conversations, per-message changes and moves, replies from Graph's own, the inbox's delta; folders, the Other inbox, search and emptying |
+| `Connectors/GmailMailTransport.swift`, `Connectors/GmailMailTransport+Folders.swift`, `Connectors/GmailMailTransport+Moves.swift` | The Gmail API behind the contract: folders and labels, lists, threads, label changes, drafts, history; making and changing labels |
+| `Connectors/OutlookMailTransport.swift`, `Connectors/OutlookMailTransport+Changes.swift`, `Connectors/OutlookMailTransport+Folders.swift`, `Connectors/OutlookMailTransport+FolderTree.swift` | Microsoft Graph behind the contract: folders, conversations, per-message changes and moves, replies from Graph's own, the inbox's delta; folders, the Other inbox, search and emptying |
 | `Connectors/IMAPMailTransport.swift`, `Connectors/IMAPMailSession+Changes.swift`, `Connectors/IMAPMailSession+Folders.swift` | IMAP and SMTP behind the contract: the account's connection (`IMAPMailSession`), folders by role, messages as threads, flags and moves, drafts in Drafts, sending and the Sent copy, the inbox's `STATUS`; changes per folder, `X-GM-RAW`, search, folders and emptying |
 | `Connectors/MailServerPreset.swift`, `Connectors/MailAccountTools.swift` | The services' servers and setup steps; the tools an IMAP account offers agents |
 | `Domain/IMAPClient.swift`, `Domain/IMAPResponse.swift`, `Domain/SMTPClient.swift`, `Domain/MIMEMessage.swift`, `Domain/MailSocket.swift` | The IMAP and SMTP clients, reading the server's responses, reading MIME, and the byte stream they use (`Platform/macOS/MacMailSocket.swift` on the Mac) |
@@ -480,11 +496,11 @@ favorite past the 50 is refused with a message, never dropped. Every window that
 | `Presentation/MailboxCenter.swift`, `Presentation/MailboxCenter+*.swift` | The app's mailbox (`MailboxCenter`): accounts and opened threads, then lists and pages, the watch, writing, changes and Undo, the lists' local state, mailboxes, and search, a file each |
 | `Presentation/MailUndoStack.swift` | Undo's steps and the newest one's five seconds |
 | `Presentation/MailWindowState.swift`, `Presentation/MailWindowState+*.swift` | A window's view of the mailbox: what it shows and chose, changes from it, writing and sending |
-| `Presentation/MailListPicks.swift`, `Presentation/MailPromotionsLine.swift`, `Presentation/MailFolderPanelLine.swift`, `Presentation/MailFavoriteStrip.swift`, `Presentation/MailFolderActions.swift`, `Presentation/MailThreadMenu.swift` | The next design's list: several threads chosen and the filter, the promotions row, the mailbox panel's lines, favorites, and what a mailbox and a thread offer |
+| `Presentation/MailListPicks.swift`, `Presentation/MailPromotionsLine.swift`, `Presentation/MailFolderPanelLine.swift`, `Presentation/MailFavoriteStrip.swift`, `Presentation/MailFolderActions.swift`, `Presentation/MailThreadMenu.swift`, `Presentation/MailThreadOrigins.swift`, `Presentation/MailDragHold.swift` | The next design's list: several threads chosen and the filter, the promotions row, the mailbox panel's lines, favorites, what a mailbox and a thread offer, where a thread is and may go, and what a drag holds |
 | `Views/Mail/Design/` | The next design on the Mac: the list, its panel, favorites, drags, notices and keys, and the thread |
 | `Presentation/MailText.swift`, `Presentation/MailListProjection.swift` | Names, subjects, times and the hand-off text; the folder list's lines, what a list says and a sender's mark |
 | `Presentation/MailHTMLDocument.swift` | The document and policy an HTML message is shown with, and whether it names anything on the web |
-| `Presentation/MailAttachmentViewer.swift`, `Presentation/MailFileReading.swift`, `Presentation/MailAttachmentFiles.swift`, `Connectors/MailAttachmentDownload.swift` | A window's files: reading them once, the 25 MB question, progress and cancelling, saving; one thread's reading, which a save keeps alive; the launch's preview folder and its cleanup; safe names and the download mark |
+| `Presentation/MailAttachmentViewer.swift`, `Presentation/MailFileReading.swift`, `Presentation/MailAttachmentStage.swift`, `Presentation/MailAttachmentFiles.swift`, `Connectors/MailAttachmentDownload.swift` | A window's files: reading them once, the 25 MB question, progress and cancelling, saving; one thread's reading, which a save keeps alive; the launch's preview folder and its cleanup; safe names and the download mark |
 | `Views/Mail/MailAttachmentList.swift`, `Views/Mail/MailAttachmentPreview.swift`, `Views/Mail/MailAttachmentPage.swift`, `WinUI/MailAttachmentPane.swift`, `WinUI/FileContentPreview.swift`, `WinUI/MailFileRules.swift` | A message's files and a file shown large, on the Mac and on Windows; an HTML file drawn without the web; on Windows also texts, tables and Markdown, and where the keyboard goes and how the header is laid out |
 | `AppModel+Mailbox.swift` | Following the setting and the connectors, notifications and their clicks |
 | `AppModel+ExternalLinks.swift` | Where a link chosen in mail opens (`openMailLink`), and closing the mailbox's browser panel (`closeMailBrowser`) |
@@ -495,7 +511,9 @@ Tests: `GmailMailTransportTests`, `OutlookMailTransportTests` and `IMAPMailTrans
 against a fake Gmail, a fake Graph and a scripted IMAP and SMTP server), `IMAPClientTests`, `SMTPClientTests` and
 `MIMEMessageTests`, `MailboxCenterTests` (the
 watch, sending, Undo and Drafts), `MailboxCenterChangesTests` (a hundred moved at once, failures put back, Undo's
-steps and five seconds, moves within one account, promotions, recent searches), `MailServiceChangesTests` and
+steps and five seconds, moves within one account, promotions, recent searches), `MailActionSafetyTests` (stale and
+foreign drags, a person's archived mail, failures after another list is shown, regrouping promotions, both designs on
+one setting, nested Outlook folders, one menu for a thread), `MailServiceChangesTests` and
 `IMAPMailChangesTests` (each service's changes, mailboxes, emptying, search words, `X-GM-RAW` and a lost connection),
 `MailHTMLBodyTests` (no remote content before Show images, nor from an HTML file or a drawing, whether its name or
 its type says so, with a script or an `https` picture in it),

@@ -5831,6 +5831,7 @@
 "Starred" = "Starred";
 "Has attachment" = "Has attachment";
 "Group promotions and newsletters" = "Group promotions and newsletters";
+"Promotions and newsletters could not be read: %@" = "Promotions and newsletters could not be read: %@";
 "Select multiple" = "Select multiple";
 "Filter mail" = "Filter mail";
 "%lld conversation could not be changed" = "%lld conversation could not be changed";

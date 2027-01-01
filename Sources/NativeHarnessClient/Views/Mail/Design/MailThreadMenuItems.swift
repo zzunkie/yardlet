@@ -1,80 +1,70 @@
 import SwiftUI
 
 struct MailThreadMenuItems: View {
-    let thread: MailThreadSummary
+    let threads: [MailThreadSummary]
     let center: MailboxCenter
     let window: MailWindowState
-    var isFull = false
-    var openOriginal: (() -> Void)?
     @Environment(\.openWindowItemInNewTab) private var openInNewTab
+    @Environment(\.openMailLink) private var openLink
 
     var body: some View {
-        let threads = isFull ? window.targets(of: thread, in: center) : [thread]
-        let keys = threads.map(\.id)
-        let menu = MailThreadMenu(threads, role: window.role(in: center), in: center)
-        let apply = { (change: MailThreadChange) in window.apply(change, to: keys, in: center) }
-        if menu.notSpam { Button(L10n.string("Not spam")) { apply(.notSpam) } }
-        if menu.untrashes { Button(L10n.string("Move out of the Trash")) { apply(.untrash) } }
-        if isFull {
-            if menu.archives { Button(L10n.string("Archive")) { apply(.archived) } }
-            if menu.deletes { Button(L10n.string("Delete")) { apply(.trashed) } }
-            if menu.moves { moveMenu(keys) }
-            Divider()
-        }
-        if threads.count == 1, window.composition == nil {
-            Button(L10n.string("Mail forward")) { forward() }
-            Divider()
-        }
-        Button(L10n.string(menu.read ? "Mark as read" : "Mark as unread")) { apply(.read(menu.read)) }
-        if let star = menu.star { Button(L10n.string(star ? "Star" : "Remove star")) { apply(.starred(star)) } }
-        if threads.count == 1 { single }
-        if menu.reportsSpam {
-            Divider()
-            Button(L10n.string("Report as spam")) { apply(.spam) }
-        }
+        let items = MailThreadMenu.items(for: threads, in: window, center, opensTabs: openInNewTab != nil)
+        ForEach(Array(items.enumerated()), id: \.offset) { _, item in row(item) }
     }
 
-    @ViewBuilder private var single: some View {
-        if center.keepsFavoritesHere, let person = MailFavorite.person(of: thread, besides: center.account(thread.id.accountID)) {
-            let isFavorite = center.isFavorite(person)
-            Button(isFavorite ? L10n.format("Remove %@ from favorites", person.name) : L10n.format("Add %@ to favorites", person.name)) {
+    @ViewBuilder private func row(_ item: MailThreadMenu.Item) -> some View {
+        switch item {
+        case .notSpam: button("Not spam", .notSpam)
+        case .untrash: button("Move out of the Trash", .untrash)
+        case .archive: button("Archive", .archived)
+        case .delete: button("Delete", .trashed)
+        case .move: moveMenu
+        case .forward: Button(L10n.string("Mail forward")) { forward() }
+        case let .read(read): button(read ? "Mark as read" : "Mark as unread", .read(read))
+        case let .star(star): button(star ? "Star" : "Remove star", .starred(star))
+        case let .favorite(person, isOn):
+            Button(isOn ? L10n.format("Remove %@ from favorites", person.name) : L10n.format("Add %@ to favorites", person.name)) {
                 MailFolderDialogs.attempt { try await center.toggleFavorite(person) }
             }
-        }
-        if openInNewTab != nil || openOriginal != nil { Divider() }
-        if let openInNewTab {
-            Button(L10n.string("Open in New Tab")) { openInNewTab.open(.mail(thread.id)) }
-        }
-        if let openOriginal {
-            Button(L10n.string(center.account(thread.id.accountID)?.provider == .outlook ? "Open in Outlook" : "Open in Gmail"),
-                   action: openOriginal)
+        case .openInNewTab:
+            Button(L10n.string("Open in New Tab")) {
+                if let thread = threads.first { openInNewTab?.open(.mail(thread.id)) }
+            }
+        case let .openOriginal(provider):
+            Button(L10n.string(provider == .outlook ? "Open in Outlook" : "Open in Gmail")) { openOriginal() }
+        case .spam: button("Report as spam", .spam)
+        case .rule: Divider()
         }
     }
 
-    private func moveMenu(_ keys: [MailThreadKey]) -> some View {
-        Menu(L10n.string("Move to…")) {
-            ForEach(MailThreadMenu.destinations(of: keys, from: window.mailbox, in: center)) { place in
+    private func button(_ title: String, _ change: MailThreadChange) -> some View {
+        Button(L10n.string(title)) { window.apply(change, to: threads.map(\.id), in: center) }
+    }
+
+    private var moveMenu: some View {
+        let origins = window.origins(of: threads, in: center)
+        return Menu(L10n.string("Move to…")) {
+            ForEach(MailThreadMenu.destinations(of: origins, in: center)) { place in
                 Button((place.parents + [place.folder.name]).joined(separator: " › ")) {
-                    window.move(keys, to: place.place, in: center)
+                    window.move(origins, to: place.place, in: center)
                 }
             }
         }
     }
 
+    private func openOriginal() {
+        guard let key = threads.first?.id else { return }
+        let open = openLink?.open ?? { OutsideBrowser.open($0) }
+        MailFolderDialogs.attempt { open(try await center.original(of: key)) }
+    }
+
     private func forward() {
-        let key = thread.id
+        guard let key = threads.first?.id else { return }
         window.select(key, in: center)
         Task {
             guard let account = center.account(key.accountID), let full = try? await center.open(key),
                   window.selection == key, let last = full.messages.last(where: { !$0.isDraft }) else { return }
             window.write(.forward, account: account, message: last, in: full, center: center)
         }
-    }
-}
-
-extension MailFavorite {
-    static func person(of thread: MailThreadSummary, besides me: MailAccount?) -> MailFavorite? {
-        thread.senders.first { $0.address.caseInsensitiveCompare(me?.address ?? "") != .orderedSame }
-            .flatMap { MailFavorite.person($0.address, named: $0.name).checked }
     }
 }

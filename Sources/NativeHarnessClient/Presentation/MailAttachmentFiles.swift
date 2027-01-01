@@ -205,19 +205,3 @@ enum MailAttachmentFiles {
         #endif
     }
 }
-
-struct MailAttachmentHeader: Equatable {
-    let opensElsewhere: Bool
-    let savesProminently: Bool
-
-    init(_ fetch: MailAttachmentViewer.Fetch?, drawsPreview: Bool?, isNewDesign: Bool) {
-        let isReady = if case .ready? = fetch { true } else { false }
-        let asksInTheMiddle = switch fetch {
-        case .asking?, .failed?: true
-        case .ready?: drawsPreview == false
-        case .reading?, .tooLarge?, nil: false
-        }
-        opensElsewhere = isReady && !(isNewDesign && asksInTheMiddle)
-        savesProminently = !(isNewDesign && asksInTheMiddle)
-    }
-}

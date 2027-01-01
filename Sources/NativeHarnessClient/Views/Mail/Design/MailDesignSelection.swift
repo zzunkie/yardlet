@@ -13,7 +13,7 @@ struct MailDesignSelection: View {
 
     var body: some View {
         let keys = threads.map(\.id)
-        let menu = MailThreadMenu(threads, role: window.role(in: center), in: center)
+        let menu = MailThreadMenu(threads, in: window, center)
         let apply = { (change: MailThreadChange) in window.apply(change, to: keys, in: center) }
         VStack(spacing: 20) {
             Text(Self.title(threads.count))

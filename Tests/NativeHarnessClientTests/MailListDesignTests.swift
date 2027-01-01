@@ -37,9 +37,6 @@ final class MailListDesignTests: XCTestCase {
         await center.setGroupsPromotions(false)
         XCTAssertEqual(window.rows(in: center).count, 5)
         XCTAssertFalse(MailFolderPanelLine.lines(in: center, window: window).contains { $0.id == "promotions" })
-        NewDesign.isOn = false
-        let released = MailboxCenter(defaults: UserDefaults(suiteName: testDefaultsSuite("MailReleased")))
-        XCTAssertFalse(released.groupsPromotions, "The released design keeps one inbox until asked")
     }
 
     func testFoldersUnfoldInPlaceAndOfferOnlyWhatTheAccountCanDo() async throws {
@@ -101,7 +98,7 @@ final class MailListDesignTests: XCTestCase {
         let (center, window) = try await open([first, second])
         let mine = [key("t0"), key("t1")]
         func admits(_ keys: [MailThreadKey], _ target: MailboxSelection, from source: MailboxSelection = .allInboxes) -> Bool {
-            MailDrop.admits(keys, into: target, from: source, in: center)
+            MailDrop.admits(MailOrigins(keys, in: source), into: target, in: center)
         }
         XCTAssertTrue(admits(mine, place("L1")))
         XCTAssertFalse(admits(mine, place("P1", personal)), "Another account's mailbox refuses it")
@@ -110,20 +107,23 @@ final class MailListDesignTests: XCTestCase {
         XCTAssertFalse(admits(mine, place("DRAFT")))
         XCTAssertFalse(admits(mine, place("L1"), from: place("L1")))
         XCTAssertFalse(admits([], place("L1")))
-        XCTAssertFalse(window.drop(mine, on: place("P1", personal), in: center))
-        XCTAssertEqual(MailThreadMenu.destinations(of: mine, from: .allInboxes, in: center).map(\.folder.id), ["ALL", "L1"])
+        func carry(_ ids: String...) -> MailCarriedThreads {
+            window.carry(window.rows(in: center).filter { $0.id.accountID == work.id && ids.contains($0.id.threadID) }, in: center)
+        }
+        XCTAssertFalse(window.drop(carry("t0", "t1"), on: place("P1", personal), in: center))
+        XCTAssertEqual(MailThreadMenu.destinations(of: window.origins(of: mine, in: center), in: center).map(\.folder.id), ["ALL", "L1"])
 
-        XCTAssertTrue(window.drop(mine, on: place("L1"), in: center))
+        XCTAssertTrue(window.drop(carry("t0", "t1"), on: place("L1"), in: center))
         try await waitUntil { await first.place(of: "t1") == "L1" }
-        XCTAssertTrue(window.drop([key("t2")], on: place("TRASH"), in: center))
+        XCTAssertTrue(window.drop(carry("t2"), on: place("TRASH"), in: center))
         try await waitUntil { center.undo.steps.count == 2 }
         XCTAssertEqual(center.undo.steps.last?.change, .trashed, "Dropping on the Trash deletes")
         let untouched = await second.changes
         XCTAssertTrue(untouched.isEmpty)
 
         let older = try await open([FixtureMailTransport(account: work, threads: threads(1), labels: [("L1", "Clients")])])
-        XCTAssertFalse(MailDrop.admits([key("t0")], into: place("L1"), from: .allInboxes, in: older.0))
-        let menu = MailThreadMenu(older.0.threads, role: .inbox, in: older.0)
+        XCTAssertFalse(MailDrop.admits(MailOrigins([key("t0")], in: .allInboxes), into: place("L1"), in: older.0))
+        let menu = MailThreadMenu(older.0.threads, in: older.1, older.0)
         XCTAssertFalse(menu.deletes || menu.moves || menu.reportsSpam)
         XCTAssertTrue(menu.archives)
     }
@@ -242,12 +242,33 @@ final class MailListDesignTests: XCTestCase {
         try await waitUntil { center.undo.steps.count == 1 }
         let took = clock.now - started
         XCTAssertEqual(window.rows(in: center).count, 9_900)
+        print("[mail list] 100 of 10,000 moved: \(redraws.count) list updates in \(took)")
         XCTAssertGreaterThan(redraws.count, 0)
         XCTAssertLessThanOrEqual(redraws.count, 4, "A hundred moved redraw the list a few times, not once for each")
         window.select(nil, in: center)
         window.filter.unread = true
         XCTAssertEqual(window.rows(in: center).count, 99)
-        print("[mail list] 100 of 10,000 moved: \(redraws.count) list updates in \(took)")
+        window.filter = MailListFilter()
+
+        let all = clock.now
+        window.pickAll(in: center)
+        let picked = window.picked(in: center)
+        let menu = MailThreadMenu(picked, in: window, center)
+        let change = center.prepare(picked.map(\.id), .starred(true))
+        let blocked = clock.now - all
+        XCTAssertTrue(menu.archives && menu.moves)
+        XCTAssertTrue(window.rows(in: center).allSatisfy(\.isStarred), "All of them show the change at once")
+        XCTAssertLessThan(blocked, .seconds(1), "9,900 picked at once are one pass over the list, not one for each")
+        let outcome = await center.finish(change, undoable: true)
+        XCTAssertEqual(outcome.done.count, 9_900)
+        XCTAssertEqual(center.undo.steps.last?.count, 9_900)
+        let moving = clock.now
+        window.move(picked.map(\.id), to: place("L1"), in: center)
+        try await waitUntil { center.undo.steps.count == 3 }
+        let moved = clock.now - moving
+        XCTAssertTrue(window.rows(in: center).isEmpty)
+        XCTAssertLessThan(moved, .seconds(5))
+        print("[mail list] 9,900 starred: the main thread took \(blocked), and all moved in \(moved)")
     }
 
     func testFilesAreListedAndSteppedThroughInTheOrderShown() {
@@ -258,15 +279,24 @@ final class MailListDesignTests: XCTestCase {
         NewDesign.isOn = false
         XCTAssertEqual(MailAttachmentFiles.inShownOrder(items), items)
 
-        let ready = MailAttachmentViewer.Fetch.ready(URL(filePath: "/a.docx"))
-        func header(_ fetch: MailAttachmentViewer.Fetch?, draws: Bool?, new: Bool = true) -> [Bool] {
-            let header = MailAttachmentHeader(fetch, drawsPreview: draws, isNewDesign: new)
+        func header(_ fetch: MailAttachmentViewer.Fetch?, _ type: String = "application/octet-stream", draws: Bool? = nil,
+                    new: Bool = true) -> [Bool] {
+            let stage = MailAttachmentStage(fetch, mimeType: type, drawsPreview: draws)
+            let header = MailAttachmentHeader(stage, isNewDesign: new)
             return [header.opensElsewhere, header.savesProminently]
         }
-        XCTAssertEqual(header(ready, draws: true), [true, true])
-        XCTAssertEqual(header(ready, draws: false), [false, false], "The button in the middle is the only prominent one")
-        XCTAssertEqual(header(.asking, draws: nil), [false, false])
-        XCTAssertEqual(header(ready, draws: false, new: false), [true, true])
+        func ready(_ name: String) -> MailAttachmentViewer.Fetch { .ready(URL(filePath: "/\(name)")) }
+        for (name, type) in [("a.png", "image/png"), ("a.pdf", "application/pdf"), ("a.html", "text/html"), ("a.svg", "image/svg+xml")] {
+            XCTAssertEqual(header(ready(name), type, draws: false), [true, true], "\(name) is shown, so nothing in the middle opens it")
+            XCTAssertEqual(header(ready(name), type), [true, true], name)
+        }
+        XCTAssertEqual(header(ready("a.docx"), draws: true), [true, true])
+        XCTAssertEqual(header(ready("a.docx")), [true, true], "While looking, nothing is in the middle yet")
+        XCTAssertEqual(header(ready("a.bin"), draws: false), [false, false], "The button in the middle is the only prominent one")
+        XCTAssertEqual(header(.asking), [false, false])
+        XCTAssertEqual(header(.failed("No")), [false, false])
+        XCTAssertEqual(header(.reading(0.5)), [false, true])
+        XCTAssertEqual(header(ready("a.bin"), draws: false, new: false), [true, true])
     }
 
     private func picked(_ window: MailWindowState, _ center: MailboxCenter) -> [String] {

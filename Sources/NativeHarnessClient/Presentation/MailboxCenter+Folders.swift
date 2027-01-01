@@ -16,8 +16,8 @@ extension MailboxCenter {
         let (accountID, folder) = try ownFolder(selection)
         let transport = try managing(accountID)
         try await transport.renameFolder(folder.id, to: name)
-        forgetList(selection)
         await readFolders(of: accountID)
+        if self.folder(selection) == nil { forgetList(selection) }
     }
 
     func deleteFolder(_ selection: MailboxSelection) async throws {

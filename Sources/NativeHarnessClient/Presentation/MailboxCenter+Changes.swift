@@ -37,15 +37,31 @@ extension MailboxCenter {
 
     func move(_ keys: [MailThreadKey], from source: MailboxSelection?, to destination: MailboxSelection,
               undoable: Bool = true) async throws -> MailChangeOutcome {
+        guard let accountID = destination.accountID, folder(destination) != nil else {
+            throw MailFailure.noSuchFolder
+        }
+        let from = source.flatMap { $0.accountID == accountID ? folder($0)?.id : nil }
+            ?? folder(of: accountID, role: .inbox)?.id ?? MailFolderRole.inbox.defaultID(for: account(accountID)?.provider)
+        return try await move([from: keys], to: destination, undoable: undoable)
+    }
+
+    func move(_ sources: [String: [MailThreadKey]], to destination: MailboxSelection,
+              undoable: Bool = true) async throws -> MailChangeOutcome {
         guard case let .folder(accountID, folderID) = destination, let target = folder(destination) else {
             throw MailFailure.noSuchFolder
         }
-        guard keys.allSatisfy({ $0.accountID == accountID }) else { throw MailFailure.otherAccount }
+        guard sources.values.allSatisfy({ $0.allSatisfy { $0.accountID == accountID } }) else { throw MailFailure.otherAccount }
         guard target.role != .sent, target.role != .drafts else { throw MailFailure.unsupported }
-        let from = source.flatMap { $0.accountID == accountID ? folder($0)?.id : nil }
-            ?? folder(of: accountID, role: .inbox)?.id ?? MailFolderRole.inbox.defaultID(for: account(accountID)?.provider)
-        guard from != target.id else { return MailChangeOutcome() }
-        return await change(keys, .moved(from: from, to: folderID), undoable: undoable)
+        let prepared = sources.filter { $0.key != target.id }.sorted { $0.key < $1.key }
+            .map { prepare($0.value, .moved(from: $0.key, to: folderID)) }
+        var outcome = MailChangeOutcome(), actions: [MailUndoAction] = []
+        for change in prepared {
+            let (done, undo) = await settle(change, undoable: undoable)
+            outcome.merge(done)
+            actions += undo
+        }
+        if let change = prepared.first?.change { pushUndo(change, actions) }
+        return outcome
     }
 
     struct PreparedChange {
@@ -55,16 +71,18 @@ extension MailboxCenter {
         var before: ListSnapshot?
         var prior: [MailThreadKey: MailThreadState] = [:]
         var generation = 0
+        var regroupings = 0
     }
 
     @discardableResult
-    func change(_ keys: [MailThreadKey], _ change: MailThreadChange, undoable: Bool = true) async -> MailChangeOutcome {
-        await finish(prepare(keys, change), undoable: undoable)
+    func change(_ keys: [MailThreadKey], _ change: MailThreadChange, known: [MailThreadSummary] = [],
+                undoable: Bool = true) async -> MailChangeOutcome {
+        await finish(prepare(keys, change, known: known), undoable: undoable)
     }
 
-    func prepare(_ keys: [MailThreadKey], _ change: MailThreadChange) -> PreparedChange {
-        var prepared = PreparedChange(change: change, generation: generation)
-        for key in keys where !(prepared.byAccount[key.accountID]?.contains(key) ?? false) {
+    func prepare(_ keys: [MailThreadKey], _ change: MailThreadChange, known: [MailThreadSummary] = []) -> PreparedChange {
+        var prepared = PreparedChange(change: change, generation: generation, regroupings: regroupings)
+        for key in keys.withoutRepeats() {
             guard let transport = transports[key.accountID] else { prepared.outcome.failed[key] = .accountGone; continue }
             guard transport.abilities.allows(change) else { prepared.outcome.failed[key] = .unsupported; continue }
             prepared.byAccount[key.accountID, default: []].append(key)
@@ -72,15 +90,26 @@ extension MailboxCenter {
         let sending = prepared.byAccount.values.flatMap { $0 }
         guard !sending.isEmpty else { return prepared }
         prepared.before = snapshot()
-        prepared.prior = Dictionary(sending.compactMap { key in state(of: key).map { (key, $0) } },
-                                    uniquingKeysWith: { first, _ in first })
-        update(Set(sending), with: change)
+        let changed = Set(sending)
+        prepared.prior = states(of: changed, known: known)
+        update(changed, with: change)
         return prepared
     }
 
     func finish(_ prepared: PreparedChange, undoable: Bool) async -> MailChangeOutcome {
+        let (outcome, actions) = await settle(prepared, undoable: undoable)
+        pushUndo(prepared.change, actions)
+        return outcome
+    }
+
+    private func pushUndo(_ change: MailThreadChange, _ actions: [MailUndoAction]) {
+        guard !actions.isEmpty else { return }
+        undo.push(MailUndoStep(change: change, count: actions.reduce(0) { $0 + $1.threadIDs.count }, actions: actions))
+    }
+
+    private func settle(_ prepared: PreparedChange, undoable: Bool) async -> (MailChangeOutcome, [MailUndoAction]) {
         var outcome = prepared.outcome
-        guard let before = prepared.before else { return outcome }
+        guard var before = prepared.before else { return (outcome, []) }
         let change = prepared.change
         let results = await withTaskGroup(of: (UUID, MailChangeResult).self) { group in
             for (accountID, keys) in prepared.byAccount {
@@ -92,7 +121,7 @@ extension MailboxCenter {
             for await (accountID, result) in group { results[accountID] = result }
             return results
         }
-        guard prepared.generation == generation else { return outcome }
+        guard prepared.generation == generation else { return (outcome, []) }
         var failed: Set<MailThreadKey> = []
         var actions: [MailUndoAction] = []
         for (accountID, result) in results {
@@ -109,14 +138,18 @@ extension MailboxCenter {
             }
             if undoable { actions += undoActions(change, accountID: accountID, sent: sent, result: result, prior: prepared.prior) }
         }
-        if !failed.isEmpty { restore(before, failed) }
-        if undoable, !actions.isEmpty {
-            undo.push(MailUndoStep(change: change, count: outcome.done.count, actions: actions))
+        let isRegrouped = prepared.regroupings != regroupings
+        if isRegrouped {
+            before.inboxes = [:]
+            before.promotions = [:]
+            update(Set(outcome.done.keys), with: change)
         }
+        if !failed.isEmpty { restore(before, failed) }
+        if isRegrouped { for accountID in Set(failed.map(\.accountID)) { await reread(accountID, arrived: []) } }
         if change.movesThread {
             for accountID in Set(outcome.done.keys.map(\.accountID)) { await settle(change, in: accountID) }
         }
-        return outcome
+        return (outcome, actions)
     }
 
     @discardableResult
@@ -168,7 +201,11 @@ extension MailboxCenter {
         case .read, .starred: nil
         }
         if destination == .inbox { await reread(accountID, arrived: []) }
-        let restores = change == .untrash || change == .notSpam
+        let restores = if case let .moved(from, _) = change {
+            folders[accountID]?.first { $0.id == from }?.role.isSetAside == true
+        } else {
+            change == .untrash || change == .notSpam
+        }
         for selection in folderLists.keys where selection.accountID == accountID {
             let folder = folder(selection)
             let isTarget = if restores {
@@ -190,10 +227,23 @@ extension MailboxCenter {
 
     typealias MailThreadState = (isUnread: Bool, isStarred: Bool)
 
-    func state(of key: MailThreadKey) -> MailThreadState? {
-        let summary = summary(key) ?? folderLists.values.lazy.compactMap { $0.first { $0.id == key } }.first
-            ?? opened[key]?.summary
-        return summary.map { ($0.isUnread, $0.isStarred) }
+    func states(of keys: Set<MailThreadKey>, known: [MailThreadSummary] = []) -> [MailThreadKey: MailThreadState] {
+        var found: [MailThreadKey: MailThreadState] = [:]
+        func take(_ list: [MailThreadSummary]) {
+            guard found.count < keys.count else { return }
+            for summary in list where found[summary.id] == nil && keys.contains(summary.id) {
+                found[summary.id] = (summary.isUnread, summary.isStarred)
+            }
+        }
+        let accounts = Set(keys.map(\.accountID))
+        for account in accounts {
+            take(inboxes[account] ?? [])
+            take(promotions[account] ?? [])
+        }
+        for (selection, list) in folderLists where selection.accountID.map(accounts.contains) == true { take(list) }
+        take(opened.values.map(\.summary))
+        take(known)
+        return found
     }
 }
 

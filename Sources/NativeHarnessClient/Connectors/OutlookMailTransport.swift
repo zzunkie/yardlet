@@ -8,32 +8,12 @@ struct OutlookMailTransport: MailAccountTransport {
     static let pageSize = 50
 
     static let listFields = "id,conversationId,subject,from,toRecipients,receivedDateTime,isRead,flag,hasAttachments,"
-        + "bodyPreview,isDraft,webLink,inferenceClassification"
+        + "bodyPreview,isDraft,webLink,inferenceClassification,parentFolderId"
 
     static let wellKnown: [(name: String, role: MailFolderRole)] = [
         ("inbox", .inbox), ("sentitems", .sent), ("drafts", .drafts), ("archive", .archive),
         ("junkemail", .spam), ("deleteditems", .trash),
     ]
-
-    func folders() async throws -> [MailFolder] {
-        var folders: [MailFolder] = []
-        for known in Self.wellKnown {
-            guard let json = try? await api.get(["me", "mailFolders", known.name],
-                                                [URLQueryItem(name: "$select", value: "id,displayName,unreadItemCount,totalItemCount")]),
-                  let id = json["id"]?.stringValue else { continue }
-            let count = known.role == .drafts ? Self.integer(json["totalItemCount"]) : Self.integer(json["unreadItemCount"])
-            folders.append(MailFolder(id: id, name: json["displayName"]?.stringValue ?? known.name, role: known.role,
-                                      unreadCount: known.role == .inbox || known.role == .spam || known.role == .drafts ? count : nil))
-        }
-        let known = Set(folders.map(\.id))
-        let list = try await api.get(["me", "mailFolders"], [URLQueryItem(name: "$top", value: "100"),
-                                                             URLQueryItem(name: "$select", value: "id,displayName,unreadItemCount")])
-        let others = (list["value"]?.arrayValue ?? []).compactMap { folder -> MailFolder? in
-            guard let id = folder["id"]?.stringValue, !known.contains(id), let name = folder["displayName"]?.stringValue else { return nil }
-            return MailFolder(id: id, name: name, role: .label, unreadCount: Self.integer(folder["unreadItemCount"]))
-        }
-        return folders + others.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-    }
 
     func inbox(pageToken: String?) async throws -> MailPage {
         try await page(["me", "mailFolders", "inbox", "messages"], pageToken: pageToken)
@@ -92,6 +72,7 @@ struct OutlookMailTransport: MailAccountTransport {
                 $0.address.caseInsensitiveCompare(sender.address) == .orderedSame
             }) { senders.append(sender) }
         }
+        let places = Set(messages.compactMap { $0["parentFolderId"]?.stringValue })
         return MailThreadSummary(
             id: MailThreadKey(accountID: account.id, threadID: conversation),
             subject: (messages.last ?? newest)["subject"]?.stringValue ?? "",
@@ -102,12 +83,13 @@ struct OutlookMailTransport: MailAccountTransport {
             isUnread: sent.contains { $0["isRead"] == .bool(false) },
             isStarred: messages.contains { $0["flag"]?["flagStatus"]?.stringValue == "flagged" },
             hasAttachments: messages.contains { $0["hasAttachments"] == .bool(true) },
-            hasDraft: messages.contains { $0["isDraft"] == .bool(true) })
+            hasDraft: messages.contains { $0["isDraft"] == .bool(true) },
+            folderIDs: places.isEmpty ? nil : places.sorted())
     }
 
     func thread(_ threadID: String) async throws -> MailThread {
         let messages = try await conversation(threadID, fields: Self.listFields + ",ccRecipients,bccRecipients,replyTo,"
-            + "internetMessageId,createdDateTime,body,parentFolderId", html: true)
+            + "internetMessageId,createdDateTime,body", html: true)
         guard let summary = Self.summary(conversation: threadID, messages: Array(messages.reversed()), account: account) else {
             throw MailFailure(kind: .unavailable, message: L10n.string("This message could not be read"))
         }

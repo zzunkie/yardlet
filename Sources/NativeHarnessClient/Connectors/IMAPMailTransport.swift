@@ -287,7 +287,8 @@ actor IMAPMailSession {
             isUnread: !flags.contains("\\seen"),
             isStarred: flags.contains("\\flagged"),
             hasAttachments: structure?.hasAttachments ?? false,
-            hasDraft: flags.contains("\\draft"))
+            hasDraft: flags.contains("\\draft"),
+            folderIDs: [folder])
     }
 
     private static func address(_ address: IMAPAddress) -> MailAddress {
@@ -310,7 +311,8 @@ actor IMAPMailSession {
             let summary = MailThreadSummary(
                 id: MailThreadKey(accountID: self.id, threadID: threadID), subject: message.subject, senders: [message.from],
                 snippet: message.snippet, date: date, messageCount: 1, isUnread: message.isUnread,
-                isStarred: flags.contains("\\flagged"), hasAttachments: !message.attachments.isEmpty, hasDraft: message.isDraft)
+                isStarred: flags.contains("\\flagged"), hasAttachments: !message.attachments.isEmpty, hasDraft: message.isDraft,
+                folderIDs: [ref.folder])
             return MailThread(summary: summary, messages: [message], webURL: nil,
                               gmailThreadID: head.gmailThreadID.map { String($0, radix: 16) })
         }

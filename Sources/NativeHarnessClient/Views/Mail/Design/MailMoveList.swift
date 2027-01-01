@@ -12,7 +12,7 @@ struct MailMoveList: View {
     @Environment(\.yardletInterfaceScale) private var scale
 
     var body: some View {
-        let places = MailThreadMenu.destinations(of: keys, from: window.mailbox, matching: query, in: center)
+        let places = MailThreadMenu.destinations(of: window.origins(of: keys, in: center), matching: query, in: center)
         VStack(alignment: .leading, spacing: 4) {
             DesignField(label: L10n.string("Find a mailbox"), text: $query, prompt: L10n.string("Find a mailbox"), kind: .search,
                         focus: $isSearching)

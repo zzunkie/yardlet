@@ -73,7 +73,7 @@ struct RemoteMailTransport: MailAccountTransport {
                 return MailChangeResult.Done(threadID: id, undo: nil)
             }
         }
-        let unique = threadIDs.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+        let unique = threadIDs.withoutRepeats()
         var result = MailChangeResult()
         for start in stride(from: 0, to: unique.count, by: RemoteProtocol.maxMailChangeThreads) {
             let ids = Array(unique[start..<min(unique.count, start + RemoteProtocol.maxMailChangeThreads)])

@@ -435,6 +435,19 @@ actor FixtureMailTransport: MailAccountTransport {
     }
 
     private var failsNextFoldersRead = false
+    private var renamed: [String: String] = [:]
+    private var failsPromotions = false
+    private var isHolding = false
+    private var held: [CheckedContinuation<Void, Never>] = []
+
+    func renameFolder(_ folderID: String, to name: String) async throws { renamed[folderID] = name }
+    func failPromotions(_ fails: Bool) { failsPromotions = fails }
+    func holdChanges() { isHolding = true }
+    func releaseChanges() {
+        isHolding = false
+        held.forEach { $0.resume() }
+        held = []
+    }
 
     func failNextFoldersRead() { failsNextFoldersRead = true }
 
@@ -458,7 +471,7 @@ actor FixtureMailTransport: MailAccountTransport {
         }
         return folders + labels.map { label in
             let parts = label.path.split(separator: "/")
-            return MailFolder(id: label.id, name: String(parts.last ?? ""), role: .label, depth: parts.count - 1)
+            return MailFolder(id: label.id, name: renamed[label.id] ?? String(parts.last ?? ""), role: .label, depth: parts.count - 1)
         }
     }
 
@@ -487,15 +500,23 @@ actor FixtureMailTransport: MailAccountTransport {
         case .starred: page(\.isStarred)
         case .drafts: page(\.hasDraft)
         case .archive: page { !["SPAM", "TRASH"].contains(places[$0.id.threadID] ?? "INBOX") }
-        case .sent, .label: page { _ in false }
+        case .label: page { places[$0.id.threadID] == folder.id }
+        case .sent: page { _ in false }
         }
     }
 
     private func page(from token: String? = nil, _ include: (MailThreadSummary) -> Bool) -> MailPage {
-        let all = threads.values.map(\.summary).filter(include).sorted { $0.date > $1.date }
+        let all = threads.values.map(\.summary).filter(include).sorted { $0.date > $1.date }.map(placed)
         let start = token.flatMap(Int.init) ?? 0
         let end = min(start + pageSize, all.count)
         return MailPage(threads: Array(all[start..<end]), nextPageToken: end < all.count ? String(end) : nil)
+    }
+
+    private func placed(_ summary: MailThreadSummary) -> MailThreadSummary {
+        var summary = summary
+        let place = places[summary.id.threadID] ?? "INBOX"
+        summary.folderIDs = place == "ALL" ? [] : [place]
+        return summary
     }
 
     func search(_ query: String, pageToken: String?) async throws -> MailPage {
@@ -504,7 +525,7 @@ actor FixtureMailTransport: MailAccountTransport {
             let text = ([thread.summary.subject] + thread.messages.map(\.text)).joined(separator: " ").lowercased()
             return words.allSatisfy { text.contains($0) }
         }
-        return MailPage(threads: found.map(\.summary).sorted { $0.date > $1.date }, nextPageToken: nil)
+        return MailPage(threads: found.map(\.summary).sorted { $0.date > $1.date }.map(placed), nextPageToken: nil)
     }
 
     func find(_ query: MailSearchQuery, pageToken: String?) async throws -> MailPage {
@@ -513,7 +534,7 @@ actor FixtureMailTransport: MailAccountTransport {
             return MailPage(threads: page.threads.filter(query.admits), nextPageToken: page.nextPageToken)
         }
         return page { summary in
-            (threads[summary.id.threadID]?.messages ?? []).contains { message in
+            !["SPAM", "TRASH"].contains(places[summary.id.threadID] ?? "INBOX") && (threads[summary.id.threadID]?.messages ?? []).contains { message in
                 (query.from == nil || message.from.address == query.from)
                     && (query.to == nil || message.to.contains { $0.address == query.to })
             }
@@ -567,6 +588,7 @@ actor FixtureMailTransport: MailAccountTransport {
         guard part != .all, abilities.supportsPromotionsSplit else {
             return part == .promotions ? MailPage(threads: [], nextPageToken: nil) : try await inbox(pageToken: pageToken)
         }
+        if failsPromotions, part == .promotions { throw MailFailure(kind: .unavailable, message: "Promotions are out") }
         let page = try await inbox(pageToken: pageToken)
         return MailPage(threads: page.threads.filter { promoted.contains($0.id.threadID) == (part == .promotions) },
                         nextPageToken: page.nextPageToken)
@@ -595,6 +617,7 @@ actor FixtureMailTransport: MailAccountTransport {
 
     func change(_ threadIDs: [String], _ change: MailThreadChange) async -> MailChangeResult {
         guard abilities.allows(change) else { return .failing(threadIDs, .unsupported) }
+        if isHolding { await withCheckedContinuation { held.append($0) } }
         var result = MailChangeResult()
         for id in threadIDs where result.done[id] == nil && result.failed[id] == nil {
             do {

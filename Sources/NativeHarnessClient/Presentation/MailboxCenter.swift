@@ -16,12 +16,12 @@ enum MailboxPreference {
         defaults.object(forKey: notificationsKey) as? Bool ?? true
     }
 
-    static func groupsPromotions(in defaults: UserDefaults?) -> Bool {
+    static func prefersGroupedPromotions(in defaults: UserDefaults?) -> Bool {
         defaults?.object(forKey: promotionsKey) as? Bool ?? groupsPromotionsAtFirst
     }
 
 #if os(macOS)
-    static var groupsPromotionsAtFirst: Bool { NewDesign.shows(.mail) }
+    static let groupsPromotionsAtFirst = true
 #else
     static let groupsPromotionsAtFirst = false
 #endif
@@ -51,7 +51,9 @@ final class MailboxCenter {
     var promotions: [UUID: [MailThreadSummary]] = [:]
     var promotionNextPages: [UUID: String] = [:]
     var promotionThreads: [MailThreadSummary] = []
-    var groupsPromotions: Bool
+    var prefersGroupedPromotions: Bool
+    var splitInboxes: Set<UUID> = []
+    var promotionFailures: [UUID: MailFailure] = [:]
     var recentSearches: [MailSearchQuery] = []
     var favorites: [MailFavorite] = []
 
@@ -60,6 +62,7 @@ final class MailboxCenter {
     @ObservationIgnored var opened: [MailThreadKey: MailThread] = [:]
     @ObservationIgnored var openedOrder: [MailThreadKey] = []
     @ObservationIgnored var generation = 0
+    @ObservationIgnored var regroupings = 0
     @ObservationIgnored var fileReads: [UUID: MailFileRead] = [:]
     @ObservationIgnored var fileGeneration = 0
     @ObservationIgnored var fileReadsEnded: (@MainActor () -> Void)?
@@ -87,7 +90,7 @@ final class MailboxCenter {
 
     init(defaults: UserDefaults? = .yardlet, toastTimer: @escaping MailUndoStack.Timer = MailUndoStack.sleeping) {
         self.defaults = defaults
-        groupsPromotions = MailboxPreference.groupsPromotions(in: defaults)
+        prefersGroupedPromotions = MailboxPreference.prefersGroupedPromotions(in: defaults)
         undo = MailUndoStack(timer: toastTimer)
         recentSearches = MailRecentSearches(defaults: defaults).load()
         favorites = MailFavoritesStore(defaults: defaults).load()
@@ -139,6 +142,8 @@ final class MailboxCenter {
         inboxes = inboxes.filter { kept.contains($0.key) }
         promotions = promotions.filter { kept.contains($0.key) }
         promotionNextPages = promotionNextPages.filter { kept.contains($0.key) }
+        promotionFailures = promotionFailures.filter { kept.contains($0.key) }
+        splitInboxes.formIntersection(kept)
         let asBefore = Set(accounts.filter { earlier[$0.id] == .some($0.needsSignIn) }.map(\.id))
         failures = failures.filter { asBefore.contains($0.key) }
         folders = folders.filter { kept.contains($0.key) }

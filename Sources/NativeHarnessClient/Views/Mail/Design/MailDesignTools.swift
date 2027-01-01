@@ -52,7 +52,6 @@ struct MailDesignTools: View {
 
     let center: MailboxCenter
     @Bindable var window: MailWindowState
-    let actions: MailActions
     var trim = Trim.none
     @State private var isMoving = false
     @Environment(\.yardletInterfaceScale) private var scale
@@ -75,8 +74,8 @@ struct MailDesignTools: View {
     }
 
     @ViewBuilder private func threadTools(_ thread: MailThread, account: MailAccount) -> some View {
-        let role = window.role(in: center)
-        let menu = MailThreadMenu([thread.summary], role: role, in: center)
+        let role = window.role(of: thread.summary, in: center) ?? .label
+        let menu = MailThreadMenu([thread.summary], in: window, center)
         let apply = { (change: MailThreadChange) in window.apply(change, in: center) }
         switch MailThreadTool.worded(in: role, trim: trim) {
         case .notSpam?:
@@ -102,8 +101,7 @@ struct MailDesignTools: View {
                     }
             }
             Menu {
-                MailThreadMenuItems(thread: thread.summary, center: center, window: window,
-                                    openOriginal: thread.webURL.map { url in { actions.openOriginal(url) } })
+                MailThreadMenuItems(threads: [thread.summary], center: center, window: window)
             } label: {
                 Image(systemName: "ellipsis")
             }

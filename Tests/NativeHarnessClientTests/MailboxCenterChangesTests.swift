@@ -154,8 +154,11 @@ final class MailboxCenterChangesTests: XCTestCase {
     }
 
     func testPromotionsListApartAndTheLastFiveSearchesAreKept() async throws {
+        NewDesign.isOn = true
+        defer { NewDesign.isOn = false }
         let suite = testDefaultsSuite("MailPromotions")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.set(false, forKey: MailboxPreference.promotionsKey)
         let transport = FixtureMailTransport(account: MailFixture.work, threads: try workThreads(), abilities: moving)
         let center = try await makeCenter([transport], suite: suite)
         let all = center.threads.map(\.id)
@@ -166,7 +169,7 @@ final class MailboxCenterChangesTests: XCTestCase {
         await center.setGroupsPromotions(true)
         XCTAssertEqual(center.threads(for: .promotions).map(\.id), [promoted])
         XCTAssertEqual(Set(center.threads.map(\.id)), Set(all).subtracting([promoted]))
-        XCTAssertTrue(MailboxPreference.groupsPromotions(in: defaults))
+        XCTAssertTrue(MailboxPreference.prefersGroupedPromotions(in: defaults))
         await center.setGroupsPromotions(false)
         XCTAssertEqual(Set(center.threads.map(\.id)), Set(all))
         XCTAssertTrue(center.threads(for: .promotions).isEmpty)

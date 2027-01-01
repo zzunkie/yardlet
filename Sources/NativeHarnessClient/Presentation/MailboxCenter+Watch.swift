@@ -65,22 +65,21 @@ extension MailboxCenter {
     }
 
     func readMissed(_ id: UUID) async {
-        guard !isLoading, failures[id] != nil || folders[id] == nil, let transport = transports[id] else { return }
+        guard !isLoading, failures[id] != nil || promotionFailures[id] != nil || folders[id] == nil, let transport = transports[id] else { return }
         let generation = generation
         if folders[id] == nil, let list = try? await transport.folders(), generation == self.generation { folders[id] = list }
-        if failures[id] != nil { await reread(id, arrived: []) }
+        if failures[id] != nil || promotionFailures[id] != nil { await reread(id, arrived: []) }
     }
 
     @discardableResult
     func reread(_ id: UUID, arrived: [String]) async -> Bool {
         guard let transport = transports[id] else { return false }
         let generation = generation
-        let part = inboxPart(for: id)
-        guard let page = try? await transport.inbox(part, pageToken: nil) else { return false }
-        let promoted = part == .primary ? try? await transport.inbox(.promotions, pageToken: nil) : nil
+        guard let reading = try? await MailInboxReading.read(inboxPart(for: id), isSplit: splitInboxes.contains(id),
+                                                             through: transport) else { return false }
         guard generation == self.generation else { return true }
-        takeFirstPage(page, for: id)
-        takePromotions(promoted, for: id)
+        guard take(reading, for: id) else { return false }
+        let page = reading.page
         failures[id] = nil
         merge()
         let unread = Set(page.threads.filter(\.isUnread).map(\.id))

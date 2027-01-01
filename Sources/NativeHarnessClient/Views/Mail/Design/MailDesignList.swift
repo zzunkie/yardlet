@@ -69,14 +69,13 @@ struct MailDesignRows: View {
 
     var body: some View {
         let rows = window.rows(in: center)
-        let role = window.role(in: center)
         LazyVStack(alignment: .leading, spacing: 2) {
             notes
             if let line = MailPromotionsLine.line(in: center, window: window) {
                 MailDesignPromotionsRow(line: line) { window.show(.promotions, in: center) }
             }
             ForEach(rows) { thread in
-                MailDesignListRow(thread: thread, role: role, center: center, window: window)
+                MailDesignListRow(thread: thread, center: center, window: window)
             }
             if rows.isEmpty {
                 if let text = window.filter.isActive && !center.isLoading

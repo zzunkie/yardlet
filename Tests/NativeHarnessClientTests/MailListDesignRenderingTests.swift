@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 import XCTest
 @testable import NativeHarnessClient
 
@@ -62,6 +63,40 @@ final class MailListDesignRenderingTests: XCTestCase {
         await host.settle(until: { window.rows(in: center).count == 6 && !center.undo.canUndo })
         let places = await transport.place(of: "t3")
         XCTAssertEqual(places, "INBOX")
+    }
+
+    func testADropOnAFavoriteMovesTheMailThatTheDragCarries() async throws {
+        try XCTSkipUnless(UTType.yardletMailReference.conforms(to: .data),
+                          "No registered app declares \(UTType.yardletMailReference.identifier), so a drop cannot be read")
+        let (center, transport) = try await open(3)
+        let window = MailWindowState()
+        let folder = MailFavorite.folder("L1", of: MailFixture.work.id, named: "Clients")
+        try await center.toggleFavorite(folder)
+        let host = host(center, window)
+        defer { host.close() }
+        await host.settle(until: { !host.frames(labelled: "Clients").isEmpty })
+        let chip = try XCTUnwrap(host.frames(labelled: "Clients").first)
+        let point = NSPoint(x: chip.midX, y: chip.midY)
+        var drags: [TaskRowDrag] = []
+        defer { drags.forEach { $0.close() } }
+        func drop(_ token: UUID) throws -> Bool {
+            let drag = TaskRowDrag(Data(token.uuidString.utf8), as: .yardletMailReference, at: point, in: host.window)
+            drags.append(drag)
+            let target = try XCTUnwrap(drag.destination(in: host.hosting))
+            _ = target.draggingEntered(drag)
+            _ = target.draggingUpdated(drag)
+            return target.performDragOperation(drag)
+        }
+        let row = try XCTUnwrap(window.rows(in: center).first)
+        XCTAssertFalse(try drop(UUID()), "Nothing is being dragged in this window")
+        _ = window.dragging.begin(window.carry([row], in: center))
+        _ = try drop(UUID())
+        await host.settle(until: { window.dragging.held == nil })
+        try await Task.sleep(for: .milliseconds(200))
+        let untouched = await transport.changes
+        XCTAssertTrue(untouched.isEmpty, "Another drag's token moves nothing")
+        XCTAssertTrue(try drop(window.dragging.begin(window.carry([row], in: center))))
+        try await waitUntil { await transport.place(of: row.id.threadID) == "L1" }
     }
 
     func testTheReleasedDesignKeepsItsListAndShowsNoneOfTheNewParts() async throws {

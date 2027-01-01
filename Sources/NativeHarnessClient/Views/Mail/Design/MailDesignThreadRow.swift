@@ -3,7 +3,6 @@ import SwiftUI
 
 struct MailDesignListRow: View {
     let thread: MailThreadSummary
-    let role: MailFolderRole
     let center: MailboxCenter
     let window: MailWindowState
     @Environment(\.colorScheme) private var colorScheme
@@ -15,15 +14,15 @@ struct MailDesignListRow: View {
         MailDesignThreadRow(
             thread: thread, me: account?.address, account: showsAccount ? account : nil,
             tint: MailAccountTint.color(of: thread.id.accountID, in: center, colorScheme),
-            isSetAside: role.isSetAside, isSelected: !picks.isActive && window.selection == thread.id,
+            isSetAside: window.role(of: thread, in: center)?.isSetAside == true, isSelected: !picks.isActive && window.selection == thread.id,
             isPicked: picks.isActive ? picks.contains(thread.id) : nil,
-            menu: MailThreadMenu([thread], role: role, in: center),
+            menu: MailThreadMenu([thread], in: window, center),
             onClick: { window.click(thread.id, as: $0, in: center) },
             onChange: { window.apply($0, to: [thread.id], in: center) })
-            .contextMenu { MailThreadMenuItems(thread: thread, center: center, window: window, isFull: true) }
+            .contextMenu { MailThreadMenuItems(threads: window.targets(of: thread, in: center), center: center, window: window) }
             .onDrag {
-                window.dragging = window.targets(of: thread, in: center).map(\.id)
-                return MailDrag.provider()
+                MailDrag.begin(window.dragging, window.carry(window.targets(of: thread, in: center), in: center),
+                               as: .yardletMailReference)
             } preview: {
                 let moving = window.targets(of: thread, in: center)
                 MailDragPreview(title: moving.count > 1 ? MailDesignSelection.title(moving.count)

@@ -56,7 +56,7 @@ enum MailBatch {
     static func each(_ ids: [String], limit: Int = parallelChanges,
                      _ work: @escaping @Sendable (String) async throws -> MailChangeResult.Done) async -> MailChangeResult {
         var result = MailChangeResult()
-        let unique = ids.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+        let unique = ids.withoutRepeats()
         await withTaskGroup(of: (String, Result<MailChangeResult.Done, Error>).self) { group in
             var next = 0
             func start() {
@@ -82,6 +82,13 @@ enum MailBatch {
     static func failure(_ error: Error) -> MailFailure {
         if let failure = error as? MailFailure { return failure }
         return MailFailure(kind: .unavailable, message: error.localizedDescription)
+    }
+}
+
+extension Sequence where Element: Hashable {
+    func withoutRepeats() -> [Element] {
+        var seen: Set<Element> = []
+        return filter { seen.insert($0).inserted }
     }
 }
 
