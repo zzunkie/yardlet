@@ -468,6 +468,7 @@ final class ConversationArchiveCoordinator {
         if let segment = segments[taskID] {
             enqueueWrite(for: taskID) { _ in
                 let records = ConversationArchiveProjection.records(from: entries.filter { segment.holds($0.createdAt) })
+                guard !records.isEmpty else { return .nothing }
                 let result = try await store.syncItems(taskID: taskID, items: records, anchorKey: segment.afterKey,
                                                        droppedFromHead: 0, isFullSnapshot: segment.afterKey == nil,
                                                        timestamp: now)
@@ -502,6 +503,7 @@ final class ConversationArchiveCoordinator {
             let inSegment = trimmed
             enqueueWrite(for: taskID) { _ in
                 let records = ConversationArchiveProjection.records(from: inSegment)
+                guard !records.isEmpty else { return .nothing }
                 let result = try await store.syncItems(taskID: taskID, items: records, anchorKey: segment.afterKey,
                                                        droppedFromHead: 0, isFullSnapshot: segment.afterKey == nil,
                                                        timestamp: now)

@@ -824,22 +824,22 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
             }
 
             if !isFullSnapshot, let anchorKey, let anchorPos = state.activeKeys.lastIndex(of: anchorKey) {
-                let tailDroppedKeys = Array(state.activeKeys[(anchorPos + 1)...])
                 let incomingKeySet = Set(items.map(\.itemKey))
-                let missingFinalized = tailDroppedKeys.filter { key in
-                    !incomingKeySet.contains(key) && (state.latestByKey[key]?.isFinal == true)
-                }
+                let keptEnd = state.activeKeys[(anchorPos + 1)...].lastIndex { incomingKeySet.contains($0) } ?? anchorPos
+                let tailDroppedKeys = Array(state.activeKeys[(keptEnd + 1)...])
+                let missingFinalized = tailDroppedKeys.filter { state.latestByKey[$0]?.isFinal == true }
                 if !missingFinalized.isEmpty {
+                    let boundaryKey = state.activeKeys[keptEnd]
                     let prevSeq = tailDroppedKeys.last.flatMap { state.latestByKey[$0]?.sequence }
                     try appendRevisionRow(ConversationArchiveRevision(
                         kind: items.isEmpty ? .truncation : .rewind,
-                        affectedItemKey: anchorKey,
+                        affectedItemKey: boundaryKey,
                         previousSequence: prevSeq,
                         droppedCount: missingFinalized.count,
                         detail: items.isEmpty ? "Conversation truncated" : "Conversation rewound",
-                        rewoundToKey: anchorKey
+                        rewoundToKey: boundaryKey
                     ))
-                    state.activeKeys.removeSubrange((anchorPos + 1)...)
+                    state.activeKeys.removeSubrange((keptEnd + 1)...)
                 }
             } else if isFullSnapshot, !state.activeKeys.isEmpty {
                 let incomingKeySet = Set(items.map(\.itemKey))

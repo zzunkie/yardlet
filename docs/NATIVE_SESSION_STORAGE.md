@@ -55,8 +55,9 @@ sessions belong to the task and in what order (`Domain/TaskSessionChain.swift`).
   (`ContextBundleBuilder.buildDelta` from the range's end, `<yardlet-context source="handoff-delta">`). A first visit
   starts a new session and sends the whole conversation (`source="handoff"`). When the earlier session is gone (the Claude
   Code transcript, the Antigravity conversation or the Pi session file no longer exists), the entry is marked
-  `sessionGone` and a new session of that harness gets the whole conversation from the local archive. Before a return,
-  Codex is asked for the thread; and when resuming the earlier session fails because it is gone or the harness cannot
+  `sessionGone` and a new session of that harness gets the whole conversation from the local archive, up to where the
+  switch began, so the message being sent is not also part of the context. Before a return, Codex is asked for the
+  thread; and when resuming the earlier session fails because it is gone or the harness cannot
   load sessions (`HarnessSwitchResume`), Yardlet marks it gone and starts the new session with the whole conversation
   instead.
 - **Permissions carry over by stage:** the person's permission stage (asks, edits allowed, asks when risky, never asks,
@@ -67,8 +68,10 @@ sessions belong to the task and in what order (`Domain/TaskSessionChain.swift`).
   own options unless the person changed the stage while another harness was working.
 - **Archive, files and rewind:** the conversation archive stays one log per task. While a chained task uses a harness,
   its transcript syncs only the items inside that harness's current range, anchored at the range's start
-  (`ConversationArchiveCoordinator.startSegment`), so the other harnesses' items are not marked rewound. Changed files
-  sent with a switch come from Yardlet's per-turn snapshots inside the range (`TurnScopedChangedFiles`, net of reverted
+  (`ConversationArchiveCoordinator.startSegment`), so the other harnesses' items are not marked rewound. A sync marks
+  rewound only the items after the last one it still holds, so reading just the recent part of a range keeps the rest,
+  and a sync with nothing in the range changes nothing. A Codex task's archive is written only from Codex's own thread.
+  Changed files sent with a switch come from Yardlet's per-turn snapshots inside the range (`TurnScopedChangedFiles`, net of reverted
   edits). Claude Code's own file rewind is used only for turns that ran in the same Claude Code session; other turns use
   Yardlet's snapshots. In a chained task, reading a harness's saved conversation adds only the turns that are new in
   its range to the conversation shown, rather than replacing the conversation, so the other harnesses' turns stay.
@@ -91,8 +94,9 @@ turn's end. If Yardlet quits or the provider process ends before that, the next 
 | Others | Not checked: the switch waits for the person to say whether it arrived |
 
 While a send is being checked, or its outcome is uncertain, the task refuses every send, including scheduled and
-task messages (`TaskSendRefusal.switchUnsettled`). When the provider fails the send itself, Yardlet checks first and
-gives the message back only when it did not arrive.
+task messages (`TaskSendRefusal.switchUnsettled`); queued messages wait and go out once the switch settles. A queued
+message that is the first after a switch goes through the same journal as one sent from the composer. When the
+provider fails the send itself, Yardlet checks first and gives the message back only when it did not arrive.
 
 - **Not delivered:** the task goes back to the harness it came from, and the message returns to the empty composer.
 - **Delivered without a reply:** the task stays on the new harness and Yardlet does not send the message again; the
@@ -120,7 +124,8 @@ Before a switch, Yardlet reads turns the person added to the session outside Yar
 
 A turn is added once: Yardlet compares the saved requests with those already shown or archived in the harness's
 range, and when the provider's read is only the recent part, with the last request shown. Turns saved without a time,
-as ACP replays them, are dated when Yardlet reads them so that they fall in the range.
+as ACP replays them, and turns dated while another harness had the task are dated when Yardlet reads them, so that
+they fall in the current range and are archived once.
 
 `NativeAppTurnReading.readsNativeAppTurns` is false for a harness with no source, so the switch can say that turns
 made in that harness's own app are not included.

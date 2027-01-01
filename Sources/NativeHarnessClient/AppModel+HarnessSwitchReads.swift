@@ -66,7 +66,7 @@ extension AppModel {
         let now = Date()
         let added = NativeAppTurnReading.addedTurns(native: native.entries, shown: shown, archivedRequests: archivedRequests,
                                                     nativeIsComplete: native.isComplete)
-            .map { $0.createdAt == TranscriptEntry.unrecordedTime ? $0.made(at: now) : $0 }
+            .map { $0.createdAt == TranscriptEntry.unrecordedTime || !inRanges($0.createdAt) ? $0.made(at: now) : $0 }
         guard !added.isEmpty, store.session(session.id)?.providerSessionID == session.providerSessionID,
               handlesBySessionID[session.id] == nil else { return }
         mutateTranscript(for: session.id, publishImmediately: true) { builder in

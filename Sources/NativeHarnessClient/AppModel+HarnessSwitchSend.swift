@@ -50,6 +50,7 @@ extension AppModel {
         guard pending.phase == .sent else { return }
         if status == .completed {
             _ = try? await store.changeSessionChain(id: id) { $0.sessionChain?.confirm(at: Date()) }
+            scheduleFollowUpDrain(for: id)
         } else if status == .failed {
             await harnessSwitchSendFailed(id)
         }
@@ -93,6 +94,7 @@ extension AppModel {
             record.sessionChain = chain
             if verdict == .notDelivered, let entry { record.use(entry) }
         }
+        defer { scheduleFollowUpDrain(for: id) }
         guard verdict == .notDelivered, let updated else { return }
         forgetRuntimeState(of: id)
         followArchiveSegment(of: updated)

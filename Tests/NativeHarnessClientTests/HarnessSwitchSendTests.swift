@@ -13,7 +13,8 @@ final class HarnessSwitchSendTests: XCTestCase {
     }
 
     private func fixture(target: HarnessKind, phase: PendingHarnessSwitch.Phase? = nil, returnsTo providerID: String? = nil,
-                         switching: Bool = true, adapter: SwitchScriptedAdapter) throws -> (AppModel, SessionRecord) {
+                         switching: Bool = true, returnBoundary: TaskArchiveBoundary = .start,
+                         adapter: SwitchScriptedAdapter) throws -> (AppModel, SessionRecord) {
         let runtime = root.appending(path: "runtime")
         try Data("#!/bin/sh\nexit 0\n".utf8).write(to: runtime)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: runtime.path)
@@ -37,7 +38,7 @@ final class HarnessSwitchSendTests: XCTestCase {
             chain.confirm(at: Date().addingTimeInterval(-400))
         }
         if switching {
-            _ = try chain.prepareSwitch(to: switchTarget, workspaceURL: root, options: nil, boundary: .start,
+            _ = try chain.prepareSwitch(to: switchTarget, workspaceURL: root, options: nil, boundary: returnBoundary,
                                         context: "<yardlet-context source=\"handoff\">Earlier</yardlet-context>",
                                         device: TaskSessionChain.thisDevice, originContext: nil, at: Date())
         }
@@ -153,6 +154,64 @@ final class HarnessSwitchSendTests: XCTestCase {
         XCTAssertEqual(chain.pending?.phase, .prepared)
         XCTAssertEqual(model.store.session(record.id)?.harness, .grokBuild)
         XCTAssertNotEqual(model.store.session(record.id)?.providerSessionID, "grok-old")
+    }
+
+    func testQueuedMessagesWaitForAnUnsettledSwitchAndTheFirstCarriesTheContextOnce() async throws {
+        for phase in [PendingHarnessSwitch.Phase.uncertain, .sent] {
+            let adapter = SwitchScriptedAdapter(kind: .grokBuild)
+            let (model, record) = try fixture(target: .grokBuild, phase: phase, adapter: adapter)
+            let item = QueuedFollowUp(draft: CodexComposerDraft("Queued while unsettled"))
+            model.followUps.append(item, to: record.id)
+            await model.sendQueuedNow(item.id, for: record)
+            await model.stopAndSendQueued(item.id, for: record)
+            model.scheduleFollowUpDrain(for: record.id)
+            try await Task.sleep(for: .milliseconds(300))
+            let sends = await adapter.sends
+            let creates = await adapter.creates
+            XCTAssertTrue(sends.isEmpty, "\(phase)")
+            XCTAssertEqual(creates, 0, "\(phase)")
+            XCTAssertEqual(model.followUps.item(item.id, in: record.id)?.state, .pending)
+            XCTAssertEqual(model.store.session(record.id)?.sessionChain?.pending?.phase, phase)
+        }
+
+        let adapter = SwitchScriptedAdapter(kind: .grokBuild)
+        let (model, record) = try fixture(target: .grokBuild, adapter: adapter)
+        let item = QueuedFollowUp(draft: CodexComposerDraft("Use plan A"))
+        model.followUps.append(item, to: record.id)
+        await model.sendQueuedNow(item.id, for: record)
+        try await waitUntil { await !adapter.sends.isEmpty }
+        let sends = await adapter.sends
+        XCTAssertEqual(sends.count, 1)
+        XCTAssertEqual(sends.first?.text.components(separatedBy: "<yardlet-context").count, 2)
+        XCTAssertTrue(sends.first?.text.hasSuffix("Use plan A") == true)
+        let pending = try XCTUnwrap(model.store.session(record.id)?.sessionChain?.pending)
+        XCTAssertEqual(pending.phase, .sent)
+        XCTAssertEqual(pending.send?.messageText, "Use plan A")
+        XCTAssertNotNil(pending.send?.clientMessageUUID)
+        XCTAssertEqual(sends.first?.clientMessageID, pending.send?.clientMessageUUID)
+    }
+
+    func testStartingOverAfterAGoneSessionLeavesTheMessageInFlightOutOfTheContext() async throws {
+        let earlier = TranscriptEntry(createdAt: Date().addingTimeInterval(-300), content: .user(text: "Earlier plan"))
+        let inFlight = TranscriptEntry(createdAt: Date(), content: .user(text: "Message in flight"))
+        let boundary = TaskArchiveBoundary(sequence: 1, itemKey: earlier.id.uuidString)
+        let adapter = SwitchScriptedAdapter(kind: .grokBuild, failsResume: true)
+        let (model, record) = try fixture(target: .grokBuild, returnsTo: "grok-old", returnBoundary: boundary, adapter: adapter)
+        try await model.conversationArchive.store.enrollTask(ConversationArchiveTaskIdentity(
+            taskID: record.id, harness: record.harness.rawValue, providerSessionID: record.providerSessionID,
+            enrolledReason: .started))
+        _ = try await model.conversationArchive.store.syncItems(
+            taskID: record.id, items: ConversationArchiveProjection.records(from: [earlier, inFlight]), anchorKey: nil,
+            droppedFromHead: 0, isFullSnapshot: true, timestamp: Date())
+        let stored = try await model.conversationArchive.loadItems(for: record.id)
+        XCTAssertEqual(stored.map(\.sequence), [1, 2])
+
+        try await model.attach(record, resumesExistingSession: true)
+        let pending = try XCTUnwrap(model.store.session(record.id)?.sessionChain?.pending)
+        XCTAssertEqual(pending.isReturn, false)
+        XCTAssertEqual(pending.boundary, boundary)
+        XCTAssertTrue(pending.context.contains("Earlier plan"), pending.context)
+        XCTAssertFalse(pending.context.contains("Message in flight"), pending.context)
     }
 
     func testPassingThroughAHarnessWithoutApprovalsKeepsTheStageThePersonChose() async throws {

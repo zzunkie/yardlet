@@ -1860,7 +1860,7 @@ final class AppModel {
     func sendQueuedNow(_ itemID: UUID, for source: SessionRecord) async {
         guard let session = matchingSession(source, allowingInitialAttachment: true),
               let item = followUps.item(itemID, in: session.id),
-              !isHeld(session, by: TaskBlocker.holdingOffActions) else { return }
+              !isHeld(session, by: TaskBlocker.holdingOffActions), sendRefusal(for: session) == nil else { return }
         if followUps.waitsForTurnStart(session.id) {
             if FollowUpPolicy(harness: session.harness)?.steers == true { followUps.steerNext(itemID, in: session.id) }
             return
@@ -1878,7 +1878,7 @@ final class AppModel {
         guard let session = matchingSession(source, allowingInitialAttachment: true),
               followUps.item(itemID, in: session.id) != nil,
               !stoppingAfterTurnSessionIDs.contains(session.id),
-              !isHeld(session, by: TaskBlocker.holdingOffActions) else { return }
+              !isHeld(session, by: TaskBlocker.holdingOffActions), sendRefusal(for: session) == nil else { return }
         guard let target = await runningFollowUpTarget(for: session) else {
             await startQueuedTurn(with: itemID, in: session, attaching: true)
             return
@@ -2070,7 +2070,7 @@ final class AppModel {
         in sessionID: UUID,
         allowing approval: PlanLimit? = nil
     ) async {
-        guard let task = store.sessions.first(where: { $0.id == sessionID }) else { return }
+        guard let task = store.sessions.first(where: { $0.id == sessionID }), harnessSwitchUnsettled(sessionID) == nil else { return }
         if let limit = planLimit(for: task), limit != approval {
             markFollowUpFailed(itemID, message: limit.message, in: sessionID)
             return
@@ -2127,7 +2127,7 @@ final class AppModel {
 
     private func startQueuedTurn(with itemID: UUID, in session: SessionRecord, attaching: Bool) async {
         guard let initial = followUps.item(itemID, in: session.id), initial.state != .sent,
-              firstBlocker(of: session, among: TaskBlocker.holdingOffSends) == nil,
+              firstBlocker(of: session, among: TaskBlocker.holdingOffSends) == nil, sendRefusal(for: session) == nil,
               attaching || handlesBySessionID[session.id] != nil,
               !Task.isCancelled, followUps.beginTurnStart(session.id) else { return }
         defer { turnStartEnded(for: session) }
@@ -2135,7 +2135,7 @@ final class AppModel {
             await settlePendingTurnReportBeforePersonTurn(for: session.id)
         }
         guard var item = followUps.item(itemID, in: session.id), item.state != .sent,
-              firstBlocker(of: session, among: TaskBlocker.holdingOffSends) == nil,
+              firstBlocker(of: session, among: TaskBlocker.holdingOffSends) == nil, harnessSwitchUnsettled(session.id) == nil,
               attaching || handlesBySessionID[session.id] != nil,
               !Task.isCancelled, followUps.claim(itemID) else { return }
         defer { followUps.finish(itemID) }
@@ -2155,6 +2155,7 @@ final class AppModel {
             markFollowUpFailed(itemID, message: error.localizedDescription, in: session.id)
             return
         }
+        var journaled = false
         do {
             if handlesBySessionID[session.id] == nil {
                 try await attach(session, resumesExistingSession: session.providerSessionID != nil)
@@ -2179,7 +2180,20 @@ final class AppModel {
                 return
             }
             let calls = unreadCalls(for: session.id, before: item.draft.text)
-            try await delivery.start(item.draft) { try contextualDraft(calls?.attached(to: $0) ?? $0, for: session.id) }
+            let shape = { (draft: CodexComposerDraft) in try self.contextualDraft(calls?.attached(to: draft) ?? draft, for: session.id) }
+            let shaped: CodexComposerDraft
+            let sending: String
+            if delivery is CodexFollowUpDelivery {
+                shaped = try shape(item.draft)
+                sending = shaped.text
+            } else {
+                shaped = try shape(CodexComposerDraft(HarnessUserInput.projecting(item.draft).input.text))
+                sending = TurnByTurnFollowUpDelivery.outgoing(item.draft, clientMessageID: nil) { _ in shaped }.promptText
+            }
+            let clientMessageID = try await harnessSwitchWillSend(session.id, sending: sending, person: item.draft.text)
+            journaled = clientMessageID != nil
+            try await delivery.start(item.draft, clientMessageID: clientMessageID) { _ in shaped }
+            journaled = false
             callsWereRead(calls)
             followUps.doneSending(itemID, in: session.id)
             await stopIfAskedMeanwhile(session.id)
@@ -2208,6 +2222,11 @@ final class AppModel {
             if pendingStopAndSendItemBySessionID[session.id] == itemID {
                 pendingStopAndSendItemBySessionID.removeValue(forKey: session.id)
             }
+            if journaled, await !harnessSwitchSendWasReturned(session.id) {
+                followUps.remove(itemID, from: session.id)
+                await endUnstartedTurn(session.id, because: error)
+                return
+            }
             await endUnstartedTurn(session.id, because: error)
             guard !(error is TurnStartStopped) else { return }
             markFollowUpFailed(itemID, message: error.localizedDescription, in: session.id)
@@ -2226,7 +2245,7 @@ final class AppModel {
 
     private func drainFollowUps(for sessionID: UUID) async {
         guard let session = store.sessions.first(where: { $0.id == sessionID }), sendsQueueNext(sessionID),
-              firstBlocker(of: session, among: TaskBlocker.holdingOffSends) == nil,
+              firstBlocker(of: session, among: TaskBlocker.holdingOffSends) == nil, sendRefusal(for: session) == nil,
               let next = nextFollowUpToDrain(in: sessionID) else { return }
         if planLimit(for: session) != nil, moveExhaustedTaskIfPossible(session) { return }
         guard handlesBySessionID[sessionID] != nil else {
@@ -4690,8 +4709,12 @@ final class AppModel {
         guard !isVisualFixture, let session = matchingSession(source), ACPSessionHistory.reads(session.harness),
               handlesBySessionID[session.id] == nil, session.status != .running,
               session.status != .waitingForApproval, !isHeld(session, by: TaskBlocker.holdingOffConversationUse),
-              let providerID = session.providerSessionID, acpConversationsReplayed[session.id] != providerID,
-              (transcriptBuilders[session.id]?.entries ?? []).isEmpty else { return }
+              let providerID = session.providerSessionID, acpConversationsReplayed[session.id] != providerID else { return }
+        if isChainedAcrossHarnesses(session) {
+            acpConversationsReplayed[session.id] = providerID
+            return await readNativeAppTurns(of: session)
+        }
+        guard (transcriptBuilders[session.id]?.entries ?? []).isEmpty else { return }
         acpConversationsReplayed[session.id] = providerID
         beginSavedConversationRead(session.id)
         defer { endSavedConversationRead(session.id) }

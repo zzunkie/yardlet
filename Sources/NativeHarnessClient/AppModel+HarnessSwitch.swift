@@ -25,7 +25,10 @@ extension AppModel {
             chain.markSessionGone(entry.id)
         }
         try await prepare(&chain, of: latest, to: target, archive: archive, at: now)
-        return try await adopt(chain, in: latest)
+        guard let unchanged = store.session(latest.id), unchanged.harness == latest.harness,
+              unchanged.providerSessionID == latest.providerSessionID, unchanged.sessionChain == latest.sessionChain,
+              isIdleForHarnessSwitch(unchanged), handlesBySessionID[latest.id] == nil else { throw HarnessSwitchError.busy }
+        return try await adopt(chain, in: unchanged)
     }
 
     @discardableResult
@@ -48,7 +51,8 @@ extension AppModel {
               pending.phase == .prepared, pending.isReturn, chain.entryInUse?.id == pending.targetEntryID,
               let entry = chain.entry(pending.targetEntryID), HarnessSwitchResume.meansSessionGone(error) else { return false }
         await flushConversationArchive()
-        let archive = (try? await conversationArchive.loadItems(for: record.id)) ?? []
+        let archive = ((try? await conversationArchive.loadItems(for: record.id)) ?? [])
+            .filter { $0.sequence <= pending.boundary.sequence }
         let now = Date()
         chain.markSessionGone(entry.id)
         chain.cancelPrepared(at: now)

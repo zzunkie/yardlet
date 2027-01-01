@@ -32,7 +32,7 @@ extension AppModel {
         guard !isVisualFixture, !store.isTemporary(sessionID) else { return }
         if let codex = codexPresentationBySessionID[sessionID], codex.thread != nil {
             conversationArchive.syncCodexState(codex, for: sessionID, force: true)
-        } else if let entries = transcriptBySessionID[sessionID], !entries.isEmpty {
+        } else if store.session(sessionID)?.harness != .codex, let entries = transcriptBySessionID[sessionID], !entries.isEmpty {
             conversationArchive.syncTranscript(entries, change: nil, for: sessionID)
         }
     }
