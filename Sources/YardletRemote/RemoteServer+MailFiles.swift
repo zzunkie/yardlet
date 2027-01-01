@@ -44,9 +44,15 @@ extension RemoteServer {
             let reading = Task { await bridge.mailAttachment(data: data) }
             mailFileReads[id] = reading
             let result = await reading.value
-            guard mailFileReads[id] == reading else { return }
-            mailFileReads[id] = nil
+            let stopped = mailFileReads[id] != reading || reading.isCancelled
+            if mailFileReads[id] == reading { mailFileReads[id] = nil }
+            guard connections[id] != nil else { return }
+            let readable = !stopped && result.isSuccess ? await bridge.mailFileIsReadable(data: data) : !stopped
             guard mayStillReadMailCalendar(requestID, request: request, on: id) else { return }
+            guard readable else {
+                respond(.failure(requestID, RemoteError(.notFound, "The file's account is no longer read here")), to: id)
+                return
+            }
             switch result {
             case let .success(found) where found.data.count > call.limit:
                 respond(.failure(requestID, RemoteError(.tooLarge, "The file is larger than the limit asked for")), to: id)
@@ -97,6 +103,13 @@ extension RemoteServer {
         let window = Double(RemoteProtocol.mailFileHeldFor.components.seconds)
         guard now().timeIntervalSince(held.usedAt) >= window else { return true }
         connections[id]?.mailFile = nil
+        return false
+    }
+}
+
+private extension Result {
+    var isSuccess: Bool {
+        if case .success = self { return true }
         return false
     }
 }

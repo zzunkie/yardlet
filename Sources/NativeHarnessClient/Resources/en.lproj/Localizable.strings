@@ -4921,6 +4921,7 @@
 "The calendar's answer could not be read." = "The calendar's answer could not be read.";
 "The mailbox's answer could not be read." = "The mailbox's answer could not be read.";
 "The favorites changed on another device. Try again." = "The favorites changed on another device. Try again.";
+"You can keep at most %d favorites." = "You can keep at most %d favorites.";
 
 /* Connector setup from a remote desktop. */
 "Access token or API key" = "Access token or API key";

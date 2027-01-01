@@ -14,12 +14,12 @@ extension AppModelRemoteBridge {
 
     static func setMailFavorites(_ data: Data?, in center: MailboxCenter) async throws -> Data {
         let asked = try RemoteMailWire.decode(RemoteMailWire.Favorites.self, data)
+        guard let base = asked.base else { throw RemoteError(.badRequest, "setFavorites takes the list it changes as base") }
         guard asked.favorites.count <= MailFavorites.limit else {
             throw RemoteError(.badRequest, "At most \(MailFavorites.limit) favorites")
         }
         let accounts = Set(center.accounts.map(\.id))
-        let answer = center.setFavorites(MailFavorites.checked(asked.favorites, accounts: accounts),
-                                         ifStill: asked.base ?? center.favorites)
+        let answer = center.setFavorites(MailFavorites.checked(asked.favorites, accounts: accounts), ifStill: base)
         return RemoteMailWire.encode(RemoteMailWire.Favorites(favorites: answer.kept, applied: answer.applied))
     }
 
@@ -135,13 +135,17 @@ extension AppModelRemoteBridge {
                 return .failure(RemoteError(.badRequest, "attachment takes a message's file and a limit"))
             }
             guard file.size <= limit else { return .failure(RemoteError(.tooLarge, "The file is larger than the limit asked for")) }
-            let bytes = try await transport.attachment(file, of: messageID, limit: limit) { _ in }
+            let bytes = try await center.readFile(of: call.accountID) {
+                try await transport.attachment(file, of: messageID, limit: limit) { _ in }
+            }
             guard bytes.count <= limit else { return .failure(RemoteError(.tooLarge, "The file is larger than the limit asked for")) }
             return .success(RemoteMailFile(name: MailAttachmentDownload.safeName(file.name),
                                            mediaType: file.mimeType.isEmpty ? "application/octet-stream" : file.mimeType,
                                            data: bytes))
         } catch let error as RemoteError {
             return .failure(error)
+        } catch is CancellationError {
+            return .failure(RemoteError(.notFound, "The file's account is no longer read here"))
         } catch is ConnectorResponseLimit {
             return .failure(RemoteError(.tooLarge, "The file is larger than the limit asked for"))
         } catch {

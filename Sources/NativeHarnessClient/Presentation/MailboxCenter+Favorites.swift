@@ -10,10 +10,6 @@ extension MailboxCenter {
 
     var keepsFavoritesHere: Bool { defaults != nil || keepsFavorites != nil }
 
-    func setFavorites(_ list: [MailFavorite]) async throws {
-        try await editFavorites { _ in list }
-    }
-
     func setFavorites(_ list: [MailFavorite], ifStill base: [MailFavorite]) -> MailFavoritesAnswer {
         guard MailFavorites.checked(base) == favorites else { return MailFavoritesAnswer(kept: favorites, applied: false) }
         let kept = MailFavoritesStore(defaults: defaults).saving(list)
@@ -44,16 +40,24 @@ extension MailboxCenter {
     func editFavorites(_ edit: @MainActor ([MailFavorite]) -> [MailFavorite]) async throws {
         guard let keepsFavorites else {
             guard defaults != nil else { throw MailFailure.unsupported }
-            _ = setFavorites(MailFavorites.checked(edit(favorites)), ifStill: favorites)
+            _ = setFavorites(try Self.withinLimit(edit(favorites)), ifStill: favorites)
             return
         }
         for _ in 0..<Self.favoriteEditTries {
             let base = favorites
-            let answer = try await keepsFavorites(MailFavorites.checked(edit(base)), base)
+            let answer = try await keepsFavorites(try Self.withinLimit(edit(base)), base)
             takeFavorites(answer.kept)
             if answer.applied { return }
         }
         throw MailFailure(kind: .unavailable, message: L10n.string("The favorites changed on another device. Try again."))
+    }
+
+    private static func withinLimit(_ list: [MailFavorite]) throws -> [MailFavorite] {
+        let checked = MailFavorites.checked(list, keeping: .max)
+        guard checked.count <= MailFavorites.limit else {
+            throw MailFailure(kind: .unavailable, message: L10n.format("You can keep at most %d favorites.", MailFavorites.limit))
+        }
+        return checked
     }
 
     func takeFavorites(_ list: [MailFavorite]) {

@@ -417,12 +417,13 @@ Yardlet tells none of these, and the other computer then offers only the changes
 archive, not spam, out of the Trash), one call for each thread, lists files by name and size and shows no favorites.
 This one checks every call again as its own window would: a move goes only to a mailbox of that account and never
 into Sent or Drafts (for one thread as for many), only a mailbox the person made is renamed or deleted, only the Trash
-or Spam is emptied, and a file is read within the limit the call names, from an account this one still reads: a file
-held for its next parts is let go once its account is removed or the mailbox turned off. An account that must be
+or Spam is emptied, and a file is read within the limit the call names, from an account this one still reads: a read
+still going is cancelled once its account is removed or the mailbox turned off, and a file that comes after that, or
+that was held for its next parts, is neither sent nor kept. An account that must be
 signed in again says so on the other computer, naming this one's Settings › Connectors. The favorites are this
 computer's: the other one shows them and its changes are saved here, each made on the list as this computer last told
-it and made again on the newer list when another computer changed it in between, so neither change is lost; every
-window that follows the mailbox hears of them.
+it and made again on the newer list when another computer changed it in between, so neither change is lost. A
+favorite past the 50 is refused with a message, never dropped. Every window that follows the mailbox hears of them.
 
 ## Code
 
@@ -460,9 +461,9 @@ steps and five seconds, moves within one account, promotions, recent searches), 
 `MailHTMLBodyTests` (no remote content before Show images, nor from an HTML file or a drawing, whether its name or
 its type says so, with a script or an `https` picture in it),
 `RemoteMailMoreTests` (an older host's plain abilities, many changes in one call with what failed and an IMAP move's
-new ID through Undo, a host's checks for one thread and many, a file in parts within its limit, a held file let go
-when its account is no longer read, a sign-in asked for, favorites kept on the host and changed from two computers at
-once), `NotificationRoutingTests` (an account removed while the mailbox is on or off), `MailAttachmentViewerTests` (a file read once and marked, the limit each read names and a file larger than it said, the arrows within one message, the folder emptied on close and on leaving the mailbox and cleaned after a launch without following links, names taken when saving all, a saved preview keeping its mark) and
+new ID through Undo, a host's checks for one thread and many, a file in parts within its limit, a read cancelled
+and a file neither sent nor held once its account is no longer read, a sign-in asked for, favorites kept on the host,
+changed from two computers at once and refused past the limit), `NotificationRoutingTests` (an account removed while the mailbox is on or off), `MailAttachmentViewerTests` (a file read once and marked, the limit each read names and a file larger than it said, the arrows within one message, the folder emptied on close and on leaving the mailbox and cleaned after a launch without following links, names taken when saving all, a saved preview keeping its mark) and
 `MailboxRenderingTests` (the list, a thread, writing, the hand-off, the folders and spam, and a link in the
 mailbox's own browser panel with no task's panel taking it, drawn under `.build/mailbox-qa/` in both appearances at
 1280×800 and 920×680).

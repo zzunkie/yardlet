@@ -7,6 +7,7 @@ enum MailAttachmentFiles {
     static let pictureLimit = 10 * 1024 * 1024
     static let leftAge: TimeInterval = 12 * 3600
     private static let prefix = "yardlet-mail-view-"
+    private static let leftPrefixes = [prefix, "yardlet-remote-mail-"]
     private static let launch = UUID().uuidString
 
     nonisolated(unsafe) static var temporary = FileManager.default.temporaryDirectory
@@ -141,8 +142,8 @@ enum MailAttachmentFiles {
     @discardableResult
     static func removeLeft(now: Date = Date()) -> [String] {
         let manager = FileManager.default
-        let names = ((try? manager.contentsOfDirectory(atPath: temporary.nativePath)) ?? []).filter {
-            $0.hasPrefix(prefix) && $0 != prefix + launch && UUID(uuidString: String($0.dropFirst(prefix.count))) != nil
+        let names = ((try? manager.contentsOfDirectory(atPath: temporary.nativePath)) ?? []).filter { name in
+            name != prefix + launch && leftPrefixes.contains { name.hasPrefix($0) && UUID(uuidString: String(name.dropFirst($0.count))) != nil }
         }
         return names.filter { name in
             let folder = temporary.appending(component: name, directoryHint: .isDirectory)

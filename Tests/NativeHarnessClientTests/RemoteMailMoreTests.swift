@@ -132,11 +132,37 @@ final class RemoteMailMoreTests: XCTestCase {
         XCTAssertEqual(place, "L1")
     }
 
+    func testAFileBeingReadIsDroppedWhenItsAccountGoesOrTheMailboxTurnsOff() async throws {
+        let account = MailAccount(id: UUID(), address: "dana@example.com", provider: .imap)
+        let file = MailAttachment(id: "f", name: "plan.pdf", size: 6, mimeType: "application/pdf")
+        let call = RemoteMailWire.encode(RemoteMailWire.Call(accountID: account.id, messageID: "m1", attachment: file,
+                                                             limit: MailAttachmentFiles.asksAbove, offset: 0))
+        for stop in ["account removed", "mailbox off"] {
+            let stored = StoredFiles(contents: ["f": Data("plan-1".utf8)])
+            await stored.hold()
+            let center = MailboxCenter(defaults: nil)
+            center.setEnabled(true)
+            center.setAccounts([(account, stored)])
+            let reading = Task { await AppModelRemoteBridge.mailFile(call, in: center) }
+            try await waitUntil(message: stop) { await stored.waiting == 1 }
+            if stop == "account removed" { center.forgetAccount(account.id) } else { center.setEnabled(false) }
+            guard case let .failure(error) = await reading.value else {
+                XCTFail("\(stop): the file was sent")
+                continue
+            }
+            XCTAssertEqual(error.code, .notFound, stop)
+            let cancelled = await stored.cancelled
+            XCTAssertEqual(cancelled, 1, "\(stop): the service's read is cancelled")
+            XCTAssertTrue(center.fileReads.isEmpty, stop)
+        }
+    }
+
     func testAFileOfAHostsMessageComesInPartsWithinTheLimitAskedFor() async throws {
         let account = MailAccount(id: UUID(), address: "dana@example.com", provider: .imap)
         let whole = Data((0..<(9 * 1_024 * 1_024)).map { UInt8($0 % 251) })
         let stored = StoredFiles(actual: ["huge": 30 * 1_024 * 1_024], contents: ["f": whole])
         let center = MailboxCenter(defaults: nil)
+        center.setEnabled(true)
         center.setAccounts([(account, stored)])
         let offsets = Calls()
         let client = RemoteMailTransport(accountID: account.id, told: RemoteMailWire.Abilities(.basic, readsAttachments: true),
@@ -203,11 +229,6 @@ final class RemoteMailMoreTests: XCTestCase {
         } catch {
             XCTAssertEqual((error as? MailFailure)?.kind, .signInRequired)
         }
-        let passing = MailAttachmentFiles.passingFolder()
-        try FileManager.default.createDirectory(at: passing, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: passing) }
-        XCTAssertTrue(MailAttachmentFiles.removeLeft(now: Date() + 2 * MailAttachmentFiles.leftAge)
-            .contains(passing.lastPathComponent), "A file read from a host is swept like the others")
     }
 
     func testTheServerSendsAMessagesFileInPartsReadOnceAndWithinItsLimit() async throws {
@@ -248,11 +269,13 @@ final class RemoteMailMoreTests: XCTestCase {
         await harness.bridge.setMailFileReadable(false)
         let taken = try await ask(4_194_304, id: "taken")
         XCTAssertEqual(taken.error?.code, .notFound, "A file held for an account no longer read is not sent")
+        let late = try await ask(4_194_304, id: "late")
+        XCTAssertEqual(late.error?.code, .notFound, "A file read for an account no longer read is neither sent nor held")
         await harness.bridge.setMailFileReadable(true)
         let afresh = try await ask(4_194_304, id: "afresh")
         XCTAssertTrue(afresh.ok)
         let readAgain = await harness.bridge.mailFileReads
-        XCTAssertEqual(readAgain, 3, "The file held before is let go and read from the service again")
+        XCTAssertEqual(readAgain, 4, "Nothing was held, so the file is read from the service again")
         let small = try await ask(0, limit: 1_048_576, id: "small")
         XCTAssertEqual(small.error?.code, .tooLarge)
         let past = try await ask(0, limit: MailAttachmentFiles.largest + 1, id: "past")
@@ -273,9 +296,9 @@ final class RemoteMailMoreTests: XCTestCase {
         let kept = try await sent([.folder("L1", of: account.id, named: "Clients"), .folder("X", of: UUID(), named: "Gone"),
                                    .person("ana@example.com", named: "Ana"), .person("not an address"),
                                    .person("a..b@example.com"), .person("ana@exa mple.com"),
-                                   .person("bo@example.com", named: "Bo\u{0}\u{202E}")]).kept
+                                   .person("bo@example.com", named: "Bo\u{0}\u{202E}")], base: host.favorites).kept
         XCTAssertEqual(kept.map(\.name), ["Clients", "Ana", "Bo"], "Only whole addresses and plain names are kept")
-        _ = try await sent(Array(kept.dropLast()))
+        _ = try await sent(Array(kept.dropLast()), base: host.favorites)
         let firstKept = host.favorites
         XCTAssertEqual(firstKept.map(\.name), ["Clients", "Ana"])
         XCTAssertEqual(MailboxCenter(defaults: defaults).favorites, firstKept, "The host keeps them after it starts again")
@@ -302,6 +325,24 @@ final class RemoteMailMoreTests: XCTestCase {
 
         host.forgetAccount(account.id)
         XCTAssertEqual(host.favorites.map(\.name), ["Ana", "Cy", "Di"], "A mailbox of an account taken away leaves the favorites")
+        do {
+            _ = try await sent([])
+            XCTFail("A change names the list it changes")
+        } catch {
+            XCTAssertEqual((error as? RemoteError)?.code, .badRequest)
+        }
+        let many = (0..<46).map { MailFavorite.person("p\($0)@example.com") }
+        _ = try await sent(host.favorites + many, base: host.favorites)
+        for window in [client, other] { window.takeFavorites(host.favorites) }
+        try await client.addFavorite(.person("last@example.com"))
+        do {
+            try await other.addFavorite(.person("over@example.com"))
+            XCTFail("A favorite past the limit is refused, not dropped")
+        } catch {
+            XCTAssertEqual((error as? MailFailure)?.message, L10n.format("You can keep at most %d favorites.", MailFavorites.limit))
+        }
+        XCTAssertEqual(host.favorites.count, MailFavorites.limit)
+        XCTAssertEqual(other.favorites, host.favorites)
         client.forgetEverything()
         XCTAssertTrue(client.favorites.isEmpty)
         XCTAssertFalse(client.keepsFavoritesHere)

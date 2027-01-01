@@ -75,12 +75,12 @@ struct MailFavorite: Codable, Hashable, Sendable, Identifiable {
 enum MailFavorites {
     static let limit = 50
 
-    static func checked(_ list: [MailFavorite], accounts: Set<UUID>? = nil) -> [MailFavorite] {
+    static func checked(_ list: [MailFavorite], accounts: Set<UUID>? = nil, keeping most: Int = limit) -> [MailFavorite] {
         var seen: Set<String> = []
         return Array(list.compactMap(\.checked).filter { favorite in
             if let accounts, let account = favorite.accountID, !accounts.contains(account) { return false }
             return seen.insert(favorite.id).inserted
-        }.prefix(limit))
+        }.prefix(most))
     }
 }
 
