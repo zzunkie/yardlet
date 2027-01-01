@@ -189,7 +189,9 @@ extension TurnSnapshotEngine {
                 try write(entry.afterRewind, to: entry.path, in: fileSystem)
                 written.append(entry)
             } catch {
-                let left = written.reversed().filter { done in
+                var isGone = false
+                if entry.beforeRewind != .absent, case .missing = fileSystem.kind(of: entry.path) { isGone = true }
+                let left = ((isGone ? [entry] : []) + written.reversed()).filter { done in
                     (try? KeptFile.patiently { try write(done.beforeRewind, to: done.path, in: fileSystem) }) == nil
                 }
                 throw FileRewindError.writeFailed(entry.path, stillChanged: left.map(\.path).sorted())

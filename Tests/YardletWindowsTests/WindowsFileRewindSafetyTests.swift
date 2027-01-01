@@ -72,6 +72,21 @@ final class WindowsFileRewindSafetyTests: XCTestCase {
         XCTAssertEqual(place.store.turns(of: place.task).flatMap(\.changes).count, 3)
     }
 
+    func testAFileThatGoesWhileItIsWrittenComesBack() async throws {
+        let folder = place.repo, spoiled = place.blob(RewindFileSystem.digest(of: "b0"))
+        let engine = place.engine { path in
+            guard path == "b.txt" else { return }
+            try? FileManager.default.removeItem(at: folder.appending(path: path))
+            try? Data("x".utf8).write(to: spoiled)
+        }
+        let record = try await changedTurn(engine)
+        let preview = try await engine.previewRewind(taskID: place.task, from: record.id)
+        let error = await refusal(engine, preview)
+        XCTAssertEqual(error, .writeFailed("b.txt"))
+        XCTAssertEqual(contents(), ["a1", "b1", "c1"])
+        XCTAssertEqual(place.store.reapplyRecords(of: place.task), [])
+    }
+
     func testADamagedCopyIsNeverWritten() async throws {
         let engine = place.engine()
         let record = try await changedTurn(engine)
