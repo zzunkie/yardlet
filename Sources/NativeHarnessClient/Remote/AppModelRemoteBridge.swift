@@ -710,6 +710,8 @@ final class AppModelRemoteBridge: RemoteBridge {
             guard !item.isNotFromPerson, let policy = FollowUpPolicy(harness: session.harness),
                   let index = queue.firstIndex(where: { $0.id == id }) else { return RemoteError(.notAllowed) }
             let chip = ComposerQueueChip.make(policy: policy, queue: queue, at: index, canSend: true)
+            if action != .remove, model.sendRefusal(for: session) != nil,
+               let refusal = Self.composerRefusal(of: session, in: model) { return refusal }
             switch action {
             case .sendNow:
                 guard chip.send != nil else { return RemoteError(.notAllowed) }
@@ -825,6 +827,8 @@ final class AppModelRemoteBridge: RemoteBridge {
         switch model.sendRefusal(for: session) {
         case .heldElsewhere?: return RemoteError(.busy, "Another app holds this conversation", reason: .otherApp)
         case .folderMissing?: return RemoteError(.unavailable, "The task's folder no longer exists", reason: .folderMissing)
+        case .switchUnsettled?: return RemoteError(.busy, "The task's last message to another AI is being checked",
+                                                   reason: .changing)
         case nil: return nil
         }
     }

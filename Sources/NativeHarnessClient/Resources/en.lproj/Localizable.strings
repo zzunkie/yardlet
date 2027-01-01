@@ -5717,3 +5717,8 @@
 "This file is %@, larger than Yardlet opens. Open the message on the service's website to get it." = "This file is %@, larger than Yardlet opens. Open the message on the service's website to get it.";
 "Yardlet keeps running" = "Yardlet keeps running";
 "Tasks and schedules go on. Yardlet's icon is in the notification area beside the clock; “%@” in its menu ends it." = "Tasks and schedules go on. Yardlet's icon is in the notification area beside the clock; “%@” in its menu ends it.";
+"Wait for the current turn to end before choosing another AI." = "Wait for the current turn to end before choosing another AI.";
+"This task already uses that AI." = "This task already uses that AI.";
+"Yardlet is still checking whether the last message reached the other AI." = "Yardlet is still checking whether the last message reached the other AI.";
+"This message already reached the other AI." = "This message already reached the other AI.";
+"Send a message to finish switching to this AI first." = "Send a message to finish switching to this AI first.";

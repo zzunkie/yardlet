@@ -77,7 +77,9 @@ enum PermissionStage: Int, CaseIterable, Comparable, Sendable {
                 .asksWhenRisky: AntigravityPermissionMode.auto, .neverAsks: AntigravityPermissionMode.bypass
             ])
         case .museCode:
-            Table(key: MuseApprovalMode.optionID, values: [.asks: MuseApprovalMode.onRequest])
+            Table(key: MuseApprovalMode.optionID, values: [
+                .asks: MuseApprovalMode.onRequest, .neverAsks: MuseApprovalMode.allowAll
+            ])
         default:
             nil
         }

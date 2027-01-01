@@ -1583,9 +1583,10 @@ final class SessionToolTests: XCTestCase {
                                .editsAllowed: [AntigravityPermissionMode.optionID: "accept-edits"],
                                .asksWhenRisky: [AntigravityPermissionMode.optionID: "auto"],
                                .neverAsks: [AntigravityPermissionMode.optionID: "bypass"]]),
-            (.museCode, Dictionary(uniqueKeysWithValues: PermissionStage.allCases.map {
-                ($0, [MuseApprovalMode.optionID: "onRequest"])
-            }))
+            (.museCode, [.asks: [MuseApprovalMode.optionID: "onRequest"],
+                         .editsAllowed: [MuseApprovalMode.optionID: "onRequest"],
+                         .asksWhenRisky: [MuseApprovalMode.optionID: "onRequest"],
+                         .neverAsks: [MuseApprovalMode.optionID: "allowAll"]])
         ]
         for (harness, table) in stages {
             for stage in PermissionStage.allCases {

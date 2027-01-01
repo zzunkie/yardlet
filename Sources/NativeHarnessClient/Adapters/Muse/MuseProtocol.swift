@@ -5,6 +5,7 @@ enum MuseApprovalMode {
     static let onRequest = "onRequest"
     static let promptUnmatched = "promptUnmatched"
     static let denyUnmatched = "denyUnmatched"
+    static let allowAll = "allowAll"
 }
 
 enum MuseProtocol {

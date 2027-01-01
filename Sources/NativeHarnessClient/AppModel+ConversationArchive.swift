@@ -30,15 +30,22 @@ extension AppModel {
 
     func syncCurrentConversationToArchive(for sessionID: UUID) {
         guard !isVisualFixture, !store.isTemporary(sessionID) else { return }
+        keepArchiveSegment(of: sessionID)
         if let codex = codexPresentationBySessionID[sessionID], codex.thread != nil {
             conversationArchive.syncCodexState(codex, for: sessionID, force: true)
-        } else if let entries = transcriptBySessionID[sessionID], !entries.isEmpty {
+        } else if store.session(sessionID)?.harness != .codex, let entries = transcriptBySessionID[sessionID], !entries.isEmpty {
             conversationArchive.syncTranscript(entries, change: nil, for: sessionID)
         }
     }
 
+    private func keepArchiveSegment(of id: UUID) {
+        if let session = store.session(id) { followArchiveSegment(of: session) }
+    }
+
     func syncTranscriptToArchive(_ entries: [TranscriptEntry], change: TranscriptChange?, for sessionID: UUID) {
-        guard !isVisualFixture, !store.isTemporary(sessionID), !entries.isEmpty else { return }
+        guard !isVisualFixture, !store.isTemporary(sessionID), !entries.isEmpty,
+              store.session(sessionID)?.harness != .codex else { return }
+        keepArchiveSegment(of: sessionID)
         conversationArchive.syncTranscript(
             entries,
             change: change,
@@ -50,6 +57,7 @@ extension AppModel {
 
     func syncCodexStateToArchive(_ state: CodexTaskState, for sessionID: UUID, force: Bool = false) {
         guard !isVisualFixture, !store.isTemporary(sessionID), state.thread != nil else { return }
+        keepArchiveSegment(of: sessionID)
         conversationArchive.syncCodexState(
             state,
             for: sessionID,
@@ -67,6 +75,7 @@ extension AppModel {
         rewoundToKey: String? = nil
     ) {
         guard !isVisualFixture, !store.isTemporary(sessionID) else { return }
+        keepArchiveSegment(of: sessionID)
         conversationArchive.recordRevision(
             taskID: sessionID,
             revision: ConversationArchiveRevision(

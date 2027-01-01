@@ -267,6 +267,21 @@ struct ClaudeSubagentTranscriptReader: Sendable {
         return nil
     }
 
+    func hasReply(to uuid: String, sessionID: String) throws -> Bool {
+        guard UUID(uuidString: uuid) != nil, let path = try transcriptPath(sessionID: sessionID),
+              let loaded = try projectFiles.data(path, maximumBytes: ClaudeTranscriptTail.initialBytes, tail: true)
+        else { return false }
+        guard let found = loaded.data.range(of: Data(#""uuid":"\#(uuid)""#.utf8)) else { return false }
+        var descendants: Set<String> = [uuid.lowercased()]
+        for line in loaded.data[found.upperBound...].split(separator: 10) {
+            guard let value = Self.parseLine(Data(line)), let id = value["uuid"]?.stringValue,
+                  let parent = value["parentUuid"]?.stringValue, descendants.contains(parent.lowercased()) else { continue }
+            if value["type"]?.stringValue == "assistant" { return true }
+            descendants.insert(id.lowercased())
+        }
+        return false
+    }
+
     private func requestEntries(_ value: JSONValue, sessionID: String) -> [TranscriptEntry] {
         projectChainDetailed([value], sessionID: sessionID, wasTruncated: false,
                              startsInsideConversation: false, limit: 8)

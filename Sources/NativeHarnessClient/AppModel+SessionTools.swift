@@ -753,6 +753,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         switch sendRefusal(for: target) {
         case .heldElsewhere?: return .undelivered("another app holds that task's conversation.")
         case .folderMissing?: return .undelivered("that task's folder no longer exists.")
+        case .switchUnsettled?: return .undelivered("that task is still checking whether its last message reached another AI.")
         case nil: break
         }
         if sessionTools.isArchivingSelf(target.id) {

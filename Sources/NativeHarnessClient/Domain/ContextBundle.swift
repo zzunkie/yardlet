@@ -713,7 +713,7 @@ enum ContextBundleBuilder {
         return joined
     }
 
-    private static func activeArchiveItems(from items: [ConversationArchiveItem]) -> [ConversationArchiveItem] {
+    static func activeArchiveItems(from items: [ConversationArchiveItem]) -> [ConversationArchiveItem] {
         guard !items.isEmpty else { return [] }
         let byLogOrder = items.sorted { lhs, rhs in
             if lhs.sequence != rhs.sequence { return lhs.sequence < rhs.sequence }

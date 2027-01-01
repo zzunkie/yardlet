@@ -35,6 +35,13 @@ protocol ConversationArchiveStore: Sendable {
         timestamp: Date,
         rewoundToKey: String?
     ) async throws
+    func recordRevision(
+        taskID: UUID,
+        revision: ConversationArchiveRevision,
+        timestamp: Date,
+        rewoundToKey: String?,
+        notBefore floorKey: String?
+    ) async throws
     func deleteTask(_ taskID: UUID) async throws
     func noteDeletion(of taskID: UUID)
     func withdrawDeletion(of taskID: UUID)
@@ -51,6 +58,11 @@ protocol ConversationArchiveStore: Sendable {
 
 extension ConversationArchiveStore {
     var isUpgrading: Bool { false }
+
+    func recordRevision(taskID: UUID, revision: ConversationArchiveRevision, timestamp: Date, rewoundToKey: String?,
+                        notBefore floorKey: String?) async throws {
+        try await recordRevision(taskID: taskID, revision: revision, timestamp: timestamp, rewoundToKey: rewoundToKey)
+    }
 
     func noteDeletion(of taskID: UUID) {}
 
@@ -185,12 +197,24 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
         timestamp: Date = Date(),
         rewoundToKey: String? = nil
     ) async throws {
+        try await recordRevision(taskID: taskID, revision: revision, timestamp: timestamp, rewoundToKey: rewoundToKey,
+                                 notBefore: nil)
+    }
+
+    func recordRevision(
+        taskID: UUID,
+        revision: ConversationArchiveRevision,
+        timestamp: Date,
+        rewoundToKey: String?,
+        notBefore floorKey: String?
+    ) async throws {
         try await runOnQueue {
             try self.recordRevisionLocked(
                 taskID: taskID,
                 revision: revision,
                 timestamp: timestamp,
-                rewoundToKey: rewoundToKey
+                rewoundToKey: rewoundToKey,
+                notBefore: floorKey
             )
         }
     }
@@ -824,22 +848,22 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
             }
 
             if !isFullSnapshot, let anchorKey, let anchorPos = state.activeKeys.lastIndex(of: anchorKey) {
-                let tailDroppedKeys = Array(state.activeKeys[(anchorPos + 1)...])
                 let incomingKeySet = Set(items.map(\.itemKey))
-                let missingFinalized = tailDroppedKeys.filter { key in
-                    !incomingKeySet.contains(key) && (state.latestByKey[key]?.isFinal == true)
-                }
+                let keptEnd = state.activeKeys[(anchorPos + 1)...].lastIndex { incomingKeySet.contains($0) } ?? anchorPos
+                let tailDroppedKeys = Array(state.activeKeys[(keptEnd + 1)...])
+                let missingFinalized = tailDroppedKeys.filter { state.latestByKey[$0]?.isFinal == true }
                 if !missingFinalized.isEmpty {
+                    let boundaryKey = state.activeKeys[keptEnd]
                     let prevSeq = tailDroppedKeys.last.flatMap { state.latestByKey[$0]?.sequence }
                     try appendRevisionRow(ConversationArchiveRevision(
                         kind: items.isEmpty ? .truncation : .rewind,
-                        affectedItemKey: anchorKey,
+                        affectedItemKey: boundaryKey,
                         previousSequence: prevSeq,
                         droppedCount: missingFinalized.count,
                         detail: items.isEmpty ? "Conversation truncated" : "Conversation rewound",
-                        rewoundToKey: anchorKey
+                        rewoundToKey: boundaryKey
                     ))
-                    state.activeKeys.removeSubrange((anchorPos + 1)...)
+                    state.activeKeys.removeSubrange((keptEnd + 1)...)
                 }
             } else if isFullSnapshot, !state.activeKeys.isEmpty {
                 let incomingKeySet = Set(items.map(\.itemKey))
@@ -1062,9 +1086,15 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
         taskID: UUID,
         revision: ConversationArchiveRevision,
         timestamp: Date,
-        rewoundToKey: String?
+        rewoundToKey asked: String?,
+        notBefore floorKey: String?
     ) throws {
         guard var state = try loadTaskStateLocked(taskID), state.enrolled else { return }
+        var rewoundToKey = revision.rewoundToKey ?? asked
+        if let target = rewoundToKey, let floorKey, let floor = state.activeKeys.lastIndex(of: floorKey),
+           (target.isEmpty ? nil : state.activeKeys.lastIndex(of: target)).map({ $0 < floor }) ?? true {
+            rewoundToKey = floorKey
+        }
         let taskKey = taskID.uuidString
         let revKey = "revision:\(UUID().uuidString)"
         let storedRevision = ConversationArchiveRevision(
@@ -1073,7 +1103,7 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
             previousSequence: revision.previousSequence,
             droppedCount: revision.droppedCount,
             detail: revision.detail,
-            rewoundToKey: revision.rewoundToKey ?? rewoundToKey
+            rewoundToKey: rewoundToKey
         )
         let detailText = storedRevision.detail ?? storedRevision.kind.rawValue
         let payload = ConversationArchivePayload(text: detailText, revision: storedRevision)

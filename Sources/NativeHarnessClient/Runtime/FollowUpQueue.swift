@@ -393,6 +393,7 @@ protocol FollowUpDelivery {
 
     func start(
         _ draft: CodexComposerDraft,
+        clientMessageID: String?,
         contextualize: (CodexComposerDraft) throws -> CodexComposerDraft
     ) async throws
 
@@ -403,6 +404,12 @@ protocol FollowUpDelivery {
     func canSendHeldNow() async -> Bool
 
     func sendHeldNow(_ item: QueuedFollowUp) async throws
+}
+
+extension FollowUpDelivery {
+    func start(_ draft: CodexComposerDraft, contextualize: (CodexComposerDraft) throws -> CodexComposerDraft) async throws {
+        try await start(draft, clientMessageID: nil, contextualize: contextualize)
+    }
 }
 
 struct CodexFollowUpDelivery: FollowUpDelivery {
@@ -420,6 +427,7 @@ struct CodexFollowUpDelivery: FollowUpDelivery {
 
     func start(
         _ draft: CodexComposerDraft,
+        clientMessageID: String?,
         contextualize: (CodexComposerDraft) throws -> CodexComposerDraft
     ) async throws {
         if let composer {
@@ -466,12 +474,11 @@ struct ClaudeFollowUpDelivery: FollowUpDelivery {
 
     func start(
         _ draft: CodexComposerDraft,
+        clientMessageID: String?,
         contextualize: (CodexComposerDraft) throws -> CodexComposerDraft
     ) async throws {
-        let input = HarnessUserInput.projecting(draft).input
-        var outgoing = input
-        outgoing.text = try contextualize(CodexComposerDraft(input.text)).text
-        try await adapter.send(outgoing, to: handle)
+        try await adapter.send(Self.outgoing(draft, clientMessageID: clientMessageID, contextualize: contextualize),
+                               to: handle)
     }
 
     func steer(_ item: QueuedFollowUp, into turn: FollowUpTurn, priority: HarnessFollowUpPriority) async throws {
@@ -509,12 +516,11 @@ struct TurnByTurnFollowUpDelivery: FollowUpDelivery {
 
     func start(
         _ draft: CodexComposerDraft,
+        clientMessageID: String?,
         contextualize: (CodexComposerDraft) throws -> CodexComposerDraft
     ) async throws {
-        let input = HarnessUserInput.projecting(draft).input
-        var outgoing = input
-        outgoing.text = try contextualize(CodexComposerDraft(input.text)).text
-        try await adapter.send(outgoing, to: handle)
+        try await adapter.send(Self.outgoing(draft, clientMessageID: clientMessageID, contextualize: contextualize),
+                               to: handle)
     }
 
     func steer(_ item: QueuedFollowUp, into turn: FollowUpTurn, priority: HarnessFollowUpPriority) async throws {
@@ -930,5 +936,15 @@ final class FollowUpQueueStore {
 
     private func holdsPersonsMessage(_ sessionID: UUID) -> Bool {
         queues[sessionID]?.contains { !$0.isNotFromPerson } == true
+    }
+}
+
+extension FollowUpDelivery {
+    static func outgoing(_ draft: CodexComposerDraft, clientMessageID: String?,
+                         contextualize: (CodexComposerDraft) throws -> CodexComposerDraft) rethrows -> HarnessUserInput {
+        var outgoing = HarnessUserInput.projecting(draft).input
+        outgoing.text = try contextualize(CodexComposerDraft(outgoing.text)).text
+        outgoing.clientMessageID = clientMessageID
+        return outgoing
     }
 }

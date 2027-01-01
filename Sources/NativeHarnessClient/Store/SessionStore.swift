@@ -62,6 +62,7 @@ final class SessionStore {
 
     func restore(readsArchive: Bool = true) async throws {
         sessions = try await repository.loadSessions()
+        for index in sessions.indices where sessions[index].sessionChain != nil { sessions[index].keepSessionChainInStep() }
         if readsArchive {
             try? await loadArchivedSessions()
         } else if let outline = try? await repository.loadArchivedOutline(), archivedSessions == nil {
@@ -372,6 +373,11 @@ final class SessionStore {
         return try await modify(id) { $0.runtimeExecutableURL = url }
     }
 
+    @discardableResult
+    func changeSessionChain(id: UUID, _ change: (inout SessionRecord) -> Void) async throws -> SessionRecord? {
+        try await modify(id, change)
+    }
+
     func updateConnection(id: UUID, connection: ProviderConnection?) async throws {
         guard let current = sessions.first(where: { $0.id == id }) else { throw ProviderConnectionError.invalidBinding }
         try connection?.validate(for: current.harness)
@@ -511,10 +517,13 @@ final class SessionStore {
         return try await inTurn(id) {
             var updated = sessions.first { $0.id == id } ?? archivedSessions?.first { $0.id == id }?.session ?? before
             change(&updated)
+            updated.keepSessionChainInStep()
             try await save(updated)
             guard let index = sessions.firstIndex(where: { $0.id == id }) else { return nil }
-            change(&sessions[index])
-            let current = sessions[index]
+            var current = sessions[index]
+            change(&current)
+            current.keepSessionChainInStep()
+            sessions[index] = current
             if current != updated { try await save(current) }
             return current
         }

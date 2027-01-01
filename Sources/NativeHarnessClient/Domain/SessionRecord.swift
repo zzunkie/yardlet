@@ -45,7 +45,7 @@ enum SessionTitleOrigin: String, Codable, Sendable {
 
 struct SessionRecord: Identifiable, Codable, Hashable, Sendable {
     let id: UUID
-    let harness: HarnessKind
+    private(set) var harness: HarnessKind
     private(set) var workspaceURL: URL
     var runtimeExecutableURL: URL
     var title: String
@@ -60,7 +60,7 @@ struct SessionRecord: Identifiable, Codable, Hashable, Sendable {
     var completionState: SessionCompletionState
     var isPinned: Bool
     var providerOptions: [String: String]
-    let environmentScope: SessionEnvironmentScope
+    private(set) var environmentScope: SessionEnvironmentScope
     var inheritedContext: SideChatContext?
     var connection: ProviderConnection?
     private(set) var projectID: UUID?
@@ -73,6 +73,7 @@ struct SessionRecord: Identifiable, Codable, Hashable, Sendable {
     var placedStartedFromTaskID: UUID?
     private(set) var isMovedToChats: Bool
     private(set) var idleCompactions: [String]
+    var sessionChain: TaskSessionChain?
 
     var startedFromTaskID: UUID? { isLineageDetached ? placedStartedFromTaskID : parentTaskID }
 
@@ -113,7 +114,8 @@ struct SessionRecord: Identifiable, Codable, Hashable, Sendable {
         isLineageDetached: Bool = false,
         placedStartedFromTaskID: UUID? = nil,
         isMovedToChats: Bool = false,
-        idleCompactions: [String] = []
+        idleCompactions: [String] = [],
+        sessionChain: TaskSessionChain? = nil
     ) {
         self.id = id
         self.harness = harness
@@ -147,9 +149,21 @@ struct SessionRecord: Identifiable, Codable, Hashable, Sendable {
         self.placedStartedFromTaskID = placedStartedFromTaskID == id ? nil : placedStartedFromTaskID
         self.isMovedToChats = isMovedToChats
         self.idleCompactions = idleCompactions
+        self.sessionChain = sessionChain
     }
 
     static let idleCompactionLimit = 50
+
+    mutating func replaceHarness(with harness: HarnessKind, scope: SessionEnvironmentScope) {
+        self.harness = harness
+        environmentScope = scope
+    }
+
+    mutating func keepSessionChainInStep(at date: Date = Date()) {
+        guard let chain = sessionChain else { return }
+        let reconciled = chain.reconciled(with: self, device: TaskSessionChain.thisDevice, at: date)
+        if reconciled != chain { sessionChain = reconciled }
+    }
 
     mutating func recordIdleCompaction(_ compactionID: String) {
         guard !idleCompactions.contains(compactionID) else { return }
@@ -237,6 +251,7 @@ struct SessionRecord: Identifiable, Codable, Hashable, Sendable {
         case placedStartedFromTaskID
         case isMovedToChats
         case idleCompactions
+        case sessionChain
     }
 
     init(from decoder: any Decoder) throws {
@@ -292,6 +307,7 @@ struct SessionRecord: Identifiable, Codable, Hashable, Sendable {
         placedStartedFromTaskID = starter == id ? nil : starter
         isMovedToChats = try container.decodeIfPresent(Bool.self, forKey: .isMovedToChats) ?? false
         idleCompactions = try container.decodeIfPresent([String].self, forKey: .idleCompactions) ?? []
+        sessionChain = try? container.decodeIfPresent(TaskSessionChain.self, forKey: .sessionChain)
     }
 }
 

@@ -523,6 +523,7 @@ final class AppModel {
         isRestoringIndex = true
         do {
             try await store.restore(readsArchive: false)
+            prepareSessionChainsAtLaunch()
             if again { bootstrapError = nil }
             importFolderPreferencesIfNeeded(legacyFolderPreferences)
             taskWorkspaces.restoreSelection(in: store)
@@ -552,6 +553,7 @@ final class AppModel {
             admitQueuedSessionToolStarts()
             sessionListFollowIsReady = true
             hasRestoredIndex = true
+            Task { await resolvePendingHarnessSwitches() }
         } catch {
             bootstrapError = L10n.format(
                 "Could not restore tasks: %@",
@@ -1068,6 +1070,16 @@ final class AppModel {
     }
 
     private func contextualDraft(_ draft: CodexComposerDraft, for sessionID: UUID) throws -> CodexComposerDraft {
+        let shaped = try sideChatContextualDraft(draft, for: sessionID)
+        guard let handoff = harnessSwitchContext(for: sessionID) else { return shaped }
+        return CodexComposerDraft(inputs: [.text(handoff)] + shaped.inputs)
+    }
+
+    func forgetModelRestoreError(of sessionID: UUID) {
+        modelRestoreErrors.removeValue(forKey: sessionID)
+    }
+
+    private func sideChatContextualDraft(_ draft: CodexComposerDraft, for sessionID: UUID) throws -> CodexComposerDraft {
         guard let context = store.sessions.first(where: { $0.id == sessionID })?.inheritedContext,
               context.nativeForkSource == nil, context.nativeConversationOrigin == nil,
               !context.isDelivered else { return draft }
@@ -1498,6 +1510,7 @@ final class AppModel {
             entryID = builder.appendUser(input.promptText, images: input.transcriptImages)
         }
         var reachedAgent = false
+        var journaled = false
         let before = store.sessions.first { $0.id == session.id }
         let message = QueuedFollowUp(draft: CodexComposerDraft(input), unstartedEntryID: entryID)
         followUps.startSending(message, in: session.id)
@@ -1527,6 +1540,9 @@ final class AppModel {
                 fileRewindTurnDidNotStart(session.id)
                 return true
             }
+            outgoing.clientMessageID = try await harnessSwitchWillSend(session.id, sending: outgoing.promptText,
+                                                                       person: input.text)
+            journaled = outgoing.clientMessageID != nil
             try await adapter.send(outgoing, to: handle)
             reachedAgent = true
             callsWereRead(calls)
@@ -1539,6 +1555,7 @@ final class AppModel {
             followUps.doneSending(message.id, in: session.id)
             guard store.sessions.contains(where: { $0.id == session.id }) else { return false }
             noteRefusedSignIn(error, in: session)
+            if journaled, !reachedAgent { reachedAgent = await !harnessSwitchSendWasReturned(session.id) }
             let isGivenBack = !reachedAgent && place.isPersons
             if isGivenBack {
                 returnUnsent(Self.codexDraft(from: input), action: .automatic, to: place, in: session.id, because: error)
@@ -1625,7 +1642,7 @@ final class AppModel {
         guard session.harness == .codex,
               !draft.isEmpty,
               store.sessions.contains(where: { $0.id == session.id }) else { return false }
-        if action != .queue, let refusal = sendRefusal(for: session) {
+        if let refusal = sendRefusal(for: session, queueing: action == .queue) {
             keepUnsent(draft, for: session.id, place: place, reason: refusal.message)
             return false
         }
@@ -1670,6 +1687,7 @@ final class AppModel {
         var startedTurn = false
         var steersRunningTurn = false
         var reachedAgent = false
+        var journaled = false
         do {
             if !followsRunningTurn, await isSignedOut(session.harness, connection: session.connection) {
                 throw HarnessSignInRequired()
@@ -1710,7 +1728,9 @@ final class AppModel {
                         fileRewindTurnDidNotStart(session.id)
                         return true
                     }
-                    try await delivery.start(draft) { try contextualDraft(calls?.attached(to: $0) ?? $0, for: session.id) }
+                    let shaped = try contextualDraft(calls?.attached(to: draft) ?? draft, for: session.id)
+                    journaled = try await harnessSwitchWillSend(session.id, sending: shaped.text, person: draft.text) != nil
+                    try await delivery.start(draft) { _ in shaped }
                 }
             case .steer:
                 guard let runningTurn else {
@@ -1738,6 +1758,7 @@ final class AppModel {
             followUps.doneSending(message.id, in: session.id)
             guard store.sessions.contains(where: { $0.id == session.id }) else { return false }
             noteRefusedSignIn(error, in: session)
+            if journaled, !reachedAgent { reachedAgent = await !harnessSwitchSendWasReturned(session.id) }
             let isGivenBack = !reachedAgent && place.isPersons
             if isGivenBack {
                 returnUnsent(draft, action: action, to: place, in: session.id, because: error, takenOut: entryID)
@@ -1787,6 +1808,10 @@ final class AppModel {
         var input = input
         input.text = input.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !input.isEmpty else { return false }
+        if let refusal = sendRefusal(for: session, queueing: action == .queue) {
+            keepUnsent(Self.codexDraft(from: input), for: session.id, place: place, reason: refusal.message)
+            return false
+        }
         if action != .automatic, composerDrafts.tasks.draft(for: session.id).editState != nil {
             guard place == .composer else { return waitForEdit(Self.codexDraft(from: input), from: place, in: session.id) }
             composerDrafts.tasks.draft(for: session.id).notice = L10n.string("Edited messages cannot be queued or steered.")
@@ -1839,7 +1864,7 @@ final class AppModel {
     func sendQueuedNow(_ itemID: UUID, for source: SessionRecord) async {
         guard let session = matchingSession(source, allowingInitialAttachment: true),
               let item = followUps.item(itemID, in: session.id),
-              !isHeld(session, by: TaskBlocker.holdingOffActions) else { return }
+              !isHeld(session, by: TaskBlocker.holdingOffActions), sendRefusal(for: session) == nil else { return }
         if followUps.waitsForTurnStart(session.id) {
             if FollowUpPolicy(harness: session.harness)?.steers == true { followUps.steerNext(itemID, in: session.id) }
             return
@@ -1857,7 +1882,7 @@ final class AppModel {
         guard let session = matchingSession(source, allowingInitialAttachment: true),
               followUps.item(itemID, in: session.id) != nil,
               !stoppingAfterTurnSessionIDs.contains(session.id),
-              !isHeld(session, by: TaskBlocker.holdingOffActions) else { return }
+              !isHeld(session, by: TaskBlocker.holdingOffActions), sendRefusal(for: session) == nil else { return }
         guard let target = await runningFollowUpTarget(for: session) else {
             await startQueuedTurn(with: itemID, in: session, attaching: true)
             return
@@ -2049,7 +2074,7 @@ final class AppModel {
         in sessionID: UUID,
         allowing approval: PlanLimit? = nil
     ) async {
-        guard let task = store.sessions.first(where: { $0.id == sessionID }) else { return }
+        guard let task = store.sessions.first(where: { $0.id == sessionID }), sendRefusal(for: task) == nil else { return }
         if let limit = planLimit(for: task), limit != approval {
             markFollowUpFailed(itemID, message: limit.message, in: sessionID)
             return
@@ -2106,7 +2131,7 @@ final class AppModel {
 
     private func startQueuedTurn(with itemID: UUID, in session: SessionRecord, attaching: Bool) async {
         guard let initial = followUps.item(itemID, in: session.id), initial.state != .sent,
-              firstBlocker(of: session, among: TaskBlocker.holdingOffSends) == nil,
+              firstBlocker(of: session, among: TaskBlocker.holdingOffSends) == nil, sendRefusal(for: session) == nil,
               attaching || handlesBySessionID[session.id] != nil,
               !Task.isCancelled, followUps.beginTurnStart(session.id) else { return }
         defer { turnStartEnded(for: session) }
@@ -2114,7 +2139,8 @@ final class AppModel {
             await settlePendingTurnReportBeforePersonTurn(for: session.id)
         }
         guard var item = followUps.item(itemID, in: session.id), item.state != .sent,
-              firstBlocker(of: session, among: TaskBlocker.holdingOffSends) == nil,
+              let session = store.session(session.id),
+              firstBlocker(of: session, among: TaskBlocker.holdingOffSends) == nil, sendRefusal(for: session) == nil,
               attaching || handlesBySessionID[session.id] != nil,
               !Task.isCancelled, followUps.claim(itemID) else { return }
         defer { followUps.finish(itemID) }
@@ -2134,6 +2160,7 @@ final class AppModel {
             markFollowUpFailed(itemID, message: error.localizedDescription, in: session.id)
             return
         }
+        var journaled = false
         do {
             if handlesBySessionID[session.id] == nil {
                 try await attach(session, resumesExistingSession: session.providerSessionID != nil)
@@ -2158,7 +2185,20 @@ final class AppModel {
                 return
             }
             let calls = unreadCalls(for: session.id, before: item.draft.text)
-            try await delivery.start(item.draft) { try contextualDraft(calls?.attached(to: $0) ?? $0, for: session.id) }
+            let shape = { (draft: CodexComposerDraft) in try self.contextualDraft(calls?.attached(to: draft) ?? draft, for: session.id) }
+            let shaped: CodexComposerDraft
+            let sending: String
+            if delivery is CodexFollowUpDelivery {
+                shaped = try shape(item.draft)
+                sending = shaped.text
+            } else {
+                shaped = try shape(CodexComposerDraft(HarnessUserInput.projecting(item.draft).input.text))
+                sending = TurnByTurnFollowUpDelivery.outgoing(item.draft, clientMessageID: nil) { _ in shaped }.promptText
+            }
+            let clientMessageID = try await harnessSwitchWillSend(session.id, sending: sending, person: item.draft.text)
+            journaled = clientMessageID != nil
+            try await delivery.start(item.draft, clientMessageID: clientMessageID) { _ in shaped }
+            journaled = false
             callsWereRead(calls)
             followUps.doneSending(itemID, in: session.id)
             await stopIfAskedMeanwhile(session.id)
@@ -2187,6 +2227,11 @@ final class AppModel {
             if pendingStopAndSendItemBySessionID[session.id] == itemID {
                 pendingStopAndSendItemBySessionID.removeValue(forKey: session.id)
             }
+            if journaled, await !harnessSwitchSendWasReturned(session.id) {
+                followUps.remove(itemID, from: session.id)
+                await endUnstartedTurn(session.id, because: error)
+                return
+            }
             await endUnstartedTurn(session.id, because: error)
             guard !(error is TurnStartStopped) else { return }
             markFollowUpFailed(itemID, message: error.localizedDescription, in: session.id)
@@ -2205,7 +2250,7 @@ final class AppModel {
 
     private func drainFollowUps(for sessionID: UUID) async {
         guard let session = store.sessions.first(where: { $0.id == sessionID }), sendsQueueNext(sessionID),
-              firstBlocker(of: session, among: TaskBlocker.holdingOffSends) == nil,
+              firstBlocker(of: session, among: TaskBlocker.holdingOffSends) == nil, sendRefusal(for: session) == nil,
               let next = nextFollowUpToDrain(in: sessionID) else { return }
         if planLimit(for: session) != nil, moveExhaustedTaskIfPossible(session) { return }
         guard handlesBySessionID[sessionID] != nil else {
@@ -2452,6 +2497,10 @@ final class AppModel {
               !isHeld(session, by: TaskBlocker.holdingOffActions) else { return }
         let command = command.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !command.isEmpty else { return }
+        if let refusal = sendRefusal(for: session) {
+            composerDrafts.tasks.draft(for: session.id).notice = refusal.message
+            return
+        }
         guard runningShellCommandBySessionID[session.id] == nil else {
             composerDrafts.tasks.draft(for: session.id).notice = L10n.string("A shell command is already running")
             return
@@ -2536,12 +2585,13 @@ final class AppModel {
     private func deliverShellCommand(for sessionID: UUID) async {
         guard let session = store.sessions.first(where: { $0.id == sessionID }), session.harness == .claudeCode,
               !Self.isWorking(session), firstBlocker(of: session, among: TaskBlocker.holdingOffSends) == nil,
-              continuations.accountSwitchesAfterTurn[sessionID] == nil,
+              sendRefusal(for: session) == nil, continuations.accountSwitchesAfterTurn[sessionID] == nil,
               !continuations.awaitsRestartContinuation(sessionID), !followUps.isStopping,
               !followUps.queue(for: sessionID).contains(where: { $0.state != .failed }),
               let delivery = pendingShellDeliveries[sessionID]?.first else { return }
         continuations.startingShellOutput.insert(sessionID)
         defer { continuations.startingShellOutput.remove(sessionID) }
+        var journaled = false
         do {
             if handlesBySessionID[sessionID] == nil {
                 try await attach(session, resumesExistingSession: session.providerSessionID != nil)
@@ -2564,12 +2614,20 @@ final class AppModel {
                 return
             }
             continuations.startingShellOutput.remove(sessionID)
-            try await adapter.send(HarnessUserInput(text: submission.text), to: handle)
+            var input = HarnessUserInput(text: submission.text)
+            input.clientMessageID = try await harnessSwitchWillSend(sessionID, sending: submission.text, person: delivery.text)
+            journaled = input.clientMessageID != nil
+            try await adapter.send(input, to: handle)
+            journaled = false
             try await contextWasDelivered(to: sessionID)
         } catch {
             guard !followUps.isStopping else { return }
             takeShellDelivery(delivery, for: sessionID)
             guard store.sessions.contains(where: { $0.id == sessionID }) else { return }
+            if journaled, await !harnessSwitchSendWasReturned(sessionID) {
+                await turnEnded(sessionID, as: .failed, cause: .notStarted, notificationDetail: error.localizedDescription)
+                return
+            }
             await turnEnded(sessionID, as: .failed, cause: .notStarted, notificationDetail: error.localizedDescription)
             errorBySessionID[sessionID] = error.localizedDescription
             recordLocalError(error.localizedDescription, for: sessionID)
@@ -2730,7 +2788,7 @@ final class AppModel {
               !isHeld(session, by: TaskBlocker.holdingOffRuntimeUse),
               allowingMutation || !isHeld(session, by: TaskBlocker.holdingOffConversationUse),
               composerDrafts.tasks.draft(for: session.id).editState == nil,
-              followUps.queue(for: session.id).isEmpty,
+              followUps.queue(for: session.id).isEmpty, harnessSwitchHoldsChanges(session) == nil,
               let state = codexPresentationBySessionID[session.id] else { return false }
         return state.thread?.id == session.providerSessionID
             && CodexTurnRecoveryProjection.canRetry(turnID, in: state)
@@ -2740,6 +2798,10 @@ final class AppModel {
                                     allowing approval: PlanLimit?) async -> Bool {
         let draft = composerDrafts.tasks.draft(for: source.id)
         guard let session = matchingSession(source) else { return false }
+        if let refused = harnessSwitchHoldsChanges(session) {
+            draft.notice = refused
+            return false
+        }
         let command = input.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard command == "/compact" || command == "/review", input.inputs.count == 1,
               action == .automatic, draft.editState == nil, followUps.queue(for: session.id).isEmpty,
@@ -2769,6 +2831,10 @@ final class AppModel {
     func runCodexComposerCommand(_ command: CodexComposerCommand, in source: SessionRecord) async {
         guard source.harness == .codex, let session = matchingSession(source) else { return }
         let draft = composerDrafts.tasks.draft(for: session.id)
+        if let refused = harnessSwitchHoldsChanges(session) {
+            draft.notice = refused
+            return
+        }
         let isRunning = session.status == .running || session.status == .waitingForApproval
         switch command {
         case .compact:
@@ -3506,6 +3572,7 @@ final class AppModel {
 
     func sendRefusal(for session: SessionRecord) -> TaskSendRefusal? {
         if isHeldElsewhere(session) { return .heldElsewhere }
+        if let unsettled = harnessSwitchUnsettled(session.id) { return .switchUnsettled(unsettled) }
         guard let missing = taskFolderMissing(session) else { return nil }
         if !DiskLook.isQuick(session.workspaceURL) { Task { await refreshTaskFolder(session.id) } }
         return .folderMissing(missing)
@@ -3545,6 +3612,7 @@ final class AppModel {
             }
             await restoreWorktree(for: session)
             guard let restored = try await store.unarchiveSession(id: session.id) else { return }
+            followArchiveSegment(of: restored)
             if FollowUpPolicy(harness: restored.harness) != nil { followUps.takeBack(restored.id) }
             if [.claudeCode, .codex].contains(restored.harness), restored.providerSessionID != nil {
                 keepListedWhileSourceArchives(restored.id)
@@ -4551,6 +4619,10 @@ final class AppModel {
               session.status != .waitingForApproval, !isHeld(session, by: TaskBlocker.holdingOffConversationUse),
               runningShellCommandBySessionID[session.id] == nil, pendingShellDeliveries[session.id] == nil,
               let providerID = session.providerSessionID else { return }
+        if isChainedAcrossHarnesses(session) {
+            if unseenAt == nil { await readNativeAppTurns(of: session) }
+            return
+        }
         let stored = claudeTranscriptTails[session.id]
         let window = unseenAt != nil ? nil : stored.flatMap { $0.providerSessionID == providerID ? $0.window : nil }
         let before = transcriptBySessionID[session.id] ?? []
@@ -4617,6 +4689,7 @@ final class AppModel {
               let providerID = session.providerSessionID,
               UUID(uuidString: providerID) != session.id,
               !antigravityHistoryReads.contains(session.id) else { return }
+        if isChainedAcrossHarnesses(session) { return await readNativeAppTurns(of: session) }
         let store = antigravityConversationStore
         let stamp = store.transcriptURL(conversationID: providerID).flatMap { DetachedConversationStamp(file: $0) }
         guard let stamp else { return }
@@ -4663,8 +4736,12 @@ final class AppModel {
         guard !isVisualFixture, let session = matchingSession(source), ACPSessionHistory.reads(session.harness),
               handlesBySessionID[session.id] == nil, session.status != .running,
               session.status != .waitingForApproval, !isHeld(session, by: TaskBlocker.holdingOffConversationUse),
-              let providerID = session.providerSessionID, acpConversationsReplayed[session.id] != providerID,
-              (transcriptBuilders[session.id]?.entries ?? []).isEmpty else { return }
+              let providerID = session.providerSessionID, acpConversationsReplayed[session.id] != providerID else { return }
+        if isChainedAcrossHarnesses(session) {
+            acpConversationsReplayed[session.id] = providerID
+            return await readNativeAppTurns(of: session)
+        }
+        guard (transcriptBuilders[session.id]?.entries ?? []).isEmpty else { return }
         acpConversationsReplayed[session.id] = providerID
         beginSavedConversationRead(session.id)
         defer { endSavedConversationRead(session.id) }
@@ -5838,6 +5915,10 @@ final class AppModel {
     }
 
     func startCodexReview(_ target: CodexReviewTarget, in source: SessionRecord, submittedDraft: TaskDraftSnapshot? = nil) async {
+        if let refused = harnessSwitchHoldsChanges(source) {
+            composerDrafts.tasks.draft(for: source.id).notice = refused
+            return
+        }
         guard let session = matchingSession(source), session.status != .running, session.status != .waitingForApproval,
               !isHeld(session, by: TaskBlocker.holdingOffRuntimeUse), followUps.queue(for: session.id).isEmpty,
               composerDrafts.tasks.draft(for: session.id).editState == nil,
@@ -7335,6 +7416,14 @@ final class AppModel {
                             initialPrompt: nil
                         )
                     )
+                } catch {
+                    guard await harnessSwitchStartsOver(session, after: error) else { throw error }
+                    if let configurable = adapter as? any HarnessNewSessionConfiguring {
+                        try await configurable.setNewSessionID(nil, for: session.id)
+                    }
+                    handle = try await adapter.createSession(
+                        CreateHarnessSessionRequest(localSessionID: session.id, workspaceURL: session.workspaceURL,
+                                                    initialPrompt: nil))
                 }
             } else {
                 if session.harness == .claudeCode, let configurable = adapter as? any HarnessNewSessionConfiguring {
@@ -7662,6 +7751,7 @@ final class AppModel {
 
     func accept(_ event: HarnessEventEnvelope) async {
         guard store.session(event.localSessionID) != nil else { return }
+        harnessSwitchHeard(event.payload, in: event.localSessionID)
         publicationCounts.events += 1
         eventsBySessionID[event.localSessionID, default: []].appendKeepingLast(event.withoutProviderData, limit: 100)
         if Self.changesTranscript(event.payload) { noteProviderActivity(event.localSessionID, at: event.timestamp) }
@@ -7845,6 +7935,7 @@ final class AppModel {
 
     func turnEnded(_ id: UUID, as status: SessionStatus, cause: TurnEndCause, at timestamp: Date = Date(),
                    notificationDetail: String? = nil, isMessageUnsent: Bool = false) async {
+        if status == .completed || status == .failed { await harnessSwitchTurnEnded(id, as: status, cause: cause) }
         let follows = cause.followUps
         if status != .running, status != .waitingForApproval {
             if [.notStarted, .continuationEnded].contains(cause) {
@@ -8821,6 +8912,10 @@ extension AppModel {
               !isHeld(session, by: TaskBlocker.holdingOffConversationUse) else { return }
         let draft = composerDrafts.tasks.draft(for: session.id)
         guard draft.editState == nil else { return }
+        if let refused = harnessSwitchRefusesEdit(of: session, turnAt: turn.startedAt) {
+            draft.notice = refused
+            return
+        }
         let userTurns = thread.turns.filter(\.hasNativeUserMessage)
         var edit = ConversationEditState(session: session, targetID: turn.id,
             previousID: userTurns.dropLast().last?.id, originalText: input.text,
@@ -8836,9 +8931,15 @@ extension AppModel {
     func beginClaudeEdit(_ text: String, in source: SessionRecord) async {
         guard let session = matchingSession(source), session.harness == .claudeCode,
               session.status != .running, session.status != .waitingForApproval,
-              !isHeld(session, by: TaskBlocker.holdingOffConversationUse), let providerID = session.providerSessionID else { return }
+              !isHeld(session, by: TaskBlocker.holdingOffConversationUse) else { return }
         let draft = composerDrafts.tasks.draft(for: session.id)
-        guard draft.editState == nil, draft.beginReadingEdit() else { return }
+        guard draft.editState == nil else { return }
+        let asked = (transcriptBySessionID[session.id] ?? []).last { if case .user = $0.content { true } else { false } }
+        if let refused = harnessSwitchRefusesEdit(of: session, turnAt: asked?.createdAt) {
+            draft.notice = refused
+            return
+        }
+        guard let providerID = session.providerSessionID, draft.beginReadingEdit() else { return }
         defer { draft.endReadingEdit() }
         let initial = draft.snapshot
         do {
@@ -8924,6 +9025,10 @@ extension AppModel {
         draft.blockedAction = nil
         if let limit = planLimit(for: source), limit != approval {
             draft.notice = limit.message
+            return
+        }
+        if let refused = harnessSwitchHoldsChanges(source) {
+            draft.notice = refused
             return
         }
         guard !input.isEmpty, let initialEdit = draft.editState, let initialSession = matchingSession(source),

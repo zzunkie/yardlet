@@ -225,7 +225,12 @@ extension AppModelRemoteBridge {
         switch model.sendRefusal(for: session) {
         case .heldElsewhere?: return .failure(RemoteError(.busy, "Another app holds this conversation", reason: .otherApp))
         case .folderMissing?: return .failure(RemoteError(.unavailable, "The task's folder no longer exists", reason: .folderMissing))
+        case .switchUnsettled?: return .failure(RemoteError(.busy, "The task's last message to another AI is being checked",
+                                                            reason: .changing))
         case nil: break
+        }
+        if Self.speaksToTheAgent(name), model.harnessSwitchHoldsChanges(session) != nil {
+            return .failure(RemoteError(.busy, "The task's switch to another AI is not finished", reason: .changing))
         }
         if Self.isRunning(session), name == "compact" || name == "clear" || name == "new" {
             return .failure(RemoteError(.busy, "Available when the turn ends", reason: .running))
@@ -329,6 +334,10 @@ extension AppModelRemoteBridge {
         }
         guard model.followUps.queue(for: session.id).isEmpty else {
             return RemoteError(.busy, "Messages wait in the task's queue", reason: .queue)
+        }
+        if let refusal = AppModelRemoteBridge.composerRefusal(of: session, in: model) { return refusal }
+        if model.harnessSwitchHoldsChanges(session) != nil {
+            return RemoteError(.busy, "The task's switch to another AI is not finished", reason: .changing)
         }
         let start: AppModel.ConversationEditStart
         if session.harness == .codex {
