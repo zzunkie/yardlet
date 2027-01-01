@@ -29,6 +29,7 @@ final class DesignModelPickerPanel {
     private var modelScroller: ScrollViewer?
     private var entry: DesignEntry?
     private var search = ""
+    private var landed: Map.Spot?
     private var recents: [DesignPickerRow] = []
     private var shownRecents: [ModelPickerLayout.Recent] = []
     private var shownArea: ModelPickerLayout.ModelArea?
@@ -296,8 +297,11 @@ final class DesignModelPickerPanel {
 
     var hasKeyboard: Bool { held != nil || statusFocus.map { $0.focusState != .unfocused } == true }
 
+    var standsBesideItsPlace: Bool { landed != nil && landed == held && landed != map.start && layout.area == .rows }
+
     func land(_ state: FocusState) {
         try? view.updateLayout()
+        defer { landed = held }
         if layout.area != .rows, harnesses == nil, (try? statusFocus?.focus(state)) == true { return }
         if let start = map.start, focus(start, state) { return }
         _ = try? statusFocus?.focus(state)
@@ -315,6 +319,7 @@ final class DesignModelPickerPanel {
 
     func take(_ args: KeyRoutedEventArgs) {
         let isTyping = args.originalSource is TextBox
+        landed = nil
         if !args.keyStatus.wasKeyDown, args.key != .enter, args.key != .space {
             listPlace.wasUsed()
             modelPlace.wasUsed()

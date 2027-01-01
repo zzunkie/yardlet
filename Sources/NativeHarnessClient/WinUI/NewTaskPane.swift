@@ -922,6 +922,7 @@ final class NewTaskPane {
                 leave?()
                 self?.onManageAccounts?(harness, adding)
             })
+        source.leave = leave
         if let leave {
             let perform = source.perform
             source.perform = { action, choice, root in

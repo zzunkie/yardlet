@@ -23,6 +23,7 @@ final class NewTaskAccountPicker {
         var perform: @MainActor (AccountRowAction, AccountChoice, XamlRoot?) -> Void
         var add: (@MainActor () -> Void)?
         var manage: (@MainActor () -> Void)?
+        var leave: (@MainActor () -> Void)?
         var tell: @MainActor (_ ids: [String], _ place: FrameworkElement) -> Void = { _, _ in }
     }
 
@@ -182,6 +183,7 @@ final class NewTaskAccountPicker {
     private func reportProblem() {
         let message = WholeWords.plain(problem.text)
         try? flyout.hide()
+        source.leave?()
         FeedbackDialog.open(.problem(surface: .home, harness: nil, failure: .init(kind: "accountCheck"), message: message),
                             from: button)
     }

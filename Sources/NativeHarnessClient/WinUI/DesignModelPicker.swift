@@ -134,7 +134,7 @@ final class DesignModelPicker {
         panel.note.show(source.isNewTask ? nil : source.switching()?.note)
         panel.show(layout, effort: pending ?? layout.effort?.current,
                    account: source.account { [weak self] in self?.leave() })
-        if hadKeyboard, !panel.hasKeyboard { land() }
+        if hadKeyboard, !panel.hasKeyboard || panel.standsBesideItsPlace { land() }
     }
 
     private var hasChoices: Bool { slot.menu.canChoose && !slot.menu.isEmpty }

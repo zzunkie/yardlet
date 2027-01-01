@@ -90,6 +90,7 @@ final class WindowsDesignPickerRoomTests: XCTestCase {
 
     func testWithoutModelsTheKeyboardStartsAtTheChosenHarness() {
         XCTAssertEqual(Map(harnesses: 3, chosenHarness: 1).start, .harness(1))
+        XCTAssertEqual(Map(harnesses: 3, models: 4, chosenHarness: 1, chosenModel: 2).start, .model(2), "once they are there")
         XCTAssertNil(Map(harnesses: 3).step(.right, from: .harness(0)))
         XCTAssertNil(Map().start)
     }
