@@ -185,6 +185,7 @@ extension TurnSnapshotEngine {
         var written: [RewindReapplyEntry] = []
         for entry in entries.filter({ $0.afterRewind == .absent }) + entries.filter({ $0.afterRewind != .absent }) {
             do {
+                willWrite(entry.path)
                 try write(entry.afterRewind, to: entry.path, in: fileSystem)
                 written.append(entry)
             } catch {

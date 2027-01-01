@@ -30,9 +30,13 @@ left open by an earlier one. `TurnSnapshotEngine` then:
    --exclude-standard`, with the file system monitor off), reading only. Files Git ignores are never listed. A folder
    outside Git gets no rewind point.
 2. Copies each listed regular file into the snapshot store, keyed by its SHA-256, unless the file's size and
-   modification time match what an earlier capture of the same repository saw. On APFS the copy is a clone.
+   modification time match what an earlier capture of the same repository saw. On APFS the copy is a clone. On Windows a
+   file is read once, and a copy is written only when its contents are new.
 3. Leaves out symbolic links and Windows junctions, anything under a linked folder, new (untracked) files over 2 MiB and
    tracked files over 16 MiB. When such a file changes during the turn it is listed as skipped rather than rewound.
+4. Takes a file for deleted only when the system says it isn't there. A file that can't be read, such as one another
+   program holds on Windows, is listed as skipped when it changed. On Windows a file that is only online (OneDrive) is
+   never fetched, and a folder on the network, or on a disk that is asleep, gets no rewind point.
 
 The turn is marked ineligible and gets no rewind point when any listed file was modified after the turn started before
 the capture read it, an untracked file disappeared before it was read, a tracked file is missing from a folder changed
@@ -41,7 +45,10 @@ ran past its budget. For Codex, only items of the running turn count: the center
 turn when the turn starts, so that turn's completed commands are not read as activity of the new one. A rewind point is offered only for a turn when it and every later turn of the task are eligible.
 
 When the turn ends, the engine captures the same files again and keeps only the differences: for each changed path,
-its state before and after the turn. Turns of other tasks that ran at the same time in the same folder or repository,
+its state before and after the turn. A name that changed only in letter case is one file, not one deleted and one made.
+A file that Git didn't list before and that is older than the turn is left out, since it may only have stopped being
+ignored. On Windows, where copying keeps a file's time, such a file is recorded when it was made during the turn, and
+listed as skipped when it has the contents of a file that is gone, which is then a file that was moved. Turns of other tasks that ran at the same time in the same folder or repository,
 including a sibling folder of the same repository, are noted on both records.
 
 ## Preview, rewind and reapply
@@ -55,17 +62,25 @@ to a message. Each file entry says whether the file is restored, recreated or re
 - A file a turn changed while another task worked in the same folder is unselected with `anotherTaskRanAlongside`,
   since the engine cannot tell which task changed it.
 
-Skipped entries (links, paths outside the workspace, oversized files, files the harness cannot rewind) are listed
-separately and never touched.
+Skipped entries (links, paths outside the workspace, oversized files, files that can't be read, files the harness cannot
+rewind) are listed separately and never touched. The preview compares the hash of each kept copy it would write; a copy
+that doesn't match is deleted from the store and its file listed as skipped.
 
 `apply(_:selecting:)` first checks every selected path against its preview fingerprint and against the link and
 containment rules, then copies the files' current content into the store. If any path changed since the preview, it
 writes nothing and throws `FileRewindError.changedSincePreview` with the paths; the preview cannot be used again. Only
-then does it write: restored files are replaced atomically with their executable bit, removed files are deleted along
-with folders that become empty inside the workspace (never the workspace itself or a link). A failed write puts back
-the files already written.
+then does it write, and only after three more things hold: every kept copy still has its hash, no file is held by another
+program (Windows), and the reapply record is saved (`FileRewindError.recordNotSaved` otherwise). Files are removed first
+and written afterwards, and a file that is also written under another letter case is never removed. Restored files are
+replaced atomically with their executable bit; on Windows they keep their marks (hidden, read-only), access list and
+streams. Removed files are deleted along with folders that become empty inside the workspace (never the workspace itself
+or a link).
 
-The state taken just before a rewind is kept as a reapply record. The rewound files' changes move from the turn
+A failed write puts back the files already written, trying again for a moment when one is held.
+`FileRewindError.writeFailed` names the file that failed and those that could not be put back. These keep a reapply
+record of their own, and the agent hears of them like of any rewound file.
+
+The state taken just before a rewind is kept as a reapply record, saved before the first file changes. The rewound files' changes move from the turn
 records into it, so a later preview of an earlier turn compares against what is on disk now; `previewReapply(taskID:recordID:)`
 and `apply` put the rewound files back with the same checks and return the changes to their turns.
 
@@ -130,7 +145,8 @@ running, the content nothing names any more; removing Yardlet's data folder remo
 
 Clean-up runs when no capture is in progress, at most once an hour. It drops records and repository files unused for
 the retention period, then the oldest-used ones until the store fits, and removes content no record, running capture
-or open preview still names. Dropping a turn also drops the task's earlier turns, so what remains of a task is always
+or open preview still names. A record that can't be read at that moment is kept, and so is all content until the next
+clean-up; only one that can't be decoded is deleted. Dropping a turn also drops the task's earlier turns, so what remains of a task is always
 its latest turns in an unbroken run.
 
 These defaults come from capturing copies of the Yardlet repository on an Apple silicon Mac, in a debug build while
@@ -144,3 +160,9 @@ other builds were running:
 The larger repository repeats the smaller one ten times, so its store shows the content deduplicated; a repository of
 distinct files stores about its own size. A first capture that runs past the budget leaves the turn without a rewind
 point but keeps what it copied, so the next turn's capture is incremental.
+
+On Windows each file in the store costs more than on a Mac. Measured on one PC with files of 4 KB (release build): a
+first capture of 3,000 files ran past the 20 seconds when each was copied and the copy read again.
+Reading each file once and writing one copy takes about 2.4 ms a file, so some 8,000 new files fit in the budget; later
+captures take about 0.4 ms a file. The copies aren't flushed to the disk, which would cost more than the hash check
+before a rewind that finds a copy a power cut spoiled.

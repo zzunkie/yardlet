@@ -28,6 +28,7 @@ actor TurnSnapshotEngine {
 
     nonisolated let store: RewindSnapshotStore
     nonisolated let limits: FileRewindLimits
+    nonisolated let willWrite: @Sendable (String) -> Void
     private let git: RewindGitListing
     private var running: [UUID: RunningTurn] = [:]
     private var finished: [FinishedTurn] = []
@@ -37,8 +38,10 @@ actor TurnSnapshotEngine {
     private var deletedTasks = Set<UUID>()
     private var cleansUp = false
 
-    init(store: RewindSnapshotStore, limits: FileRewindLimits = .standard, git: RewindGitListing? = nil) {
+    init(store: RewindSnapshotStore, limits: FileRewindLimits = .standard, git: RewindGitListing? = nil,
+         willWrite: @escaping @Sendable (String) -> Void = { _ in }) {
         self.store = store
+        self.willWrite = willWrite
         self.limits = limits
         self.git = git ?? RewindGitListing(timeout: limits.gitTimeout)
     }

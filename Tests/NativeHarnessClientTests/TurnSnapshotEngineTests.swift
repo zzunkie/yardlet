@@ -202,6 +202,44 @@ final class TurnSnapshotEngineTests: XCTestCase {
         XCTAssertEqual(mode & 0o111, 0)
     }
 
+    func testARewindWhoseRecordCannotBeSavedChangesNothing() async throws {
+        let record = try await turn { try write("one changed\n", "a.txt") }
+        try Data().write(to: folder.appending(path: "store/tasks/\(task.uuidString)/reapply"))
+        let preview = try await engine.previewRewind(taskID: task, from: record.id)
+        do {
+            _ = try await engine.apply(preview, selecting: preview.defaultSelection)
+            XCTFail("Nothing could be reapplied")
+        } catch {
+            XCTAssertEqual(error as? FileRewindError, .recordNotSaved)
+        }
+        XCTAssertEqual(try read("a.txt"), "one changed\n")
+        let points = await engine.rewindPoints(of: task)
+        XCTAssertEqual(points.last?.changes.map(\.path), ["a.txt"])
+    }
+
+    func testADamagedCopyIsListedAsSkipped() async throws {
+        let record = try await turn { try write("one changed\n", "a.txt") }
+        let digest = RewindFileSystem.digest(of: "one\n")
+        try Data(count: 4).write(to: folder.appending(path: "store/blobs/\(digest.prefix(2))/\(digest)"))
+        let preview = try await engine.previewRewind(taskID: task, from: record.id)
+        XCTAssertEqual(preview.files, [])
+        XCTAssertEqual(preview.skipped, [RewindSkippedFile(path: "a.txt", reason: .unreadable)])
+        XCTAssertFalse(engine.store.hasBlob(digest))
+    }
+
+    func testANameChangedOnlyInLetterCaseIsNeverRemoved() async throws {
+        let isOneName = FileManager.default.fileExists(atPath: repo.appending(path: "A.TXT").path)
+        try XCTSkipUnless(isOneName, "This disk tells letter case apart")
+        let record = try await turn {
+            try git(["mv", "-f", "a.txt", "A.txt"], in: repo)
+            try write("one changed\n", "A.txt")
+        }
+        XCTAssertEqual(record.changes.map(\.path), ["a.txt"])
+        let preview = try await engine.previewRewind(taskID: task, from: record.id)
+        _ = try await engine.apply(preview, selecting: preview.defaultSelection)
+        XCTAssertEqual(try read("a.txt"), "one\n")
+    }
+
     func testAFileDeletedWhileTheCaptureRunsMakesTheTurnIneligible() throws {
         let store = RewindSnapshotStore(directory: folder.appending(path: "scan", directoryHint: .isDirectory))
         let scan = RewindWorkspaceScan(fileSystem: RewindFileSystem(root: repo), store: store, limits: .standard)
