@@ -14,7 +14,7 @@ enum MuseSessionExportReader {
     }
 
     static func readExport(at url: URL) -> Data? {
-        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path(percentEncoded: false)),
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.nativePath),
               attributes[.type] as? FileAttributeType == .typeRegular,
               let size = attributes[.size] as? NSNumber, size.intValue <= maximumExportBytes else { return nil }
         return try? Data(contentsOf: url)

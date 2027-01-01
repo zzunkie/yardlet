@@ -25,6 +25,6 @@ enum TurnScopedChangedFiles {
     static func absolute(_ path: String, root: String) -> String {
         guard !PathRules.current.isAbsolute(path), !root.isEmpty else { return path }
         return ContextBundleBuilder.lexicallyNormalizedPath(
-            URL(filePath: root, directoryHint: .isDirectory).appending(path: path).path(percentEncoded: false))
+            URL(filePath: root, directoryHint: .isDirectory).appending(path: path).nativePath)
     }
 }

@@ -9,8 +9,8 @@ struct TaskStorageLocation: Codable, Hashable, Sendable {
     init(scope: SessionEnvironmentScope, connection: ProviderConnection?, runtimeExecutableURL: URL, workspaceURL: URL) {
         self.scope = scope
         self.connection = connection
-        runtimeExecutablePath = runtimeExecutableURL.standardizedFileURL.path(percentEncoded: false)
-        workspacePath = workspaceURL.standardizedFileURL.path(percentEncoded: false)
+        runtimeExecutablePath = runtimeExecutableURL.standardizedFileURL.nativePath
+        workspacePath = workspaceURL.standardizedFileURL.nativePath
     }
 
     init(of record: SessionRecord) {

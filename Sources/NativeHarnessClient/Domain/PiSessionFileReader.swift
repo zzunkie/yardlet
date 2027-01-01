@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 enum PiSessionFileReader {
     private static let namespace = UUID(uuidString: "3B7F0C1E-8A42-4D6B-9E15-6C2A9D4F7E80")!
@@ -11,8 +12,8 @@ enum PiSessionFileReader {
     }
 
     static func read(sessionFile: URL) throws -> [TranscriptEntry] {
-        guard isSessionFile(sessionFile.path(percentEncoded: false)) else { throw CocoaError(.fileReadNoSuchFile) }
-        let handle = try FileHandle(forReadingFrom: sessionFile)
+        guard isSessionFile(sessionFile.nativePath) else { throw CocoaError(.fileReadNoSuchFile) }
+        let handle = try FileHandle.reading(sessionFile)
         defer { try? handle.close() }
         let size = try handle.seekToEnd()
         let start = size > UInt64(maximumBytes) ? size - UInt64(maximumBytes) : 0
