@@ -47,6 +47,8 @@ final class ConversationTimeline {
     private var writtenCards: [String: CodexQuestionCard] = [:]
     private var requestNote: String?
     var respond: ((ConversationRequest, ConversationRequestResponse) -> Void)?
+    var takesDenialReasons = false
+    private let requestLook = RequestLook.current
     var confirmAnswer: (@MainActor (ConversationRequest, ConversationRequestResponse) async -> Bool)?
     var answerIsTaken: (@MainActor (ConversationRequest) async -> Bool)?
     var stillAsks: (@MainActor (_ conversationID: String, _ byRequest: Bool) -> Bool)?
@@ -1202,14 +1204,16 @@ final class ConversationTimeline {
             },
             questionCard: { [weak self] turn, questions, answers, onAnswer in
                 self?.questionCard(for: turn, questions: questions, answers: answers, onAnswer: onAnswer)
-                    ?? CodexQuestionCard(questions: .asked(questions), answers: answers, onAnswer: onAnswer)
+                    ?? CodexQuestionCard(questions: .asked(questions), answers: answers, onAnswer: onAnswer,
+                                         look: RequestLook.current)
             },
             retry: offersRetry ? retry : nil, signIn: signIn, restoreRequest: restoreRequest,
             editMessage: editMessage, fork: fork, restoreFiles: restoreFiles,
             answerQuestion: startsTurns ? answerQuestion : nil, answerQuestionWhileWorking: answerQuestionWhileWorking,
             answerWrittenQuestion: answerWrittenQuestion,
             writtenCard: { [weak self] place, questions in
-                self?.writtenCard(for: questions, at: place) ?? CodexQuestionCard(questions: .written(questions))
+                self?.writtenCard(for: questions, at: place)
+                    ?? CodexQuestionCard(questions: .written(questions), look: RequestLook.current)
             },
             implementPlan: startsTurns ? implementPlan : nil,
             isStartingTurn: isStartingTurn, nextStepsWait: nextStepsWait, showHarnessSettings: showHarnessSettings
@@ -1232,7 +1236,7 @@ final class ConversationTimeline {
             card.update(questions: .asked(questions), answers: nil, onAnswer: onAnswer)
             return card
         }
-        let card = CodexQuestionCard(questions: .asked(questions), answers: answers, onAnswer: onAnswer)
+        let card = CodexQuestionCard(questions: .asked(questions), answers: answers, onAnswer: onAnswer, look: requestLook)
         if answers == nil, let conversationID {
             let place = Self.questionPlace(conversationID)
             if let draft = OpenAnswers.shared.take(key, of: place)
@@ -1255,7 +1259,7 @@ final class ConversationTimeline {
     private func writtenCard(for questions: [CodexUserQuestion], at place: String) -> CodexQuestionCard {
         let key = place + "\n" + questions.map(\.copyText).joined(separator: "\n")
         if let card = writtenCards[key] { return card }
-        let card = CodexQuestionCard(questions: .written(questions))
+        let card = CodexQuestionCard(questions: .written(questions), look: requestLook)
         if let conversationID, let draft = OpenAnswers.shared.take(key, of: Self.writtenPlace(conversationID)) {
             card.takeBack(draft)
         }
@@ -1279,7 +1283,7 @@ final class ConversationTimeline {
             return card
         }
         let card = RequestCard(request: request, respond: respond, note: requestNote, workspaceURL: workspaceURL, links: placedLinks,
-                               composerKeys: composerKeys)
+                               composerKeys: composerKeys, doors: requestDoors)
         card.confirm = confirmAnswer
         card.isTaken = answerIsTaken
         if request.state == .pending, let conversationID, let draft = OpenAnswers.shared.take(key, of: conversationID) {
@@ -1287,6 +1291,11 @@ final class ConversationTimeline {
         }
         cards[key] = card
         return card
+    }
+
+    private var requestDoors: RequestCardDoors {
+        let takesReason = shown.map { ConversationRequestControls.takesDenialReasons($0.presentation.harness) } ?? false
+        return RequestCardDoors(look: requestLook, takesReason: takesDenialReasons && takesReason)
     }
 
     private func keepAnswers() {

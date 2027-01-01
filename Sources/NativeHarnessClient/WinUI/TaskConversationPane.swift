@@ -153,6 +153,7 @@ final class TaskConversationPane {
         timeline.speaks = true
         timeline.shellRun = { [model] in model.shellCommandRun(entryID: $0) }
         timeline.respond = { [weak self] request, response in self?.answer(request, response) }
+        timeline.takesDenialReasons = true
         timeline.stillAsks = { [model] id, byRequest in
             guard let id = UUID(uuidString: id) else { return false }
             return byRequest ? model.taskAttentionDetails[id]?.pendingRequest != nil

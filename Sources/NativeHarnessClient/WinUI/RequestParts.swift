@@ -5,13 +5,13 @@ import WinUI
 enum RequestParts {
     enum Look { case waiting, answered, plain }
 
-    static func dress(_ view: Border, as look: Look) {
+    static func dress(_ view: Border, as look: Look, radius: Double = WindowsTheme.panelCornerRadius) {
         let isWaiting = look == .waiting, isAnswered = look == .answered
         let line: Double = isWaiting ? 1 : 0, side: Double = isAnswered ? 16 : 0, end: Double = isAnswered ? 12 : 0
         view.background = isWaiting ? WindowsTheme.requestPanelFill.brush : isAnswered ? WindowsTheme.subtleFill.brush : nil
         view.borderBrush = isWaiting ? WindowsTheme.strongSeparator.brush : nil
         view.borderThickness = Thickness(left: line, top: line, right: line, bottom: line)
-        view.cornerRadius = ConversationStyle.corners(WindowsTheme.panelCornerRadius)
+        view.cornerRadius = ConversationStyle.corners(radius)
         view.padding = Thickness(left: side, top: end, right: side, bottom: end)
     }
 
@@ -53,12 +53,14 @@ enum RequestParts {
         TranscriptCodeWindow(words, lineLimit: 12, characterLimit: 2_400).isTruncated
     }
 
-    static func button(_ title: String, key: String? = nil, isPrimary: Bool, action: @escaping @MainActor () -> Void) -> Button {
+    static func button(_ title: String, key: String? = nil, isPrimary: Bool, look: RequestLook = .plain,
+                       action: @escaping @MainActor () -> Void) -> Button {
         let once: @MainActor () -> Void = { PressOnce.act(action) }
         let button = isPrimary ? ConversationStyle.primaryButton(title, action: once)
             : ConversationStyle.grayButton(title, action: once)
         if !isPrimary { size(button) }
-        button.content = label(title, key: key, isPrimary: isPrimary)
+        button.content = look.isDesign ? label(title, key: key) : label(title, key: key, isPrimary: isPrimary)
+        if look.isDesign { RequestDesignParts.shape(button) }
         try? ToolTipService.setToolTip(button, key.map { "\(title) (\($0))" } ?? title)
         return button
     }
@@ -100,6 +102,34 @@ enum RequestParts {
         return row
     }
 
+    static let keyGap: Double = 7
+
+    static func label(_ title: String, key: String?) -> FrameworkElement {
+        let words = TextBlock()
+        words.text = title
+        words.textTrimming = .characterEllipsis
+        words.verticalAlignment = .center
+        guard let key else { return words }
+        let keyWords = TextBlock()
+        keyWords.text = key
+        keyWords.fontWeight = UWP.FontWeight(weight: 500)
+        keyWords.opacity = 0.8
+        keyWords.margin = Thickness(left: keyGap, top: 0, right: 0, bottom: 0)
+        keyWords.verticalAlignment = .center
+        try? AutomationProperties.setAccessibilityView(keyWords, .raw)
+        let row = Grid()
+        SidebarStyle.columns(row, [SidebarStyle.star, SidebarStyle.auto])
+        try? Grid.setColumn(keyWords, 1)
+        row.children.append(words)
+        row.children.append(keyWords)
+        return row
+    }
+
+    static func key(of button: ContentControl) -> FrameworkElement? {
+        guard let row = button.content as? Grid, row.children.size > 1 else { return nil }
+        return row.children.getAt(1) as? FrameworkElement
+    }
+
     static func takeLines(in field: TextBox, showing text: String, enter: (@MainActor () -> Void)? = nil) {
         field.acceptsReturn = true
         field.textWrapping = .wrap
@@ -115,18 +145,20 @@ enum RequestParts {
         }
     }
 
-    static func styleField(_ field: WinUI.Control) {
+    static func styleField(_ field: WinUI.Control, look: RequestLook = .plain) {
         let resources = field.resources
+        let fill = look.isDesign ? WindowsTheme.well : WindowsTheme.input
+        let rest = look.isDesign ? WindowsTheme.quietEdge : WindowsTheme.strongSeparator
         for state in ["", "PointerOver", "Focused", "Disabled"] {
-            let line = state == "Focused" ? WindowsTheme.composerFocusBorder : WindowsTheme.strongSeparator
-            _ = resources?.insert("TextControlBackground" + state, WindowsTheme.input.brush)
+            let line = state == "Focused" ? WindowsTheme.composerFocusBorder : rest
+            _ = resources?.insert("TextControlBackground" + state, fill.brush)
             _ = resources?.insert("TextControlBorderBrush" + state, line.brush)
             _ = resources?.insert("TextControlPlaceholderForeground" + state, WindowsTheme.tertiaryText.brush)
         }
-        field.background = WindowsTheme.input.brush
-        field.borderBrush = WindowsTheme.strongSeparator.brush
+        field.background = fill.brush
+        field.borderBrush = rest.brush
         field.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-        field.cornerRadius = ConversationStyle.corners(8)
+        field.cornerRadius = ConversationStyle.corners(look.isDesign ? Double(DesignRadiusMetrics.row) : 8)
         field.padding = Thickness(left: 11, top: 7, right: 11, bottom: 7)
         field.fontSize = ConversationStyle.calloutSize
         field.minHeight = 0

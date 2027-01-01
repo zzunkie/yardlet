@@ -4,7 +4,8 @@ import WinUI
 final class ConversationRequestDock {
     let view = Grid()
     private let frame = Border()
-    private let shadow = CardShadow(cornerRadius: 12, fill: WindowsTheme.requestPanelFill, look: .request)
+    private let look = RequestLook.current
+    private let shadow: CardShadow
     private static let step: Double = 8
     private let scroll = ScrollViewer()
     private let slot = StackPanel()
@@ -18,6 +19,7 @@ final class ConversationRequestDock {
     var onLoseKeyboard: @MainActor () -> Void = {}
 
     init() {
+        shadow = CardShadow(cornerRadius: look.radius, fill: look.fill, look: look.shadow)
         view.visibility = .collapsed
         WindowsTheme.conversationColumn(view, bottom: 8)
         for (index, edge) in edges.enumerated().reversed() {
@@ -35,11 +37,11 @@ final class ConversationRequestDock {
         scroll.verticalScrollBarVisibility = .auto
         scroll.horizontalContentAlignment = .stretch
         scroll.content = slot
-        frame.cornerRadius = ConversationStyle.corners(12)
+        frame.cornerRadius = ConversationStyle.corners(look.radius)
         let clipped = Grid()
         frame.child = clipped
         clipped.children.append(scroll)
-        outline.cornerRadius = ConversationStyle.corners(12)
+        outline.cornerRadius = ConversationStyle.corners(look.radius)
         outline.borderBrush = WindowsTheme.strongSeparator.brush
         outline.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
         outline.isHitTestVisible = false
@@ -59,7 +61,7 @@ final class ConversationRequestDock {
     }
 
     func show(_ card: RequestCard?, count: Int) {
-        let nextCount = min(edges.count, max(0, count - 1))
+        let nextCount = min(look.edgesBehind, max(0, count - 1))
         if edgeCount != nextCount || front == nil && card != nil {
             edgeCount = nextCount
             positionEdges()
