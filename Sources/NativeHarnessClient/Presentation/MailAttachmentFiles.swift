@@ -75,7 +75,12 @@ enum MailAttachmentFiles {
 
     static func write(_ data: Data, named filename: String, in folder: URL) throws -> URL {
         try makeFolder(folder)
-        let url = folder.appending(component: MailAttachmentDownload.safeName(filename), directoryHint: .notDirectory)
+        #if os(Windows)
+        let name = MailAttachmentDownload.safeName(filename, longest: MailAttachmentDownload.shortName)
+        #else
+        let name = MailAttachmentDownload.safeName(filename)
+        #endif
+        let url = folder.appending(component: name, directoryHint: .notDirectory)
         try data.write(to: url, options: .withoutOverwriting)
         #if !os(Windows)
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.nativePath)

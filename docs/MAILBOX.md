@@ -215,12 +215,20 @@ connector › **Mail (IMAP)**, as Apple Mail and Thunderbird add them.
   The arrows, or the left and right arrow keys, go to the same message's other files, and Escape closes it; on the
   Mac the keys are left to a text field being edited. Pictures, PDFs, films and sound are drawn with the same views
   as a workspace file (`WorkspaceFileMediaView`, and `FilePreviews` and `PDFPages` on Windows); on the Mac any other
-  kind Quick Look draws is shown through it. A kind nothing here draws offers only **Open in Another App**. A file's
-  kind is read from its name as text only, never by asking the file system about the sender's name.
+  kind Quick Look draws is shown through it, and on Windows texts, tables and Markdown are shown as an agent's file is
+  (`FileContentPreview`). A kind nothing here draws offers only **Open in Another App**. On Windows a file that would
+  run when opened offers **Show in File Explorer** in its place (`WindowsFileExplorer.openOrReveal`). A file's kind is
+  read from its name as text only, never by asking the file system about the sender's name.
+- On Windows the thread stays as it was behind an open file, with its scrolling place, its unfolded messages and its
+  shown pictures, and closing the file gives the keyboard back to the file's button (`MailFileRules`).
 - **Save…** asks where to put one file; **Save All…**, shown with two or more, asks for a folder and gives a file
   whose name is taken a number (`quote 2.pdf`), choosing the name once the file is read and never writing over one
   that appears meanwhile. On the Mac a file can also be dragged out to the Finder, and its menu opens, opens in
   another app or saves it. On Windows the system's own save and folder dialogs are used.
+  A file that is replaced stays until the new one is written in full. A save goes on when another thread is chosen or
+  the window leaves the mailbox (`MailFileReading`); one that fails says so, and one that is cancelled says nothing.
+- After a refresh a file is known again by its message, its place there, its name and its size, since a service may
+  give it another id.
 - A file is read only when it is shown, saved or dragged, through the transport's `attachment(_:of:limit:progress:)`:
   Gmail's `attachments.get`, Graph's `attachments/{id}/$value`, and IMAP's `BODY.PEEK` of that part (or of the whole
   message when it is small). Each read names the most it takes, and the transport stops there with
@@ -229,15 +237,16 @@ connector › **Mail (IMAP)**, as Apple Mail and Thunderbird add them.
   chosen or the file is saved or dragged. A file listed over 25 MB, or found to be while it is read, shows its size
   first and is read only when **Download** is chosen. **Cancel** stops any read in progress. A file over 150 MB is
   not read; the message's page on the service gets it. An account from another computer lists names and sizes only.
-- A file read to be shown is written with its safe name (`MailAttachmentDownload.safeName`, readable only by the
-  person) into a folder of this launch's own, `yardlet-mail-view-<id>` in the temporary folder, and marked as
-  downloaded: `com.apple.quarantine` on the Mac, the Mark of the Web on Windows (`DownloadMark`). A saved copy carries
-  the same mark, and so does a picture saved with **Save Image…** from the image viewer when it came from that folder.
-  The folder's files go, and reads in progress stop, when the thread closes or another is chosen and when the window
-  leaves the mailbox for a task, the calendar or notes; the folder goes when Yardlet quits, and one left by a launch
+- A file read to be shown is written with its safe name (`MailAttachmentDownload.safeName`, shortened on Windows,
+  where a path has less room, and readable only by the person) into a folder of this launch's own,
+  `yardlet-mail-view-<id>` in the temporary folder, and marked as downloaded: `com.apple.quarantine` on the Mac, the
+  Mark of the Web on Windows (`DownloadMark`). A saved copy carries the same mark, and so does a picture saved with
+  **Save Image…** from the image viewer when it came from that folder. The folder's files go, and reads in progress
+  stop, when the thread closes or another is chosen and when the window leaves the mailbox for a task, the calendar or
+  notes, or once a save that still needs them has ended; the folder goes when Yardlet quits, and one left by a launch
   that ended without quitting once it is 12 hours old, when the mailbox next starts (`MailAttachmentFiles`,
-  `MailAttachmentViewer`). Cleaning up removes a link or junction found there, never what it points to, and a link
-  in the folder's own place is refused.
+  `MailAttachmentViewer`). Cleaning up removes a link or junction found there, never what it points to, and a link in
+  the folder's own place is refused.
 
 ## Links
 
@@ -338,8 +347,8 @@ mail and calendar"). Either may be a Mac or a Windows PC.
 | `Presentation/MailboxCenter.swift` | The app's mailbox (`MailboxCenter`: accounts, lists, opened threads, watch, writing) and a window's view of it (`MailWindowState`) |
 | `Presentation/MailText.swift`, `Presentation/MailListProjection.swift` | Names, subjects, times and the hand-off text; the folder list's lines, what a list says and a sender's mark |
 | `Presentation/MailHTMLDocument.swift` | The document and policy an HTML message is shown with, and whether it names anything on the web |
-| `Presentation/MailAttachmentViewer.swift`, `Presentation/MailAttachmentFiles.swift`, `Connectors/MailAttachmentDownload.swift` | A window's files: reading them once, the 25 MB question, progress and cancelling, saving; the launch's preview folder and its cleanup; safe names and the download mark |
-| `Views/Mail/MailAttachmentList.swift`, `Views/Mail/MailAttachmentPreview.swift`, `WinUI/MailAttachmentPane.swift` | A message's files and a file shown large, on the Mac and on Windows |
+| `Presentation/MailAttachmentViewer.swift`, `Presentation/MailFileReading.swift`, `Presentation/MailAttachmentFiles.swift`, `Connectors/MailAttachmentDownload.swift` | A window's files: reading them once, the 25 MB question, progress and cancelling, saving; one thread's reading, which a save keeps alive; the launch's preview folder and its cleanup; safe names and the download mark |
+| `Views/Mail/MailAttachmentList.swift`, `Views/Mail/MailAttachmentPreview.swift`, `WinUI/MailAttachmentPane.swift`, `WinUI/FileContentPreview.swift`, `WinUI/MailFileRules.swift` | A message's files and a file shown large, on the Mac and on Windows; on Windows also texts, tables and Markdown, and where the keyboard goes and how the header is laid out |
 | `AppModel+Mailbox.swift` | Following the setting and the connectors, notifications and their clicks |
 | `AppModel+ExternalLinks.swift` | Where a link chosen in mail opens (`openMailLink`), and closing the mailbox's browser panel (`closeMailBrowser`) |
 | `Views/Mail/` | The sidebar (`MailSidebar`, `MailFolderTree`), the thread (`MailContent`, `MailThreadView`) and its browser panel (`MailWorkspace`), HTML (`MailHTMLBody`) and writing (`MailComposeView`) |

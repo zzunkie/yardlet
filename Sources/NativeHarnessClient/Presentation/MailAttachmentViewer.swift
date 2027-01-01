@@ -7,8 +7,21 @@ final class MailAttachmentViewer {
     struct Item: Hashable, Sendable, Identifiable {
         let messageID: String
         let file: MailAttachment
+        var place = 0
 
-        var id: String { "\(messageID)\n\(file.id)" }
+        var id: String { "\(messageID)\n\(place)\n\(file.name)" }
+
+        static func == (one: Self, other: Self) -> Bool {
+            one.messageID == other.messageID && one.place == other.place && one.file.name == other.file.name
+                && one.file.size == other.file.size
+        }
+
+        func hash(into hasher: inout Hasher) {
+            hasher.combine(messageID)
+            hasher.combine(place)
+            hasher.combine(file.name)
+            hasher.combine(file.size)
+        }
     }
 
     enum Fetch: Equatable {
@@ -45,9 +58,14 @@ final class MailAttachmentViewer {
         self.thread = key
         let transport = center.transport(for: key.accountID)
         if let reading { reading.transport = transport } else { reading = MailFileReading(transport) }
-        let listed = thread.messages.flatMap { message in message.attachments.map { Item(messageID: message.id, file: $0) } }
-        if listed != items { items = listed }
-        if let shown, !items.contains(shown) { self.shown = nil }
+        let listed = thread.messages.flatMap { message in
+            message.attachments.enumerated().map { Item(messageID: message.id, file: $1, place: $0) }
+        }
+        if listed != items || listed.map(\.file) != items.map(\.file) { items = listed }
+        if let shown {
+            let fresh = items.first { $0 == shown }
+            if fresh?.file != shown.file { self.shown = fresh }
+        }
     }
 
     func leave() {
@@ -224,6 +242,7 @@ final class MailAttachmentViewer {
     @discardableResult
     private func start(_ item: Item, limit: Int, in reading: MailFileReading) -> Task<URL, any Error> {
         if let running = reading.reader(of: item) { return running.task }
+        let item = items.first { $0 == item } ?? item
         waiting.removeAll { $0 == item }
         if self.reading === reading { set(.reading(nil), for: item) }
         let note: @MainActor (Double) -> Void = { [weak self, weak reading] in self?.note($0, for: item, of: reading) }

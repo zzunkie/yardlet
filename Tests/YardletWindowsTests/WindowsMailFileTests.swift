@@ -2,6 +2,7 @@ import Foundation
 import WinSDK
 import XCTest
 @testable import NativeHarnessClient
+@testable import YardletRemote
 
 @MainActor
 final class WindowsMailFileTests: XCTestCase {
@@ -162,6 +163,54 @@ final class WindowsMailFileTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: folder.appending(path: "one.txt")), Data("old".utf8))
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.nativePath).sorted(),
                        ["ONE 3.txt", "one 2.txt", "one.txt"])
+    }
+
+    func testAFileIsTheSameAfterARefreshThatGivesItAnotherID() async throws {
+        let account = MailAccount(id: Foundation.UUID(), address: "dana@example.com", provider: .gmail), mail = WaitingMail()
+        let center = MailboxCenter(defaults: nil), viewer = MailAttachmentViewer()
+        center.setAccounts([(account, mail)])
+        viewer.follow(thread([file("a", "one.txt"), file("b", "one.txt"), file("c", "two.txt")], in: account), in: center)
+        XCTAssertEqual(Set(viewer.items).count, 3, "Two files of one name are two files")
+        viewer.show(viewer.items[1])
+        let url = await viewer.file(for: viewer.items[1])
+        XCTAssertNotNil(url)
+
+        viewer.follow(thread([file("x", "one.txt"), file("y", "one.txt"), file("z", "two.txt")], in: account), in: center)
+        XCTAssertEqual(viewer.items.map(\.file.id), ["x", "y", "z"])
+        XCTAssertEqual(viewer.shown?.file.id, "y")
+        XCTAssertEqual(viewer.url(of: viewer.items[1]), url)
+        let again = await viewer.file(for: viewer.items[1])
+        XCTAssertEqual(again, url)
+        _ = await viewer.file(for: viewer.items[2])
+        let reads = await mail.reads
+        XCTAssertEqual(reads, ["b", "z"])
+
+        viewer.follow(thread([file("x", "one.txt")], in: account), in: center)
+        XCTAssertNil(viewer.shown)
+    }
+
+    func testALongNameIsHeldShortAndMarkedAndSavedWhole() async throws {
+        let long = String(repeating: "n", count: 190) + ".txt", (viewer, _) = open([file("a", long)])
+        let read = await viewer.file(for: viewer.items[0])
+        let url = try XCTUnwrap(read)
+        XCTAssertLessThanOrEqual(url.lastPathComponent.utf16.count, MailAttachmentDownload.shortName)
+        XCTAssertEqual(url.pathExtension, "txt")
+        XCTAssertTrue(try isMarked(url))
+        let folder = try saved()
+        let count = await viewer.saveAll(viewer.items, to: folder)
+        XCTAssertEqual(count, 1)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.nativePath), [long])
+        XCTAssertTrue(try isMarked(folder.appending(path: long)))
+    }
+
+    private func isMarked(_ file: URL) throws -> Bool {
+        let stream = KeptFile.extendedPath(of: file, from: 220) + ":Zone.Identifier"
+        let handle = stream.withCString(encodedAs: UTF16.self) {
+            CreateFileW($0, DWORD(GENERIC_READ), DWORD(FILE_SHARE_READ), nil, DWORD(OPEN_EXISTING), DWORD(FILE_ATTRIBUTE_NORMAL), nil)
+        }
+        guard handle != INVALID_HANDLE_VALUE else { return false }
+        CloseHandle(handle)
+        return true
     }
 
     func testArrowsTurnAndEscapeClosesUnlessAFilmHasTheKeyboard() {
