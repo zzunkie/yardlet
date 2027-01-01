@@ -145,7 +145,11 @@ struct RewindFileSystem: Sendable {
     }
 
     func replace(_ path: String, with data: Data) throws {
+        #if os(Windows)
+        try WindowsRewindFiles.replace(url(of: path), with: data)
+        #else
         try KeptFile.replace(url(of: path), with: data)
+        #endif
     }
 
     func fingerprint(of path: String) -> RewindFingerprint {

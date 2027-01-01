@@ -1,6 +1,7 @@
 #if os(Windows)
 import Foundation
 import WinSDK
+import YardletRemote
 
 enum WindowsRewindFiles {
     private static let onlyOnline = DWORD(FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_OPEN | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS)
@@ -28,6 +29,41 @@ enum WindowsRewindFiles {
             throw WindowsFileOpening.failure(GetLastError(), .fileWriteUnknown, at: url.nativePath)
         }
         CloseHandle(handle)
+    }
+
+    static func replace(_ url: URL, with data: Data) throws {
+        let attributes = wide(url) { GetFileAttributesW($0) }
+        guard attributes != INVALID_FILE_ATTRIBUTES, attributes & DWORD(FILE_ATTRIBUTE_DIRECTORY) == 0 else {
+            return try KeptFile.replace(url, with: data)
+        }
+        let staged = url.deletingLastPathComponent().appending(path: ".yardlet-rewind-\(Foundation.UUID().uuidString)",
+                                                               directoryHint: .notDirectory)
+        try KeptFile.replace(staged, with: data)
+        defer { _ = wide(staged) { DeleteFileW($0) } }
+        let isProtected = attributes & DWORD(FILE_ATTRIBUTE_READONLY) != 0
+        if isProtected { _ = wide(url) { SetFileAttributesW($0, attributes & kept & ~DWORD(FILE_ATTRIBUTE_READONLY)) } }
+        defer { _ = wide(url) { SetFileAttributesW($0, attributes & kept == 0 ? DWORD(FILE_ATTRIBUTE_NORMAL) : attributes & kept) } }
+        do {
+            try KeptFile.patiently { try swap(staged, into: url) }
+        } catch let error as CocoaError where !isHeld(error) {
+            try KeptFile.replace(url, with: data)
+        }
+    }
+
+    private static let kept = DWORD(FILE_ATTRIBUTE_READONLY | FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_ARCHIVE
+        | FILE_ATTRIBUTE_NOT_CONTENT_INDEXED)
+    private static let holding = [ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION, ERROR_USER_MAPPED_FILE]
+
+    private static func swap(_ staged: URL, into url: URL) throws {
+        let isSwapped = wide(url) { target in
+            wide(staged) { ReplaceFileW(target, $0, nil, DWORD(REPLACEFILE_IGNORE_MERGE_ERRORS), nil, nil) }
+        }
+        guard isSwapped else { throw WindowsFileOpening.failure(GetLastError(), .fileWriteUnknown, at: url.nativePath) }
+    }
+
+    private static func isHeld(_ error: CocoaError) -> Bool {
+        guard let cause = error.userInfo[NSUnderlyingErrorKey] as? NSError else { return false }
+        return holding.contains { Int($0) == cause.code }
     }
 
     private static func seconds(_ time: FILETIME) -> Double {
