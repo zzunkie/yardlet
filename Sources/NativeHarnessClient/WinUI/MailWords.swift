@@ -6,6 +6,7 @@ final class MailWords {
     let view = StackPanel()
     private let text: String
     private let color: ThemeColor?
+    private let size: Double
     private let lineHeight: Double?
     private let pieces = StackPanel()
     private let more = HyperlinkButton()
@@ -14,9 +15,10 @@ final class MailWords {
     private var showsAll = false
     private var growing: Task<Void, Never>?
 
-    init(_ text: String, color: ThemeColor? = nil, lineHeight: Double? = nil) {
+    init(_ text: String, color: ThemeColor? = nil, size: Double = 13.5, lineHeight: Double? = nil) {
         self.text = text
         self.color = color
+        self.size = size
         self.lineHeight = lineHeight
         cuts = OutputCuts(text)
         view.children.append(pieces)
@@ -81,7 +83,7 @@ final class MailWords {
     }
 
     private func block(_ words: String) -> TextBlock {
-        let block = ConversationStyle.prose(words, size: 13.5)
+        let block = ConversationStyle.prose(words, size: size)
         if let color { block.foreground = color.brush }
         if let lineHeight { block.lineHeight = lineHeight }
         return block

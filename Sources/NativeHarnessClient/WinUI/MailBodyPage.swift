@@ -34,13 +34,25 @@ final class MailBodyPage {
         self.text = text
         self.doors = doors
         view.background = Self.paper.brush
-        view.cornerRadius = ConversationStyle.corners(6)
+        let look = MailLook.current
+        view.cornerRadius = ConversationStyle.corners(look.paperRadius)
         view.padding = Thickness(left: 12, top: 10, right: 12, bottom: 10)
+        if look.isDesign {
+            padPaper()
+            WindowsTheme.followColors(self) { [weak self] in
+                Task { @MainActor in self?.padPaper() }
+            }
+        }
         slot.height = Self.shortest
         view.child = slot
         try? AutomationProperties.setName(view, L10n.string("Message"))
         view.loaded.addHandler { [weak self] _, _ in self?.open() }
         read()
+    }
+
+    private func padPaper() {
+        let page = WindowsTheme.canvas.color, isWhite = page.r == 255 && page.g == 255 && page.b == 255
+        view.padding = DesignParts.even(MailLook.paperPadding(isWhitePage: isWhite))
     }
 
     var mayHaveRemoteContent: Bool { sheet?.hasRemoteContent ?? true }

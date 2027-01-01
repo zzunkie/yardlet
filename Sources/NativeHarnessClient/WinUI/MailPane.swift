@@ -33,6 +33,7 @@ final class MailPane {
     private let center: MailboxCenter
     private let doors: Doors
     private let log: QAEventLog
+    private let look = MailLook.current
     private let list: MailListPane
     private let columns = Grid()
     private let listColumn = ColumnDefinition()
@@ -96,6 +97,17 @@ final class MailPane {
 
     func focusSearch() {
         list.focusSearch()
+    }
+
+    private func emptyPage(glyph: String, title: String, detail: String, action: Button? = nil) -> StackPanel {
+        guard look.isDesign else { return MailParts.emptyPage(glyph: glyph, title: title, detail: detail, action: action) }
+        return MailParts.emptyPage(glyph: glyph, title: title, detail: detail, action: action, markSize: 30,
+                                   titleSize: Double(DesignTypeMetrics.section), titleWeight: 600,
+                                   detailSize: Double(DesignTypeMetrics.body))
+    }
+
+    private func pageButton(_ title: String, action: @escaping @MainActor () -> Void) -> Button {
+        look.isDesign ? DesignParts.button(title, action: action) : ConversationStyle.grayButton(title, action: action)
     }
 
     private func layOut() {
@@ -213,26 +225,26 @@ final class MailPane {
             ring.verticalAlignment = .center
             slot.child = ring
         case .noAccounts:
-            slot.child = MailParts.emptyPage(
+            slot.child = emptyPage(
                 glyph: MailParts.Glyph.mail, title: L10n.string("No accounts in the mailbox"),
                 detail: L10n.string("Connect Gmail, Outlook or another mail account in Settings › Connectors, and its inbox shows here."),
                 action: doors.openConnectors.map { open in
-                    ConversationStyle.grayButton(L10n.string("Open Connectors")) { open() }
+                    pageButton(L10n.string("Open Connectors")) { open() }
                 })
         case let .accountsRefused(reason):
-            slot.child = MailParts.emptyPage(
+            slot.child = emptyPage(
                 glyph: ConversationStyle.Glyph.warning, title: L10n.string("Mail"), detail: reason,
-                action: ConversationStyle.grayButton(L10n.string("Try again")) { [center] in center.readAccountsAgain?() })
+                action: pageButton(L10n.string("Try again")) { [center] in center.readAccountsAgain?() })
         case let .failure(message):
-            slot.child = MailParts.emptyPage(
+            slot.child = emptyPage(
                 glyph: ConversationStyle.Glyph.warning, title: L10n.string("This message could not be read"), detail: message,
-                action: ConversationStyle.grayButton(L10n.string("Try again")) { [weak self] in
+                action: pageButton(L10n.string("Try again")) { [weak self] in
                     guard let self else { return }
                     self.window.select(self.window.selection, in: self.center)
                 })
         case .nothing:
-            slot.child = MailParts.emptyPage(glyph: MailParts.Glyph.mail, title: L10n.string("Mail"),
-                                             detail: L10n.string("Choose a message on the left."))
+            slot.child = emptyPage(glyph: MailParts.Glyph.mail, title: L10n.string("Mail"),
+                                   detail: L10n.string("Choose a message on the left."))
         }
     }
 

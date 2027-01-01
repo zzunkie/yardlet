@@ -2,7 +2,7 @@ import Foundation
 
 enum NewDesign {
     enum Part: CaseIterable, Sendable {
-        case calendar, changes, colors, composer, conversation, deleteChoice, fileRewind, home, palette, rail,
+        case calendar, changes, colors, composer, conversation, deleteChoice, fileRewind, home, mail, palette, rail
              settingsLook, sidebarRows, sidebarTabs, windowRoom
     }
 

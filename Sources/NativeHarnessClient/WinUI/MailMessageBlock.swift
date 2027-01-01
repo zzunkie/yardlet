@@ -23,11 +23,16 @@ final class MailMessageBlock {
         var page: MailBodyPage.Doors
     }
 
-    private static let avatarSize: Double = 30
-    private static let inset = avatarSize + 10
     private static let narrowName: Double = 160
 
     let view = Border()
+    var isParted = false {
+        didSet {
+            guard look.isDesign, isParted != oldValue else { return }
+            view.borderThickness = Thickness(left: 0, top: isParted ? 1 : 0, right: 0, bottom: 0)
+        }
+    }
+    private let look = MailLook.current
     private let doors: Doors
     private let header = Button()
     private let content = StackPanel()
@@ -44,12 +49,12 @@ final class MailMessageBlock {
     init(doors: Doors) {
         self.doors = doors
         view.borderBrush = WindowsTheme.separator.brush
-        view.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
-        ComposerParts.styleFlat(header, radius: 8)
+        view.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: look.isDesign ? 0 : 1)
+        ComposerParts.styleFlat(header, radius: look.headerRadius)
         header.horizontalAlignment = .stretch
         header.horizontalContentAlignment = .stretch
         header.click.addHandler { [doors] _, _ in doors.toggle() }
-        content.spacing = 12
+        content.spacing = look.partGap
         KeyboardRest.prepare(view)
     }
 
@@ -71,12 +76,13 @@ final class MailMessageBlock {
         content.children.append(header)
         if state.isOpen { fill(state) }
         guard state.message.isDraft else {
-            content.margin = Thickness(left: 0, top: state.isOpen ? 10 : 6, right: 0, bottom: state.isOpen ? 16 : 6)
+            let space = look.space(isOpen: state.isOpen)
+            content.margin = Thickness(left: 0, top: space.above, right: 0, bottom: space.below)
             view.child = content
             return
         }
-        content.margin = Thickness(left: 16, top: 8, right: 14, bottom: 14)
-        view.child = draftCard()
+        content.margin = Thickness(left: look.draftLeading, top: 8, right: 14, bottom: 14)
+        if look.isDesign { view.child = flatDraftCard() } else { view.child = draftCard() }
     }
 
     private func keep(_ kept: KeptKeyboard) {
@@ -106,6 +112,24 @@ final class MailMessageBlock {
 
     func enableDraft(_ isEnabled: Bool) {
         for button in draftButtons { PressUnderWay.show(!isEnabled, on: button) }
+    }
+
+    private func flatDraftCard() -> Border {
+        let bar = Border(), width = Double(DesignMailMetrics.draftBar)
+        bar.width = width
+        bar.horizontalAlignment = .left
+        bar.margin = Thickness(left: 6, top: 10, right: 0, bottom: 10)
+        bar.background = ComposerParts.orange.brush
+        bar.cornerRadius = ConversationStyle.corners(width / 2)
+        let row = Grid()
+        row.children.append(bar)
+        row.children.append(content)
+        draftRow = row
+        let card = Border()
+        MailParts.dressCard(card, radius: Double(DesignRadiusMetrics.surface))
+        card.margin = Thickness(left: 0, top: 14, right: 0, bottom: 14)
+        card.child = row
+        return card
     }
 
     private func draftCard() -> Grid {
@@ -141,7 +165,8 @@ final class MailMessageBlock {
         let message = state.message, canPress = !state.isOpen || state.canFold
         header.isHitTestVisible = canPress
         header.isTabStop = canPress
-        header.padding = Thickness(left: 8, top: 6, right: 8, bottom: 6)
+        let inside = look.headerPadding(isOpen: state.isOpen)
+        header.padding = Thickness(left: 8, top: inside, right: 8, bottom: inside)
         header.margin = Thickness(left: -8, top: 0, right: -8, bottom: state.isOpen ? -6 : 0)
         header.content = state.isOpen ? openHeader(message, me: state.me) : foldedHeader(message, me: state.me)
         let name = MailText.name(message.from, me: state.me)
@@ -155,20 +180,38 @@ final class MailMessageBlock {
         top.columnSpacing = 6
         SidebarStyle.columns(top, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
         let address = message.from.name == nil ? nil : ComposerParts.label(message.from.address, size: 12, weight: 400)
-        let parts: [FrameworkElement] = [
-            sharing(ComposerParts.label(MailText.name(message.from, me: me), size: 13.5, color: WindowsTheme.text, weight: 600),
-                    address, spacing: 6),
-            ComposerParts.label(message.isDraft ? L10n.string("Draft") : "", size: 12, color: ComposerParts.orange, weight: 600),
-            ConversationStyle.steady(ComposerParts.label(MailText.messageTime(message.date), size: 12, weight: 400))
+        let time = ConversationStyle.steady(ComposerParts.label(MailText.messageTime(message.date), size: 12, weight: 400))
+        var parts: [FrameworkElement] = [
+            sharing(ComposerParts.label(MailText.name(message.from, me: me), size: look.nameSize, color: WindowsTheme.text,
+                                        weight: 600), address, spacing: 6),
+            ComposerParts.label(message.isDraft ? L10n.string("Draft") : "", size: 12, color: ComposerParts.orange, weight: 600)
         ]
+        if !look.isDesign { parts.append(time) }
         for (column, part) in parts.enumerated() {
             try? Grid.setColumn(part, Int32(column))
             top.children.append(part)
         }
         let recipients = ComposerParts.label(MailText.recipients(of: message, me: me), size: 12, weight: 400)
         WholeWords.wrap(recipients, lines: 2)
+        guard !look.isDesign else {
+            let words = ConnectorSetupParts.column(spacing: 1, [top, ending(recipients, time)])
+            words.verticalAlignment = .center
+            return beside(message.from, words, size: look.face)
+        }
         let words = ConnectorSetupParts.column(spacing: 2, [top, recipients])
-        return beside(message.from, words)
+        return beside(message.from, words, size: look.face)
+    }
+
+    private func ending(_ recipients: TextBlock, _ time: TextBlock) -> Grid {
+        let line = Grid()
+        line.horizontalAlignment = .left
+        SidebarStyle.columns(line, [SidebarStyle.star, SidebarStyle.auto])
+        time.text = " · " + time.text
+        time.verticalAlignment = .top
+        line.children.append(recipients)
+        try? Grid.setColumn(time, 1)
+        line.children.append(time)
+        return line
     }
 
     private func foldedHeader(_ message: MailMessage, me: String) -> Grid {
@@ -177,7 +220,7 @@ final class MailMessageBlock {
         SidebarStyle.columns(line, [SidebarStyle.star, SidebarStyle.auto])
         let parts: [FrameworkElement] = [
             sharing(ComposerParts.label(MailText.name(message.from, me: me), size: 13, color: WindowsTheme.text, weight: 600),
-                    ComposerParts.label(message.snippet, size: 13, weight: 400), spacing: 10),
+                    ComposerParts.label(message.snippet, size: 13, weight: 400), spacing: look.faceGap),
             ConversationStyle.steady(ComposerParts.label(MailText.listTime(message.date), size: 12, weight: 400))
         ]
         for (column, part) in parts.enumerated() {
@@ -185,7 +228,7 @@ final class MailMessageBlock {
             line.children.append(part)
         }
         line.verticalAlignment = .center
-        return beside(message.from, line)
+        return beside(message.from, line, size: look.foldedFace)
     }
 
     private func sharing(_ first: TextBlock, _ second: TextBlock?, spacing: Double) -> Grid {
@@ -212,11 +255,11 @@ final class MailMessageBlock {
         if pair.first.maxWidth != half { pair.first.maxWidth = half }
     }
 
-    private func beside(_ sender: MailAddress, _ words: FrameworkElement) -> Grid {
+    private func beside(_ sender: MailAddress, _ words: FrameworkElement, size: Double) -> Grid {
         let row = Grid()
-        row.columnSpacing = 10
+        row.columnSpacing = look.faceGap
         SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.star])
-        row.children.append(MailParts.sender(sender, size: Self.avatarSize))
+        row.children.append(look.isDesign ? MailParts.face(sender, size: size) : MailParts.sender(sender, size: size))
         try? Grid.setColumn(words, 1)
         row.children.append(words)
         return row
@@ -243,7 +286,13 @@ final class MailMessageBlock {
             }))
         }
         if message.isDraft {
-            draftButtons = [
+            draftButtons = look.isDesign ? [
+                DesignParts.button(L10n.string("Send"), as: .primary, size: .small) { [doors] in doors.sendDraft() },
+                DesignParts.button(L10n.string("Mail edit draft"), size: .small) { [doors] in doors.editDraft() },
+                DesignParts.button(L10n.string("Mail discard draft"), as: .quiet, size: .small) { [doors] in
+                    doors.discardDraft()
+                }
+            ] : [
                 MailParts.sendButton { [doors] in doors.sendDraft() },
                 Self.draftAction("Mail edit draft") { [doors] in doors.editDraft() },
                 Self.draftAction("Mail discard draft") { [doors] in doors.discardDraft() }
@@ -251,7 +300,7 @@ final class MailMessageBlock {
             parts.append(WrappingRow(spacing: 8, draftButtons).view)
         }
         for part in parts {
-            part.margin = Thickness(left: Self.inset, top: 0, right: 0, bottom: 0)
+            part.margin = Thickness(left: look.bodyInset, top: 0, right: 0, bottom: 0)
             content.children.append(part)
         }
     }
@@ -264,14 +313,15 @@ final class MailMessageBlock {
 
     private func body(of message: MailMessage) -> FrameworkElement {
         guard let html = message.html, !html.isEmpty else {
-            let words = words ?? MailWords(message.text, lineHeight: ConversationStyle.lineHeight(13.5) + 4)
+            let words = words ?? MailWords(message.text, size: look.bodySize,
+                                           lineHeight: ConversationStyle.lineHeight(look.bodySize) + look.bodyLeading)
             self.words = words
             return words.view
         }
         let page = page ?? MailBodyPage(html: html, text: message.text, doors: doors.page)
         self.page = page
         (page.view.parent as? StackPanel)?.children.clear()
-        let body = ConnectorSetupParts.column(spacing: 8)
+        let body = ConnectorSetupParts.column(spacing: look.pictureGap)
         page.onPlain = { [weak self] in self?.pictureStrip?.visibility = .collapsed }
         if !page.showsRemoteContent, page.mayHaveRemoteContent {
             let strip = Grid()
@@ -280,12 +330,15 @@ final class MailMessageBlock {
             let words = ComposerParts.label(
                 L10n.string("Images in this message are not loaded, so its sender cannot tell it was read."), size: 12, weight: 400)
             WholeWords.wrap(words)
-            let show = ConnectorSetupParts.link(L10n.string("Show images")) { [weak self] in
+            let showImages: @MainActor () -> Void = { [weak self] in
                 guard let self else { return }
                 self.page?.showImages()
                 self.hidePictureStrip()
             }
-            show.fontSize = 12
+            let show: ButtonBase = look.isDesign
+                ? DesignParts.button(L10n.string("Show images"), size: .mini, action: showImages)
+                : ConnectorSetupParts.link(L10n.string("Show images"), action: showImages)
+            if !look.isDesign { show.fontSize = 12 }
             let parts: [FrameworkElement] = [ConversationStyle.icon(ConversationStyle.Glyph.picture), words, show]
             for (column, part) in parts.enumerated() {
                 try? Grid.setColumn(part, Int32(column))

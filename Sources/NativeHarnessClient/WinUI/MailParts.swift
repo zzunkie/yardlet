@@ -65,6 +65,33 @@ enum MailParts {
         return circle
     }
 
+    static func face(_ address: MailAddress, size: Double) -> Border {
+        let circle = sender(address, size: size)
+        circle.background = WindowsTheme.selectedFill.brush
+        circle.verticalAlignment = .center
+        if let letter = circle.child as? TextBlock {
+            letter.fontSize = max(10, size * 0.38)
+            letter.foreground = WindowsTheme.text.brush
+        }
+        return circle
+    }
+
+    static func dressCard(_ card: Border, radius: Double) {
+        card.background = WindowsTheme.cardFill.brush
+        card.borderBrush = WindowsTheme.quietEdge.brush
+        card.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        card.backgroundSizing = .outerBorderEdge
+        card.cornerRadius = ConversationStyle.corners(radius)
+    }
+
+    static func widths(of parts: [FrameworkElement]) -> [Double] {
+        parts.map { part in
+            guard part.visibility == .visible else { return 0 }
+            try? part.measure(.init(width: .infinity, height: .infinity))
+            return Double(part.desiredSize.width)
+        }
+    }
+
     static func iconButton(_ glyph: String, name: String, size: Double = 13, side: Double = 30,
                            action: @escaping @MainActor () -> Void) -> Button {
         let button = ComposerParts.iconButton(glyph, name: name, size: size, foreground: WindowsTheme.text,
@@ -80,15 +107,22 @@ enum MailParts {
     }
 
     static func attachment(_ name: String, size: Int?) -> StackPanel {
-        var parts: [FrameworkElement] = [
-            ComposerParts.glyph(Glyph.attachment, size: 11),
-            ComposerParts.label(name, size: 12.5, color: WindowsTheme.text, weight: 400)
-        ]
+        let look = MailLook.current
+        let title = ComposerParts.label(name, size: look.fileSize, color: WindowsTheme.text, weight: look.isDesign ? 500 : 400)
+        var parts: [FrameworkElement] = [ComposerParts.glyph(Glyph.attachment, size: 11), title]
         if let size {
-            parts.append(ComposerParts.label(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file), size: 12.5,
-                                             weight: 400))
+            parts.append(ComposerParts.label(ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file),
+                                             size: look.fileSize, weight: 400))
         }
-        return ConnectorSetupParts.line(spacing: 6, parts)
+        let line = ConnectorSetupParts.line(spacing: 6, parts)
+        guard look.isDesign else { return line }
+        title.maxWidth = TextScale.shared.value.width(190, holding: look.fileSize, atMost: 320)
+        try? ToolTipService.setToolTip(title, name)
+        line.background = WindowsTheme.hoverFill.brush
+        line.cornerRadius = ConversationStyle.corners(look.fileRadius)
+        line.padding = Thickness(left: 12, top: 6, right: 12, bottom: 6)
+        line.horizontalAlignment = .left
+        return line
     }
 
     static func attachmentButton(_ file: MailAttachment, picture: URL?, action: @escaping @MainActor () -> Void) -> Button {
@@ -167,10 +201,11 @@ enum MailParts {
     }
 
     static func emptyPage(glyph: String, title: String, detail: String, action: Button? = nil, isLoading: Bool = false,
-                          markSize: Double = 34, titleSize: Double = 15, spacing: Double = 12) -> StackPanel {
+                          markSize: Double = 34, titleSize: Double = 15, titleWeight: UInt16 = 500, detailSize: Double = 13,
+                          spacing: Double = 12) -> StackPanel {
         let heading = ConversationStyle.prose(title, size: titleSize)
-        heading.fontWeight = UWP.FontWeight(weight: 500)
-        let words = ConversationStyle.prose(detail, size: 13, tone: .secondary)
+        heading.fontWeight = UWP.FontWeight(weight: titleWeight)
+        let words = ConversationStyle.prose(detail, size: detailSize, tone: .secondary)
         words.maxWidth = 380
         var parts: [FrameworkElement] = [ConversationStyle.icon(glyph, size: markSize), heading]
         if isLoading { parts.append(ConversationStyle.spinner(size: 16)) }

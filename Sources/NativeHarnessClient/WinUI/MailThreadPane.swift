@@ -14,31 +14,33 @@ final class MailThreadPane {
         var pictures: [String: [String: URL]] = [:]
     }
 
-    static let readingWidth: Double = 760
     private static let blocksAtOnce = 20
 
     let view = Grid()
     private let center: MailboxCenter
     private let window: MailWindowState
     private let doors: MailPane.Doors
+    private let look: MailLook
     private let scroller = ScrollViewer()
     private lazy var wheel = PageWheel(scroller)
     private let owner = ComposerParts.label("", size: 12, weight: 400)
     private let failure = ConnectorSetupParts.problem()
     private let note = Border()
     private let noteMark = SidebarStyle.glyph(MailParts.Glyph.trash, size: 13)
-    private let noteWords = ConversationStyle.prose("", size: 12.5)
-    private let subject = ConversationStyle.prose("", size: 20, semibold: true)
+    private let noteWords: TextBlock
+    private let subject: TextBlock
     private let messages = StackPanel()
     private let replies = WrappingRow(spacing: 8)
     private let replyAll: Button
     private let ask: Button
     private let notSpam: Button
     private let restore: Button
-    private let archive: Button
-    private let read: Button
-    private let star: Button
-    private let original: Button
+    private let archive: MailTool
+    private let read: MailTool
+    private let star: MailTool
+    private let original: MailTool
+    private let tools: MailToolRow?
+    private let replyBar: MailReplyBar?
     private var blocks: [String: MailMessageBlock] = [:]
     private var order: [String] = []
     private var expanded: Set<String> = []
@@ -50,14 +52,32 @@ final class MailThreadPane {
         self.center = center
         self.window = window
         self.doors = doors
-        ask = Self.accentButton(L10n.string("Ask an agent"), glyph: MailParts.Glyph.ask)
-        notSpam = Self.textButton(L10n.string("Not spam"), glyph: MailParts.Glyph.mail)
-        restore = Self.textButton(L10n.string("Move out of the Trash"), glyph: MailParts.Glyph.restore)
-        archive = MailParts.iconButton(MailParts.Glyph.archive, name: L10n.string("Archive")) {}
-        read = MailParts.iconButton(MailParts.Glyph.openMail, name: L10n.string("Mark as read")) {}
-        star = MailParts.iconButton(MailParts.Glyph.star, name: L10n.string("Star")) {}
-        original = MailParts.iconButton(MailParts.Glyph.outside, name: L10n.string("Open in Gmail")) {}
-        replyAll = Self.replyButton(L10n.string("Mail reply all"), glyph: MailParts.Glyph.replyAll)
+        let look = MailLook.current
+        self.look = look
+        noteWords = ConversationStyle.prose("", size: look.noteSize)
+        subject = ConversationStyle.prose("", size: look.subjectSize, semibold: true)
+        archive = MailTool(MailParts.Glyph.archive, name: L10n.string("Archive"), look: look)
+        read = MailTool(MailParts.Glyph.openMail, name: L10n.string("Mark as read"), look: look)
+        star = MailTool(MailParts.Glyph.star, name: L10n.string("Star"), look: look)
+        original = MailTool(MailParts.Glyph.outside, name: L10n.string("Open in Gmail"), look: look)
+        if look.isDesign {
+            let bar = MailReplyBar()
+            let noSpam = MailWordButton(L10n.string("Not spam"), sign: MailParts.Glyph.mail)
+            let back = MailWordButton(L10n.string("Move out of the Trash"), sign: MailParts.Glyph.restore)
+            ask = bar.ask.view
+            replyAll = bar.replyAll.view
+            notSpam = noSpam.view
+            restore = back.view
+            tools = MailToolRow(before: [noSpam, back], tools: [archive, read, star, original])
+            replyBar = bar
+        } else {
+            ask = Self.accentButton(L10n.string("Ask an agent"), glyph: MailParts.Glyph.ask)
+            notSpam = Self.textButton(L10n.string("Not spam"), glyph: MailParts.Glyph.mail)
+            restore = Self.textButton(L10n.string("Move out of the Trash"), glyph: MailParts.Glyph.restore)
+            replyAll = Self.replyButton(L10n.string("Mail reply all"), glyph: MailParts.Glyph.replyAll)
+            tools = nil
+            replyBar = nil
+        }
         layOut()
         listen()
     }
@@ -81,11 +101,6 @@ final class MailThreadPane {
     }
 
     private func layOut() {
-        MailParts.rows(view, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star])
-        view.children.append(MailParts.toolbar(owner, [ask, notSpam, restore, archive, read, star, original], right: 16))
-        note.padding = Thickness(left: 16, top: 9, right: 16, bottom: 9)
-        note.borderBrush = WindowsTheme.separator.brush
-        note.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
         let line = Grid()
         line.columnSpacing = 8
         SidebarStyle.columns(line, [SidebarStyle.auto, SidebarStyle.star])
@@ -93,22 +108,51 @@ final class MailThreadPane {
         try? Grid.setColumn(noteWords, 1)
         line.children.append(noteWords)
         note.child = line
-        try? Grid.setRow(note, 1)
-        view.children.append(note)
-        subject.margin = Thickness(left: 0, top: 0, right: 0, bottom: 14)
         try? AutomationProperties.setHeadingLevel(subject, .level1)
-        replies.view.margin = Thickness(left: 0, top: 16, right: 0, bottom: 0)
-        let column = StackPanel()
-        column.maxWidth = Self.readingWidth + 2 * WindowsTheme.conversationInset
-        column.padding = Thickness(left: WindowsTheme.conversationInset, top: 24, right: WindowsTheme.conversationInset, bottom: 24)
-        for part in [subject, messages, replies.view] as [UIElement] { column.children.append(part) }
+        scroller.verticalScrollBarVisibility = .auto
+        scroller.horizontalScrollBarVisibility = .disabled
+        KeyboardRest.prepare(scroller)
+        if let tools, let replyBar { layOut(tools, replyBar) } else { layOutPlain() }
+    }
+
+    private func layOut(_ tools: MailToolRow, _ replyBar: MailReplyBar) {
+        MailParts.rows(view, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
+        MailParts.dressCard(note, radius: Double(DesignRadiusMetrics.row))
+        note.padding = Thickness(left: 13, top: 9, right: 13, bottom: 9)
+        let heading = ConnectorSetupParts.column(spacing: 4, [owner, subject])
+        let column = ConnectorSetupParts.column(spacing: 16, [note, heading, messages])
+        place(column)
+        failure.maxWidth = look.column
+        failure.margin = Thickness(left: look.side, top: 6, right: look.side, bottom: 6)
+        for (row, part) in ([tools.view, failure, scroller, replyBar.view] as [FrameworkElement]).enumerated() {
+            try? Grid.setRow(part, Int32(row))
+            view.children.append(part)
+        }
+    }
+
+    private func place(_ column: StackPanel) {
+        column.maxWidth = look.column + 2 * look.side
+        column.padding = Thickness(left: look.side, top: look.above, right: look.side, bottom: 24)
         let ground = Grid()
         ground.children.append(column)
         scroller.content = ground
-        scroller.verticalScrollBarVisibility = .auto
-        scroller.horizontalScrollBarVisibility = .disabled
         page = HeldPage(scroller, holding: ground)
-        KeyboardRest.prepare(scroller)
+    }
+
+    private func layOutPlain() {
+        MailParts.rows(view, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star])
+        view.children.append(MailParts.toolbar(owner, [ask, notSpam, restore, archive.view, read.view, star.view, original.view],
+                                               right: 16))
+        note.padding = Thickness(left: 16, top: 9, right: 16, bottom: 9)
+        note.borderBrush = WindowsTheme.separator.brush
+        note.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
+        try? Grid.setRow(note, 1)
+        view.children.append(note)
+        subject.margin = Thickness(left: 0, top: 0, right: 0, bottom: 14)
+        replies.view.margin = Thickness(left: 0, top: 16, right: 0, bottom: 0)
+        let column = StackPanel()
+        for part in [subject, messages, replies.view] as [UIElement] { column.children.append(part) }
+        place(column)
         failure.margin = Thickness(left: 16, top: 6, right: 16, bottom: 6)
         try? Grid.setRow(failure, 2)
         view.children.append(failure)
@@ -117,28 +161,29 @@ final class MailThreadPane {
     }
 
     private func listen() {
-        let reply = Self.replyButton(L10n.string("Mail reply"), glyph: MailParts.Glyph.reply)
-        let forward = Self.replyButton(L10n.string("Mail forward"), glyph: MailParts.Glyph.forward)
+        let reply = replyBar?.reply.view ?? Self.replyButton(L10n.string("Mail reply"), glyph: MailParts.Glyph.reply)
+        let forward = replyBar?.forward.view ?? Self.replyButton(L10n.string("Mail forward"), glyph: MailParts.Glyph.forward)
+        replyBar?.trigger.click.addHandler { [weak self] _, _ in self?.write(.reply) }
         for (button, kind) in [(reply, MailComposition.Kind.reply), (replyAll, .replyAll), (forward, .forward)] {
             button.click.addHandler { [weak self] _, _ in self?.write(kind) }
         }
-        replies.fill([reply, replyAll, forward])
+        if replyBar == nil { replies.fill([reply, replyAll, forward]) }
         ask.click.addHandler { [weak self] _, _ in
             guard let self, let thread = self.shown?.thread else { return }
             self.doors.askAgent(thread)
         }
         notSpam.click.addHandler { [weak self] _, _ in PressOnce.act { self?.apply(.notSpam) } }
         restore.click.addHandler { [weak self] _, _ in PressOnce.act { self?.apply(.untrash) } }
-        archive.click.addHandler { [weak self] _, _ in PressOnce.act { self?.apply(.archived) } }
-        read.click.addHandler { [weak self] _, _ in
+        archive.button.click.addHandler { [weak self] _, _ in PressOnce.act { self?.apply(.archived) } }
+        read.button.click.addHandler { [weak self] _, _ in
             guard let self, let summary = self.shown?.thread.summary else { return }
             self.apply(.read(summary.isUnread))
         }
-        star.click.addHandler { [weak self] _, _ in
+        star.button.click.addHandler { [weak self] _, _ in
             guard let self, let summary = self.shown?.thread.summary else { return }
             self.apply(.starred(!summary.isStarred))
         }
-        original.click.addHandler { [weak self] _, _ in
+        original.button.click.addHandler { [weak self] _, _ in
             guard let self, let url = self.shown?.thread.webURL else { return }
             self.doors.openLink(url)
         }
@@ -152,20 +197,29 @@ final class MailThreadPane {
         ConnectorSetupParts.show(ask, when: !role.isSetAside)
         ConnectorSetupParts.show(notSpam, when: role == .spam)
         ConnectorSetupParts.show(restore, when: role == .trash)
-        ConnectorSetupParts.show(archive, when: role == .inbox)
-        ConnectorSetupParts.show(star, when: role != .trash)
-        MailParts.change(read, glyph: summary.isUnread ? MailParts.Glyph.openMail : MailParts.Glyph.mail,
+        archive.show(when: role == .inbox)
+        star.show(when: role != .trash)
+        MailParts.change(read.button, glyph: summary.isUnread ? MailParts.Glyph.openMail : MailParts.Glyph.mail,
                          name: L10n.string(summary.isUnread ? "Mark as read" : "Mark as unread"))
-        MailParts.change(star, glyph: summary.isStarred ? MailParts.Glyph.starred : MailParts.Glyph.star,
+        MailParts.change(star.button, glyph: summary.isStarred ? MailParts.Glyph.starred : MailParts.Glyph.star,
                          name: L10n.string(summary.isStarred ? "Remove star" : "Star"))
-        MailParts.change(original, glyph: MailParts.Glyph.outside,
+        MailParts.change(original.button, glyph: MailParts.Glyph.outside,
                          name: L10n.string(state.account.provider == .outlook ? "Open in Outlook" : "Open in Gmail"))
-        ConnectorSetupParts.show(original, when: state.thread.webURL != nil)
+        original.show(when: state.thread.webURL != nil)
+        tools?.fit()
         showNote(role)
         ConnectorSetupParts.show(state.failure, in: failure)
         WholeWords.show(MailText.subject(summary.subject), in: subject)
         showMessages(state)
         let last = answered(in: state.thread)
+        if let replyBar {
+            ConnectorSetupParts.show(replyBar.view, when: last != nil)
+            if let last {
+                replyBar.show(to: MailText.name(last.from, me: state.account.address), asks: !role.isSetAside,
+                              answersAll: last.to.count + last.cc.count > 1)
+            }
+            return
+        }
         ConnectorSetupParts.show(replies.view, when: last != nil)
         ConnectorSetupParts.show(replyAll, when: last.map { $0.to.count + $0.cc.count > 1 } ?? false)
     }
@@ -176,7 +230,7 @@ final class MailThreadPane {
         let isSpam = role == .spam
         noteMark.glyph = isSpam ? ConversationStyle.Glyph.warning : MailParts.Glyph.trash
         noteMark.foreground = (isSpam ? SidebarStyle.red : WindowsTheme.secondaryText).brush
-        note.background = (isSpam ? ConversationStyle.red.opacity(0.08) : WindowsTheme.subtleFill).brush
+        if !look.isDesign { note.background = (isSpam ? ConversationStyle.red.opacity(0.08) : WindowsTheme.subtleFill).brush }
         WholeWords.show(L10n.string(isSpam
             ? "This message is in Spam. Check who sent it before opening its links or files."
             : "This message is in the Trash."), in: noteWords)
@@ -201,6 +255,7 @@ final class MailThreadPane {
             block.enableDraft(!state.isBusy)
             next[message.id] = block
             ids.append(message.id)
+            block.isParted = ids.count > 1
         }
         let leaving = blocks.filter { next[$0.key] == nil }.map(\.value)
         if leaving.contains(where: { KeptKeyboard(in: $0.view) != nil }) { KeyboardRest.take(in: scroller) }
