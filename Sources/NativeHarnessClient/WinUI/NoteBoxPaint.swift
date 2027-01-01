@@ -12,12 +12,18 @@ final class NoteBoxPaint {
         var codeName: String
     }
 
+    private struct Given: Equatable {
+        var place: Int
+        var look: NoteSpans.Look
+    }
+
     private static let linesAtOnce = 50
     private static let leastDifference: Float = 0.2
 
     private let box: RichEditBox
     private var spans = NoteSpans()
     private var inks: Inks?
+    private var given: Given?
     private var isOn = false
     private var next: Task<Void, Never>?
     private(set) var isPainting = false
@@ -28,11 +34,13 @@ final class NoteBoxPaint {
 
     func put(_ text: String) {
         next?.cancel()
+        given = nil
         isOn = text.utf16.count <= NoteBoxText.styledLetters
         spans.put(isOn ? text : "")
     }
 
     func take(_ text: String) {
+        given = nil
         guard isOn else { return }
         guard text.utf16.count <= NoteBoxText.styledLetters * 3 / 2 else { return isOn = false }
         spans.take(text)
@@ -44,28 +52,27 @@ final class NoteBoxPaint {
     }
 
     func renew() {
-        guard let now = readInks() else { return }
-        if inks != nil, now != inks || !spans.isFresh || !spans.isWaiting { spans.forget() }
-        inks = now
+        if inks != nil, !spans.isFresh || !spans.isWaiting { spans.forget() }
+        given = nil
         settle()
     }
 
     func settle() {
         next?.cancel()
         guard isOn, box.isLoaded, mayPaint() else { return }
-        if inks == nil { inks = readInks() }
-        guard let inks, let document = box.document else { return }
+        guard let inks = lookAtInks(), let document = box.document else { return }
         if spans.isWaiting {
             let isFresh = spans.isFresh, pieces = spans.next(Self.linesAtOnce)
             let wrong = isFresh ? pieces : pieces.filter { !shows($0, in: inks) }
             if !wrong.isEmpty {
                 isPainting = true
+                let hadSteps = (try? document.canUndo()) ?? false
                 _ = try? document.batchDisplayUpdates()
                 try? document.beginUndoGroup()
                 for piece in wrong { give(piece.look, to: range(piece.range)?.characterFormat, in: inks) }
                 try? document.endUndoGroup()
                 _ = try? document.applyDisplayUpdates()
-                if isFresh { try? document.clearUndoRedoHistory() }
+                if isFresh || !hadSteps { try? document.clearUndoRedoHistory() }
                 isPainting = false
                 onPainted()
             }
@@ -80,14 +87,24 @@ final class NoteBoxPaint {
 
     private func settleCaret(in inks: Inks) {
         guard let selection = box.document.selection, selection.startPosition == selection.endPosition,
-              let look = spans.lookOfEmptyLine(at: Int(selection.startPosition)), let caret = selection.characterFormat,
-              !shows(look, caret, in: inks) else { return }
+              let look = spans.lookOfEmptyLine(at: Int(selection.startPosition)) else { return given = nil }
+        let now = Given(place: Int(selection.startPosition), look: look)
+        guard now != given, let caret = selection.characterFormat, !shows(look, caret, in: inks) else { return }
+        given = now
         give(look, to: caret, in: inks)
     }
 
     func caretMoved() {
-        guard isOn, box.isLoaded, !isPainting, mayPaint(), let inks, !spans.isWaiting else { return }
+        guard isOn, box.isLoaded, !isPainting, mayPaint(), !spans.isWaiting, let inks = readInks() else { return }
+        guard inks == self.inks else { return settle() }
         settleCaret(in: inks)
+    }
+
+    private func lookAtInks() -> Inks? {
+        guard let now = readInks() else { return nil }
+        if inks != nil, now != inks { spans.forget() }
+        inks = now
+        return now
     }
 
     private func range(_ range: NSRange) -> AnyITextRange? {
