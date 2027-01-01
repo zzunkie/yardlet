@@ -41,10 +41,11 @@ final class NewTaskPane {
     private var accountPicker: NewTaskAccountPicker?
     private let attachments: ComposerAttachments
     private let recent = NewTaskRecentTasks()
-    private let home: NewTaskHomeFrame
+    private let isDesign: Bool
+    private let home: any NewTaskHomePage
     private var bottom: StackPanel { home.bottom }
     private let hero = StackPanel()
-    let heroTitle = NewTaskTitle()
+    let heroTitle: NewTaskTitle
     private let sendButton = ComposerParts.sendButton(name: L10n.string("Start task"))
     private let starting = ProgressRing()
     private let failure = NewTaskFailure()
@@ -100,6 +101,13 @@ final class NewTaskPane {
         var chosen: URL
     }
 
+    private struct Destination: Equatable {
+        var place: String
+        var isChat: Bool
+        var chosen: String?
+        var projects: [String]
+    }
+
     private struct Controls: Equatable {
         var harnesses: [HarnessKind]
         var harness: HarnessKind?
@@ -118,6 +126,7 @@ final class NewTaskPane {
         var folders: Folders?
         var worktree: Bool?
         var accountLine: String?
+        var destination: Destination?
     }
 
     init(model: AppModel, splits: SplitStore, log: QAEventLog, signIn: HarnessSignIn, windowHandle: @escaping () -> UInt64) {
@@ -129,7 +138,9 @@ final class NewTaskPane {
         self.windowHandle = windowHandle
         attachments = ComposerAttachments(log: log)
         today = HomeToday(mailbox: model.mailbox, calendar: model.calendar)
-        home = NewTaskHomeFrame(pullRequests: model.pullRequests, log: log)
+        isDesign = NewDesign.shows(.home)
+        heroTitle = NewTaskTitle(isDesign: isDesign)
+        home = NewTaskHomePages.make(pullRequests: model.pullRequests, log: log)
         make()
     }
 
@@ -168,7 +179,7 @@ final class NewTaskPane {
         hero.children.append(heroTitle.view)
         heroTitle.giveKeyboard = { [weak self] in self?.focus() }
         let composer = card.view
-        composer.margin = Thickness(left: 0, top: 20, right: 0, bottom: 0)
+        composer.margin = Thickness(left: 0, top: isDesign ? 8 : 20, right: 0, bottom: 0)
         hero.children.append(composer)
         bottom.children.append(hero)
         bottom.sizeChanged.addHandler { [weak self] _, _ in self?.fitTitle() }
@@ -472,6 +483,7 @@ final class NewTaskPane {
     private func homeShown() -> (NewTaskHomeFrame.Reading, [SessionRecord], DateInterval?) {
         let model = model
         var activity = model.newTaskHomeActivity()
+        activity.now = home.moment(activity.now)
         activity.notices = {
             NewTaskHomeListsProjection.usageNotices(
                 choices: model.connections.menuBarUsageChoices(for: HarnessCatalog.builtIns.map(\.id)))
@@ -486,7 +498,7 @@ final class NewTaskPane {
         let today = today.read(now: activity.now, accent: CalendarParts.color(nil), isDark: view.actualTheme == .dark)
         let reading = home.read(activity, hasProjects: !visibleProjects.isEmpty, place: place, replyTaskID: replyTaskID,
                                 conditions: conditions, mail: today.mail, calendar: today.calendar)
-        return (reading, activity.sessions, reading.desk == nil ? nil : today.day)
+        return (reading, activity.sessions, reading.showsDay ? today.day : nil)
     }
 
     private var selectedProject: Project? {
@@ -522,7 +534,15 @@ final class NewTaskPane {
                         isCreating: draft.isCreating, failure: draft.creationFailed ? draft.creationError ?? "" : nil,
                         notice: draft.notice, limit: limit, offersAccount: other != nil, hasRuntime: runtimeURL != nil,
                         send: ComposerSendKeys.shared.choice, folders: folders(of: project),
-                        worktree: worktreeChoice(in: project), accountLine: automaticAccountLine)
+                        worktree: worktreeChoice(in: project), accountLine: automaticAccountLine,
+                        destination: isDesign ? destinationShown() : nil)
+    }
+
+    private func destinationShown() -> Destination {
+        let projects = visibleProjects
+        return Destination(place: draft.placeName(in: projects), isChat: draft.startsChat,
+                           chosen: draft.startsChat ? nil : draft.project(in: projects)?.id.uuidString,
+                           projects: projects.map { "\($0.id) \($0.name)" })
     }
 
     private func isInRepository(_ folder: URL?) -> Bool {
@@ -677,8 +697,10 @@ final class NewTaskPane {
         let chip: (title: String, glyph: String)? = draft.workspaceURL != nil ? nil
             : draft.startsChat ? (L10n.string("Chat (no project)"), "\u{E8BD}")
             : (L10n.string("Choose project"), ComposerParts.Glyph.folder)
-        heroTitle.show(kind, chip: chip, clear: { [weak self] in self?.startChat() }) { [weak self] in
-            self?.destinationMenu() ?? MenuFlyout()
+        if !isDesign {
+            heroTitle.show(kind, chip: chip, clear: { [weak self] in self?.startChat() }) { [weak self] in
+                self?.destinationMenu() ?? MenuFlyout()
+            }
         }
         heroTitle.showParent(draft.parentTask?.title) { [weak self] in self?.draft.parentTask = nil }
         fitTitle()
@@ -763,6 +785,11 @@ final class NewTaskPane {
         card.leading.children.clear()
         attachments.show(policy: options?.input)
         card.leading.children.append(attachments.plusButton)
+        if let destination = controls.destination {
+            let control = NewTaskParts.destinationControl(destination.place, isChat: destination.isChat, menu: destinationMenu())
+            chips.hold(for: control.flyout)
+            card.leading.children.append(control)
+        }
         if let folders = controls.folders {
             let folder = NewTaskParts.folderControl(folders.all, chosen: folders.chosen) { [weak self] in self?.start(in: $0) }
             chips.hold(for: folder.flyout)

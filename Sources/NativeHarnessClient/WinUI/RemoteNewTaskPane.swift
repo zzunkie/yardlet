@@ -28,9 +28,10 @@ final class RemoteNewTaskPane {
     private var accountPicker: NewTaskAccountPicker?
     private let attachments: ComposerAttachments
     private let recent = NewTaskRecentTasks()
-    private let home: NewTaskHomeFrame
+    private let isDesign: Bool
+    private let home: any NewTaskHomePage
     private let today: HomeToday
-    let heroTitle = NewTaskTitle()
+    let heroTitle: NewTaskTitle
     private let accountLine = MiddleLabel(size: 12, weight: 400)
     private let refusal = TextBlock()
     private let worktree = CheckBox()
@@ -119,7 +120,9 @@ final class RemoteNewTaskPane {
         self.log = log
         attachments = ComposerAttachments(log: log)
         today = HomeToday(mailbox: model.mailbox, calendar: model.calendar)
-        home = NewTaskHomeFrame(pullRequests: nil, readsFolders: false, log: log)
+        isDesign = NewDesign.shows(.home)
+        heroTitle = NewTaskTitle(isDesign: isDesign)
+        home = NewTaskHomePages.make(pullRequests: nil, readsFolders: false, log: log)
         make()
     }
 
@@ -140,7 +143,7 @@ final class RemoteNewTaskPane {
         bottom.children.append(heroTitle.view)
         heroTitle.giveKeyboard = { [weak self] in self?.focus() }
         let composer = card.view
-        composer.margin = Thickness(left: 0, top: 20, right: 0, bottom: 0)
+        composer.margin = Thickness(left: 0, top: isDesign ? 8 : 20, right: 0, bottom: 0)
         bottom.children.append(composer)
         refusal.textWrapping = .wrap
         refusal.isTextSelectionEnabled = true
@@ -391,14 +394,16 @@ final class RemoteNewTaskPane {
         let title = Title(kind: form.heroKind, isChat: form.isChat, projectID: form.projectID,
                           projects: projects.map { "\($0.id) \($0.kind) \($0.name)" })
         var activity = model.newTaskHomeActivity()
+        activity.now = home.moment(activity.now)
         activity.onOpenUsage = { [weak self] in self?.onOpenUsage() }
         let today = today.read(now: activity.now, accent: CalendarParts.color(nil), isDark: view.actualTheme == .dark,
                                isAllowed: !model.needsMailCalendarPermission)
         let listed = home.read(activity, hasProjects: projects.contains { $0.kind != .chats },
                                place: .init(projectID: form.isChat ? nil : form.projectID.flatMap(UUID.init(uuidString:)),
-                                            startsChat: form.isChat), replyTaskID: nil, mail: today.mail, calendar: today.calendar)
+                                            startsChat: form.isChat), replyTaskID: nil, conditions: [],
+                               mail: today.mail, calendar: today.calendar)
         return Reading(title: title, controls: controls, text: form.draft.text, carried: form.draft.attachments,
-                       mentions: form.draft.hostMentions, home: listed, day: listed.desk == nil ? nil : today.day,
+                       mentions: form.draft.hostMentions, home: listed, day: listed.showsDay ? today.day : nil,
                        recent: activity.sessions.sorted { $0.updatedAt > $1.updatedAt },
                        refusal: model.refusal(for: nil), notice: form.draft.notice, canStart: form.canStart, key: form.optionsKey,
                        confirmation: form.startConfirmation)
@@ -454,6 +459,11 @@ final class RemoteNewTaskPane {
     }
 
     private func showTitle(_ title: Title) {
+        if isDesign {
+            let place = title.isChat ? L10n.string("Chat (no project)")
+                : title.kind.parts.project ?? L10n.string("Choose project")
+            return heroTitle.showPlace(place, isChat: title.isChat) { [weak self] in self?.projectMenu() ?? MenuFlyout() }
+        }
         let chip: (title: String, glyph: String)? = title.isChat ? (L10n.string("Chat (no project)"), "\u{E8BD}") : nil
         let clear: @MainActor () -> Void = { [weak self] in self?.form?.projectID = RemoteTaskProjection.chatsProjectID }
         heroTitle.show(title.kind, chip: chip, clear: clear) { [weak self] in self?.projectMenu() ?? MenuFlyout() }

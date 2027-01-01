@@ -11,6 +11,7 @@ final class ShownPreferences {
     private(set) var showsTaskServers: Bool
     private(set) var usesClaudeAIConnectors: Bool
     private(set) var homeView: NewTaskHomeView
+    private(set) var homeShowsRunning: Bool
     private(set) var hidesConnectorOffers: Bool
     private(set) var openedSetupSteps: String
     @ObservationIgnored private let defaults: UserDefaults
@@ -23,6 +24,7 @@ final class ShownPreferences {
         showsTaskServers = TaskServersPreference.isOn(in: defaults)
         usesClaudeAIConnectors = ClaudeAIConnectorPreference.isEnabled(in: defaults)
         homeView = Self.homeView(in: defaults)
+        homeShowsRunning = defaults.bool(forKey: NewTaskHomeView.runningOpenKey)
         hidesConnectorOffers = defaults.bool(forKey: ConnectorImportSuggestion.dismissedKey)
         openedSetupSteps = defaults.string(forKey: ConnectorSetupProgress.key) ?? ""
         changes = NotificationCenter.default.addObserver(
@@ -42,6 +44,7 @@ final class ShownPreferences {
         take(TaskServersPreference.isOn(in: defaults), as: \.showsTaskServers)
         take(ClaudeAIConnectorPreference.isEnabled(in: defaults), as: \.usesClaudeAIConnectors)
         take(Self.homeView(in: defaults), as: \.homeView)
+        take(defaults.bool(forKey: NewTaskHomeView.runningOpenKey), as: \.homeShowsRunning)
         take(defaults.bool(forKey: ConnectorImportSuggestion.dismissedKey), as: \.hidesConnectorOffers)
         take(defaults.string(forKey: ConnectorSetupProgress.key) ?? "", as: \.openedSetupSteps)
     }

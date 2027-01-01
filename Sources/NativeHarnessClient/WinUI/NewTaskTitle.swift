@@ -44,8 +44,10 @@ final class NewTaskTitle {
     private var isWaiting: (@MainActor () -> Void)?
     private var widths: (large: NewTaskTitleForm.Widths, small: NewTaskTitleForm.Widths) = (.init(), .init())
     private var width: Double = 0
+    private let isDesign: Bool
 
-    init() {
+    init(isDesign: Bool = false) {
+        self.isDesign = isDesign
         SidebarStyle.columns(title, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto,
                                      SidebarStyle.auto, SidebarStyle.star])
         MailParts.rows(title, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto])
@@ -62,6 +64,28 @@ final class NewTaskTitle {
         destination.horizontalAlignment = .center
         destination.margin = Thickness(left: 0, top: 8, right: 0, bottom: 0)
         view.children.append(destination)
+        guard isDesign else { return }
+        title.visibility = .collapsed
+        parent.margin.top = 0
+        destination.horizontalAlignment = .left
+        destination.margin.top = 0
+        destination.visibility = .collapsed
+    }
+
+    func showPlace(_ name: String, isChat: Bool, menu: @escaping @MainActor () -> MenuFlyout) {
+        guard !menus.contains(where: \.isOpen) else {
+            isWaiting = { [weak self] in self?.showPlace(name, isChat: isChat, menu: menu) }
+            return
+        }
+        isWaiting = nil
+        menus = []
+        keepKeyboard(in: destination) {
+            let control = NewTaskParts.destinationControl(name, isChat: isChat, menu: hold(menu()))
+            chip = control
+            destination.children.clear()
+            destination.children.append(control)
+            destination.visibility = .visible
+        }
     }
 
     func show(_ kind: NewTaskHeroTitleKind, chip: (title: String, glyph: String)?,

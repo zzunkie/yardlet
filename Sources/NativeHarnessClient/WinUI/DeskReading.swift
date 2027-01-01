@@ -296,7 +296,7 @@ struct DeskReading {
         var subject: String
     }
 
-    private struct Words {
+    struct Words {
         let activity: NewTaskHomeActivity
         let replyTaskID: UUID?
 

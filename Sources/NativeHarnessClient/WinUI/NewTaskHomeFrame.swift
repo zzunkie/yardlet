@@ -3,13 +3,16 @@ import UWP
 import WinUI
 
 @MainActor
-final class NewTaskHomeFrame {
+final class NewTaskHomeFrame: NewTaskHomePage {
     let view = Grid()
     let projects = StackPanel()
     let bottom = StackPanel()
     var onAction: (NewTaskHomeAction) -> Void = { _ in }
     var onRedraw: () -> Void = {}
-    var onReturnToBox: () -> Bool = { false }
+    var onReturnToBox: () -> Bool {
+        get { tabs.onReturnToBox }
+        set { tabs.onReturnToBox = newValue }
+    }
 
     private let lists: NewTaskHomeListsView
     private let desk: NewTaskHomeDesk
@@ -31,8 +34,7 @@ final class NewTaskHomeFrame {
     private let sideColumn = ColumnDefinition()
     private let dayColumn = ColumnDefinition()
     private var size = Size()
-    private var turn = HomeTabTurn()
-    private var listsHaveKeyboard = false
+    private let tabs = HomeTabKeys()
     private var form = Form.projects(columns: 1, hasHeader: false)
 
     struct Size: Equatable {
@@ -57,12 +59,14 @@ final class NewTaskHomeFrame {
     struct Reading {
         var lists: NewTaskHomeListsView.Reading?
         var desk: DeskReading?
+        var design: DesignHomeReading?
         var header: NewTaskHomeHeader.Shown?
         var notices = HomeNotices.Shown()
         var usage: HomeUsageBand.Shown?
-        fileprivate var openUsage: () -> Void = {}
+        var openUsage: () -> Void = {}
 
         var showsRecentTasks: Bool { lists?.isEmpty == true }
+        var showsDay: Bool { desk != nil || design != nil }
     }
 
     init(pullRequests: TaskPullRequestMonitor?, readsFolders: Bool = true, log: QAEventLog) {
@@ -127,7 +131,7 @@ final class NewTaskHomeFrame {
         try? Grid.setColumn(desk.day, 2)
         page.children.append(desk.day)
 
-        for part in [mainArea, sideArea, desk.day, notices.view] as [FrameworkElement] { followTab(in: part) }
+        for part in [mainArea, sideArea, desk.day, notices.view] as [FrameworkElement] { tabs.follow(in: part) }
         lists.onAction = { [weak self] action in self?.onAction(action) }
         lists.onRedraw = { [weak self] in self?.onRedraw() }
         desk.onAction = { [weak self] action in self?.onAction(action) }
@@ -140,40 +144,12 @@ final class NewTaskHomeFrame {
         place()
     }
 
-    func followTab(from box: TextBox) {
-        var comesByTab = false
-        box.gettingFocus.addHandler { _, args in comesByTab = args?.direction == .next || args?.direction == .previous }
-        box.gotFocus.addHandler { [weak self] _, _ in
-            self?.turn.boxTookKeyboard(byTab: comesByTab)
-            comesByTab = false
-        }
-        box.textChanged.addHandler { [weak self] _, _ in self?.turn.typed() }
-    }
+    func followTab(from box: TextBox) { tabs.follow(from: box) }
 
     func enterLists(at id: UUID? = nil) -> Bool {
-        guard turn.goesToLists else { return false }
-        let row = form.isDesk ? id.flatMap(desk.row) ?? desk.firstRow : id.flatMap(lists.row) ?? lists.firstRow
-        for next in [row, notices.firstRow].compactMap({ $0 }) where (try? next.focus(.keyboard)) == true {
-            turn.enteredLists()
-            return true
-        }
-        return false
-    }
-
-    private func followTab(in part: FrameworkElement) {
-        part.gotFocus.addHandler { [weak self] _, _ in self?.listsHaveKeyboard = true }
-        part.lostFocus.addHandler { [weak self] _, _ in
-            self?.listsHaveKeyboard = false
-            Task { @MainActor in
-                if let self, !self.listsHaveKeyboard { self.turn.leftLists() }
-            }
-        }
-        part.previewKeyDown.addHandler { [weak self] _, args in
-            guard let self, let args, !args.keyStatus.wasKeyDown, self.turn.isInLists,
-                  TaskKeys.chord(args.key) == WindowsKeyChord(WindowsKeyChord.tab) else { return }
-            self.turn.returnsToBox()
-            args.handled = self.onReturnToBox()
-            if !args.handled { self.turn.boxRefused() }
+        tabs.enter {
+            let row = form.isDesk ? id.flatMap(desk.row) ?? desk.firstRow : id.flatMap(lists.row) ?? lists.firstRow
+            return [row, notices.firstRow]
         }
     }
 
@@ -224,7 +200,7 @@ final class NewTaskHomeFrame {
         let showsDesk = !isFirstRun && chosen == .now
         var reading = Reading(openUsage: activity.onOpenUsage)
         reading.notices.notices = activity.notices(besides: conditions, showsUsage: activity.usage == nil || showsDesk)
-        if replyTaskID == nil { reading.notices.folderRows = folderRows(activity, place) }
+        if replyTaskID == nil { reading.notices.folderRows = place.folderRows(activity, pullRequests: pullRequests) }
         if showsDesk {
             let read = desk.read(activity, folder: place.folder, layout: calendar == nil ? size.desk : size.deskWithCalendar,
                                  replyTaskID: replyTaskID, mail: mail, calendar: calendar)
@@ -239,16 +215,6 @@ final class NewTaskHomeFrame {
         reading.usage = HomeUsageBand.read(activity, columns: size.columns)
         if !isFirstRun { reading.header = .init(date: activity.now, summary: read.facts.summary, chosen: .projects) }
         return reading
-    }
-
-    private func folderRows(_ activity: NewTaskHomeActivity, _ place: Place) -> [NewTaskFolderRow] {
-        let pullRequests = pullRequests
-        return NewTaskHomeListsProjection.folderRows(
-            folder: place.folder, startsChat: place.startsChat,
-            isInRepository: place.isInRepository, startsInNewWorktree: place.startsInNewWorktree,
-            git: place.git, sessions: activity.sessions, details: activity.details, shellBusy: activity.shellBusy,
-            pullRequest: activity.pullRequest ?? { pullRequests?.pullRequest(for: $0) })
-            .filter(\.isOfferedOnHome).prefix(NewTaskHomeListsLayout.folderLines).map { $0 }
     }
 
     func show(_ reading: Reading) {
