@@ -131,7 +131,7 @@ final class NoteBox {
             let now = WindowsTheme.text.brush.color, isNew = self.ink.map { $0 != now } ?? false
             self.ink = now
             guard isNew else { return self.paint.renew() }
-            if self.canStep(back: true) { self.stepsHoldOldInks = true }
+            if self.canStep(back: true) || self.canStep(back: false) { self.stepsHoldOldInks = true }
             self.box.foreground = SolidColorBrush(now)
             try? await Task.sleep(for: Self.pause)
             self.paint.renew()

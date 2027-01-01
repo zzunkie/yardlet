@@ -24,6 +24,7 @@ final class NoteBoxPaint {
     private var spans = NoteSpans()
     private var inks: Inks?
     private var given: Given?
+    private var hasNewCodeFont = false
     private var isOn = false
     private var next: Task<Void, Never>?
     private(set) var isPainting = false
@@ -35,6 +36,7 @@ final class NoteBoxPaint {
     func put(_ text: String) {
         next?.cancel()
         given = nil
+        hasNewCodeFont = false
         isOn = text.utf16.count <= NoteBoxText.styledLetters
         spans.put(isOn ? text : "")
     }
@@ -63,7 +65,10 @@ final class NoteBoxPaint {
         guard let inks = lookAtInks(), let document = box.document else { return }
         if spans.isWaiting {
             let isFresh = spans.isFresh, pieces = spans.next(Self.linesAtOnce)
-            let wrong = isFresh ? pieces : pieces.filter { !shows($0, in: inks) }
+            let wrong = isFresh ? pieces : pieces.filter {
+                (hasNewCodeFont && $0.look.size == .code) || !shows($0, in: inks)
+            }
+            if !spans.isWaiting { hasNewCodeFont = false }
             if !wrong.isEmpty {
                 isPainting = true
                 let hadSteps = (try? document.canUndo()) ?? false
@@ -102,7 +107,10 @@ final class NoteBoxPaint {
 
     private func lookAtInks() -> Inks? {
         guard let now = readInks() else { return nil }
-        if inks != nil, now != inks { spans.forget() }
+        if let inks, now != inks {
+            spans.forget()
+            if now.codeName != inks.codeName { hasNewCodeFont = true }
+        }
         inks = now
         return now
     }
