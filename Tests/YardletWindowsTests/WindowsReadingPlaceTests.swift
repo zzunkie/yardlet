@@ -180,6 +180,37 @@ final class WindowsReadingPlaceTests: XCTestCase {
         }
     }
 
+    func testAMoveThatComesFromANewWidthDoesNotLeaveTheEnd() {
+        var place = ReadingPlace<Int>()
+        XCTAssertFalse(place.stands(at: 5_748, of: 5_748))
+        XCTAssertEqual(place.goes(to: 17_492, from: 5_748, of: 17_492), 17_492)
+        place.refits()
+        XCTAssertFalse(place.stands(at: 5_308, of: 5_308))
+        XCTAssertFalse(place.stands(at: 5_340, of: 8_204))
+        XCTAssertTrue(place.isResting)
+        XCTAssertEqual(place.looks(at: 5_340, of: 8_204) { _ in nil }, 8_204)
+        place.quiets()
+        XCTAssertTrue(place.stands(at: 5_300, of: 8_204))
+        XCTAssertFalse(place.isResting)
+    }
+
+    func testAKeyPressedDuringANewWidthLeavesTheEndWithoutAMovement() {
+        var place = ReadingPlace<Int>()
+        XCTAssertFalse(place.stands(at: 5_748, of: 5_748))
+        place.refits()
+        place.readerActs()
+        XCTAssertTrue(place.stands(at: 5_000, of: 5_748, isMoving: false))
+        XCTAssertFalse(place.isResting)
+    }
+
+    func testAReaderWhoScrollsDuringANewWidthLeavesTheEnd() {
+        var place = ReadingPlace<Int>()
+        XCTAssertFalse(place.stands(at: 5_748, of: 5_748))
+        place.refits()
+        XCTAssertTrue(place.stands(at: 5_600, of: 5_748, isMoving: true))
+        XCTAssertFalse(place.isResting)
+    }
+
     func testAReaderCloseToTheEndIsNotTakenThereByAWiderColumn() {
         var page = Page(width: 330)
         page.read(to: page.room - 700)

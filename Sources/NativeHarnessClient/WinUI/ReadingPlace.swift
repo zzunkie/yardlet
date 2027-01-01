@@ -45,6 +45,7 @@ struct ReadingPlace<Line> {
     private(set) var line: Line?
     private(set) var isMoving = false
     private var isRefitting = false
+    private var readerActed = false
     private var asks: [Ask] = []
     private var seen: Double?
     private var beforeShorter: Double?
@@ -91,6 +92,7 @@ struct ReadingPlace<Line> {
 
     mutating func refits() {
         isRefitting = true
+        readerActed = false
         repeats = 0
     }
 
@@ -113,6 +115,7 @@ struct ReadingPlace<Line> {
 
     mutating func readerActs() {
         asks = []
+        readerActed = true
     }
 
     mutating func readerStands(at offset: Double, of height: Double) {
@@ -131,6 +134,7 @@ struct ReadingPlace<Line> {
 
     mutating func stands(at offset: Double, of height: Double, isMoving: Bool? = nil) -> Bool {
         let end = self.isMoving ? min(height, readersEnd ?? height) : height
+        let isLaidOutAnew = isRefitting && isResting && !readerActed && !self.isMoving && isMoving != true
         if let isMoving { self.isMoving = isMoving }
         guard let before = seen else {
             seen = offset
@@ -147,6 +151,7 @@ struct ReadingPlace<Line> {
             if isMoving == false { asks = asks.map { $0.stood(at: offset, of: height) } }
             return false
         }
+        if isLaidOutAnew { return false }
         readerStands(at: offset, withEnd: end)
         return true
     }
