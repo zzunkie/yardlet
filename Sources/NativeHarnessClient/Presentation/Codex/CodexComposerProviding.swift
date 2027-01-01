@@ -270,6 +270,11 @@ extension CodexUserInput {
         }
     }
 
+    var goesAsPath: Bool {
+        guard case let .mention(_, url) = self else { return false }
+        return url.pathExtension.lowercased() == "pdf" || Self.localAttachmentKind(for: url) != .unsupported
+    }
+
     static func localAttachment(for url: URL) -> CodexUserInput? {
         switch localAttachmentKind(for: url) {
         case .image:

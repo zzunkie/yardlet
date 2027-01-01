@@ -706,14 +706,9 @@ struct ComposerInputChip: View {
             ComposerImageChip(url: url, name: name, onMarkup: markup(url), onRemove: onRemove)
         case let .label(symbol, text):
             ComposerLabelChip(symbol: symbol, label: text,
-                              note: NewDesign.isOn && Self.goesAsPath(input) ? L10n.string("Sent as a path") : nil,
+                              note: NewDesign.isOn && input.goesAsPath ? L10n.string("Sent as a path") : nil,
                               onRemove: onRemove)
         }
-    }
-
-    static func goesAsPath(_ input: CodexUserInput) -> Bool {
-        guard case let .mention(_, url) = input else { return false }
-        return url.pathExtension.lowercased() == "pdf" || CodexUserInput.localAttachmentKind(for: url) != .unsupported
     }
 
     private func markup(_ url: URL) -> (() -> Void)? {
