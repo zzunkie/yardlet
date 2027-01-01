@@ -24,6 +24,7 @@ final class AppQuit {
     var onLeave: @MainActor () -> Void = {}
     var onEnd: @MainActor () -> Void = {}
     var isSigningIn: @MainActor () -> Bool = { false }
+    var unsavedNotes: @MainActor () -> [String] = { [] }
     private(set) var reopens = false
     var isAsking: Bool { stage == .asking }
     var isLeaving: Bool { stage == .leaving || stage == .ended }
@@ -77,7 +78,8 @@ final class AppQuit {
         QuitBackgroundWork.merged(model.backgroundWorkQuitEnds, reading: codexTerminals)
     }
 
-    private var endsNothing: Bool { model.activeLocalSessions.isEmpty && background.isEmpty }
+    private var endsNoWork: Bool { model.activeLocalSessions.isEmpty && background.isEmpty }
+    private var endsNothing: Bool { endsNoWork && unsavedNotes().isEmpty }
 
     private func readCodexTerminals() async -> [QuitBackgroundWork] {
         await withCheckedContinuation { continuation in
@@ -102,10 +104,13 @@ final class AppQuit {
     }
 
     private func quitDialog(_ active: [SessionRecord]) -> ContentDialog {
-        let question = QuitConfirmation(active: active, continuing: model.tasksContinuingAfterRestart(),
-                                        background: background, enabledSchedules: model.scheduledTasks.enabledCount)
-        let dialog = Self.dialog(question.title, question.message)
-        dialog.primaryButtonText = question.quitButton
+        let notes = unsavedNotes()
+        let question = endsNoWork && !notes.isEmpty ? nil
+            : QuitConfirmation(active: active, continuing: model.tasksContinuingAfterRestart(),
+                               background: background, enabledSchedules: model.scheduledTasks.enabledCount)
+        let words = NotesLeaving.quitting(question, notes: notes)
+        let dialog = Self.dialog(words.title, words.message)
+        dialog.primaryButtonText = words.button
         dialog.defaultButton = .close
         return dialog
     }
@@ -128,7 +133,8 @@ final class AppQuit {
     private func updateDialog(_ active: [SessionRecord]) -> ContentDialog {
         let explanation = YardletUpdateOffer.explanation(active: active, continuing: model.tasksContinuingAfterRestart(),
                                                           background: background)
-        let dialog = Self.dialog(YardletUpdateOffer.question(version: updater?.downloaded), explanation)
+        let dialog = Self.dialog(YardletUpdateOffer.question(version: updater?.downloaded),
+                                 NotesLeaving.added(to: explanation, notes: unsavedNotes()))
         dialog.primaryButtonText = YardletUpdateOffer.waitForTasks.title
         dialog.secondaryButtonText = YardletUpdateOffer.installNow.title
         dialog.defaultButton = .primary
@@ -147,8 +153,9 @@ final class AppQuit {
     }
 
     private func waitForTasks() {
-        updater?.waitForTasks(activeTasks: { [weak model, isSigningIn] in
-            (model?.activeLocalSessions.count ?? 0) + (DialogLeaving.holdsTyping || isSigningIn() ? 1 : 0)
+        updater?.waitForTasks(activeTasks: { [weak model, isSigningIn, unsavedNotes] in
+            (model?.activeLocalSessions.count ?? 0)
+                + (DialogLeaving.holdsTyping || isSigningIn() || !unsavedNotes().isEmpty ? 1 : 0)
         },
                               restart: { [weak self] in self?.leave(.unattended) })
     }

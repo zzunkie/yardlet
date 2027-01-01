@@ -83,6 +83,7 @@ final class MainWindow {
     private lazy var mailSync = WindowMailSync(splits, in: model.splitWindows, mailbox: model.mailbox) { [weak self] in
         self?.followedMail()
     }
+    private var notes: NotesPane?
     private let agents: PersonalAgentsWindowState?
     private var agentScreen: AgentScreen?
     private let agentTitle = AgentTitle()
@@ -1381,6 +1382,7 @@ final class MainWindow {
         placePaneHeaders()
         showMail(element === mail?.view)
         showCalendar(element === calendar?.view)
+        if element === notes?.view { notes?.start() } else { notes?.stop() }
         agentTitle.show(element === agentScreen?.view ? agentScreen : nil)
         showSchedules(element === schedules?.view)
         archivedTitle.visibility = element === archived?.view ? .visible : .collapsed
@@ -1464,6 +1466,27 @@ final class MainWindow {
         isShowingCalendar = shows
         runCalendar()
     }
+
+    private func makeNotes() -> NotesPane {
+        let agent = NotesAgent(model: model)
+        let book = NoteBook(defaults: model.preferences, projectRoots: { [model] in NotesFolderChoice.roots(of: model) })
+        let pane = NotesPane(book: book, doors: .init(
+            openLink: { [model] in
+                if !AppBrowser.isAvailable, WindowsBrowser.openLink($0) { return }
+                model.openMailLink($0, elsewhere: { WindowsBrowser.openLink($0) })
+            },
+            startTask: { [weak self] in self?.startTask(about: $0) },
+            agent: { agent.shown },
+            reviser: { agent.reviser }))
+        notes = pane
+        return pane
+    }
+
+    var noteBook: NoteBook? { notes?.book }
+
+    func unsavedNotes() -> [String] { notes?.unsaved() ?? [] }
+
+    func mayCloseNotes() async -> Bool { await notes?.mayClose(over: root.xamlRoot) ?? true }
 
     private func runCalendar() {
         guard let calendar else { return }
@@ -2082,6 +2105,7 @@ final class MainWindow {
         mail?.window.leave(model.mailbox)
         model.mailbox.setVisible(false, window: windowID)
         if isShowingCalendar { calendar?.hide() }
+        notes?.stop()
         schedules?.hide()
         archived?.hide()
         header?.show(nil)
@@ -2204,6 +2228,7 @@ final class MainWindow {
         pane.onRemoveHost = { [weak self] hostID in self?.windows.forgetHost(hostID) }
         pane.onOfferUpdate = { [weak self] in self?.windows.onOfferUpdate() }
         pane.onRestart = { [weak self] in self?.windows.onRestart() }
+        pane.noteBooks = { [weak self] in self?.windows.noteBooks ?? [] }
         pane.setPaused(!activity.isInView)
         settings = pane
         return pane

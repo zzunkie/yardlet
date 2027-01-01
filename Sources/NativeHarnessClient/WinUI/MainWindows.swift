@@ -308,6 +308,7 @@ final class MainWindows {
     private func leave(_ window: MainWindow, quit: AppQuit?) async {
         if let quit, quit.isAsking { return quit.start() }
         if externalAgentApprovals?.isShown(over: window.dialogOwner) != true, await !window.closeDialogs() { return }
+        guard await window.mayCloseNotes() else { return }
         guard !window.isEnded, !hasSavedForQuit, quit?.isAsking != true else { return }
         while !starting.later.isEmpty { openNext() }
         if all.count > 1 { end(window) } else { WindowsCloseToTray.askToClose(window.windowHandle) }
@@ -382,6 +383,7 @@ final class MainWindows {
         hasSavedForQuit = true
         starting.stop()
         DraftTyping.keepAll()
+        for book in noteBooks { book.flush() }
         model.followUps.stopForQuit()
         model.recordWorkForRestart(trigger: updater?.downloaded == nil ? .quit : .update)
         model.mailbox.putWritingAside()
@@ -389,6 +391,10 @@ final class MainWindows {
         saveWindowState()
         NativeSurfaceResourceRegistry.shared.stopAll()
     }
+
+    var noteBooks: [NoteBook] { all.compactMap(\.noteBook) }
+
+    func unsavedNotes() -> [String] { all.flatMap { $0.unsavedNotes() } }
 
     func saveWindowState() {
         DraftTyping.keepAll()

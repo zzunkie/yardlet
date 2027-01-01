@@ -132,6 +132,7 @@ final class YardletApp: XamlApplication {
                 windows?.signIn.holdsRestart == true || RemoteConnectorSetupClient.underWay > 0
                     || model?.connectorCenter?.activity.values.contains(.waitingForBrowser) == true
             }
+            quit.unsavedNotes = { [weak windows] in NewDesign.shows(.notes) ? windows?.unsavedNotes() ?? [] : [] }
             windows.onOfferUpdate = { [weak quit] in quit?.offerUpdate() }
             windows.onRestart = { [weak quit] in quit?.restart() }
             quit.onLeave = { [weak windows, weak tray, weak links] in

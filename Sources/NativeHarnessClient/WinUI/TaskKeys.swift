@@ -103,7 +103,8 @@ final class TaskKeys {
             if TerminalGridView.isInput(focused),
                TerminalKeys.keepsFromWindow(press, table: WindowsShortcutPreferences.shared.table) { return }
             if focused is TextBox, ComposerMarkdownKeys.keeps(WindowsKeyChord(press)) { return }
-            guard let action = self.action(for: press, typing: focused is TextBox || focused is PasswordBox,
+            guard let action = self.action(for: press, typing: focused is TextBox || focused is PasswordBox
+                                               || (focused is RichEditBox && NewDesign.shows(.notes)),
                                            focused: focused) else { return }
             args.handled = true
             if !args.keyStatus.wasKeyDown || !Self.actsOnce(press) { action() }
