@@ -6,16 +6,22 @@ struct RewindLineCounts: Equatable, Sendable {
 }
 
 extension TurnSnapshotEngine {
-    func currentStates(of paths: [String], root: String) throws -> [String: RewindFileState] {
+    func currentStates(of paths: [String], root: String, skippingUnreadable: Bool = false) throws -> [String: RewindFileState] {
         let fileSystem = RewindFileSystem(root: URL(filePath: root, directoryHint: .isDirectory))
         var states: [String: RewindFileState] = [:]
         for path in paths where fileSystem.containmentProblem(of: path) == nil {
             switch fileSystem.kind(of: path) {
             case let .file(stamp):
-                let blob = try store.ingest(fileSystem.url(of: path))
+                let blob: (digest: String, size: Int64)
+                do { blob = try store.ingest(fileSystem.url(of: path)) } catch {
+                    guard skippingUnreadable else { throw error }
+                    continue
+                }
                 states[path] = .file(digest: blob.digest, size: blob.size, executable: stamp.executable)
             case .missing:
                 states[path] = .absent
+            case .unreadable:
+                guard skippingUnreadable else { throw CocoaError(.fileReadNoPermission, userInfo: [NSFilePathErrorKey: path]) }
             case .symbolicLink, .other:
                 continue
             }
@@ -25,7 +31,7 @@ extension TurnSnapshotEngine {
 
     func recordHarnessRewind(taskID: UUID, turnIDs: [UUID], root: String,
                              before: [String: RewindFileState]) throws -> FileRewindOutcome {
-        let after = try currentStates(of: Array(before.keys), root: root)
+        let after = try currentStates(of: Array(before.keys), root: root, skippingUnreadable: true)
         let entries = before.keys.sorted().compactMap { path -> RewindReapplyEntry? in
             guard let was = before[path], let now = after[path], was != now else { return nil }
             return RewindReapplyEntry(path: path, beforeRewind: was, afterRewind: now)

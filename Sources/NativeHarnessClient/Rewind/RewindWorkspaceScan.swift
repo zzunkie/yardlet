@@ -12,6 +12,19 @@ enum RewindCapturedFile: Equatable, Sendable {
         case .excluded: nil
         }
     }
+
+    private var stamp: RewindFileStamp? {
+        switch self {
+        case .absent: nil
+        case let .file(_, stamp): stamp
+        case let .excluded(_, stamp): stamp
+        }
+    }
+
+    func isSameReading(as other: RewindCapturedFile) -> Bool {
+        guard let stamp, let otherStamp = other.stamp else { return false }
+        return stamp == otherStamp
+    }
 }
 
 struct RewindWorkspaceScan: Sendable {
@@ -59,6 +72,7 @@ struct RewindWorkspaceScan: Sendable {
             return .absent
         case .symbolicLink: return .excluded(.symbolicLink, nil)
         case .other: return .excluded(.notAFile, nil)
+        case let .unreadable(stamp): return .excluded(.unreadable, stamp)
         case let .file(stamp):
             if let start, stamp.modified > start.timeIntervalSince1970 { throw Failure.changedDuringCapture }
             let limit = tracked ? limits.fileByteLimit : limits.newFileByteLimit
@@ -78,7 +92,7 @@ struct RewindWorkspaceScan: Sendable {
     }
 
     static func changes(from baseline: [String: RewindCapturedFile], to after: [String: RewindCapturedFile],
-                        startedAt: Date) -> (changes: [TurnFileChange], skipped: [RewindSkippedFile]) {
+                        startedAt: Date, rules: PathRules = .current) -> (changes: [TurnFileChange], skipped: [RewindSkippedFile]) {
         var changes: [TurnFileChange] = []
         var skipped: [RewindSkippedFile] = []
         for path in Set(baseline.keys).union(after.keys).sorted() {
@@ -96,6 +110,7 @@ struct RewindWorkspaceScan: Sendable {
                 if from != to { changes.append(TurnFileChange(path: path, before: from, after: to)) }
                 continue
             }
+            if rules.isWindows, before.isSameReading(as: after) { continue }
             switch (before, after) {
             case let (.excluded(reason, _), _), let (_, .excluded(reason, _)):
                 skipped.append(RewindSkippedFile(path: path, reason: reason))

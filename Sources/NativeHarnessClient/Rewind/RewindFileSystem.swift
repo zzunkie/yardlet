@@ -10,6 +10,7 @@ struct RewindFileSystem: Sendable {
         case file(RewindFileStamp)
         case symbolicLink
         case other
+        case unreadable(RewindFileStamp?)
     }
 
     let root: URL
@@ -41,11 +42,10 @@ struct RewindFileSystem: Sendable {
 
     static func kind(at url: URL) -> Kind {
         #if os(Windows)
-        if FileLinks.destination(at: url.nativePath) != nil { return .symbolicLink }
-        return attributesKind(at: url)
+        return WindowsRewindFiles.kind(at: url)
         #else
         var info = stat()
-        guard lstat(url.nativePath, &info) == 0 else { return .missing }
+        guard lstat(url.nativePath, &info) == 0 else { return [ENOENT, ENOTDIR].contains(errno) ? .missing : .unreadable(nil) }
         switch info.st_mode & S_IFMT {
         case S_IFLNK: return .symbolicLink
         case S_IFREG:
@@ -59,20 +59,6 @@ struct RewindFileSystem: Sendable {
         default: return .other
         }
         #endif
-    }
-
-    private static func attributesKind(at url: URL) -> Kind {
-        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.nativePath),
-              let type = attributes[.type] as? FileAttributeType else { return .missing }
-        switch type {
-        case .typeSymbolicLink: return .symbolicLink
-        case .typeRegular:
-            let size = (attributes[.size] as? NSNumber)?.int64Value ?? 0
-            let modified = (attributes[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
-            let permissions = (attributes[.posixPermissions] as? NSNumber)?.intValue ?? 0
-            return .file(RewindFileStamp(size: size, modified: modified, executable: permissions & 0o100 != 0))
-        default: return .other
-        }
     }
 
     func folderProblem(of path: String, known folders: inout [String: RewindSkipReason?]) -> RewindSkipReason? {
@@ -91,6 +77,7 @@ struct RewindFileSystem: Sendable {
                 switch Self.kind(at: current) {
                 case .symbolicLink: problem = .symbolicLink
                 case .file: problem = .outsideWorkspace
+                case .unreadable: problem = .unreadable
                 case .missing, .other: problem = nil
                 }
                 folders[prefix] = problem
@@ -109,7 +96,11 @@ struct RewindFileSystem: Sendable {
         while case .missing = Self.kind(at: existing), rules.isStrictlyInside(existing, folder: root) {
             existing = existing.deletingLastPathComponent()
         }
-        if case .symbolicLink = Self.kind(at: existing) { return .symbolicLink }
+        switch Self.kind(at: existing) {
+        case .symbolicLink: return .symbolicLink
+        case .unreadable: return .unreadable
+        case .missing, .file, .other: break
+        }
         return rules.isInside(rules.resolvingLinks(existing), folder: rules.resolvingLinks(root)) ? nil : .outsideWorkspace
     }
 
@@ -139,6 +130,9 @@ struct RewindFileSystem: Sendable {
             return RewindFingerprint(exists: true, isSymbolicLink: true, isRegularFile: false, size: 0, digest: nil, executable: false)
         case .other:
             return RewindFingerprint(exists: true, isSymbolicLink: false, isRegularFile: false, size: 0, digest: nil, executable: false)
+        case let .unreadable(stamp):
+            return RewindFingerprint(exists: true, isSymbolicLink: false, isRegularFile: true, size: stamp?.size ?? 0, digest: nil,
+                                     executable: stamp?.executable ?? false)
         case let .file(stamp):
             let digest = try? Self.digest(of: url(of: path))
             return RewindFingerprint(exists: true, isSymbolicLink: false, isRegularFile: true, size: stamp.size, digest: digest,

@@ -73,6 +73,10 @@ extension TurnSnapshotEngine {
                 skipped.append(RewindSkippedFile(path: plan.path, reason: .notAFile))
                 continue
             }
+            guard !fingerprint.isUnreadable else {
+                skipped.append(RewindSkippedFile(path: plan.path, reason: .unreadable))
+                continue
+            }
             if fingerprint.matches(plan.target) { continue }
             let reason = fingerprint.matches(plan.expected) ? plan.reason : .changedAfterward
             let action: RewindFileAction = plan.target == .absent ? .remove : fingerprint.exists ? .restore : .recreate
@@ -174,7 +178,11 @@ extension TurnSnapshotEngine {
         let manager = FileManager.default
         switch state {
         case .absent:
-            if case .file = fileSystem.kind(of: path) { try manager.removeItem(at: url) }
+            switch fileSystem.kind(of: path) {
+            case .missing: break
+            case .file: try manager.removeItem(at: url)
+            case .symbolicLink, .other, .unreadable: throw FileRewindError.unsafePath(path)
+            }
             fileSystem.removeEmptyFolders(above: path)
         case let .file(digest, _, executable):
             let data = try store.blobData(digest)

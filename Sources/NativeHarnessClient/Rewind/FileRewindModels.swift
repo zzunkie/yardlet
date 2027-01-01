@@ -91,6 +91,8 @@ struct RewindFingerprint: Codable, Equatable, Hashable, Sendable {
     let digest: String?
     let executable: Bool
 
+    var isUnreadable: Bool { exists && isRegularFile && digest == nil }
+
     static let missing = RewindFingerprint(exists: false, isSymbolicLink: false, isRegularFile: false, size: 0, digest: nil,
                                            executable: false)
 
