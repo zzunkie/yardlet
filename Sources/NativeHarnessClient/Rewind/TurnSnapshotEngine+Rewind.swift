@@ -62,7 +62,7 @@ extension TurnSnapshotEngine {
                 skipped.append(RewindSkippedFile(path: plan.path, reason: problem))
                 continue
             }
-            if let digest = plan.target.digest, !store.hasBlob(digest) {
+            if let digest = plan.target.digest, !store.hasWholeBlob(digest) {
                 skipped.append(RewindSkippedFile(path: plan.path, reason: .unreadable))
                 continue
             }
@@ -104,9 +104,9 @@ extension TurnSnapshotEngine {
                 throw FileRewindError.unsafePath(file.path)
             }
             if fileSystem.fingerprint(of: file.path) != file.fingerprint { changed.append(file.path) }
-            if let digest = file.target.digest, !store.hasBlob(digest) { throw FileRewindError.unavailable }
         }
         guard changed.isEmpty else { throw FileRewindError.changedSincePreview(changed) }
+        guard Set(chosen.compactMap(\.target.digest)).allSatisfy(store.hasWholeBlob) else { throw FileRewindError.unavailable }
         var saved: [RewindReapplyEntry] = []
         for file in chosen {
             let current: RewindFileState
@@ -187,7 +187,7 @@ extension TurnSnapshotEngine {
             }
             fileSystem.removeEmptyFolders(above: path)
         case let .file(digest, _, executable):
-            let data = try store.blobData(digest)
+            let data = try store.checkedBlob(digest)
             try manager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             guard fileSystem.containmentProblem(of: path) == nil else { throw FileRewindError.unsafePath(path) }
             try data.write(to: url, options: .atomic)

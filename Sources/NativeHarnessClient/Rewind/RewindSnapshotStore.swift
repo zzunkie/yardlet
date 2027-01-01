@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 struct RewindWorkspaceCache: Codable, Equatable, Sendable {
     struct Entry: Codable, Equatable, Sendable {
@@ -81,7 +82,29 @@ final class RewindSnapshotStore: @unchecked Sendable {
     }
 
     func blobData(_ digest: String) throws -> Data {
-        try Data(contentsOf: blobURL(digest))
+        try KeptFile.patiently { try Data(contentsOf: blobURL(digest)) }
+    }
+
+    func checkedBlob(_ digest: String) throws -> Data {
+        let data = try blobData(digest)
+        guard RewindFileSystem.digest(of: data) == digest else {
+            dropBlob(digest)
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        return data
+    }
+
+    func hasWholeBlob(_ digest: String) -> Bool { (try? checkedBlob(digest)) != nil }
+
+    private func dropBlob(_ digest: String) {
+        try? fileManager.removeItem(at: blobURL(digest))
+        lock.withLock { caches.removeAll() }
+        for url in jsonFiles(in: workspaces) {
+            guard var cache = try? decoder.decode(RewindWorkspaceCache.self, from: Data(contentsOf: url)),
+                  cache.entries.values.contains(where: { $0.digest == digest }) else { continue }
+            cache.entries = cache.entries.filter { $0.value.digest != digest }
+            try? write(cache, to: url)
+        }
     }
 
     func save(_ record: TurnSnapshotRecord) throws {

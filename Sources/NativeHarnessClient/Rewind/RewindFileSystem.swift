@@ -165,7 +165,11 @@ struct RewindFileSystem: Sendable {
     }
 
     static func digest(of text: String) -> String {
-        hex(SHA256.hash(data: Data(text.utf8)))
+        digest(of: Data(text.utf8))
+    }
+
+    static func digest(of data: Data) -> String {
+        hex(SHA256.hash(data: data))
     }
 
     private static func hex(_ bytes: some Sequence<UInt8>) -> String {
