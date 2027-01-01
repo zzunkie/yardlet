@@ -111,8 +111,8 @@ final class WindowsHostRestTests: XCTestCase {
         XCTAssertTrue(done())
     }
 
-    private func shown(_ taskID: String, in pane: UUID, turns: Int = 3) async throws -> Host {
-        let host = Host()
+    private func shown(_ taskID: String, in pane: UUID, turns: Int = 3, sentFull: Bool? = nil) async throws -> Host {
+        let host = Host(sentFull: sentFull)
         host.turns = turns
         host.connect()
         host.model.setSight(true, for: pane, followsSelection: false)
@@ -532,7 +532,7 @@ final class WindowsHostRestTests: XCTestCase {
 
     func testATaskTakenAgainTellsWhatItHasAndTakesOnlyWhatDiffers() async throws {
         let pane = UUID()
-        let host = try await shown("a", in: pane, turns: 30), model = host.model
+        let host = try await shown("a", in: pane, turns: 30, sentFull: true), model = host.model
         XCTAssertTrue(host.have.allSatisfy { $0 == nil }, "nothing is held at first")
         let conversation = try XCTUnwrap(model.conversations["a"])
         conversation.prepend((21...27).map { host.item($0) }, cursor: "t:t21", hasOlder: true)
