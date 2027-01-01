@@ -137,11 +137,16 @@ final class TaskSuggestionOptionsFlyout {
             }
         }
         if let permission = menus.options.permission { permissionRow(permission) }
-        let start = ConversationStyle.prominentButton(L10n.string("Start")) { [weak self] in self?.start() }
+        let isDesign = NewDesign.shows(.conversation), title = L10n.string("Start")
+        let begin: @MainActor () -> Void = { [weak self] in self?.start() }
+        let start = isDesign ? DesignParts.button(title, as: .primary, size: .small, action: begin)
+            : ConversationStyle.prominentButton(title, action: begin)
         start.horizontalAlignment = .right
         start.isEnabled = menus.canStart
-        start.fontSize = 12
-        start.padding = Thickness(left: 10, top: 3, right: 10, bottom: 4)
+        if !isDesign {
+            start.fontSize = 12
+            start.padding = Thickness(left: 10, top: 3, right: 10, bottom: 4)
+        }
         KeptKeyboard.name(start, "start")
         startButton = start
         content.children.append(start)

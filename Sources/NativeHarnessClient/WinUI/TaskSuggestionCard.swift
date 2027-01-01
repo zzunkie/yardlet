@@ -239,15 +239,19 @@ final class TaskSuggestionCard {
         let here = ConversationStyle.grayButton(L10n.string("Do it here")) { PressOnce.act { actions.doHere(suggestion) } }
         try? Grid.setColumn(here, 2)
         ends.children.append(here)
-        let start = ConversationStyle.prominentButton(L10n.string("Start")) { PressOnce.act { actions.start(suggestion) } }
+        let isDesign = NewDesign.shows(.conversation), startTitle = L10n.string("Start")
+        let begin: @MainActor () -> Void = { PressOnce.act { actions.start(suggestion) } }
+        let start = isDesign ? DesignParts.button(startTitle, as: .primary, size: .small, action: begin)
+            : ConversationStyle.prominentButton(startTitle, action: begin)
         try? Grid.setColumn(start, 3)
         ends.children.append(start)
         for (name, button) in [("here", here), ("start", start)] {
             KeptKeyboard.name(button, "\(name) \(suggestion.id)")
             button.isEnabled = isFree
+            try? AutomationProperties.setHelpText(button, Self.title(suggestion))
+            if isDesign, name == "start" { continue }
             button.fontSize = 12
             button.padding = Thickness(left: 10, top: 3, right: 10, bottom: 4)
-            try? AutomationProperties.setHelpText(button, Self.title(suggestion))
         }
         body.children.append(ends)
         return body

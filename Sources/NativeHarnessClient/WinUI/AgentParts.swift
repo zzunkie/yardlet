@@ -139,7 +139,7 @@ enum AgentParts {
     static func headerButton(_ glyph: String, name: String, size: Double = 12,
                              action: @escaping @MainActor () -> Void = {}) -> Button {
         let button = ComposerParts.iconButton(glyph, name: name, size: size, foreground: WindowsTheme.secondaryText, fill: nil,
-                                              radius: 7)
+                                              radius: SidePanelStripLook.shown.buttonRadius)
         button.click.addHandler { _, _ in action() }
         return button
     }
