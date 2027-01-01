@@ -244,7 +244,10 @@ struct RemoteHostView: View {
         .tint(Color.primary)
         .environment(\.calendarCenter, model.calendar)
         .environment(\.mailbox, model.mailbox)
-        .onChange(of: showsMail, initial: true) { _, shown in model.mailbox.setVisible(shown, window: shell.id) }
+        .onChange(of: showsMail, initial: true) { _, shown in
+            model.mailbox.setVisible(shown, window: shell.id)
+            if !shown { shell.mailWindow.attachments.leave() }
+        }
         .onDisappear {
             model.mailbox.setVisible(false, window: shell.id)
             shell.mailWindow.leave(model.mailbox)

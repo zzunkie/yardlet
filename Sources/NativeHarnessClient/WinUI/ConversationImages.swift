@@ -91,7 +91,7 @@ enum ConversationImages {
         if let markUp {
             menu.items.append(TaskActions.item(L10n.string("Mark Up")) { if let root = root() { markUp(root) } })
         }
-        ImageActions.add(to: menu, name: picture.name, root: root) { await picture.originalData() }
+        ImageActions.add(to: menu, name: picture.name, source: picture.file, root: root) { await picture.originalData() }
         if let file = picture.file {
             menu.items.append(MenuFlyoutSeparator())
             for (title, action) in FilePreviews.outside(file) { menu.items.append(TaskActions.item(title, action: action)) }

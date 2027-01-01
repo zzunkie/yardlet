@@ -286,6 +286,7 @@ final class NativeHarnessClientAppDelegate: NSObject, NSApplicationDelegate {
         model?.taskWorkspaces.persistNow()
         model?.splitWindows.persistNow()
         model?.mailbox.putWritingAside()
+        MailAttachmentFiles.removeAll()
         remoteHosts?.persistNow()
         StateFileWriter.shared.flush()
         model?.sessionTools.keptRunWriter.flush()

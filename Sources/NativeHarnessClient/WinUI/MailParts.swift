@@ -91,6 +91,35 @@ enum MailParts {
         return ConnectorSetupParts.line(spacing: 6, parts)
     }
 
+    static func attachmentButton(_ file: MailAttachment, picture: URL?, action: @escaping @MainActor () -> Void) -> Button {
+        let button = Button()
+        ComposerParts.styleFlat(button, rest: WindowsTheme.subtleFill.brush, radius: 10)
+        button.padding = Thickness(left: 6, top: 6, right: 10, bottom: 6)
+        let name = ComposerParts.label(file.name, size: 12.5, color: WindowsTheme.text, weight: 500)
+        name.maxWidth = 220
+        let size = ComposerParts.label(MailAttachmentFiles.sizeText(file), size: 12, weight: 400)
+        if let picture, let bitmap = ConversationImages.bitmap(
+            for: ConversationPicture(key: picture.absoluteString, name: file.name, source: .url(picture)), width: 312, height: 216) {
+            let image = Image()
+            image.source = bitmap
+            image.stretch = .uniformToFill
+            let frame = Border()
+            frame.width = 156
+            frame.height = 108
+            frame.cornerRadius = ComposerParts.corners(8)
+            frame.child = image
+            name.maxWidth = 156
+            button.content = ConnectorSetupParts.column(spacing: 4, [frame, ConnectorSetupParts.line(spacing: 6, [name, size])])
+        } else {
+            button.content = ConnectorSetupParts.line(spacing: 8, [ComposerParts.glyph(Glyph.attachment, size: 14),
+                                                                    ConnectorSetupParts.column(spacing: 1, [name, size])])
+        }
+        try? AutomationProperties.setName(button, "\(file.name), \(MailAttachmentFiles.sizeText(file))")
+        try? ToolTipService.setToolTip(button, file.name)
+        button.click.addHandler { _, _ in action() }
+        return button
+    }
+
     static func toolbar(_ leading: UIElement, _ trailing: [FrameworkElement], right: Double = 10) -> Border {
         let frame = Border()
         SidebarStyle.least(SidePanelParts.toolbarHeight, of: frame)

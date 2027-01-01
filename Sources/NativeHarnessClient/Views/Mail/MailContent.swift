@@ -21,6 +21,8 @@ struct MailContent: View {
         Group {
             if window.composition != nil {
                 MailComposeView(center: center, window: window)
+            } else if let shown = window.attachments.shown {
+                MailAttachmentPreview(viewer: window.attachments, item: shown)
             } else if center.accounts.isEmpty {
                 noAccounts
             } else if NewDesign.isOn, let thread = window.thread, let account = center.account(thread.summary.id.accountID) {
@@ -46,6 +48,10 @@ struct MailContent: View {
             }
         }
         .background(ParityTheme.canvas)
+        .environment(\.mailAttachmentViewer, window.attachments)
+        .onChange(of: MailAttachmentKey(window.thread), initial: true) { window.attachments.follow(window.thread, in: center) }
+        .onAppear { window.attachments.follow(window.thread, in: center) }
+        .onDisappear { window.attachments.leave() }
     }
 
     @ViewBuilder
@@ -293,6 +299,7 @@ struct MailMessageView: View {
     let actions: MailActions
     var fold: (() -> Void)?
     @Environment(\.yardletInterfaceScale) private var scale
+    @Environment(\.mailAttachmentViewer) private var attachments
     @Environment(\.self) private var environment
     @State private var htmlHeight: CGFloat = 40
     @State private var showsRemoteContent = false
@@ -325,19 +332,9 @@ struct MailMessageView: View {
             }
             body(of: message)
                 .padding(.leading, 30 * scale + 10)
-            if !message.attachments.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(message.attachments) { attachment in
-                        HStack(spacing: 6) {
-                            Image(systemName: "paperclip").foregroundStyle(.secondaryText)
-                            Text(attachment.name).lineLimit(1)
-                            Text(ByteCountFormatter.string(fromByteCount: Int64(attachment.size), countStyle: .file))
-                                .foregroundStyle(.secondaryText)
-                        }
-                        .font(.system(size: 12.5 * scale))
-                    }
-                }
-                .padding(.leading, 30 * scale + 10)
+            if !message.attachments.isEmpty, let attachments {
+                MailAttachmentList(message: message, viewer: attachments)
+                    .padding(.leading, 30 * scale + 10)
             }
             if message.isDraft {
                 HStack(spacing: 8) {
@@ -458,4 +455,18 @@ struct MailPrimaryButtonStyle: ButtonStyle {
                         in: RoundedRectangle(cornerRadius: ParityRadius.control, style: .continuous))
             .parityPointer()
     }
+}
+
+struct MailAttachmentKey: Equatable {
+    let thread: MailThreadKey?
+    let files: [[MailAttachment]]
+
+    init(_ thread: MailThread?) {
+        self.thread = thread?.summary.id
+        files = thread?.messages.map(\.attachments) ?? []
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var mailAttachmentViewer: MailAttachmentViewer? = nil
 }

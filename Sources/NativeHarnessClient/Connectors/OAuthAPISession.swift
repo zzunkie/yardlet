@@ -33,9 +33,11 @@ actor OAuthAPISession {
         loaded = true
     }
 
-    func send(maximumBytes: Int? = nil, _ make: @Sendable () -> URLRequest) async throws -> (Data, HTTPURLResponse) {
+    func send(maximumBytes: Int? = nil, progress: (@Sendable (Int) -> Void)? = nil,
+              _ make: @Sendable () -> URLRequest) async throws -> (Data, HTTPURLResponse) {
         func attempt() async throws -> (Data, HTTPURLResponse) {
             let request = authorized(make())
+            if let maximumBytes, let progress { return try await http.send(request, maximumBytes: maximumBytes, progress: progress) }
             if let maximumBytes { return try await http.send(request, maximumBytes: maximumBytes) }
             return try await http.send(request)
         }

@@ -10,6 +10,8 @@ final class MailThreadPane {
         var role: MailFolderRole
         var failure: String?
         var isBusy = false
+        var readsFiles = false
+        var pictures: [String: [String: URL]] = [:]
     }
 
     static let readingWidth: Double = 760
@@ -185,7 +187,8 @@ final class MailThreadPane {
             let block = blocks[message.id] ?? makeBlock(message.id)
             block.show(.init(message: message, me: state.account.address,
                              isOpen: isLast || message.isDraft || expanded.contains(message.id),
-                             canFold: !isLast && !message.isDraft))
+                             canFold: !isLast && !message.isDraft, readsFiles: state.readsFiles,
+                             pictures: state.pictures[message.id] ?? [:]))
             block.enableDraft(!state.isBusy)
             next[message.id] = block
             ids.append(message.id)
@@ -218,6 +221,12 @@ final class MailThreadPane {
             sendDraft: { [weak self] in self?.withMessage(id) { $0.window.sendDraft($1, in: $2, center: $0.center) } },
             editDraft: { [weak self] in self?.withMessage(id) { $0.window.edit($1, in: $2, center: $0.center) } },
             discardDraft: { [weak self] in self?.askToDiscard(id) },
+            openFile: { [weak self] file in self?.window.attachments.show(.init(messageID: id, file: file)) },
+            saveFiles: { [weak self] in
+                guard let self, let message = self.shown?.thread.messages.first(where: { $0.id == id }) else { return }
+                let viewer = self.window.attachments
+                MailAttachmentSaving.saveAll(viewer.items(of: message), viewer: viewer, windowHandle: self.doors.windowHandle)
+            },
             page: .init(openLink: { [doors] in doors.openLink($0) }, scroll: { [weak self] in self?.wheel.turn($0) })))
     }
 

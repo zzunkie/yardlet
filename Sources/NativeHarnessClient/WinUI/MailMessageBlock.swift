@@ -9,6 +9,8 @@ final class MailMessageBlock {
         var me: String
         var isOpen: Bool
         var canFold: Bool
+        var readsFiles = false
+        var pictures: [String: URL] = [:]
     }
 
     struct Doors {
@@ -16,6 +18,8 @@ final class MailMessageBlock {
         var sendDraft: @MainActor () -> Void
         var editDraft: @MainActor () -> Void
         var discardDraft: @MainActor () -> Void
+        var openFile: @MainActor (MailAttachment) -> Void = { _ in }
+        var saveFiles: @MainActor () -> Void = {}
         var page: MailBodyPage.Doors
     }
 
@@ -64,7 +68,7 @@ final class MailMessageBlock {
         draftRow = nil
         view.child = nil
         content.children.append(header)
-        if state.isOpen { fill(state.message) }
+        if state.isOpen { fill(state) }
         guard state.message.isDraft else {
             content.margin = Thickness(left: 0, top: state.isOpen ? 10 : 6, right: 0, bottom: state.isOpen ? 16 : 6)
             view.child = content
@@ -213,10 +217,20 @@ final class MailMessageBlock {
         return row
     }
 
-    private func fill(_ message: MailMessage) {
+    private func fill(_ state: State) {
+        let message = state.message
         draftButtons = []
         var parts: [FrameworkElement] = [body(of: message)]
-        if !message.attachments.isEmpty {
+        if !message.attachments.isEmpty, state.readsFiles {
+            let files = WrappingRow(spacing: 8, message.attachments.map { file in
+                MailParts.attachmentButton(file, picture: state.pictures[file.id]) { [doors] in doors.openFile(file) }
+            })
+            var rows: [FrameworkElement] = [files.view]
+            if message.attachments.count > 1 {
+                rows.append(ConnectorSetupParts.link(L10n.string("Save All…")) { [doors] in doors.saveFiles() })
+            }
+            parts.append(ConnectorSetupParts.column(spacing: 6, rows))
+        } else if !message.attachments.isEmpty {
             parts.append(ConnectorSetupParts.column(spacing: 4, message.attachments.map {
                 MailParts.attachment($0.name, size: $0.size)
             }))

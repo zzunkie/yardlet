@@ -495,9 +495,9 @@ final class ImageViewer {
     private func save() {
         guard let data, !isSaving else { return }
         isSaving = true
-        let index = index, name = items[index].name
+        let index = index, name = items[index].name, source = items[index].file
         Task {
-            let problem = await ImageActions.save(data, name: name, over: root)
+            let problem = await ImageActions.save(data, name: name, source: source, over: root)
             isSaving = false
             if problem != nil || index == self.index { WholeWords.show(problem?.localizedDescription ?? "", in: note) }
         }

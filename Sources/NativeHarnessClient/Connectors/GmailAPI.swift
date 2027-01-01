@@ -27,8 +27,9 @@ struct GmailAPI: Sendable {
         try await get("users/me/profile")
     }
 
-    func get(_ path: String, _ query: [URLQueryItem] = [], maximumBytes: Int? = nil) async throws -> ToolJSON {
-        try await send(method: "GET", path: path, query: query, body: nil, maximumBytes: maximumBytes)
+    func get(_ path: String, _ query: [URLQueryItem] = [], maximumBytes: Int? = nil,
+             progress: (@Sendable (Int) -> Void)? = nil) async throws -> ToolJSON {
+        try await send(method: "GET", path: path, query: query, body: nil, maximumBytes: maximumBytes, progress: progress)
     }
 
     func post(_ path: String, _ body: ToolJSON) async throws -> ToolJSON {
@@ -82,7 +83,7 @@ struct GmailAPI: Sendable {
     }
 
     private func send(method: String, path: String, query: [URLQueryItem], body: ToolJSON?,
-                      maximumBytes: Int? = nil) async throws -> ToolJSON {
+                      maximumBytes: Int? = nil, progress: (@Sendable (Int) -> Void)? = nil) async throws -> ToolJSON {
         var components = URLComponents(url: base.appending(path: path), resolvingAgainstBaseURL: false)!
         if !query.isEmpty {
             components.queryItems = query
@@ -90,12 +91,13 @@ struct GmailAPI: Sendable {
         }
         let payload = try body.map { try JSONEncoder().encode($0) }
         return try await send(method: method, url: components.url!, payload: payload, contentType: "application/json",
-                              maximumBytes: maximumBytes)
+                              timeout: progress == nil ? 30 : 120, maximumBytes: maximumBytes, progress: progress)
     }
 
     private func send(method: String, url: URL, payload: Data?, contentType: String,
-                      timeout: TimeInterval = 30, maximumBytes: Int? = nil) async throws -> ToolJSON {
-        let (data, response) = try await session.send(maximumBytes: maximumBytes) {
+                      timeout: TimeInterval = 30, maximumBytes: Int? = nil,
+                      progress: (@Sendable (Int) -> Void)? = nil) async throws -> ToolJSON {
+        let (data, response) = try await session.send(maximumBytes: maximumBytes, progress: progress) {
             var request = URLRequest(url: url, timeoutInterval: timeout)
             request.httpMethod = method
             request.setValue("application/json", forHTTPHeaderField: "Accept")
@@ -133,7 +135,8 @@ extension GmailAPI {
     }
 
     func attachmentData(messageID: String, attachment: MailAttachment, inlineContent: String? = nil,
-                        limit: Int = MailAttachmentDownload.maximumBytes) async throws -> Data {
+                        limit: Int = MailAttachmentDownload.maximumBytes,
+                        progress: (@Sendable (Int) -> Void)? = nil) async throws -> Data {
         let id = try Self.segment(messageID)
         let attachmentID = try Self.attachmentSegment(attachment.id)
         guard attachment.size >= 0 else { throw Failure.unreadableAnswer }
@@ -151,13 +154,14 @@ extension GmailAPI {
                 throw Failure.invalidID(attachmentID)
             }
             let payload = try await attachmentPayload(messageID: id, inlineDepth: depth,
-                                                      maximumBytes: Self.messageResponseLimit)
+                                                      maximumBytes: max(Self.messageResponseLimit, encodedLimit + Self.metadataLimit))
             guard let part = GmailMessage.parts(payload, readText: false, includeUnnamed: true).attachments.first(where: { $0.file.id == attachment.id }) else {
                 throw Failure.unreadableAnswer
             }
             encoded = part.content
         } else {
-            let body = try await get("users/me/messages/\(id)/attachments/\(attachmentID)", maximumBytes: encodedLimit + Self.metadataLimit)
+            let body = try await get("users/me/messages/\(id)/attachments/\(attachmentID)", maximumBytes: encodedLimit + Self.metadataLimit,
+                                     progress: progress)
             encoded = body["data"]?.stringValue
         }
         guard let encoded = encoded ?? (attachment.size == 0 ? "" : nil) else { throw Failure.unreadableAnswer }

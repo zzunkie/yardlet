@@ -6,6 +6,8 @@ enum IMAPFailure: Error, Equatable, LocalizedError {
     case missingCapability(String)
     case unexpected(String)
 
+    static var responseTooLarge: IMAPFailure { .unexpected(L10n.string("The response exceeds the size limit.")) }
+
     var errorDescription: String? {
         switch self {
         case let .refused(text): L10n.format("The mail server refused the request: %@", text)
@@ -32,6 +34,7 @@ actor IMAPClient {
     private var buffer = MailReadBuffer()
     private var nextTag = 1
     private var remainingResponseBytes: Int?
+    private var reading: (@Sendable (Int) -> Void)?
     private var busy = false
     private var waiting: [CheckedContinuation<Void, Never>] = []
 
@@ -116,11 +119,13 @@ actor IMAPClient {
     }
 
     func fetch(sequence: [UInt32]? = nil, uids: [UInt32]? = nil, items: String,
-               maximumResponseBytes: Int? = nil) async throws -> [IMAPFetch] {
+               maximumResponseBytes: Int? = nil, progress: (@Sendable (Int) -> Void)? = nil) async throws -> [IMAPFetch] {
         await acquire()
         remainingResponseBytes = maximumResponseBytes
+        reading = progress
         defer {
             remainingResponseBytes = nil
+            reading = nil
             release()
         }
         let command: String
@@ -531,7 +536,7 @@ actor IMAPClient {
                 return line
             }
             if let remainingResponseBytes, buffer.count >= remainingResponseBytes {
-                throw IMAPFailure.unexpected(L10n.string("The response exceeds the size limit."))
+                throw IMAPFailure.responseTooLarge
             }
             try await fill()
         }
@@ -540,14 +545,21 @@ actor IMAPClient {
     private func chargeResponse(_ count: Int) throws {
         guard let remainingResponseBytes else { return }
         guard count <= remainingResponseBytes else {
-            throw IMAPFailure.unexpected(L10n.string("The response exceeds the size limit."))
+            throw IMAPFailure.responseTooLarge
         }
         self.remainingResponseBytes = remainingResponseBytes - count
     }
 
     private func read(_ count: Int) async throws -> [UInt8] {
         while true {
-            if let bytes = buffer.take(count) { return bytes }
+            if let bytes = buffer.take(count) {
+                reading?(bytes.count)
+                return bytes
+            }
+            if let reading {
+                try Task.checkCancellation()
+                reading(buffer.count)
+            }
             try await fill()
         }
     }

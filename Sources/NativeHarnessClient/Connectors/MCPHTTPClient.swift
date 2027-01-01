@@ -7,6 +7,8 @@ import YardletAgentTools
 protocol ConnectorHTTPTransport: Sendable {
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse)
     func send(_ request: URLRequest, maximumBytes: Int) async throws -> (Data, HTTPURLResponse)
+    func send(_ request: URLRequest, maximumBytes: Int,
+              progress: @escaping @Sendable (Int) -> Void) async throws -> (Data, HTTPURLResponse)
     func send(_ request: URLRequest,
               until isAnswered: @escaping @Sendable (HTTPURLResponse, Data) -> Bool) async throws -> (Data, HTTPURLResponse)
 }
@@ -22,6 +24,13 @@ extension ConnectorHTTPTransport {
         guard data.count <= maximumBytes, response.expectedContentLength <= Int64(maximumBytes)
         else { throw ConnectorResponseLimit(maximumBytes: maximumBytes) }
         return (data, response)
+    }
+
+    func send(_ request: URLRequest, maximumBytes: Int,
+              progress: @escaping @Sendable (Int) -> Void) async throws -> (Data, HTTPURLResponse) {
+        let answer = try await send(request, maximumBytes: maximumBytes)
+        progress(answer.0.count)
+        return answer
     }
 }
 

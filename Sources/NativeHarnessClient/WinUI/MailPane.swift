@@ -22,6 +22,7 @@ final class MailPane {
         case readingAccounts
         case accountsRefused(String)
         case thread(MailThreadPane.State)
+        case attachment(MailAttachmentPane.State)
         case opening
         case failure(String)
         case nothing
@@ -38,6 +39,7 @@ final class MailPane {
     private let slot = Border()
     private let frame: SidePanelFrame
     private var thread: MailThreadPane?
+    private var attachment: MailAttachmentPane?
     private var writing: (id: UUID, pane: MailComposePane)?
     private var browser: (workspace: TaskWorkspaceState, panel: BrowserPanel)?
     private var drawn: Content?
@@ -157,10 +159,22 @@ final class MailPane {
             case let .refused(reason): .accountsRefused(reason)
             }
         }
+        let files = window.attachments
+        files.follow(window.thread, in: center)
+        if let item = files.shown, let position = files.position {
+            return .attachment(.init(item: item, fetch: files.fetch(of: item), index: position.index, count: position.count,
+                                     saveFailure: files.saveFailure))
+        }
         if let thread = window.thread, let account = center.account(thread.summary.id.accountID) {
             let role = window.searchResults == nil ? center.folder(window.mailbox)?.role ?? .inbox : .inbox
-            return .thread(.init(thread: thread, account: account, role: role, failure: window.failure?.message,
-                                 isBusy: window.draftInHand != nil))
+            var pictures: [String: [String: URL]] = [:]
+            for item in files.items {
+                if let url = files.url(of: item), MailAttachmentFiles.showsPicture(item.file) {
+                    pictures[item.messageID, default: [:]][item.file.id] = url
+                }
+            }
+            return .thread(.init(thread: thread, account: account, role: role, failure: window.failure?.message ?? files.saveFailure,
+                                 isBusy: window.draftInHand != nil, readsFiles: files.readsFiles, pictures: pictures))
         }
         if window.isOpening { return .opening }
         return window.failure.map { .failure($0.message) } ?? .nothing
@@ -169,16 +183,24 @@ final class MailPane {
     private func draw(_ content: Content) {
         guard content != drawn else { return }
         drawn = content
+        if case .thread = content { showPictures() }
+        if case let .attachment(state) = content, let attachment { return attachment.show(state) }
         if case let .thread(state) = content, let thread, thread.key == state.thread.summary.id { return thread.show(state) }
         let hadKeyboard = thread?.hasKeyboard == true || writing?.pane.hasKeyboard == true || KeptKeyboard(in: slot) != nil
         clear()
-        defer { if hadKeyboard, writing == nil { list.focusChosen() } }
+        defer { if hadKeyboard, writing == nil, attachment == nil { list.focusChosen() } }
         switch content {
         case let .writing(id):
             let pane = MailComposePane(center: center, window: window, windowHandle: doors.windowHandle)
             pane.takesUndo = hadKeyboard
             writing = (id, pane)
             slot.child = pane.view
+        case let .attachment(state):
+            let pane = MailAttachmentPane(viewer: window.attachments, windowHandle: doors.windowHandle)
+            attachment = pane
+            pane.show(state)
+            slot.child = pane.view
+            pane.takeKeyboard()
         case let .thread(state):
             let pane = MailThreadPane(center: center, window: window, doors: doors)
             thread = pane
@@ -214,9 +236,17 @@ final class MailPane {
         }
     }
 
+    private func showPictures() {
+        let files = window.attachments
+        for item in files.items where MailAttachmentFiles.showsPicture(item.file) && MailAttachmentFiles.isImage(item.file) {
+            files.showPicture(item)
+        }
+    }
+
     private func clear() {
         thread?.close()
         thread = nil
+        attachment = nil
         writing?.pane.stop()
         writing = nil
         slot.child = nil

@@ -93,9 +93,22 @@ struct GmailMailTransport: MailAccountTransport {
         }
         for (index, found) in Dictionary(grouping: pictures, by: \.0) {
             let named = Dictionary(found.map { ($0.1, $0.2) }, uniquingKeysWith: { first, _ in first })
-            read[index].html = MailPictures.placed(named, in: read[index].html)
+            let placed = MailPictures.placing(named, in: read[index].html)
+            read[index].html = placed.html
+            let shown = Set(files.filter { $0.message == index && $0.content.contentID.map { placed.names.contains(MailPictures.name($0)) } == true }
+                .map(\.content.file.id))
+            read[index].attachments.removeAll { shown.contains($0.id) }
         }
         return read
+    }
+
+    var readsAttachments: Bool { true }
+
+    func attachment(_ file: MailAttachment, of messageID: String, limit: Int,
+                    progress: @escaping @Sendable (Double) -> Void) async throws -> Data {
+        let wire = Double(max(1, ((file.size + 2) / 3) * 4))
+        return try await api.attachmentData(messageID: messageID, attachment: file, limit: limit,
+                                            progress: { progress(min(1, Double($0) / wire)) })
     }
 
     func change(_ threadID: String, _ change: MailThreadChange) async throws {

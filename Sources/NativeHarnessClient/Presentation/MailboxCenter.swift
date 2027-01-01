@@ -750,7 +750,10 @@ final class MailWindowState {
     private(set) var searchResults: [MailThreadSummary]?
     private(set) var searchFailures: [UUID: MailFailure] = [:]
     private(set) var isSearching = false
-    private(set) var thread: MailThread?
+    private(set) var thread: MailThread? {
+        didSet { if thread?.summary.id != oldValue?.summary.id { attachments.leave() } }
+    }
+    @ObservationIgnored let attachments = MailAttachmentViewer()
     private(set) var isOpening = false
     private(set) var failure: MailFailure?
 
@@ -825,11 +828,13 @@ final class MailWindowState {
 
     func leave(_ center: MailboxCenter) {
         isAway = true
+        attachments.leave()
         if !isLeaving, let composition, unsentNote != nil || isChanged(composition) { putAside(in: center) }
     }
 
     func rest(in center: MailboxCenter) {
         isResting = true
+        attachments.leave()
         guard !isLeaving else { return }
         keepOpen(in: center)
     }

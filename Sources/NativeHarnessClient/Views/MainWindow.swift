@@ -2680,6 +2680,7 @@ struct MainWindow: View {
         .environment(\.botWindowID, ownSplits?.id)
         .onChange(of: sidebarSection, initial: true) { _, section in
             model.mailbox.setVisible(section == .mail, window: windowID)
+            if section != .mail { mailWindow.attachments.leave() }
         }
         .onDisappear {
             model.mailbox.setVisible(false, window: windowID)

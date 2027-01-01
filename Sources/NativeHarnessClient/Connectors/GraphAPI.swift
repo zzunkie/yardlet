@@ -39,8 +39,9 @@ struct GraphAPI: Sendable {
         try await json("GET", url(path, query), body: nil, headers: headers, maximumBytes: maximumBytes)
     }
 
-    func bytes(_ path: [String], maximumBytes: Int) async throws -> Data {
-        let (data, response) = try await send("GET", url(path, []), body: nil, headers: [:], maximumBytes: maximumBytes)
+    func bytes(_ path: [String], maximumBytes: Int, progress: (@Sendable (Int) -> Void)? = nil) async throws -> Data {
+        let (data, response) = try await send("GET", url(path, []), body: nil, headers: [:], maximumBytes: maximumBytes,
+                                              progress: progress)
         try Self.checkStatus(data, response)
         return data
     }
@@ -106,8 +107,8 @@ struct GraphAPI: Sendable {
     }
 
     private func send(_ method: String, _ url: URL, body: Data?, headers: [String: String],
-                      maximumBytes: Int? = nil) async throws -> (Data, HTTPURLResponse) {
-        try await session.send(maximumBytes: maximumBytes) { Self.request(method, url, body: body, headers: headers) }
+                      maximumBytes: Int? = nil, progress: (@Sendable (Int) -> Void)? = nil) async throws -> (Data, HTTPURLResponse) {
+        try await session.send(maximumBytes: maximumBytes, progress: progress) { Self.request(method, url, body: body, headers: headers) }
     }
 
     private static func request(_ method: String, _ url: URL, body: Data?, headers: [String: String]) -> URLRequest {
