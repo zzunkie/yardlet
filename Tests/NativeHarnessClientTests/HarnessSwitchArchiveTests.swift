@@ -207,6 +207,61 @@ final class HarnessSwitchArchiveTests: XCTestCase {
         XCTAssertFalse(context.contains("Codex three"), context)
     }
 
+    func testASwitchAfterARewindStartsItsRangeAtAnItemStillInTheConversation() async throws {
+        let kept = turn("Start in Claude", at: -590)
+        let rewound = turn("Dropped before the switch", at: -560)
+        let store = SQLiteConversationArchiveStore(inMemory: true)
+        let taskID = UUID()
+        try await store.enrollTask(ConversationArchiveTaskIdentity(taskID: taskID, harness: HarnessKind.claudeCode.rawValue,
+                                                                   providerSessionID: "claude-origin", enrolledReason: .started))
+        _ = try await store.syncItems(taskID: taskID, items: ConversationArchiveProjection.records(from: kept + rewound),
+                                      anchorKey: nil, droppedFromHead: 0, isFullSnapshot: true, timestamp: Date())
+        try await store.recordRevision(taskID: taskID, revision: ConversationArchiveRevision(kind: .edit, detail: "Edited message"),
+                                       timestamp: Date(), rewoundToKey: kept[1].id.uuidString)
+        let boundary = HarnessSwitchContext.boundary(of: try await store.loadItems(for: taskID))
+        XCTAssertEqual(boundary.itemKey, kept[1].id.uuidString)
+
+        let codex = turn("First Codex request", at: -450)
+        _ = try await store.syncItems(taskID: taskID, items: ConversationArchiveProjection.records(from: codex),
+                                  anchorKey: boundary.itemKey, droppedFromHead: 0, isFullSnapshot: false, timestamp: Date())
+        try await store.recordRevision(taskID: taskID, revision: ConversationArchiveRevision(kind: .edit, detail: "Edited message"),
+                                       timestamp: Date(), rewoundToKey: "", notBefore: boundary.itemKey)
+        let context = contextText(try await store.loadItems(for: taskID))
+        XCTAssertTrue(context.contains("Start in Claude"), context)
+        XCTAssertFalse(context.contains("First Codex request"), context)
+    }
+
+    func testATaskBroughtBackFromTheArchiveKeepsItsRange() async throws {
+        let claude = turn("Start in Claude", at: -590)
+        let codex = turn("First Codex request", at: -450)
+        var record = SessionRecord(harness: .claudeCode, workspaceURL: root, runtimeExecutableURL: runtime, title: "Switch",
+                                   createdAt: Date().addingTimeInterval(-600), providerSessionID: "claude-origin")
+        try move(&record, to: .codex, providerID: "thread-1", at: -500,
+                 after: TaskArchiveBoundary(sequence: 2, itemKey: claude[1].id.uuidString))
+        for unarchives in [true, false] {
+            let model = try makeModel(record, keepsRows: true)
+            try await model.conversationArchive.store.enrollTask(ConversationArchiveTaskIdentity(
+                taskID: record.id, harness: HarnessKind.codex.rawValue, providerSessionID: "thread-1", enrolledReason: .started))
+            try await write(claude, to: model, task: record.id, after: nil)
+            try await write(codex, to: model, task: record.id, after: claude[1].id.uuidString)
+            let revision = ConversationArchiveRevision(kind: .edit, detail: "Edited message")
+            if unarchives {
+                await model.archive(record)
+                await model.loadArchivedTasks()
+                let archived = try XCTUnwrap(model.store.archivedSessions?.first { $0.session.id == record.id })
+                await model.unarchive(archived)
+                XCTAssertNotNil(model.store.session(record.id))
+                model.conversationArchive.recordRevision(taskID: record.id, revision: revision, rewoundToKey: "")
+            } else {
+                model.recordConversationArchiveRevision(for: record.id, kind: .edit, rewoundToKey: "")
+            }
+            await model.flushConversationArchive()
+            let items = try await model.conversationArchive.loadItems(for: record.id)
+            XCTAssertEqual(items.compactMap(\.payload.revision).last?.rewoundToKey, claude[1].id.uuidString, "\(unarchives)")
+            XCTAssertTrue(contextText(items).contains("Start in Claude"))
+        }
+    }
+
     private func contextText(_ items: [ConversationArchiveItem]) -> String {
         HarnessSwitchContext.envelope(HarnessSwitchContext.bundle(archive: items, nativeTurns: [], returningAfter: nil,
                                                                   changedFiles: []), isReturn: false, from: .codex).text
@@ -252,10 +307,11 @@ final class HarnessSwitchArchiveTests: XCTestCase {
         return Data(lines.joined(separator: "\n").utf8)
     }
 
-    private func makeModel(_ record: SessionRecord) throws -> AppModel {
+    private func makeModel(_ record: SessionRecord, keepsRows: Bool = false) throws -> AppModel {
         let suite = testDefaultsSuite("NativeHarnessClientTests.HarnessSwitchArchive")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        let model = AppModel(store: SessionStore(sessions: [record], repository: InMemorySessionRepository()),
+        let model = AppModel(store: SessionStore(sessions: [record],
+                                                 repository: InMemorySessionRepository(sessions: keepsRows ? [record] : [])),
             runtimeSelections: RuntimeSelectionStore(defaults: defaults, discoversRuntimes: false),
             registry: HarnessRegistry { kind, _ in SwitchScriptedAdapter(kind: kind) },
             modelCatalogs: HarnessModelCatalogStore(locations: HarnessModelSettingsLocations(

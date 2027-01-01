@@ -72,7 +72,9 @@ sessions belong to the task and in what order (`Domain/TaskSessionChain.swift`).
   (`ConversationArchiveCoordinator.startSegment`), so the other harnesses' items are not marked rewound. A sync marks
   rewound only the items after the last one it still holds, so reading just the recent part of a range keeps the rest,
   and a sync with nothing in the range changes nothing. A rewind recorded while a range is in use, such as an edit,
-  never goes back past the range's start. A Codex task's archive is written only from Codex's own thread.
+  never goes back past the range's start. A range starts at the last item still in the conversation, so a rewind just
+  before a switch does not leave it anchored to a dropped item. Each write to the archive also brings the task's segment
+  in step with its chain, so a task brought back from the archive keeps its range. A Codex task's archive is written only from Codex's own thread.
   Changed files sent with a switch come from Yardlet's per-turn snapshots inside the range (`TurnScopedChangedFiles`, net of reverted
   edits). Claude Code's own file rewind is used only for turns that ran in the same Claude Code session; other turns use
   Yardlet's snapshots. In a chained task, reading a harness's saved conversation adds only the turns that are new in

@@ -44,6 +44,7 @@ enum HarnessSwitchContext {
 
     static func boundary(of archive: [ConversationArchiveItem]) -> TaskArchiveBoundary {
         guard let last = archive.max(by: { $0.sequence < $1.sequence }) else { return .start }
-        return TaskArchiveBoundary(sequence: last.sequence, itemKey: archive.last { $0.kind != .revision }?.itemKey)
+        return TaskArchiveBoundary(sequence: last.sequence,
+                                   itemKey: ContextBundleBuilder.activeArchiveItems(from: archive).last?.itemKey)
     }
 }

@@ -3612,6 +3612,7 @@ final class AppModel {
             }
             await restoreWorktree(for: session)
             guard let restored = try await store.unarchiveSession(id: session.id) else { return }
+            followArchiveSegment(of: restored)
             if FollowUpPolicy(harness: restored.harness) != nil { followUps.takeBack(restored.id) }
             if [.claudeCode, .codex].contains(restored.harness), restored.providerSessionID != nil {
                 keepListedWhileSourceArchives(restored.id)
