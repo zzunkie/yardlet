@@ -46,6 +46,11 @@ enum MailAttachmentFiles {
         FileTypes.mediaKind(forExtension: kind(of: file)) == .image
     }
 
+    static func inShownOrder(_ items: [MailAttachmentViewer.Item]) -> [MailAttachmentViewer.Item] {
+        guard NewDesign.isOn else { return items }
+        return items.filter { showsPicture($0.file) } + items.filter { !showsPicture($0.file) }
+    }
+
     static func showsPicture(_ file: MailAttachment) -> Bool {
         isPicture(file) && (1...pictureLimit).contains(file.size)
     }
@@ -198,5 +203,21 @@ enum MailAttachmentFiles {
         #else
         try manager.createDirectory(at: url, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         #endif
+    }
+}
+
+struct MailAttachmentHeader: Equatable {
+    let opensElsewhere: Bool
+    let savesProminently: Bool
+
+    init(_ fetch: MailAttachmentViewer.Fetch?, drawsPreview: Bool?, isNewDesign: Bool) {
+        let isReady = if case .ready? = fetch { true } else { false }
+        let asksInTheMiddle = switch fetch {
+        case .asking?, .failed?: true
+        case .ready?: drawsPreview == false
+        case .reading?, .tooLarge?, nil: false
+        }
+        opensElsewhere = isReady && !(isNewDesign && asksInTheMiddle)
+        savesProminently = !(isNewDesign && asksInTheMiddle)
     }
 }

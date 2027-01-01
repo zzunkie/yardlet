@@ -58,6 +58,7 @@ struct MailDesignMessage: View {
                             .font(.parity(.caption, scale: scale))
                             .foregroundStyle(ParityTheme.text2)
                     }
+                    MailSenderStar(address: message.from, me: me)
                     Spacer(minLength: 8)
                     if message.isDraft {
                         Text(L10n.string("Draft"))
@@ -107,6 +108,23 @@ struct MailDesignMessage: View {
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+struct MailSenderStar: View {
+    let address: MailAddress
+    let me: String
+    @Environment(\.mailbox) private var mailbox
+
+    var body: some View {
+        if let mailbox, mailbox.keepsFavoritesHere, address.address.caseInsensitiveCompare(me) != .orderedSame,
+           let person = MailFavorite.person(address.address, named: address.name).checked {
+            let isOn = mailbox.isFavorite(person)
+            DesignIconButton(systemName: isOn ? "star.fill" : "star",
+                             help: L10n.string(isOn ? "Remove from favorites" : "Add to favorites"), size: 20) {
+                MailFolderDialogs.attempt { try await mailbox.toggleFavorite(person) }
+            }
         }
     }
 }

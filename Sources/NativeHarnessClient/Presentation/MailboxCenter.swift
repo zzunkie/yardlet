@@ -17,8 +17,14 @@ enum MailboxPreference {
     }
 
     static func groupsPromotions(in defaults: UserDefaults?) -> Bool {
-        defaults?.object(forKey: promotionsKey) as? Bool ?? false
+        defaults?.object(forKey: promotionsKey) as? Bool ?? groupsPromotionsAtFirst
     }
+
+#if os(macOS)
+    static var groupsPromotionsAtFirst: Bool { NewDesign.shows(.mail) }
+#else
+    static let groupsPromotionsAtFirst = false
+#endif
 }
 
 @MainActor @Observable

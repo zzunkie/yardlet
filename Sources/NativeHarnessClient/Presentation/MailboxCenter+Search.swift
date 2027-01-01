@@ -11,7 +11,7 @@ extension MailboxCenter {
         return await gather(query.accountID) { transport in try await transport.find(query, pageToken: nil) }
     }
 
-    private func gather(_ accountID: UUID?, _ ask: @escaping @Sendable (any MailAccountTransport) async throws -> MailPage) async
+    func gather(_ accountID: UUID?, _ ask: @escaping @Sendable (any MailAccountTransport) async throws -> MailPage) async
         -> (threads: [MailThreadSummary], failures: [UUID: MailFailure]) {
         let targets = transports.filter { accountID == nil || $0.key == accountID }
         var found: [MailThreadSummary] = [], failures: [UUID: MailFailure] = [:]

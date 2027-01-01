@@ -18,22 +18,15 @@ struct MailAttachmentList: View {
                     }
                 }
             } else {
-                SentAttachmentFlow(spacing: 8, alignsTrailing: false) {
-                    ForEach(items) { item in
-                        if viewer.readsFiles, MailAttachmentFiles.showsPicture(item.file) {
-                            MailAttachmentPictureTile(item: item, viewer: viewer)
-                        } else {
-                            MailAttachmentChip(item: item, viewer: viewer.readsFiles ? viewer : nil)
-                        }
-                    }
+                if NewDesign.isOn, viewer.readsFiles {
+                    let pictures = items.filter { MailAttachmentFiles.showsPicture($0.file) }
+                    let others = items.filter { !MailAttachmentFiles.showsPicture($0.file) }
+                    if !pictures.isEmpty { flow(pictures) }
+                    if !others.isEmpty { flow(others) }
+                } else {
+                    flow(items)
                 }
-                if viewer.readsFiles, items.count > 1 {
-                    Button(L10n.string("Save All…")) { MailAttachmentSaving.saveAll(items, viewer: viewer) }
-                        .buttonStyle(.plain)
-                        .font(.parity(.caption, weight: .medium, scale: scale))
-                        .foregroundStyle(ParityTheme.accentText)
-                        .parityPointer()
-                }
+                if viewer.readsFiles, items.count > 1 { saveAll(items) }
                 if let failure = viewer.saveFailure, viewer.shown == nil {
                     Text(failure)
                         .font(.parity(.caption, scale: scale))
@@ -41,6 +34,31 @@ struct MailAttachmentList: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
+        }
+    }
+
+    private func flow(_ items: [MailAttachmentViewer.Item]) -> some View {
+        SentAttachmentFlow(spacing: 8, alignsTrailing: false) {
+            ForEach(items) { item in
+                if viewer.readsFiles, MailAttachmentFiles.showsPicture(item.file) {
+                    MailAttachmentPictureTile(item: item, viewer: viewer)
+                } else {
+                    MailAttachmentChip(item: item, viewer: viewer.readsFiles ? viewer : nil)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func saveAll(_ items: [MailAttachmentViewer.Item]) -> some View {
+        let button = Button(L10n.string("Save All…")) { MailAttachmentSaving.saveAll(items, viewer: viewer) }
+        if NewDesign.isOn {
+            button.designButton(.secondary, height: DesignMetrics.small).padding(.top, 4)
+        } else {
+            button
+                .buttonStyle(.plain)
+                .font(.parity(.caption, weight: .medium, scale: scale))
+                .foregroundStyle(ParityTheme.accentText)
+                .parityPointer()
         }
     }
 }

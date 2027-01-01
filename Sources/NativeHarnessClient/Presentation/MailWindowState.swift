@@ -20,6 +20,13 @@ final class MailWindowState {
     var isOpening = false
     var failure: MailFailure?
     var changeFailures = 0
+    var changeFailureReason: String?
+
+    var picks = MailListPicks()
+    var filter = MailListFilter()
+    var person: MailFavorite?
+    var folds = MailFolderFolds()
+    @ObservationIgnored var dragging: [MailThreadKey] = []
 
     var composition: MailComposition?
     var sendsAt: Date?
@@ -105,8 +112,12 @@ final class MailWindowState {
     }
 
     func rows(in center: MailboxCenter) -> [MailThreadSummary] {
-        let source = searchResults ?? center.threads(for: mailbox)
+        var source = searchResults ?? center.threads(for: mailbox)
         let words = searchText.split(whereSeparator: \.isWhitespace).map { $0.lowercased() }
+        if filter.isActive {
+            let open = selection
+            source = source.filter { filter.admits($0) || $0.id == open }
+        }
         guard !words.isEmpty, searchResults == nil else { return source }
         return source.filter { thread in
             let text = ([thread.subject, thread.snippet] + thread.senders.flatMap { [$0.name ?? "", $0.address] })
@@ -119,7 +130,9 @@ final class MailWindowState {
         self.mailbox = mailbox
         showsFolders = false
         searchText = ""
+        person = nil
         clearSearch()
+        picks.clear()
         Task { await center.load(mailbox) }
     }
 
@@ -141,6 +154,8 @@ final class MailWindowState {
         searchFailures = searchFailures.filter { kept.contains($0.key) }
         toggledAccounts.formIntersection(kept)
         foldedLabels.formIntersection(kept)
+        folds.forgetAccounts(keeping: kept)
+        picks.keep(kept)
         drafts = drafts.filter { kept.contains($0.key) }
         for save in saves.values where !kept.contains(save.accountID) { save.task.cancel() }
         if saves.values.allSatisfy({ $0.task.isCancelled }) { isSaving = false }
@@ -170,6 +185,9 @@ final class MailWindowState {
         searchResults = nil
         searchFailures = [:]
         isSearching = false
+        person = nil
+        picks.clear()
+        filter = MailListFilter()
         composition = nil
         sendsAt = nil
         isSending = false
@@ -200,16 +218,16 @@ final class MailWindowState {
 
     func apply(_ change: MailThreadChange, in center: MailboxCenter) {
         guard let key = selection else { return }
-        act(on: [key], in: center) { await center.change([key], change) }
+        act(on: [key], change, in: center) { await center.change([key], change) }
     }
 
     func apply(_ change: MailThreadChange, to keys: [MailThreadKey], in center: MailboxCenter) {
-        act(on: keys, in: center) { await center.change(keys, change) }
+        act(on: keys, change, in: center) { await center.change(keys, change) }
     }
 
     func move(_ keys: [MailThreadKey], to destination: MailboxSelection, in center: MailboxCenter) {
         let source = mailbox
-        act(on: keys, in: center) {
+        act(on: keys, nil, in: center) {
             do { return try await center.move(keys, from: source, to: destination) } catch {
                 return MailChangeOutcome(failed: Dictionary(keys.map { ($0, MailboxCenter.failure(error)) },
                                                             uniquingKeysWith: { first, _ in first }))
@@ -219,24 +237,37 @@ final class MailWindowState {
 
     func undo(in center: MailboxCenter) {
         failure = nil
+        changeFailures = 0
         Task {
             guard let outcome = await center.undoLast() else { return }
-            changeFailures = outcome.failed.count
+            note(outcome)
             if let failed = outcome.failed.values.first { failure = failed }
+            if NewDesign.isOn, searchResults != nil { reload(in: center) }
             if let key = selection { thread = center.openedThread(key) ?? thread }
         }
     }
 
-    private func act(on keys: [MailThreadKey], in center: MailboxCenter,
+    private func note(_ outcome: MailChangeOutcome) {
+        changeFailures = outcome.failed.count
+        changeFailureReason = outcome.failed.values.first?.message
+    }
+
+    private func act(on keys: [MailThreadKey], _ change: MailThreadChange?, in center: MailboxCenter,
                      _ work: @escaping @MainActor () async -> MailChangeOutcome) {
         failure = nil
         changeFailures = 0
         let chosen = selection
         let before = rows(in: center)
         let next = chosen.flatMap { Self.neighbor(of: $0, in: before.filter { !keys.contains($0.id) || $0.id == chosen }) }?.id
+        let results = NewDesign.isOn ? searchResults : nil
+        if results != nil { reflect(change ?? .archived, on: keys) }
         Task {
             let outcome = await work()
-            changeFailures = outcome.failed.count
+            note(outcome)
+            if change?.movesThread != false { picks.drop(outcome.done.keys) }
+            if let results, let shown = searchResults, !outcome.failed.isEmpty {
+                searchResults = MailboxCenter.restoring(shown, results, Set(outcome.failed.keys))
+            }
             guard let chosen, selection == chosen, keys.contains(chosen) else { return }
             if let failure = outcome.failed[chosen] {
                 self.failure = failure
@@ -250,7 +281,9 @@ final class MailWindowState {
 
     func readMissed(in center: MailboxCenter) {
         if let selection, thread == nil, failure?.kind == .unavailable { select(selection, in: center) }
-        if searchFailures.values.contains(where: { $0.kind == .unavailable }) { runSearch(in: center) }
+        if searchFailures.values.contains(where: { $0.kind == .unavailable }) {
+            if let address = person?.address { readMail(with: address, in: center) } else { runSearch(in: center) }
+        }
     }
 
     func runSearch(in center: MailboxCenter) {
@@ -258,6 +291,8 @@ final class MailWindowState {
         searching?.cancel()
         let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { clearSearch(); return }
+        person = nil
+        picks.clear()
         isSearching = true
         let account = mailbox.accountID
         searching = Task { [weak self] in

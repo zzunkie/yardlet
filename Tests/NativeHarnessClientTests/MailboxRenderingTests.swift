@@ -507,6 +507,19 @@ actor FixtureMailTransport: MailAccountTransport {
         return MailPage(threads: found.map(\.summary).sorted { $0.date > $1.date }, nextPageToken: nil)
     }
 
+    func find(_ query: MailSearchQuery, pageToken: String?) async throws -> MailPage {
+        guard abilities.searchesByConditions, query.from ?? query.to != nil else {
+            let page = try await search(query.plainWords, pageToken: pageToken)
+            return MailPage(threads: page.threads.filter(query.admits), nextPageToken: page.nextPageToken)
+        }
+        return page { summary in
+            (threads[summary.id.threadID]?.messages ?? []).contains { message in
+                (query.from == nil || message.from.address == query.from)
+                    && (query.to == nil || message.to.contains { $0.address == query.to })
+            }
+        }
+    }
+
     func thread(_ threadID: String) async throws -> MailThread {
         guard let thread = threads[threadID] else { throw MailFailure(kind: .unavailable, message: "No such thread") }
         return thread
@@ -575,6 +588,11 @@ actor FixtureMailTransport: MailAccountTransport {
         threads[threadID] = thread
     }
 
+    private func undo(of change: MailThreadChange) -> MailThreadChange? {
+        guard change.needsMovingAbility || abilities.movesThreads else { return nil }
+        return change == .archived ? .moved(from: "ALL", to: "INBOX") : change.needsMovingAbility ? change.plainUndo : nil
+    }
+
     func change(_ threadIDs: [String], _ change: MailThreadChange) async -> MailChangeResult {
         guard abilities.allows(change) else { return .failing(threadIDs, .unsupported) }
         var result = MailChangeResult()
@@ -591,7 +609,7 @@ actor FixtureMailTransport: MailAccountTransport {
                 threads[now] = thread
                 places[now] = places.removeValue(forKey: id)
             }
-            result.done[id] = MailChangeResult.Done(threadID: now, undo: change.needsMovingAbility ? change.plainUndo : nil)
+            result.done[id] = MailChangeResult.Done(threadID: now, undo: undo(of: change))
         }
         return result
     }

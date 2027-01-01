@@ -9,9 +9,18 @@ struct MailListRail: View {
     var googleAccountsMissingFromMail: [String] = []
     var onAddGoogleAccountsToMail: () -> Void = {}
     @Environment(\.yardletInterfaceScale) private var scale
-    @Environment(\.openWindowItemInNewTab) private var openInNewTab
 
     var body: some View {
+        if NewDesign.isOn {
+            MailDesignList(center: center, window: window, onRefresh: onRefresh,
+                           googleAccountsMissingFromMail: googleAccountsMissingFromMail,
+                           onAddGoogleAccountsToMail: onAddGoogleAccountsToMail)
+        } else {
+            list
+        }
+    }
+
+    private var list: some View {
         VStack(spacing: 0) {
             SidebarSearchField(placeholder: L10n.string("Search mail"), text: $window.searchText)
                 .padding(.horizontal, SidebarMetrics.rowInset + 4)
@@ -42,18 +51,8 @@ struct MailListRail: View {
                             let me = center.account(thread.id.accountID)?.address
                             let account = showsAccount ? center.account(thread.id.accountID) : nil
                             let isSelected = window.selection == thread.id
-                            if NewDesign.isOn {
-                                MailDesignThreadRow(thread: thread, me: me, account: account, isSetAside: setAside,
-                                                    isSelected: isSelected) { open(thread.id) }
-                                    .contextMenu {
-                                        if let openInNewTab {
-                                            Button(L10n.string("Open in New Tab")) { openInNewTab.open(.mail(thread.id)) }
-                                        }
-                                    }
-                            } else {
-                                MailThreadRow(thread: thread, me: me, account: account, isSetAside: setAside,
-                                              isSelected: isSelected) { window.select(thread.id, in: center) }
-                            }
+                            MailThreadRow(thread: thread, me: me, account: account, isSetAside: setAside,
+                                          isSelected: isSelected) { window.select(thread.id, in: center) }
                         }
                         if rows.isEmpty { emptyLine } else if let text = MailListText.ending(in: center, window: window) { line(text) }
                         if !rows.isEmpty, window.searchResults == nil, window.searchText.isEmpty,
@@ -74,28 +73,8 @@ struct MailListRail: View {
         .innerRailSurface()
     }
 
-    private func open(_ thread: MailThreadKey) {
-        if let openInNewTab, RemoteHostView.isCommandClick(NSApp.currentEvent) { return openInNewTab.open(.mail(thread)) }
-        window.select(thread, in: center)
-    }
-
     private var googleNote: some View {
-        let accounts = googleAccountsMissingFromMail
-        return VStack(alignment: .leading, spacing: 4) {
-            Rectangle().fill(ParityTheme.separator).frame(height: 1).padding(.horizontal, -12)
-            Text(MailListText.missingGoogleAccounts(accounts))
-                .font(.system(size: 11 * scale))
-                .foregroundStyle(.secondaryText)
-                .lineLimit(2)
-                .truncationMode(.middle)
-                .fixedSize(horizontal: false, vertical: true)
-                .help(accounts.joined(separator: ", "))
-            Button(L10n.string("Add to Mail…"), action: onAddGoogleAccountsToMail)
-                .parityLinkButton()
-                .font(.system(size: 11.5 * scale, weight: .medium))
-        }
-        .padding(.horizontal, 12)
-        .padding(.bottom, 10)
+        MailGoogleNote(accounts: googleAccountsMissingFromMail, onAdd: onAddGoogleAccountsToMail)
     }
 
     private var listHeading: some View {
@@ -112,10 +91,8 @@ struct MailListRail: View {
                 .parityPointer()
                 .accessibilityLabel(L10n.string("Mailboxes"))
                 Spacer()
-                if !NewDesign.isOn {
-                    headingButton(L10n.string("New message"), systemName: "square.and.pencil", action: onNewMessage)
-                        .disabled(window.isLeaving)
-                }
+                headingButton(L10n.string("New message"), systemName: "square.and.pencil", action: onNewMessage)
+                    .disabled(window.isLeaving)
                 if center.isLoading || window.isSearching || center.loadingFolders.contains(window.mailbox) {
                     ProgressView().controlSize(.mini).frame(width: 22, height: 22)
                 } else {
@@ -175,6 +152,30 @@ struct MailListRail: View {
 
     private func line(_ text: String) -> some View {
         Text(text).font(.system(size: 12 * scale)).foregroundStyle(.secondaryText).padding(10)
+    }
+}
+
+struct MailGoogleNote: View {
+    let accounts: [String]
+    let onAdd: () -> Void
+    @Environment(\.yardletInterfaceScale) private var scale
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Rectangle().fill(ParityTheme.separator).frame(height: 1).padding(.horizontal, -12)
+            Text(MailListText.missingGoogleAccounts(accounts))
+                .font(.system(size: 11 * scale))
+                .foregroundStyle(.secondaryText)
+                .lineLimit(2)
+                .truncationMode(.middle)
+                .fixedSize(horizontal: false, vertical: true)
+                .help(accounts.joined(separator: ", "))
+            Button(L10n.string("Add to Mail…"), action: onAdd)
+                .parityLinkButton()
+                .font(.system(size: 11.5 * scale, weight: .medium))
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 10)
     }
 }
 

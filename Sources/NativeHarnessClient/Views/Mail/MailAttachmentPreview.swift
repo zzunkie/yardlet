@@ -14,7 +14,7 @@ struct MailAttachmentPreview: View {
         let fetch = viewer.fetch(of: item)
         let url = viewer.url(of: item)
         VStack(spacing: 0) {
-            header(ready: url != nil)
+            header(MailAttachmentHeader(fetch, drawsPreview: drawsPreview, isNewDesign: NewDesign.isOn))
             if let failure = viewer.saveFailure {
                 Text(failure)
                     .font(.parity(.caption, scale: scale))
@@ -47,7 +47,7 @@ struct MailAttachmentPreview: View {
         }
     }
 
-    private func header(ready: Bool) -> some View {
+    private func header(_ buttons: MailAttachmentHeader) -> some View {
         HStack(spacing: 10) {
             iconButton("xmark", help: L10n.string("Close"), shortcut: MacShortcut.imageClose.binding) { viewer.close() }
             Text(item.file.name)
@@ -68,13 +68,13 @@ struct MailAttachmentPreview: View {
                     .fixedSize()
                     .padding(.trailing, 6)
             }
-            if ready {
+            if buttons.opensElsewhere {
                 button(L10n.string("Open in Another App"), prominent: false) {
                     MailAttachmentSaving.openElsewhere(item, viewer: viewer)
                 }
             }
             if !MailAttachmentFiles.isTooLarge(item.file) {
-                button(L10n.string("Save…"), prominent: true) { MailAttachmentSaving.save(item, viewer: viewer) }
+                button(L10n.string("Save…"), prominent: buttons.savesProminently) { MailAttachmentSaving.save(item, viewer: viewer) }
             }
         }
         .padding(.leading, 14)

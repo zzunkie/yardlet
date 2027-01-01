@@ -28,6 +28,18 @@ enum DesignMailMetrics {
     static let draftBar: CGFloat = 3
     static let attachmentRadius: CGFloat = 13
     static let replyBar: CGFloat = 52
+    static let listTitle: CGFloat = 34
+    static let chip: CGFloat = 26
+    static let chipFade: CGFloat = 22
+    static let promotions: CGFloat = 48
+    static let panelRadius: CGFloat = 16
+    static let panelRow: CGFloat = 27
+    static let panelAccountRow: CGFloat = 30
+    static let panelStep: CGFloat = 14
+    static let moveWidth: CGFloat = 230
+    static let toast: CGFloat = 40
+    static let toastAboveReply: CGFloat = 84
+    static let choiceCard = CGSize(width: 92, height: 78)
 }
 
 enum DesignCalendarMetrics {

@@ -54,6 +54,7 @@ struct MailDesignTools: View {
     @Bindable var window: MailWindowState
     let actions: MailActions
     var trim = Trim.none
+    @State private var isMoving = false
     @Environment(\.yardletInterfaceScale) private var scale
 
     func trimmed(_ trim: Trim) -> MailDesignTools {
@@ -66,21 +67,17 @@ struct MailDesignTools: View {
         HStack(spacing: 8) {
             if let composition = window.composition {
                 composeTools(composition)
-            } else if let thread = window.thread, let account = center.account(thread.summary.id.accountID) {
+            } else if window.picks.keys.isEmpty, let thread = window.thread, let account = center.account(thread.summary.id.accountID) {
                 threadTools(thread, account: account)
             }
         }
         .fixedSize()
     }
 
-    private var role: MailFolderRole {
-        window.searchResults == nil ? center.folder(window.mailbox)?.role ?? .inbox : .inbox
-    }
-
     @ViewBuilder private func threadTools(_ thread: MailThread, account: MailAccount) -> some View {
-        let role = role
+        let role = window.role(in: center)
+        let menu = MailThreadMenu([thread.summary], role: role, in: center)
         let apply = { (change: MailThreadChange) in window.apply(change, in: center) }
-        let symbols = MailThreadTool.symbols(in: role, hasOriginal: thread.webURL != nil)
         switch MailThreadTool.worded(in: role, trim: trim) {
         case .notSpam?:
             Button(L10n.string("Not spam")) { apply(.notSpam) }.designButton(.secondary)
@@ -90,25 +87,32 @@ struct MailDesignTools: View {
             EmptyView()
         }
         DesignGlassBar {
-            if symbols.contains(.archive) {
+            if menu.archives {
                 DesignGlassTool(systemName: "archivebox", help: L10n.string("Archive")) { apply(.archived) }
             }
-            DesignGlassTool(systemName: thread.summary.isUnread ? "envelope.open" : "envelope.badge",
-                            help: L10n.string(thread.summary.isUnread ? "Mark as read" : "Mark as unread")) {
-                apply(.read(thread.summary.isUnread))
+            if menu.deletes {
+                DesignGlassTool(systemName: "trash", help: L10n.string("Delete")) { apply(.trashed) }
             }
-            if symbols.contains(.star) {
-                DesignGlassTool(systemName: thread.summary.isStarred ? "star.fill" : "star",
-                                help: L10n.string(thread.summary.isStarred ? "Remove star" : "Star")) {
-                    apply(.starred(!thread.summary.isStarred))
-                }
+            if menu.moves {
+                DesignGlassTool(systemName: "folder", help: L10n.string("Move to…"), isOn: isMoving) { isMoving.toggle() }
+                    .popover(isPresented: $isMoving, arrowEdge: .bottom) {
+                        MailMoveList(keys: [thread.summary.id], center: center, window: window, offersSpam: menu.reportsSpam) {
+                            isMoving = false
+                        }
+                    }
             }
-            if let url = thread.webURL {
-                DesignGlassTool(systemName: "arrow.up.right.square",
-                                help: L10n.string(account.provider == .outlook ? "Open in Outlook" : "Open in Gmail")) {
-                    actions.openOriginal(url)
-                }
+            Menu {
+                MailThreadMenuItems(thread: thread.summary, center: center, window: window,
+                                    openOriginal: thread.webURL.map { url in { actions.openOriginal(url) } })
+            } label: {
+                Image(systemName: "ellipsis")
             }
+            .menuStyle(.button)
+            .menuIndicator(.hidden)
+            .buttonStyle(DesignGlassToolStyle())
+            .fixedSize()
+            .help(L10n.string("More"))
+            .accessibilityLabel(L10n.string("More"))
         }
         .fixedSize()
     }

@@ -43,7 +43,8 @@ the service does not have yet is kept on disk (see "What is kept").
   when the mailbox is shown.
 - Also on disk: the last five searches made with conditions (`Yardlet.mailRecentSearches`): the words and conditions
   typed, never what they found. Removing an account forgets those made in it. Whether the inbox keeps promotions and
-  social mail apart is `Yardlet.mailGroupsPromotions`, off until it is turned on.
+  social mail apart is `Yardlet.mailGroupsPromotions`, off until it is turned on, and on in the Mac's
+  next design until it is turned off.
 - Also on disk: the favorites (`Yardlet.mailFavorites`, `MailFavoritesStore`): at most 50 mailboxes and people in
   their order, each a mailbox's account and ID or a person's address, with the name shown. They are kept on the
   computer that holds the accounts, and another computer's window reads and changes that computer's list (below,
@@ -76,6 +77,37 @@ the service does not have yet is kept on disk (see "What is kept").
 - Typing in **Search mail** narrows the list at once; a pause of 0.4 seconds, or Return, asks Gmail's own
   search (Gmail's search syntax) of the account listed, or of every account for All inboxes. Older mail is
   found this way rather than kept here.
+
+### The list in the next design
+
+On the Mac, `NewDesign.isOn` puts `MailDesignList` in this list's place. The released list above stays as it is.
+
+- **The title** names the mailbox shown, with the one it is nested in before it, and its unread count. Choosing it
+  unfolds the mailboxes over the list (`MailFolderPanelLine`): All inboxes, Promotions & news, the favorites, then each
+  account, the first one open. Starred, Archive, Spam and Trash share one line until it is opened, and nested mailboxes
+  stay folded except those around the mailbox shown. From 24 mailboxes on, a field at the top finds one by name.
+- **A mailbox's menu** holds what its account can do (`MailFolderAction`): favorite, and where the service manages
+  mailboxes, New mailbox inside, Rename and Delete; Spam and Trash have Empty, or **Open in Gmail** where Gmail has no
+  call for it. Deleting and emptying ask first with the count and what becomes of the mail. An account on a computer
+  that reports no abilities offers none of these, and neither Delete, Move nor Report as spam on its mail.
+- **Favorites** are a strip under the title, hidden while there are none. A chip is dragged onto another, or moved by
+  its menu, to change the order. A mailbox's star is on its row in the panel; a person's is beside the sender in a
+  message. A person shows the mail received from and sent to their address in every account, newest first; this is not
+  kept as a recent search. Renaming a mailbox here keeps its favorite, and deleting it removes the favorite.
+- **Promotions & news** takes one row over an inbox while something in it is unread, or matches the filter when one is
+  on, and no row otherwise. The filter menu turns the grouping off.
+- **The filter** narrows the list to unread, starred or with files. It reads only what is loaded, so its foot offers
+  **Load more** in place of reading on by itself. The open thread stays listed until another is chosen.
+- **Choosing several.** ⌘-click adds or removes one, ⇧-click takes the range, ⌘A takes every thread loaded, and
+  Escape or a plain click ends it (`MailListPicks`). The reading side then shows the count and what can be done to all
+  of them. Threads the service refused stay chosen, with the count and reason said at the foot.
+- **A row** shows Archive, Delete and Star under the pointer. Its menu is the thread's More menu with Archive, Delete and
+  Move added. Rows are dragged onto a mailbox in the panel or the strip; holding over the title, an account or the
+  one-line mailboxes opens them. A mailbox of another account refuses the drop (`MailDrop`), and Spam and Trash report
+  and delete.
+- When the open thread leaves the list, the next one opens, or the one before it at the end.
+- **Undo** shows at the foot for the newest step's five seconds, and ⌘Z takes back step after step, unless text is being
+  edited.
 
 ## Outlook
 
@@ -301,6 +333,10 @@ connector › **Mail (IMAP)**, as Apple Mail and Thunderbird add them.
   another app or saves it. On Windows the system's own save and folder dialogs are used.
   A file that is replaced stays until the new one is written in full. A save goes on when another thread is chosen or
   the window leaves the mailbox (`MailFileReading`); one that fails says so, and one that is cancelled says nothing.
+- In the Mac's next design pictures and PDFs come first and the other files start a row under them, and the arrows and
+  the count follow that order (`MailAttachmentFiles.inShownOrder`). **Save All…** is a gray button. While a button
+  stands in the middle of an open file (**Download**, **Open in Another App** or **Try again**), **Save…** is gray and
+  the header has no second **Open in Another App** (`MailAttachmentHeader`).
 - After a refresh a file is known again by its message, its place there, its name and its size, since a service may
   give it another id.
 - A file is read only when it is shown, saved or dragged, through the transport's `attachment(_:of:limit:progress:)`:
@@ -444,6 +480,8 @@ favorite past the 50 is refused with a message, never dropped. Every window that
 | `Presentation/MailboxCenter.swift`, `Presentation/MailboxCenter+*.swift` | The app's mailbox (`MailboxCenter`): accounts and opened threads, then lists and pages, the watch, writing, changes and Undo, the lists' local state, mailboxes, and search, a file each |
 | `Presentation/MailUndoStack.swift` | Undo's steps and the newest one's five seconds |
 | `Presentation/MailWindowState.swift`, `Presentation/MailWindowState+*.swift` | A window's view of the mailbox: what it shows and chose, changes from it, writing and sending |
+| `Presentation/MailListPicks.swift`, `Presentation/MailPromotionsLine.swift`, `Presentation/MailFolderPanelLine.swift`, `Presentation/MailFavoriteStrip.swift`, `Presentation/MailFolderActions.swift`, `Presentation/MailThreadMenu.swift` | The next design's list: several threads chosen and the filter, the promotions row, the mailbox panel's lines, favorites, and what a mailbox and a thread offer |
+| `Views/Mail/Design/` | The next design on the Mac: the list, its panel, favorites, drags, notices and keys, and the thread |
 | `Presentation/MailText.swift`, `Presentation/MailListProjection.swift` | Names, subjects, times and the hand-off text; the folder list's lines, what a list says and a sender's mark |
 | `Presentation/MailHTMLDocument.swift` | The document and policy an HTML message is shown with, and whether it names anything on the web |
 | `Presentation/MailAttachmentViewer.swift`, `Presentation/MailFileReading.swift`, `Presentation/MailAttachmentFiles.swift`, `Connectors/MailAttachmentDownload.swift` | A window's files: reading them once, the 25 MB question, progress and cancelling, saving; one thread's reading, which a save keeps alive; the launch's preview folder and its cleanup; safe names and the download mark |

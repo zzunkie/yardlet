@@ -1,0 +1,126 @@
+import AppKit
+import SwiftUI
+import XCTest
+@testable import NativeHarnessClient
+
+@MainActor
+final class MailListDesignRenderingTests: XCTestCase {
+    private let able = MailAbilities(movesThreads: true, managesFolders: true, supportsPromotionsSplit: true,
+                                     searchesByConditions: true, folderDeletion: .keepsMessages)
+
+    override func setUp() async throws { show(true) }
+
+    override func tearDown() async throws { show(false) }
+
+    func testALongListDrawsOnlyTheRowsInView() async throws {
+        let (center, _) = try await open(10_000)
+        let window = MailWindowState()
+        let host = host(center, window)
+        defer { host.close() }
+        let drawn = { host.accessibilityElements().filter { $0.label.hasPrefix("Sender ") }.count }
+        await host.settle(until: { drawn() > 0 })
+        let scroll = try XCTUnwrap(WindowlessRender.scrollViews(in: host.hosting).max { $0.frame.height < $1.frame.height })
+        let clock = ContinuousClock()
+        var most = drawn(), longest = Duration.zero
+        for step in 1...40 {
+            let started = clock.now
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: CGFloat(step) * 300))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            host.hosting.layoutSubtreeIfNeeded()
+            longest = max(longest, clock.now - started)
+            host.settle(passes: 1, interval: 0.005)
+            most = max(most, drawn())
+        }
+        XCTAssertLessThanOrEqual(most, 60, "Scrolling keeps to the rows in view")
+        print("[mail list] 10,000 threads: at most \(most) rows drawn, longest step \(longest)")
+    }
+
+    func testTheKeyboardPicksAllUndoesAndLeavesTheSelection() async throws {
+        let (center, transport) = try await open(6)
+        let window = MailWindowState()
+        let host = host(center, window)
+        defer { host.close() }
+        await host.settle(until: { host.accessibilityElements().contains { $0.label == "Sender 0" } })
+        func take(_ text: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = []) throws -> Bool {
+            try XCTUnwrap(Self.keys(in: host.hosting)).take(event(text, code, flags, host))
+        }
+
+        XCTAssertTrue(try take("a", 0, .command))
+        XCTAssertEqual(window.picked(in: center).count, 6)
+        let title = MailDesignSelection.title(6)
+        await host.settle(until: { host.accessibilityElements().contains { $0.label == title || $0.value == title } })
+        XCTAssertTrue(try take("\u{1B}", 53))
+        XCTAssertFalse(window.picks.isActive)
+        XCTAssertFalse(try take("z", 6, .command), "With nothing to undo the key goes on")
+
+        window.pickAll(in: center)
+        await host.settle(until: { host.accessibilityElements().contains { $0.label == L10n.string("Archive") } })
+        XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Archive")))
+        await host.settle(until: { host.accessibilityElements().contains { $0.label == L10n.string("Undo") } })
+        XCTAssertTrue(window.rows(in: center).isEmpty)
+        XCTAssertTrue(try take("z", 6, .command))
+        await host.settle(until: { window.rows(in: center).count == 6 && !center.undo.canUndo })
+        let places = await transport.place(of: "t3")
+        XCTAssertEqual(places, "INBOX")
+    }
+
+    func testTheReleasedDesignKeepsItsListAndShowsNoneOfTheNewParts() async throws {
+        show(false)
+        let (center, _) = try await open(4)
+        try await center.addFavorite(.person("ana@vendor.example", named: "Ana"))
+        let window = MailWindowState()
+        let host = host(center, window)
+        defer { host.close() }
+        await host.settle(until: { host.accessibilityElements().contains { $0.label == "Sender 0" } })
+        await center.change([MailThreadKey(accountID: MailFixture.work.id, threadID: "t1")], .archived)
+        host.settle(passes: 6)
+        let labels = Set(host.accessibilityElements().map(\.label))
+        XCTAssertTrue(labels.contains(L10n.string("Mailboxes")))
+        for label in ["Filter mail", "Favorites", "Undo"] { XCTAssertFalse(labels.contains(L10n.string(label)), label) }
+        XCTAssertFalse(labels.contains("Ana"))
+        XCTAssertNil(Self.keys(in: host.hosting))
+        XCTAssertFalse(MacShortcut.offered.contains(.mailUndo) || MacShortcut.offered.contains(.mailSelectAll))
+    }
+
+    private func show(_ isOn: Bool) {
+        NewDesign.isOn = isOn
+        ThemeResolution.invalidate()
+    }
+
+    private func host(_ center: MailboxCenter, _ window: MailWindowState) -> WindowlessRender.Host<AnyView> {
+        let size = NSSize(width: 900, height: 640)
+        return WindowlessRender.Host(AnyView(HStack(spacing: 0) {
+            MailListRail(center: center, window: window, onNewMessage: {}, onRefresh: {}).frame(width: 300)
+            MailContent(center: center, window: window, actions: MailActions())
+        }
+        .frame(width: size.width, height: size.height)
+        .environment(\._accessibilityReduceMotion, true)), size: size, appearance: .light, alpha: 0)
+    }
+
+    private func event(_ text: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags,
+                       _ host: WindowlessRender.Host<AnyView>) throws -> NSEvent {
+        try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                                       windowNumber: host.window.windowNumber, context: nil, characters: text,
+                                       charactersIgnoringModifiers: text, isARepeat: false, keyCode: code))
+    }
+
+    private static func keys(in view: NSView) -> MailDesignKeys.KeyView? {
+        (view as? MailDesignKeys.KeyView) ?? view.subviews.lazy.compactMap(keys).first
+    }
+
+    private func open(_ count: Int) async throws -> (MailboxCenter, FixtureMailTransport) {
+        let fixture = MailFixture()
+        let threads = (0..<count).map { index in
+            fixture.single(MailFixture.work.id, "t\(index)", from: MailAddress(name: "Sender \(index)", address: "s\(index)@acme.example"),
+                           date: .now.addingTimeInterval(-Double(index + 1) * 120), subject: "Plan \(index)", text: "Notes")
+        }
+        let transport = FixtureMailTransport(account: MailFixture.work, threads: threads, labels: [("L1", "Clients")], abilities: able)
+        await transport.setPageSize(max(count, 50))
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("MailListDrawn-\(UUID().uuidString)")))
+        let center = MailboxCenter(defaults: defaults, toastTimer: { _, _ in {} })
+        center.setEnabled(true)
+        center.setAccounts([(MailFixture.work, transport)])
+        await center.refresh()
+        return (center, transport)
+    }
+}
