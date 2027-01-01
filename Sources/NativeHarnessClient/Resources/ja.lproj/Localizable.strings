@@ -4349,6 +4349,7 @@
 "%lld in the browser" = "ブラウザで %lld 件";
 "1 agent" = "1 エージェント";
 "Calendar" = "カレンダー";
+"Calendar (sidebar)" = "カレンダー";
 "Shows the calendars of accounts connected in Connectors beside your tasks." = "コネクタで接続したアカウントのカレンダーをタスクの横に表示します。";
 "All day" = "終日";
 "Not replied" = "未返信";

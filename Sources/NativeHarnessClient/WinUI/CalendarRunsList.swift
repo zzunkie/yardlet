@@ -10,6 +10,7 @@ final class CalendarRunsList {
     }
 
     let view = Border()
+    private let look: CalendarLook
     private let calendar: @MainActor () -> Calendar
     private let openSchedule: (@MainActor (UUID) -> Void)?
     private let count = ConversationStyle.steady(SidebarStyle.label(""))
@@ -18,7 +19,8 @@ final class CalendarRunsList {
     private var day: Date?
     private var showsPast = false
 
-    init(calendar: @escaping @MainActor () -> Calendar, openSchedule: (@MainActor (UUID) -> Void)?) {
+    init(look: CalendarLook, calendar: @escaping @MainActor () -> Calendar, openSchedule: (@MainActor (UUID) -> Void)?) {
+        self.look = look
         self.calendar = calendar
         self.openSchedule = openSchedule
         view.width = CalendarParts.sideWidth
@@ -29,6 +31,7 @@ final class CalendarRunsList {
         let heading = ConversationStyle.row([title, count], spacing: 6)
         heading.margin = Thickness(left: 16, top: 0, right: 16, bottom: 0)
         heading.verticalAlignment = .center
+        if look.isDesign { heading.minHeight = 44 }
         let scroller = ScrollViewer()
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = .disabled
@@ -37,7 +40,7 @@ final class CalendarRunsList {
         ListKeys.moveRows(in: rows.view)
         scroller.content = rows.view
         let column = Grid()
-        MailParts.rows(column, [SidebarStyle.pixels(40), SidebarStyle.star])
+        MailParts.rows(column, [look.isDesign ? SidebarStyle.auto : SidebarStyle.pixels(40), SidebarStyle.star])
         try? Grid.setRow(scroller, 1)
         column.children.append(heading)
         column.children.append(scroller)
@@ -94,22 +97,24 @@ final class CalendarRunsList {
 
     private func button(_ name: String, status: String, _ content: Grid, action: @escaping @MainActor () -> Void) -> Button {
         let button = CalendarParts.rowButton(name: name, leading: 10, status: status, action: action)
-        button.minHeight = 28
-        button.cornerRadius = ConversationStyle.corners(6)
+        button.minHeight = look.runRow
+        button.cornerRadius = ConversationStyle.corners(look.isDesign ? Double(DesignRadiusMetrics.row) : 6)
         button.content = content
         return button
     }
 
     private func line(_ time: String, _ glyph: String, _ title: String, isPast: Bool) -> Grid {
         let row = Grid()
-        SidebarStyle.least(28, of: row)
-        row.columnSpacing = 6
-        SidebarStyle.columns(row, [SidebarStyle.words(62, size: 11.5), SidebarStyle.sign(15, size: 11), SidebarStyle.star])
+        let timeSize = look.isDesign ? 12 : 11.5
+        SidebarStyle.least(look.runRow, of: row)
+        row.columnSpacing = look.isDesign ? 8 : 6
+        SidebarStyle.columns(row, [SidebarStyle.words(62, size: timeSize), SidebarStyle.sign(15, size: 11), SidebarStyle.star])
         let parts: [FrameworkElement] = [
             ConversationStyle.steady(SidebarStyle.label(
-                time, size: 11.5, color: isPast ? WindowsTheme.tertiaryText : WindowsTheme.secondaryText)),
+                time, size: timeSize, color: isPast && !look.isDesign ? WindowsTheme.tertiaryText : WindowsTheme.secondaryText)),
             SidebarStyle.glyph(glyph, size: 11, color: WindowsTheme.secondaryText),
-            SidebarStyle.label(title, size: 12.5, color: isPast ? WindowsTheme.secondaryText : WindowsTheme.text)
+            SidebarStyle.label(title, size: look.isDesign ? 13 : 12.5,
+                               color: isPast ? WindowsTheme.secondaryText : WindowsTheme.text)
         ]
         for (column, part) in parts.enumerated() {
             try? Grid.setColumn(part, Int32(column))

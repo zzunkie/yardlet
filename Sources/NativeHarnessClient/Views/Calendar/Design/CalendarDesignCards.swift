@@ -9,11 +9,7 @@ struct CalendarDesignEventCard: View {
     let action: () -> Void
     @Environment(\.yardletInterfaceScale) private var scale
 
-    private var detail: String {
-        let time = CalendarText.time(event.start, calendar: calendar)
-        guard let location = event.location?.trimmingCharacters(in: .whitespacesAndNewlines), !location.isEmpty else { return time }
-        return "\(time) · \(location)"
-    }
+    private var detail: String { CalendarText.startAndPlace(event, calendar: calendar) }
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: DesignCalendarMetrics.eventRadius, style: .continuous)

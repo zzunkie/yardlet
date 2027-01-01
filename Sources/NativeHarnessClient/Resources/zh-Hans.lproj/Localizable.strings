@@ -4349,6 +4349,7 @@
 "%lld in the browser" = "%lld 项在浏览器中";
 "1 agent" = "1 个代理";
 "Calendar" = "日历";
+"Calendar (sidebar)" = "日历";
 "Shows the calendars of accounts connected in Connectors beside your tasks." = "在你的任务旁显示“连接器”中已关联账号的日历。";
 "All day" = "全天";
 "Not replied" = "未回复";

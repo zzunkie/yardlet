@@ -84,7 +84,7 @@ enum CalendarParts {
                           action: @escaping @MainActor () -> Void) -> Button {
         let button = Button()
         SidebarStyle.stylePlain(button, isSelected: isSelected)
-        button.minHeight = SidebarStyle.rowHeight
+        button.minHeight = CalendarLook.current.listRow
         button.padding = Thickness(left: leading, top: 0, right: SidebarStyle.rowTrailingPadding, bottom: 0)
         try? AutomationProperties.setName(button, name)
         if let status { try? AutomationProperties.setItemStatus(button, status) }
@@ -92,7 +92,38 @@ enum CalendarParts {
         return button
     }
 
-    static func line(_ glyph: String, _ words: String, limit: Int32 = 0, selectable: Bool = true) -> Grid {
+    static func toolButton(_ glyph: String, name: String, size: Double? = nil, isDesign: Bool,
+                           action: @escaping @MainActor () -> Void) -> Button {
+        guard isDesign else { return MailParts.iconButton(glyph, name: name, size: size ?? 13, action: action) }
+        let side = Double(DesignIconButtonMetrics.size)
+        let button = ComposerParts.iconButton(glyph, name: name, size: size ?? 12, foreground: WindowsTheme.secondaryText,
+                                              fill: nil, radius: side / 2, side: side)
+        button.click.addHandler { _, _ in action() }
+        return button
+    }
+
+    static func dress(_ button: Button, height: CGFloat, weight: UInt16 = 600) {
+        let least = Double(height), isSmall = height < DesignMetrics.button
+        let side = Double(isSmall ? DesignButtonMetrics.smallSide : DesignButtonMetrics.side)
+        button.fontSize = Double(DesignTypeMetrics.control)
+        button.fontWeight = UWP.FontWeight(weight: weight)
+        button.minHeight = (least * TextScale.shared.value.ratio(button.fontSize)).rounded()
+        button.cornerRadius = ConversationStyle.corners(button.minHeight / 2)
+        button.padding = Thickness(left: side, top: 0, right: side, bottom: 0)
+        button.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+    }
+
+    static func card(_ content: FrameworkElement) -> Border {
+        let card = Border(), padding = Double(DesignCalendarMetrics.detailPadding)
+        card.background = WindowsTheme.userBubbleFill.brush
+        card.cornerRadius = ConversationStyle.corners(Double(DesignRadiusMetrics.surface))
+        card.padding = Thickness(left: padding, top: padding, right: padding, bottom: padding)
+        card.child = content
+        return card
+    }
+
+    static func line(_ glyph: String, _ words: String, limit: Int32 = 0, selectable: Bool = true,
+                     isLink: Bool = false) -> Grid {
         let row = Grid()
         row.columnSpacing = 8
         SidebarStyle.columns(row, [SidebarStyle.sign(16, size: 12), SidebarStyle.star])
@@ -104,6 +135,10 @@ enum CalendarParts {
         let text = ConversationStyle.prose(words, size: 13, selectable: selectable)
         text.maxLines = limit
         if limit > 0 { text.textTrimming = .characterEllipsis }
+        if isLink {
+            text.fontWeight = UWP.FontWeight(weight: 500)
+            text.textDecorations = .underline
+        }
         try? Grid.setColumn(text, 1)
         row.children.append(text)
         return row

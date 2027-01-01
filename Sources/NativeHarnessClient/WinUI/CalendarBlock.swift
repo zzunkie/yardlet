@@ -23,6 +23,7 @@ final class CalendarBlock {
         var time: String?
         var name: String
         var hint: String?
+        var tip: String?
         var color: ThemeRGB
         var isSelected = false
         var awaitsAnswer = false
@@ -42,18 +43,25 @@ final class CalendarBlock {
     private let words: WinUI.Panel
     private let mark: FontIcon
     private let title: TextBlock
-    private let time = ComposerParts.label("", size: 11, weight: 400)
+    private let time: TextBlock
+    private let isDesign: Bool
+    private let look: CalendarBlockLook
     private var drawn: State?
 
-    init(kind: Kind, scale: Double = 1) {
+    init(kind: Kind, scale: Double = 1, isDesign: Bool = false) {
         self.kind = kind
+        self.isDesign = isDesign
+        let look = CalendarBlockLook(kind, isDesign: isDesign)
+        self.look = look
         let isRun = kind == .run || kind == .recurring
         words = isRun ? Grid() : StackPanel()
         mark = ComposerParts.glyph(kind == .run ? CalendarParts.Glyph.clock : CalendarParts.Glyph.recurring,
-                                   size: kind == .run ? 9 : 10)
-        title = ComposerParts.label("", size: kind == .event ? 12 : kind == .allDay ? 11.5 : kind == .run ? 10.5 : 11,
-                                    color: isRun ? WindowsTheme.secondaryText : WindowsTheme.text, weight: isRun ? 500 : 600)
-        ComposerParts.styleFlat(view, pointerOver: ComposerParts.clear, pressed: ComposerParts.clear)
+                                   size: look.markSize)
+        title = ComposerParts.label("", size: look.titleSize, color: isRun ? WindowsTheme.secondaryText : WindowsTheme.text,
+                                    weight: look.titleWeight)
+        time = ComposerParts.label("", size: look.timeSize, weight: 400)
+        if isDesign { ConversationStyle.steadyDigits(time) }
+        ComposerParts.styleFlat(view, pointerOver: ComposerParts.clear, pressed: ComposerParts.clear, radius: look.radius)
         view.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         view.horizontalAlignment = .stretch
         view.horizontalContentAlignment = .stretch
@@ -66,32 +74,36 @@ final class CalendarBlock {
     private func layOut(isRun: Bool) {
         let layers = Grid()
         for shape in [plate, stripes] {
-            shape.radiusX = 6
-            shape.radiusY = 6
+            shape.radiusX = look.radius
+            shape.radiusY = look.radius
             shape.isHitTestVisible = false
             layers.children.append(shape)
         }
         bar.width = 3
+        if isDesign {
+            bar.radiusX = 1.5
+            bar.radiusY = 1.5
+        }
         bar.horizontalAlignment = .left
         bar.isHitTestVisible = false
         bar.visibility = isRun ? .collapsed : .visible
         layers.children.append(bar)
-        stripes.visibility = isRun ? .visible : .collapsed
+        stripes.visibility = isRun && !(isDesign && kind == .run) ? .visible : .collapsed
         if let row = words as? Grid {
-            row.columnSpacing = kind == .run ? 3 : 4
+            row.columnSpacing = look.markGap
             SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.star])
             row.children.append(mark)
             try? Grid.setColumn(title, 1)
         }
         words.children.append(title)
         if kind == .event {
-            title.textWrapping = .wrap
+            if !isDesign { title.textWrapping = .wrap }
             words.children.append(time)
         }
         words.verticalAlignment = kind == .allDay || kind == .recurring ? .center : .top
         layers.children.append(words)
         let clip = Border()
-        clip.cornerRadius = ConversationStyle.corners(6)
+        clip.cornerRadius = ConversationStyle.corners(look.radius)
         clip.child = layers
         view.content = clip
     }
@@ -114,12 +126,12 @@ final class CalendarBlock {
         view.opacity = state.isPast ? 0.62 : 1
         time.text = state.time ?? ""
         time.visibility = state.time == nil ? .collapsed : .visible
-        let top: Double = kind == .allDay || kind == .recurring ? 0 : kind == .run ? (state.isLow ? 1 : 2) : (state.isLow ? 0 : 3)
-        words.margin = Thickness(left: kind == .run || kind == .recurring ? 6 : 8, top: top, right: kind == .run ? 3 : 5, bottom: 0)
-        paint(state)
+        words.margin = Thickness(left: look.leading, top: CalendarBlockLook.top(of: state, isDesign: isDesign),
+                                 right: look.trailing, bottom: 0)
+        if isDesign, kind != .recurring { paintDesign(state) } else { paint(state) }
         try? AutomationProperties.setName(view, state.name)
         try? AutomationProperties.setHelpText(view, state.hint ?? "")
-        try? ToolTipService.setToolTip(view, state.hint)
+        try? ToolTipService.setToolTip(view, state.tip ?? state.hint)
         let status = [state.awaitsAnswer ? L10n.string("Not replied") : nil, state.isSelected ? L10n.string("Selected") : nil]
         try? AutomationProperties.setItemStatus(view, status.compactMap { $0 }.joined(separator: ", "))
     }
@@ -163,5 +175,25 @@ final class CalendarBlock {
             stripes.visibility = state.awaitsAnswer ? .visible : .collapsed
             bar.visibility = state.awaitsAnswer ? .collapsed : .visible
         }
+    }
+
+    private func paintDesign(_ state: State) {
+        guard kind != .run else {
+            plate.fill = WindowsTheme.well.brush
+            plate.stroke = WindowsTheme.separator.brush
+            plate.strokeThickness = 1
+            return
+        }
+        let inset: Double = kind == .allDay ? 4 : state.time == nil ? 3 : 6
+        bar.margin = Thickness(left: 4, top: inset, right: 0, bottom: inset)
+        bar.fill = CalendarParts.brush(state.color, 1)
+        plate.fill = (state.isSelected ? WindowsTheme.raised : WindowsTheme.userBubbleFill).brush
+        let line: Double = state.isSelected && state.awaitsAnswer ? 2 : state.isSelected || state.awaitsAnswer ? 1 : 0
+        plate.stroke = state.awaitsAnswer ? WindowsTheme.secondaryText.brush
+            : state.isSelected ? WindowsTheme.edge.brush : ComposerParts.clear
+        plate.strokeThickness = line
+        let dash = DoubleCollection()
+        if state.awaitsAnswer { for length in [4, 2] { dash.append(Double(length) / line) } }
+        plate.strokeDashArray = dash
     }
 }

@@ -10,6 +10,7 @@ final class CalendarEventPane {
         var place: String?
         var account: CalendarAccount?
         var color: ThemeRGB
+        var scale = WindowsTextScale()
     }
 
     struct Doors {
@@ -20,6 +21,7 @@ final class CalendarEventPane {
     }
 
     let view = Border()
+    private let isDesign: Bool
     private let doors: Doors
     private let stripe = Border()
     private let content = ConnectorSetupParts.column(spacing: 14)
@@ -32,14 +34,17 @@ final class CalendarEventPane {
     private var answering: Set<CalendarEventKey> = []
     private var failures: [CalendarEventKey: String] = [:]
 
-    init(doors: Doors) {
+    init(isDesign: Bool, doors: Doors) {
+        self.isDesign = isDesign
         self.doors = doors
         view.width = CalendarParts.sideWidth
-        view.background = WindowsTheme.innerRail.brush
+        view.background = (isDesign ? WindowsTheme.canvas : WindowsTheme.innerRail).brush
         view.borderBrush = WindowsTheme.separator.brush
         view.borderThickness = Thickness(left: 1, top: 0, right: 0, bottom: 0)
         stripe.height = 3
-        content.margin = Thickness(left: 20, top: 17, right: 20, bottom: 12)
+        content.margin = isDesign ? Thickness(left: 18, top: 14, right: 18, bottom: 20)
+            : Thickness(left: 20, top: 17, right: 20, bottom: 12)
+        if isDesign { for part in [stripe, service] { part.visibility = .collapsed } }
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = .disabled
         scroller.content = content
@@ -67,21 +72,23 @@ final class CalendarEventPane {
         stripe.background = CalendarParts.brush(state.color, 0.9)
         content.children.clear()
         content.children.append(heading(state))
-        content.children.append(CalendarParts.rule())
+        if !isDesign { content.children.append(CalendarParts.rule()) }
         if state.event.response != nil, state.account?.provider.answersInvitations == true {
-            content.children.append(invitation(state.event))
+            let invitation = invitation(state.event)
+            content.children.append(isDesign ? CalendarParts.card(invitation) : invitation)
         }
         let details = details(state.event)
-        if details.children.size > 0 { content.children.append(details) }
-        content.children.append(CalendarParts.rule())
+        if details.children.size > 0 { content.children.append(isDesign ? CalendarParts.card(details) : details) }
+        if !isDesign { content.children.append(CalendarParts.rule()) }
         if let account = state.account {
-            content.children.append(Self.regular(ConversationStyle.grayButton(L10n.string("Hand to an agent…")) { [doors] in
+            content.children.append(regular(ConversationStyle.grayButton(L10n.string("Hand to an agent…")) { [doors] in
                 doors.askAgent(state.event, account)
-            }))
+            }, height: DesignMetrics.button))
         }
-        service.child = state.account.flatMap { CalendarText.webLink(state.event, account: $0) }.map { link in
+        let open = state.account.flatMap { CalendarText.webLink(state.event, account: $0) }.map { link in
             self.link(link.title, name: link.title, glyph: CalendarParts.Glyph.outside, to: link.url)
         }
+        if isDesign { open.map { content.children.append(Self.quiet($0)) } } else { service.child = open }
         try? AutomationProperties.setName(view, CalendarText.title(state.event))
         if leavesAnswers { KeyboardRest.take(in: view) } else { held?.restore(in: content) }
     }
@@ -95,7 +102,8 @@ final class CalendarEventPane {
         title.textTrimming = .characterEllipsis
         try? AutomationProperties.setHeadingLevel(title, .level2)
         row.children.append(title)
-        let close = MailParts.iconButton(ConversationStyle.Glyph.cancel, name: L10n.string("Close"), size: 11) {}
+        let close = CalendarParts.toolButton(ConversationStyle.Glyph.cancel, name: L10n.string("Close"), size: 11,
+                                             isDesign: isDesign) {}
         close.click.addHandler { [doors] sender, _ in doors.close(KeptKeyboard.pressed(sender)) }
         close.verticalAlignment = .top
         try? Grid.setColumn(close, 1)
@@ -105,14 +113,9 @@ final class CalendarEventPane {
         ])
         if let place = state.place {
             let line = Grid()
-            line.columnSpacing = 6
+            line.columnSpacing = isDesign ? 7 : 6
             SidebarStyle.columns(line, [SidebarStyle.auto, SidebarStyle.star])
-            let dot = Ellipse()
-            dot.width = 8
-            dot.height = 8
-            dot.fill = CalendarParts.brush(state.color, 1)
-            dot.verticalAlignment = .center
-            line.children.append(dot)
+            line.children.append(mark(state.color))
             let words = ConversationStyle.prose(place, size: 13)
             words.maxLines = 2
             words.textTrimming = .characterEllipsis
@@ -123,35 +126,65 @@ final class CalendarEventPane {
         return stack
     }
 
+    private func mark(_ color: ThemeRGB) -> Shape {
+        let mark: Shape
+        if isDesign {
+            let bar = WinUI.Rectangle()
+            bar.radiusX = 1.5
+            bar.radiusY = 1.5
+            bar.width = 3
+            bar.height = 14
+            mark = bar
+        } else {
+            mark = Ellipse()
+            mark.width = 8
+            mark.height = 8
+        }
+        mark.fill = CalendarParts.brush(color, 1)
+        mark.verticalAlignment = .center
+        return mark
+    }
+
     private func invitation(_ event: CalendarEvent) -> StackPanel {
         answers.children.clear()
         answers.orientation = .horizontal
         answers.spacing = 8
-        if event.response != .accepted {
-            answers.children.append(answer(.accepted, L10n.string("Accept invitation"), isProminent: event.awaitsAnswer))
-        }
-        if event.response != .declined {
-            answers.children.append(answer(.declined, L10n.string("Decline invitation"), isProminent: false))
+        let offered: [CalendarResponse] = isDesign ? [.declined, .accepted] : [.accepted, .declined]
+        for response in offered where event.response != response {
+            let isAccepted = response == .accepted
+            answers.children.append(answer(response, L10n.string(isAccepted ? "Accept invitation" : "Decline invitation"),
+                                           isProminent: isAccepted && event.awaitsAnswer))
         }
         answers.children.append(busy)
         showAnswering()
         (problem.parent as? StackPanel)?.children.clear()
-        return ConnectorSetupParts.column(spacing: 8, [
+        return ConnectorSetupParts.column(spacing: isDesign ? 10 : 8, [
             ConversationStyle.prose(CalendarText.answer(event.response), size: 13), answers, problem
         ])
     }
 
     private func answer(_ response: CalendarResponse, _ title: String, isProminent: Bool) -> Button {
         let action: @MainActor () -> Void = { [weak self] in self?.send(response) }
-        let button = Self.regular(isProminent ? ConversationStyle.prominentButton(title, action: action)
-                                  : ConversationStyle.grayButton(title, action: action))
+        let main = isDesign ? ConversationStyle.primaryButton : ConversationStyle.prominentButton
+        let button = regular(isProminent ? main(title, action) : ConversationStyle.grayButton(title, action: action),
+                             height: DesignMetrics.small)
         KeptKeyboard.name(button, "answer \(response.rawValue)")
         return button
     }
 
-    private static func regular(_ button: Button) -> Button {
+    private func regular(_ button: Button, height: CGFloat) -> Button {
+        guard !isDesign else {
+            CalendarParts.dress(button, height: height)
+            return button
+        }
         button.fontSize = 13
         button.minHeight = 28
+        return button
+    }
+
+    private static func quiet(_ button: Button) -> Button {
+        CalendarParts.dress(button, height: DesignMetrics.small, weight: 500)
+        button.margin = Thickness(left: -button.padding.left, top: 0, right: 0, bottom: 0)
         return button
     }
 
@@ -178,16 +211,19 @@ final class CalendarEventPane {
     }
 
     private func details(_ event: CalendarEvent) -> StackPanel {
-        let stack = ConnectorSetupParts.column(spacing: 6)
+        let stack = ConnectorSetupParts.column(spacing: isDesign ? 9 : 6)
         if let people = CalendarText.people(event) { stack.children.append(CalendarParts.line(CalendarParts.Glyph.people, people)) }
         if let url = event.conferenceURL {
             let name = CalendarText.conference(url)
             let open = link(name, name: name, glyph: nil, to: url)
-            open.content = CalendarParts.line(CalendarParts.Glyph.video, name, selectable: false)
+            open.content = CalendarParts.line(CalendarParts.Glyph.video, name, selectable: false, isLink: isDesign)
             open.margin = Thickness(left: -2, top: 0, right: 0, bottom: 0)
             stack.children.append(open)
         }
-        if let location = event.location { stack.children.append(CalendarParts.line(CalendarParts.Glyph.place, location)) }
+        let location = isDesign ? event.location?.trimmingCharacters(in: .whitespacesAndNewlines) : event.location
+        if let location, !isDesign || !location.isEmpty {
+            stack.children.append(CalendarParts.line(CalendarParts.Glyph.place, location))
+        }
         if let notes = event.notes?.trimmingCharacters(in: .whitespacesAndNewlines), !notes.isEmpty {
             stack.children.append(CalendarParts.line(CalendarParts.Glyph.notes, notes, limit: 6))
         }
@@ -195,7 +231,7 @@ final class CalendarEventPane {
     }
 
     private func link(_ title: String, name: String, glyph: String?, to url: URL) -> Button {
-        let words = SidebarStyle.label(title)
+        let words = SidebarStyle.label(title, size: isDesign ? 13 : SidebarStyle.labelFontSize)
         let content = ConversationStyle.row([words] + (glyph.map { [ComposerParts.glyph($0, size: 10)] } ?? []),
                                             shortening: 0, spacing: 5)
         let button = ConversationStyle.plainButton(content, name: name) { [doors] in doors.openLink(url) }

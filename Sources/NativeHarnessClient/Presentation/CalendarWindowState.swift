@@ -265,6 +265,12 @@ enum CalendarText {
         "\(weekday(day, calendar: calendar)) \(calendar.component(.day, from: day))"
     }
 
+    static func startAndPlace(_ event: CalendarEvent, calendar: Calendar) -> String {
+        let time = time(event.start, calendar: calendar)
+        let location = event.location?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return location.isEmpty ? time : "\(time) · \(location)"
+    }
+
     static func hour(_ date: Date, calendar: Calendar) -> String { format(date, "j", calendar: calendar) }
 
     static func time(_ date: Date, calendar: Calendar) -> String { format(date, "jmm", calendar: calendar) }

@@ -41,18 +41,15 @@ final class CalendarDaysGrid {
         var scale = 1.0
     }
 
-    static let gutter: Double = 60
-    static let perHour: Double = 46
     static let hourNameRoom: Double = 10
-    static let shortest: Double = 18
-    static let narrowDay: Double = 44
-    static let lineHeight: Double = 20
-    static let nameHeight: Double = 40
+    nonisolated static let lineHeight: Double = 20
 
     let view = Grid()
+    private let look: CalendarLook
     private let choose: @MainActor (Choice) -> Void
     private let names = Grid()
     private let allDay = Grid()
+    private let allDayLine = Border()
     private let scroller = ScrollViewer()
     private let hours = Grid()
     private let nowLine = Grid()
@@ -63,20 +60,25 @@ final class CalendarDaysGrid {
     private var placedOffset: Double?
     private var hasPlacedHour = false
     private var scale = 1.0
-    private var supply = CalendarBlockSupply()
+    private var supply: CalendarBlockSupply
     private var growing: Task<Void, Never>?
 
-    init(choose: @escaping @MainActor (Choice) -> Void) {
+    init(look: CalendarLook, choose: @escaping @MainActor (Choice) -> Void) {
+        self.look = look
         self.choose = choose
+        supply = CalendarBlockSupply(isDesign: look.isDesign)
         MailParts.rows(view, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star])
-        names.minHeight = Self.nameHeight
-        let line = Border()
-        line.height = 1
-        line.background = WindowsTheme.strongSeparator.brush
+        names.minHeight = look.nameHeight
+        allDayLine.height = 1
+        allDayLine.background = (look.isDesign ? WindowsTheme.separator : WindowsTheme.strongSeparator).brush
+        if look.isDesign {
+            names.borderBrush = WindowsTheme.separator.brush
+            names.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
+        }
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = .disabled
         scroller.content = hours
-        for (index, part) in ([names, allDay, line, scroller] as [FrameworkElement]).enumerated() {
+        for (index, part) in ([names, allDay, allDayLine, scroller] as [FrameworkElement]).enumerated() {
             try? Grid.setRow(part, Int32(index))
             view.children.append(part)
         }
@@ -122,7 +124,7 @@ final class CalendarDaysGrid {
         return columns.contains { $0.focus(id) }
     }
 
-    private var perHour: Double { Self.perHour * scale }
+    private var perHour: Double { look.perHour * scale }
 
     private func growSoon() {
         growing?.cancel()
@@ -145,10 +147,13 @@ final class CalendarDaysGrid {
     }
 
     private func showAllDay(rows: Int) {
-        let height = max(26 * scale, Double(rows) * (Self.lineHeight * scale + 2) + 6)
+        let height = look.allDayHeight(rows: rows, scale: scale)
         let before = allDay.height, offset = scroller.verticalOffset
         guard height != before else { return }
         allDay.height = height
+        if look.isDesign {
+            for part in [allDay, allDayLine] as [FrameworkElement] { part.visibility = height > 0 ? .visible : .collapsed }
+        }
         guard hasPlacedHour, offset > 0 else { return }
         try? view.updateLayout()
         _ = try? scroller.changeView(nil, min(max(0, offset + height - before), scroller.scrollableHeight), nil, true)
@@ -177,12 +182,13 @@ final class CalendarDaysGrid {
         line.height = 1.5
         line.verticalAlignment = .center
         line.margin = Thickness(left: 3.5, top: 0, right: 0, bottom: 0)
-        line.background = CalendarParts.nowLine.brush
+        let color = look.isDesign ? WindowsTheme.bad : CalendarParts.nowLine
+        line.background = color.brush
         let dot = Ellipse()
         dot.width = 7
         dot.height = 7
         dot.horizontalAlignment = .left
-        dot.fill = CalendarParts.nowLine.brush
+        dot.fill = color.brush
         nowLine.children.append(line)
         nowLine.children.append(dot)
         try? AutomationProperties.setAccessibilityView(nowLine, .raw)
@@ -191,18 +197,23 @@ final class CalendarDaysGrid {
     private func make(_ count: Int) {
         hours.margin = Thickness(left: 0, top: Self.hourNameRoom * scale, right: 0, bottom: 0)
         hours.height = perHour * 24
+        if look.isDesign { names.minHeight = look.nameHeight * scale }
         for grid in [names, allDay, hours] {
             grid.children.clear()
             grid.columnDefinitions.clear()
-            SidebarStyle.columns(grid, [SidebarStyle.pixels(Self.gutter * scale)] + Array(repeating: SidebarStyle.star, count: count))
+            SidebarStyle.columns(grid, [SidebarStyle.pixels(look.gutter * scale)]
+                + Array(repeating: SidebarStyle.star, count: count))
         }
-        let words = SidebarStyle.label(L10n.string("All day"), size: 10.5, color: WindowsTheme.tertiaryText)
+        let words = SidebarStyle.label(L10n.string("All day"), size: look.isDesign ? look.hourNameSize : 10.5,
+                                       color: look.isDesign ? WindowsTheme.secondaryText : WindowsTheme.tertiaryText)
         words.horizontalAlignment = .right
         words.verticalAlignment = .top
-        words.margin = Thickness(left: 0, top: 6, right: 8, bottom: 0)
+        words.margin = Thickness(left: 0, top: 6, right: look.hourNameEnd, bottom: 0)
         allDay.children.append(words)
-        supply = CalendarBlockSupply()
-        columns = (0..<count).map { _ in CalendarDayColumn(scale: scale, supply: supply, choose: choose) }
+        supply = CalendarBlockSupply(isDesign: look.isDesign)
+        columns = (0..<count).map { index in
+            CalendarDayColumn(look: look, isFirst: index == 0, scale: scale, supply: supply, choose: choose)
+        }
         for (index, column) in columns.enumerated() {
             let parts: [(Grid, FrameworkElement)] = [(names, column.name), (allDay, column.allDay), (hours, column.shade)]
             for (grid, part) in parts {
@@ -231,16 +242,17 @@ final class CalendarDaysGrid {
             try? Grid.setColumn(line, 1)
             try? Grid.setColumnSpan(line, Int32(count))
             hours.children.append(line)
-            let words = ConversationStyle.steady(SidebarStyle.label("", size: 11))
+            let words = ConversationStyle.steady(SidebarStyle.label("", size: look.hourNameSize))
             words.horizontalAlignment = .right
             words.verticalAlignment = .top
-            words.margin = Thickness(left: 0, top: top - 7 * scale, right: 8, bottom: 0)
+            words.margin = Thickness(left: 0, top: top - look.hourNameLift * scale, right: look.hourNameEnd, bottom: 0)
             words.visibility = hour == 0 ? .collapsed : .visible
             try? AutomationProperties.setAccessibilityView(words, .raw)
             hourNames.append(words)
             hours.children.append(words)
         }
         if let state = drawn { for (block, words) in zip(hourNames, state.hours) { block.text = words } }
+        guard !look.isDesign else { return }
         let end = Border()
         end.width = 1
         end.horizontalAlignment = .right
@@ -255,10 +267,14 @@ final class CalendarBlockSupply {
     private static let limit = 150
     private var spares = SpareParts<CalendarBlock.Kind, CalendarBlock>(limit: CalendarBlockSupply.limit)
 
+    private let isDesign: Bool
+
+    init(isDesign: Bool) { self.isDesign = isDesign }
+
     func block(_ kind: CalendarBlock.Kind, scale: Double, _ steps: inout CalendarBlockSteps) -> CalendarBlock {
         let spare = spares.take(kind)
         steps.take(isNew: spare == nil)
-        return spare ?? CalendarBlock(kind: kind, scale: scale)
+        return spare ?? CalendarBlock(kind: kind, scale: scale, isDesign: isDesign)
     }
 
     func giveBack(_ blocks: [CalendarBlock]) {
@@ -275,6 +291,7 @@ final class CalendarDayColumn {
     let allDay = Border()
     let shade = Border()
     let hours = Grid()
+    private let look: CalendarLook
     private let scale: Double
     private let supply: CalendarBlockSupply
     private let choose: @MainActor (CalendarDaysGrid.Choice) -> Void
@@ -289,32 +306,38 @@ final class CalendarDayColumn {
     private(set) var isWhole = true
     private var drawn: CalendarDaysGrid.Day?
 
-    init(scale: Double, supply: CalendarBlockSupply, choose: @escaping @MainActor (CalendarDaysGrid.Choice) -> Void) {
+    init(look: CalendarLook, isFirst: Bool, scale: Double, supply: CalendarBlockSupply,
+         choose: @escaping @MainActor (CalendarDaysGrid.Choice) -> Void) {
+        self.look = look
         self.scale = scale
         self.supply = supply
         self.choose = choose
         name.orientation = .horizontal
-        name.spacing = 5
+        name.spacing = look.isDesign ? 6 : 5
         name.horizontalAlignment = .center
         name.verticalAlignment = .center
         number.horizontalAlignment = .center
         circle.child = number
-        circle.cornerRadius = ConversationStyle.corners(12 * scale)
-        circle.height = 24 * scale
+        let side: Double = look.isDesign ? 25 : 24
+        circle.cornerRadius = ConversationStyle.corners(side / 2 * scale)
+        circle.height = side * scale
         name.children.append(weekday)
         name.children.append(circle)
-        try? AutomationProperties.setHeadingLevel(weekday, .level3)
-        try? AutomationProperties.setAccessibilityView(number, .raw)
+        try? AutomationProperties.setHeadingLevel(look.isDesign ? number : weekday, .level3)
+        try? AutomationProperties.setAccessibilityView(look.isDesign ? weekday : number, .raw)
+        let line: Double = look.isDesign && isFirst ? 0 : 1
         allDay.borderBrush = WindowsTheme.separator.brush
-        allDay.borderThickness = Thickness(left: 1, top: 0, right: 0, bottom: 0)
-        allDay.padding = Thickness(left: 2, top: 3, right: 2, bottom: 3)
+        allDay.borderThickness = Thickness(left: line, top: 0, right: 0, bottom: 0)
+        allDay.padding = look.isDesign ? Thickness(left: 3, top: 4, right: 3, bottom: 4)
+            : Thickness(left: 2, top: 3, right: 2, bottom: 3)
         allDayList.spacing = 2
         allDayList.tabFocusNavigation = .local
         allDay.child = allDayList
         more.height = CalendarDaysGrid.lineHeight * scale
-        more.margin = Thickness(left: 6, top: 0, right: 0, bottom: 0)
+        if look.isDesign { more.fontSize = look.hourNameSize }
+        more.margin = Thickness(left: look.isDesign ? 8 : 6, top: 0, right: 0, bottom: 0)
         shade.borderBrush = WindowsTheme.separator.brush
-        shade.borderThickness = Thickness(left: 1, top: 0, right: 0, bottom: 0)
+        shade.borderThickness = Thickness(left: line, top: 0, right: 0, bottom: 0)
         shade.isHitTestVisible = false
         hours.tabFocusNavigation = .local
         hours.sizeChanged.addHandler { [weak self] _, _ in self?.place() }
@@ -323,10 +346,27 @@ final class CalendarDayColumn {
     func show(_ day: CalendarDaysGrid.Day, _ steps: inout CalendarBlockSteps) {
         guard day != drawn else { return }
         weekday.text = day.weekday
+        number.text = day.number
+        if look.isDesign { paintDesign(day) } else { paint(day) }
+        drawn = day
+        showAllDay(day, &steps)
+        showItems(day)
+    }
+
+    private func paintDesign(_ day: CalendarDaysGrid.Day) {
+        try? AutomationProperties.setName(number, day.name)
+        try? AutomationProperties.setItemStatus(number, day.isToday ? L10n.string("Today") : "")
+        number.fontSize = Double(DesignTypeMetrics.control)
+        number.fontWeight = UWP.FontWeight(weight: 600)
+        number.foreground = (day.isToday ? WindowsTheme.onAccent : WindowsTheme.text).brush
+        circle.minWidth = circle.height
+        circle.background = day.isToday ? WindowsTheme.accent.brush : ComposerParts.clear
+    }
+
+    private func paint(_ day: CalendarDaysGrid.Day) {
         weekday.foreground = (day.isToday ? WindowsTheme.accentText : WindowsTheme.secondaryText).brush
         weekday.fontWeight = UWP.FontWeight(weight: day.isToday ? 600 : 500)
         try? AutomationProperties.setName(weekday, day.name)
-        number.text = day.number
         number.fontSize = day.isToday ? 13.5 : 15
         number.fontWeight = UWP.FontWeight(weight: day.isToday ? 600 : 500)
         let ink = day.isToday ? WindowsTheme.onAccent : day.isWeekend ? WindowsTheme.secondaryText : WindowsTheme.text
@@ -335,9 +375,6 @@ final class CalendarDayColumn {
         circle.background = day.isToday ? WindowsTheme.accent.brush : ComposerParts.clear
         shade.background = day.isToday ? CalendarParts.brush(day.accent, day.isDark ? 0.065 : 0.04)
             : day.isWeekend ? WindowsTheme.subtleFill.brush : ComposerParts.clear
-        drawn = day
-        showAllDay(day, &steps)
-        showItems(day)
     }
 
     func focus(_ id: String) -> Bool {
@@ -425,17 +462,25 @@ final class CalendarDayColumn {
 
     private func place() {
         guard let day = drawn, hours.actualWidth > 0 else { return }
-        let isNarrow = hours.actualWidth < CalendarDaysGrid.narrowDay * scale
+        let isNarrow = hours.actualWidth < look.narrowDay * scale
         name.orientation = isNarrow ? .vertical : .horizontal
-        name.spacing = isNarrow ? -2 : 5
+        name.spacing = look.isDesign ? (isNarrow ? 0 : 6) : isNarrow ? -2 : 5
+        if look.isDesign { fitDesignName(isNarrow: isNarrow) }
         weekday.horizontalAlignment = isNarrow ? .center : .stretch
         for item in day.items {
             guard let place = item.place, let block = blocks[item.id] else { continue }
-            let frame = place.frame(width: hours.actualWidth, perHour: CalendarDaysGrid.perHour * scale,
-                                    shortest: CalendarDaysGrid.shortest * scale)
-            block.view.width = frame.width
+            let frame = place.frame(width: hours.actualWidth, perHour: look.perHour * scale, shortest: look.shortest * scale)
+            block.view.width = max(0, frame.width - look.blockInset)
             block.view.height = frame.height
-            block.view.margin = Thickness(left: frame.minX, top: frame.minY, right: 0, bottom: 0)
+            block.view.margin = Thickness(left: frame.minX + look.blockInset, top: frame.minY, right: 0, bottom: 0)
         }
+    }
+
+    private func fitDesignName(isNarrow: Bool) {
+        weekday.fontSize = Double(isNarrow ? DesignTypeMetrics.caption : DesignTypeMetrics.control)
+        weekday.visibility = hours.actualWidth < 28 * scale ? .collapsed : .visible
+        circle.height = (isNarrow ? 22 : 25) * scale
+        circle.minWidth = circle.height
+        circle.cornerRadius = ConversationStyle.corners(circle.height / 2)
     }
 }
