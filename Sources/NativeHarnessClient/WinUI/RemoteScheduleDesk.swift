@@ -179,7 +179,8 @@ final class RemoteScheduleChoices: ScheduleRunRows {
     }
 
     private func draw() {
-        let slots = RemoteTaskSettingsProjection.options(options.shownSettings, task: nil)
+        var slots = RemoteTaskSettingsProjection.options(options.shownSettings, task: nil)
+        if let harness = picks.harness { slots.input = HarnessComposerInputPolicy(harness: harness) }
         guard !chips.holdsForMenu(slots) else { return }
         drawAccounts()
         if asked != nil, drawnQuestion == nil { asker = KeptKeyboard(in: settings.view) }
