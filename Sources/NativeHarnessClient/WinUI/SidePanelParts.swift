@@ -8,8 +8,9 @@ enum SidePanelParts {
     static let toolbarHeight: Double = 40
 
     static func headerButton(_ glyph: String, _ name: String) -> Button {
-        ComposerParts.iconButton(glyph, name: L10n.string(name), size: 12, foreground: WindowsTheme.secondaryText, fill: nil,
-                                 radius: 6)
+        let look = SidePanelStripLook.shown
+        return ComposerParts.iconButton(glyph, name: L10n.string(name), size: 12, foreground: WindowsTheme.secondaryText,
+                                        fill: nil, radius: look.isDesign ? look.buttonRadius : 6)
     }
 
     static func backRow() -> (view: Border, button: Button) {

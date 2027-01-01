@@ -32,7 +32,9 @@ final class ReviewCommentCard {
         self.onCancel = onCancel
         self.onDelete = onDelete
         isEditing = isNew || edit != nil
-        accept = ConversationStyle.prominentButton(isNew ? L10n.string("Comment") : L10n.string("Save")) {}
+        let save = isNew ? L10n.string("Comment") : L10n.string("Save")
+        accept = DiffLook.current.isDesign ? DesignParts.button(save, as: .primary, size: .small) {}
+            : ConversationStyle.prominentButton(save) {}
         make()
         if let edit { editor.text = edit }
         draw()
