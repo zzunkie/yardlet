@@ -96,12 +96,14 @@ final class DiffLinesView {
     }
 
     static let lineTint = 0.075
+    static let hunkTint = 0.055
     private static let clear = ConversationStyle.clear.brush
 
     let view = ScrollViewer()
     let headed = Grid()
     var openFile: (@MainActor (URL) -> Void)?
     var onTyped: @MainActor () -> Void = {}
+    private let look = DiffLook.current
     private var keptEdits: [UUID: String] = [:]
     private let notes: Notes?
     private let log: QAEventLog
@@ -508,14 +510,16 @@ final class DiffLinesView {
         block.view.children.append(numbers)
         let text = Self.words("", tone: .primary)
         for stretch in DiffLineRows.stretches(of: lines, in: block.lines) {
-            if let tint = Self.tint(of: stretch.kind) {
+            if let band = look.band(of: stretch.kind) {
+                let tint = Border()
+                tint.background = band.brush
                 place(tint, over: stretch.lines, in: block)
                 block.view.children.append(tint)
             }
             let run = Run()
             run.text = stretch.lines.map { DiffLineRows.shown(lines[$0].text) }.joined(separator: "\n")
                 + (stretch.lines.upperBound < block.lines.upperBound ? "\n" : "")
-            if let color = Self.color(of: stretch.kind) { run.foreground = color }
+            if let color = look.words(of: stretch.kind) { run.foreground = color.brush }
             if stretch.kind == .hunkHeader || stretch.kind == .fileHeader { run.fontWeight = UWP.FontWeight(weight: 600) }
             text.inlines.append(run)
         }
@@ -555,30 +559,6 @@ final class DiffLinesView {
         block.lineHeight = lineHeight
         block.lineStackingStrategy = .blockLineHeight
         return block
-    }
-
-    private static func tint(of kind: DiffLineKind) -> Border? {
-        let brush: SolidColorBrush
-        switch kind {
-        case .addition: brush = ConversationStyle.green.opacity(lineTint).brush
-        case .deletion: brush = ConversationStyle.red.opacity(lineTint).brush
-        case .hunkHeader: brush = ConversationStyle.blue.opacity(0.055).brush
-        case .fileHeader: brush = WindowsTheme.subtleFill.brush
-        case .context, .metadata: return nil
-        }
-        let tint = Border()
-        tint.background = brush
-        return tint
-    }
-
-    private static func color(of kind: DiffLineKind) -> SolidColorBrush? {
-        switch kind {
-        case .addition: ConversationStyle.green.solid.brush
-        case .deletion: ConversationStyle.red.solid.brush
-        case .hunkHeader: ConversationStyle.blue.solid.brush
-        case .context, .metadata: WindowsTheme.secondaryText.brush
-        case .fileHeader: nil
-        }
     }
 
     private func place(_ element: Border, over range: Range<Int>, in block: Block) {

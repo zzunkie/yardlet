@@ -170,6 +170,20 @@ enum WindowsTheme {
                 return UWP.Color(own.readable(on: colors.window, toward: colors.text))
             }
         }
+        if NewDesign.shows(.changes) { showContrastLines() }
+    }
+
+    private static func showContrastLines() {
+        let colors = contrast
+        for sign in DiffLineColors.signs {
+            let tone = colors.map { colors in
+                ThemeTone(colors.isDark ? sign.own.dark : sign.own.light).readable(on: colors.window, toward: colors.text)
+            }
+            sign.words.contrast = tone.map { UWP.Color($0) }
+            sign.band.contrast = tone.map { UWP.Color($0.with(alpha: sign.tint)) }
+        }
+        DiffLineColors.fileBand.contrast = colors.map { UWP.Color($0.text.with(alpha: 0.15)) }
+        DiffLineColors.card.contrast = colors.map { UWP.Color($0.window) }
     }
 
     private static func applySystemAccent(_ settings: UWP.UISettings) {

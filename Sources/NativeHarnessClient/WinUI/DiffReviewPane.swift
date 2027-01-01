@@ -49,6 +49,7 @@ final class DiffReviewPane {
     let log: QAEventLog
     private(set) var reading: any GitDiffReading
     private var remoteReading: RemoteGitDiffReading?
+    private let look = DiffLook.current
     private let bar = Grid()
     private let pickers = Grid()
     private let changes = StackPanel()
@@ -57,6 +58,9 @@ final class DiffReviewPane {
     }
     private lazy var scopePicker = PanelPicker(L10n.string("Review scope")) { [weak self] in self?.scopeChoices ?? [] }
     private lazy var commitPicker = PanelPicker(L10n.string("Commit"), limit: 320) { [weak self] in self?.commitChoices ?? [] }
+    private lazy var scopeBar: DiffScopeBar? = look.isDesign ? DiffScopeBar(picker: scopePicker, pick: { [weak self] scope in
+        self?.choose { $0.scope = scope }
+    }, offer: { [weak self] in self?.offer ?? .init() }) : nil
     private let stage = ConversationStyle.grayButton(L10n.string("Stage all")) {}
     private let discard = ConversationStyle.grayButton(L10n.string("Discard changes")) {}
     private let unstage = ConversationStyle.grayButton(L10n.string("Unstage all")) {}
@@ -194,17 +198,27 @@ final class DiffReviewPane {
             row.height = SidebarStyle.auto
             bar.rowDefinitions.append(row)
         }
-        bar.padding = Thickness(left: 10, top: 6, right: 10, bottom: 6)
+        bar.padding = Thickness(left: look.barSide, top: look.barAbove, right: look.barSide, bottom: look.barBelow)
         bar.borderBrush = WindowsTheme.separator.brush
-        bar.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
+        bar.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: look.barRule)
         SidebarStyle.columns(pickers, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star])
-        for (column, picker) in [repositoryPicker, scopePicker, commitPicker].enumerated() {
+        let inRow = look.isDesign ? [repositoryPicker, commitPicker] : [repositoryPicker, scopePicker, commitPicker]
+        for (column, picker) in inRow.enumerated() {
             picker.button.horizontalAlignment = .left
             picker.button.margin = Thickness(left: 0, top: 0, right: Self.gap, bottom: 0)
             try? Grid.setColumn(picker.button, Int32(column))
             pickers.children.append(picker.button)
         }
         bar.children.append(pickers)
+        try? Grid.setRow(bar, 1)
+        view.children.append(bar)
+        if let scopeBar {
+            try? Grid.setColumnSpan(scopeBar.view, 2)
+            bar.children.insertAt(0, scopeBar.view)
+            pickers.margin = Thickness(left: 0, top: Self.gap, right: 0, bottom: 0)
+            try? Grid.setRow(pickers, 1)
+            return
+        }
         changes.orientation = .horizontal
         changes.spacing = Self.gap
         changes.horizontalAlignment = .right
@@ -220,12 +234,10 @@ final class DiffReviewPane {
         for element in [bar, pickers, changes] as [FrameworkElement] {
             element.sizeChanged.addHandler { [weak self] _, _ in self?.fitBar() }
         }
-        try? Grid.setRow(bar, 1)
-        view.children.append(bar)
     }
 
     private func fitBar() {
-        guard changes.visibility == .visible, bar.actualWidth > 0 else { return }
+        guard !look.isDesign, changes.visibility == .visible, bar.actualWidth > 0 else { return }
         let picked = [repositoryPicker, scopePicker, commitPicker].map(\.button).filter { $0.visibility == .visible }
             .reduce(0) { $0 + $1.actualWidth + Self.gap }
         let isBelow = picked + changes.actualWidth + bar.padding.left + bar.padding.right > bar.actualWidth
@@ -253,6 +265,13 @@ final class DiffReviewPane {
         try? Grid.setColumnSpan(limited, 2)
         for element in [listPlace, fileArea, limited] as [UIElement] { body.children.append(element) }
         arrange(beside: false)
+        if look.isDesign {
+            body.background = DiffLineColors.card.brush
+            body.borderBrush = WindowsTheme.quietEdge.brush
+            body.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+            body.cornerRadius = ConversationStyle.corners(look.cardRadius)
+            body.margin = Thickness(left: look.cardSide, top: 0, right: look.cardSide, bottom: look.cardBelow)
+        }
         body.sizeChanged.addHandler { [weak self] _, _ in
             guard let self else { return }
             self.arrange(beside: self.body.actualWidth >= Self.besideWidth)
@@ -407,20 +426,51 @@ final class DiffReviewPane {
         scopePicker.show(review.scope.displayName)
         let commit = review.scope == .commit ? chosenCommit : nil
         commitPicker.show(commit.map(Self.title), help: commit?.subject)
-        let isCurrent = shown?.scope == review.scope && shown?.repository != nil
-        let offersChange = isCurrent && !snapshot.changeableFiles.isEmpty && !snapshot.isTruncated
+        let offersChange = offersChange
+        if let scopeBar {
+            for picker in [repositoryPicker, scopePicker, commitPicker] { picker.hold(isAway) }
+            pickers.visibility = repository == nil && commit == nil ? .collapsed : .visible
+            scopeBar.show(review.scope, among: GitDiffScope.offered(includingLastTurn: lastTurn.isOffered), isHeld: isAway)
+            scopeBar.showMore(offersChange && (review.scope == .unstaged || review.scope == .staged), or: refresh)
+            scopeBar.show(snapshot)
+            headerState = (isLoading && !isReadingAgain ? L10n.string("Loading") : nil, false)
+            return
+        }
         waiting.stage.view.visibility = offersChange && review.scope == .unstaged ? .visible : .collapsed
         waiting.discard.view.visibility = offersChange && review.scope == .unstaged && !snapshot.discardableFiles.isEmpty
             ? .visible : .collapsed
         waiting.unstage.view.visibility = offersChange && review.scope == .staged ? .visible : .collapsed
         for picker in [repositoryPicker, scopePicker, commitPicker] { picker.hold(isAway) }
-        let reason = reading.mutationUnavailableReason ?? (isAway ? Self.awayWords : nil)
         for part in [waiting.stage, waiting.discard, waiting.unstage] {
-            part.show(isReady: (!isLoading || isReadingAgain) && !isMutating && reason == nil, reason: reason)
+            part.show(isReady: isReadyToChange, reason: heldReason)
         }
         changes.visibility = offersChange && (review.scope == .unstaged || review.scope == .staged) ? .visible : .collapsed
         headerState = (isLoading && !isReadingAgain ? L10n.string("Loading") : shown == nil ? nil : snapshot.countsTitle, false)
         fitBar()
+    }
+
+    private var offersChange: Bool {
+        shown?.scope == review.scope && shown?.repository != nil && !snapshot.changeableFiles.isEmpty && !snapshot.isTruncated
+    }
+
+    private var heldReason: String? { reading.mutationUnavailableReason ?? (isAway ? Self.awayWords : nil) }
+    private var isReadyToChange: Bool { (!isLoading || isReadingAgain) && !isMutating && heldReason == nil }
+
+    private var offer: DiffScopeBar.Offer {
+        guard offersChange else { return .init() }
+        var changes: [DiffScopeBar.Change] = []
+        func add(_ title: String, in scope: GitDiffScope, isBad: Bool = false, _ act: @escaping @MainActor () -> Void) {
+            guard review.scope == scope else { return }
+            changes.append(.init(title: title, isBad: isBad) { [weak self] in
+                if let self, self.offersChange, self.isReadyToChange, self.review.scope == scope { act() }
+            })
+        }
+        add(L10n.string("Stage all"), in: .unstaged) { [weak self] in self?.perform(.stage) }
+        if !snapshot.discardableFiles.isEmpty {
+            add(L10n.string("Discard changes"), in: .unstaged, isBad: true) { [weak self] in self?.askToDiscard() }
+        }
+        add(L10n.string("Unstage all"), in: .staged) { [weak self] in self?.perform(.unstage) }
+        return .init(changes: changes, isReady: isReadyToChange, reason: heldReason)
     }
 
     private func showProblem(_ words: String?) {
