@@ -180,7 +180,7 @@ extension MailboxCenter {
             }
             if isTarget { await read(selection, keepsPages: true) }
         }
-        await recount(accountID)
+        if destination == .inbox { await recount(accountID) }
     }
 
     func forgetOpened(_ key: MailThreadKey) {
