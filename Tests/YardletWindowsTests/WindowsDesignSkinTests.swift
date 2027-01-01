@@ -121,4 +121,8 @@ final class WindowsDesignSkinTests: XCTestCase {
         theme.light = ThemeColors(background: ThemeRGB("#A0A0A0"), text: ThemeRGB("#909090"))
         XCTAssertTrue(PlatformAppearanceSettings.failures(for: theme).contains { $0.pair == L10n.string("Text / background") })
     }
+
+    func testThisAppShowsTheNewColorsAndNothingElseOfTheNewDesign() {
+        XCTAssertEqual(NewDesign.builtParts, [.colors])
+    }
 }
