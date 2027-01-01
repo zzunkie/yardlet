@@ -50,15 +50,20 @@ enum DesignParts {
         }
     }
 
-    static func dress(_ button: ContentControl, as part: WindowsDesignPart, prefix: String = "Button",
-                      outline: ThemeColor = DesignPartColors.outline) {
+    static func fill(_ resources: ResourceDictionary?, as part: WindowsDesignPart, prefix: String = "Button",
+                     outline: ThemeColor = DesignPartColors.outline) {
         let states: [(String, WindowsDesignPart.State)] = [("", .rest), ("PointerOver", .hovered), ("Pressed", .pressed),
                                                            ("Disabled", .disabled)]
         for (suffix, state) in states {
-            _ = button.resources?.insert(prefix + "Background" + suffix, DesignPartColors.fill(part, state).brush)
-            _ = button.resources?.insert(prefix + "Foreground" + suffix, DesignPartColors.words(part, state).brush)
-            _ = button.resources?.insert(prefix + "BorderBrush" + suffix, outline.brush)
+            _ = resources?.insert(prefix + "Background" + suffix, DesignPartColors.fill(part, state).brush)
+            _ = resources?.insert(prefix + "Foreground" + suffix, DesignPartColors.words(part, state).brush)
+            _ = resources?.insert(prefix + "BorderBrush" + suffix, outline.brush)
         }
+    }
+
+    static func dress(_ button: ContentControl, as part: WindowsDesignPart, prefix: String = "Button",
+                      outline: ThemeColor = DesignPartColors.outline) {
+        fill(button.resources, as: part, prefix: prefix, outline: outline)
         button.background = DesignPartColors.fill(part, .rest).brush
         button.foreground = DesignPartColors.words(part, .rest).brush
         button.borderBrush = outline.brush

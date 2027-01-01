@@ -37,11 +37,7 @@ final class TaskDeleteQuestion {
         _ = dialog.resources?.insert("ContentDialogMaxWidth", width)
         dialog.title = title
         dialog.defaultButton = .none
-        for (state, look) in [("", WindowsDesignPart.State.rest), ("PointerOver", .hovered), ("Pressed", .pressed)] {
-            _ = dialog.resources?.insert("ButtonBackground" + state, DesignPartColors.fill(.plain, look).brush)
-            _ = dialog.resources?.insert("ButtonForeground" + state, DesignPartColors.words(.plain, look).brush)
-            _ = dialog.resources?.insert("ButtonBorderBrush" + state, DesignPartColors.outline.brush)
-        }
+        DesignParts.fill(dialog.resources, as: .plain)
         self.dialog = dialog
         content.keyDown.addHandler { [weak self] _, args in
             guard let args, args.key == .enter, !args.handled else { return }
