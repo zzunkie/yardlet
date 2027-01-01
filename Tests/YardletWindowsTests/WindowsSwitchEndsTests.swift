@@ -38,13 +38,25 @@ final class WindowsSwitchEndsTests: XCTestCase {
 
     func testAThreadThatWasNeverSavedCountsAsNotDelivered() async {
         for (message, verdict) in [("no rollout found for thread id thread-1", SwitchDeliveryVerdict.notDelivered),
-                                   ("thread not loaded: thread-1", .notDelivered), ("the disk is full", .uncertain)] {
+                                   ("thread not loaded: thread-1", .notDelivered),
+                                   ("thread thread-1 is not materialized yet; includeTurns is unavailable before first user message",
+                                    .notDelivered), ("the disk is full", .uncertain)] {
             let server = ScriptedCodex()
             await server.refuse("thread/read", saying: message)
             let found = await SwitchDeliveryProbe(codex: routed(server), antigravity: AntigravityConversationStore(
                 root: FileManager.default.temporaryDirectory)).verdict(of: sent, sessionID: "thread-1")
             XCTAssertEqual(found, verdict, message)
         }
+    }
+
+    func testAJournalKeepsTheWholeMessageAndReadsOlderOnes() throws {
+        let message = CodexComposerDraft(inputs: [.text("Look"), .localImage(URL(filePath: #"C:\work\plan.png"#), detail: .auto)])
+        var whole = sent
+        whole.message = message
+        XCTAssertEqual(try JSONDecoder().decode(PendingSwitchSend.self, from: JSONEncoder().encode(whole)).written, message)
+        let older = try JSONDecoder().decode(PendingSwitchSend.self, from: JSONEncoder().encode(sent))
+        XCTAssertNil(older.message)
+        XCTAssertEqual(older.written, CodexComposerDraft("Use plan A"))
     }
 
     func testAnAdapterTellsWhetherItsProgramHasEnded() async throws {

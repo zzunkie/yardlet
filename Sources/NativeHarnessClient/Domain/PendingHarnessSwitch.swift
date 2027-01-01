@@ -17,6 +17,11 @@ struct PendingSwitchSend: Codable, Hashable, Sendable {
     var receivedFirstReply: Bool
     let messageText: String
     var transcriptEntryID: UUID? = nil
+    var message: CodexComposerDraft?
+
+    var written: CodexComposerDraft { message ?? CodexComposerDraft(messageText) }
+
+    func hash(into hasher: inout Hasher) { hasher.combine(clientMessageUUID) }
 }
 
 struct PendingHarnessSwitch: Codable, Hashable, Sendable {

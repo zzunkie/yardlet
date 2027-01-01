@@ -44,6 +44,7 @@ final class TaskContinuationCoordinator {
     }
     @ObservationIgnored var stoppedTurns = Set<UUID>()
     @ObservationIgnored var unstartedByStop = Set<UUID>()
+    @ObservationIgnored var switchChecks: [UUID: Task<SwitchDeliveryVerdict?, Never>] = [:]
     @ObservationIgnored var startingShellOutput = Set<UUID>() {
         didSet { if startingShellOutput != oldValue { restartRecordMayHaveChanged() } }
     }
@@ -63,6 +64,7 @@ final class TaskContinuationCoordinator {
         usageLimitSwitchErrorBySessionID.removeValue(forKey: id)
         accountSwitchesAfterTurn.removeValue(forKey: id)
         stoppedTurns.remove(id)
+        switchChecks.removeValue(forKey: id)
         automaticAccountMoves.removeValue(forKey: id)
         declinedAccountMoves.remove(id)
         forgetAccountMoveHold(id)

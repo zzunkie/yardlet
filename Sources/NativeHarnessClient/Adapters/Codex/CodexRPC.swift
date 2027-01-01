@@ -151,6 +151,7 @@ struct CodexRPCRequestFailure: LocalizedError, Equatable, Sendable {
 
 enum CodexUnsavedThread {
     static let missing = "no rollout found for thread id"
+    private static let isLoadedOnly = "is not materialized yet"
 
     static func explains(_ error: any Error) -> Bool {
         let message: String? = if let failure = error as? CodexRPCRequestFailure {
@@ -160,7 +161,9 @@ enum CodexUnsavedThread {
         } else {
             nil
         }
-        return message.map { $0.hasPrefix(missing) || $0.hasPrefix("thread not loaded") } ?? false
+        return message.map {
+            $0.hasPrefix(missing) || $0.hasPrefix("thread not loaded") || $0.contains(isLoadedOnly)
+        } ?? false
     }
 }
 

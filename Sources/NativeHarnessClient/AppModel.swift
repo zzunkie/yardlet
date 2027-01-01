@@ -1289,7 +1289,7 @@ final class AppModel {
     }
 
     @discardableResult
-    private func giveBack(_ message: CodexComposerDraft, to place: UnsentMessagePlace, in id: UUID, reason: String?,
+    func giveBack(_ message: CodexComposerDraft, to place: UnsentMessagePlace, in id: UUID, reason: String?,
                           takenOut entryID: UUID? = nil) -> Bool {
         if place == .composer, composerDrafts.tasks.draft(for: id).takeBack(message) {
             composerDrafts.persistNow()
@@ -1560,7 +1560,7 @@ final class AppModel {
                 return true
             }
             outgoing.clientMessageID = try await harnessSwitchWillSend(session.id, sending: outgoing.promptText,
-                                                                       person: input.text, entryID: entryID)
+                                                                       person: Self.codexDraft(from: input), entryID: entryID)
             journaled = outgoing.clientMessageID != nil
             try await adapter.send(outgoing, to: handle)
             reachedAgent = true
@@ -1755,7 +1755,7 @@ final class AppModel {
                     try await applyChosenHarnessSwitchMode(session.id)
                     if waitsForPlannedSwitch(session.id) { throw HarnessSwitchError.planned }
                     let shaped = try contextualDraft(calls?.attached(to: draft) ?? draft, for: session.id)
-                    let sent = try await harnessSwitchWillSend(session.id, sending: shaped.text, person: draft.text,
+                    let sent = try await harnessSwitchWillSend(session.id, sending: shaped.text, person: draft,
                                                                entryID: message.unstartedEntryID)
                     if waitsForPlannedSwitch(session.id) {
                         await takeBackHarnessSwitchSend(session.id, sent: sent)
@@ -2263,7 +2263,7 @@ final class AppModel {
                 shaped = try shape(CodexComposerDraft(HarnessUserInput.projecting(item.draft).input.text))
                 sending = TurnByTurnFollowUpDelivery.outgoing(item.draft, clientMessageID: nil) { _ in shaped }.promptText
             }
-            let clientMessageID = try await harnessSwitchWillSend(session.id, sending: sending, person: item.draft.text,
+            let clientMessageID = try await harnessSwitchWillSend(session.id, sending: sending, person: item.draft,
                                                                   entryID: item.unstartedEntryID)
             journaled = clientMessageID != nil
             if waitsForPlannedSwitch(session.id) {
@@ -2696,7 +2696,8 @@ final class AppModel {
             }
             continuations.startingShellOutput.remove(sessionID)
             var input = HarnessUserInput(text: submission.text)
-            input.clientMessageID = try await harnessSwitchWillSend(sessionID, sending: submission.text, person: delivery.text,
+            input.clientMessageID = try await harnessSwitchWillSend(sessionID, sending: submission.text,
+                                                                    person: CodexComposerDraft(delivery.text),
                                                                     entryID: delivery.entryID)
             journaled = input.clientMessageID != nil
             try await adapter.send(input, to: handle)
@@ -8730,7 +8731,7 @@ final class AppModel {
                 return
             }
         case .automatic, .provider:
-            guard !isChainedAcrossHarnesses(current) else { return }
+            guard !isChainedAcrossHarnesses(current) || hasFallbackTitle(current) else { return }
         case .provisional:
             break
         }
@@ -8740,6 +8741,12 @@ final class AppModel {
             titleOrigin: .provider,
             updatesRecency: false
         )
+    }
+
+    private func hasFallbackTitle(_ record: SessionRecord) -> Bool {
+        guard record.titleOrigin == .automatic, let message = firstUserMessage(for: record.id) else { return false }
+        return record.title == SessionTitleProjection.fallbackTitle(
+            firstUserMessage: message, workspaceURL: record.workspaceURL, home: projects.chatWorkspaceHome)
     }
 
     private func firstUserMessage(for sessionID: UUID) -> String? {

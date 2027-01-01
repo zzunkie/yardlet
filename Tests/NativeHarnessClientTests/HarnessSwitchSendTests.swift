@@ -104,7 +104,7 @@ final class HarnessSwitchSendTests: XCTestCase {
             XCTAssertTrue(sends.isEmpty)
             XCTAssertEqual(model.store.session(record.id)?.sessionChain?.pending?.phase, phase)
             do {
-                _ = try await model.harnessSwitchWillSend(record.id, sending: "Use plan A", person: "Use plan A")
+                _ = try await model.harnessSwitchWillSend(record.id, sending: "Use plan A", person: CodexComposerDraft("Use plan A"))
                 XCTFail("expected a refusal")
             } catch {
                 XCTAssertEqual(error as? HarnessSwitchError, phase == .sent ? .alreadySwitching : .deliveryUnknown)
@@ -367,6 +367,7 @@ final class HarnessSwitchSendTests: XCTestCase {
         XCTAssertNil(model.errorBySessionID[record.id])
         try await waitUntil { draft.plannedSwitchFailed }
         XCTAssertEqual(draft.plannedSwitch, .pi)
+        XCTAssertEqual(model.store.session(record.id)?.harness, .grokBuild)
 
         await gate.setFailingTakeBack(false)
         await gate.setOnSaving { _ in }
@@ -972,6 +973,47 @@ final class HarnessSwitchSendTests: XCTestCase {
         XCTAssertEqual(kept.store.session(fourth.id)?.sessionChain?.pending?.phase, .prepared)
     }
 
+    func testATurnThatCompletesAfterTheCheckStillConfirmsTheSwitch() async throws {
+        for phase in [PendingHarnessSwitch.Phase.deliveredWithoutReply, .uncertain] {
+            let (model, record) = try fixture(target: .grokBuild, phase: phase, adapter: SwitchScriptedAdapter(kind: .grokBuild))
+            await model.turnEnded(record.id, as: .ready, cause: .providerStatus)
+            XCTAssertEqual(model.store.session(record.id)?.sessionChain?.pending?.phase, phase)
+            try await model.store.updateSession(id: record.id, completionState: .completed)
+            await model.turnEnded(record.id, as: .ready, cause: .providerStatus)
+            XCTAssertNil(model.store.session(record.id)?.sessionChain?.pending)
+            XCTAssertEqual(model.store.session(record.id)?.harness, .grokBuild)
+        }
+    }
+
+    func testAMessageThatDidNotArriveComesBackWithItsPicture() async throws {
+        let picture = CodexUserInput.localImage(root.appending(path: "plan.png"), detail: .auto)
+        let message = CodexComposerDraft(inputs: [.text("Look at this"), picture])
+        for other in ["", "Something else"] {
+            let (model, record) = try fixture(target: .antigravityCLI, adapter: SwitchScriptedAdapter(kind: .antigravityCLI))
+            _ = try await model.harnessSwitchWillSend(record.id, sending: "Look at this", person: message)
+            let box = model.composerDrafts.tasks.draft(for: record.id)
+            box.text = other
+            await model.turnEnded(record.id, as: .ready, cause: .providerStatus)
+            XCTAssertEqual(model.store.session(record.id)?.harness, .claudeCode)
+            XCTAssertEqual(box.submission, other.isEmpty ? message : CodexComposerDraft(other))
+            let waiting = model.followUps.queue(for: record.id)
+            XCTAssertEqual(waiting.map(\.draft), other.isEmpty ? [] : [message])
+            XCTAssertTrue(waiting.allSatisfy { $0.state == .failed })
+        }
+    }
+
+    func testAFailedSendAndTheEndOfItsTurnShareOneCheck() async throws {
+        let (model, record) = try fixture(target: .antigravityCLI, phase: .sent, adapter: SwitchScriptedAdapter(kind: .antigravityCLI))
+        async let ended: Void = model.turnEnded(record.id, as: .failed, cause: .providerError)
+        let returned = await model.harnessSwitchSendWasReturned(record.id)
+        await ended
+        XCTAssertTrue(returned)
+        XCTAssertEqual(model.store.session(record.id)?.harness, .claudeCode)
+        let later = await model.harnessSwitchSendWasReturned(record.id)
+        XCTAssertTrue(later)
+        XCTAssertTrue(model.followUps.queue(for: record.id).isEmpty)
+    }
+
     func testAProgramThatEndedIsNotAskedWhetherTheMessageArrived() async throws {
         let missing = CodexRPCRequestFailure(requestID: 1, payload: .object(["message": .string("no rollout found for thread id target-1")]))
         let ended = SwitchReadingCodex(hasEnded: true, failure: HarnessAdapterError.invalidProviderEvent("Connection to Codex ended."))
@@ -1000,6 +1042,13 @@ final class HarnessSwitchSendTests: XCTestCase {
         await plain.adoptProviderTitle("Handed over", for: task.id)
         XCTAssertEqual(plain.store.session(task.id)?.title, "Handed over")
         XCTAssertNil(plain.harnessSwitchTitle(of: task.id))
+        let (named, limited) = try fixture(target: .grokBuild, phase: .sent, adapter: SwitchScriptedAdapter(kind: .grokBuild))
+        named.mutateTranscript(for: limited.id, publishImmediately: true) { $0.appendUser("Sort the list", images: []) }
+        let fallback = SessionTitleProjection.fallbackTitle(firstUserMessage: "Sort the list", workspaceURL: root,
+                                                            home: named.projects.chatWorkspaceHome)
+        try await named.store.renameSession(id: limited.id, title: fallback, titleOrigin: .automatic)
+        await named.adoptProviderTitle("Handed over", for: limited.id)
+        XCTAssertEqual(named.store.session(limited.id)?.title, "Handed over")
     }
 
     func testTheSameMessageIsNotSentAgainAfterItArrivedWithoutAReply() async throws {
@@ -1007,12 +1056,14 @@ final class HarnessSwitchSendTests: XCTestCase {
         let (model, record) = try fixture(target: .grokBuild, phase: .deliveredWithoutReply, adapter: adapter)
         XCTAssertNil(model.sendRefusal(for: record))
         do {
-            _ = try await model.harnessSwitchWillSend(record.id, sending: "Use  plan A", person: "Use  plan A")
+            _ = try await model.harnessSwitchWillSend(record.id, sending: "Use  plan A",
+                                                         person: CodexComposerDraft("Use  plan A"))
             XCTFail("expected a refusal")
         } catch {
             XCTAssertEqual(error as? HarnessSwitchError, .alreadyDelivered)
         }
-        let uuid = try await model.harnessSwitchWillSend(record.id, sending: "Now plan B", person: "Now plan B")
+        let uuid = try await model.harnessSwitchWillSend(record.id, sending: "Now plan B",
+                                                         person: CodexComposerDraft("Now plan B"))
         XCTAssertNil(uuid)
         XCTAssertNil(model.store.session(record.id)?.sessionChain?.pending)
         XCTAssertEqual(model.store.session(record.id)?.harness, .grokBuild)
@@ -1237,7 +1288,7 @@ final class HarnessSwitchSendTests: XCTestCase {
         model.runtimeSelections.select(runtime, for: .codex)
         let onPi = try await model.switchHarness(of: record, to: HarnessSwitchTarget(harness: .pi, runtimeExecutableURL: runtime))
         XCTAssertEqual(onPi.sessionChain?.entryInUse?.carriedStage, String(PermissionStage.asks.rawValue))
-        _ = try await model.harnessSwitchWillSend(record.id, sending: "Go", person: "Go")
+        _ = try await model.harnessSwitchWillSend(record.id, sending: "Go", person: CodexComposerDraft("Go"))
         _ = try await model.store.changeSessionChain(id: record.id) { $0.sessionChain?.confirm(at: Date()) }
         let onCodex = try await model.switchHarness(of: try XCTUnwrap(model.store.session(record.id)),
                                                     to: HarnessSwitchTarget(harness: .codex, runtimeExecutableURL: runtime))

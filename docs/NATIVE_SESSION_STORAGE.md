@@ -86,14 +86,15 @@ sessions belong to the task and in what order (`Domain/TaskSessionChain.swift`).
 ### Sending the first message after a switch
 
 Before the first message goes to the new harness, Yardlet writes a journal entry with the task in the same save
-(`PendingSwitchSend`): target harness, provider session ID, storage location, a client message UUID, a fingerprint of
-the whole prompt as sent (with its `<yardlet-context>` block and file mentions), the start time, and whether a reply
-has arrived. A check matches only turns the provider dated after the start, so a turn from before the switch with the
+(`PendingSwitchSend`): target harness, provider session ID, storage location, the message as the person wrote it with its
+pictures and files, a client message UUID, a fingerprint of the whole prompt as sent (with its `<yardlet-context>` block
+and file mentions), the start time, and whether a reply has arrived. A check matches only turns the provider dated after the start, so a turn from before the switch with the
 same words is never taken for it. The switch is confirmed by the first reply event (assistant or reasoning text, or a started activity) or by the
 end of a turn the harness completed, also when its whole answer came at once. A turn that was stopped or failed before
 any of these, and a provider process that ended, make Yardlet ask the provider right away what it saved
 (`SwitchDeliveryProbe`); after Yardlet itself quit, the next launch asks. A Codex program that has ended is not asked:
-Yardlet starts another one for the question (`CodexProgramEnding`).
+Yardlet starts another one for the question (`CodexProgramEnding`). A failed send and the end of its turn, which can be
+told at the same moment, share one check. A turn the harness completes after the check still confirms the switch.
 
 | Harness | How delivery is checked |
 | --- | --- |
@@ -112,7 +113,8 @@ while a message is being edited or a shell command or its output is on its way. 
 turn inside the current harness's range can be edited, so an edit never rewinds another harness's turns. When the
 provider fails the send itself, Yardlet checks first and gives the message back only when it did not arrive.
 
-- **Not delivered:** the task goes back to the harness it came from, and the message returns to the empty composer.
+- **Not delivered:** the task goes back to the harness it came from, and the message returns to the empty composer with its
+  pictures and files. When the composer holds other words, it waits in the queue as a message that failed.
 - **Delivered without a reply:** the task stays on the new harness and Yardlet does not send the message again; the
   same message is refused, and the next different message confirms the switch.
 - **Replied:** the switch is confirmed.
@@ -875,8 +877,8 @@ such a session by its first prompt.
   are never changed.
 
 A task that moved to another harness keeps its name: the titles its new harness gives are left alone unless the task has
-only a provisional one, and a new Codex thread gets the task's name without a naming turn, so the handed record is never
-sent a second time to find a name for it (`AppModel.harnessSwitchTitle`, `CodexThreadTitle`).
+only a provisional one or the one Yardlet made from its first message, and a new Codex thread gets the task's name without a naming turn, so the handed
+record is never sent a second time to find a name for it (`AppModel.harnessSwitchTitle`, `CodexThreadTitle`).
 
 A provider title is given once, from the first request (Claude Code writes its `ai-title` in the first turn; Yardlet
 names a new Codex thread the way the Codex app does, `CodexThreadTitle`), so a long task's name stops saying what it is

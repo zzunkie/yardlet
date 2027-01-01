@@ -1,7 +1,7 @@
 import Foundation
 
 extension AppModel {
-    func harnessSwitchWillSend(_ id: UUID, sending text: String, person: String,
+    func harnessSwitchWillSend(_ id: UUID, sending text: String, person: CodexComposerDraft,
                                entryID: UUID? = nil) async throws -> String? {
         guard let record = store.session(id), let pending = record.sessionChain?.pending else { return nil }
         switch pending.phase {
@@ -11,7 +11,7 @@ extension AppModel {
             throw HarnessSwitchError.deliveryUnknown
         case .deliveredWithoutReply:
             if let sent = pending.send?.messageText,
-               SwitchDeliveryCheck.fingerprint(sent) == SwitchDeliveryCheck.fingerprint(person) {
+               SwitchDeliveryCheck.fingerprint(sent) == SwitchDeliveryCheck.fingerprint(person.text) {
                 throw HarnessSwitchError.alreadyDelivered
             }
             try await store.changeSessionChain(id: id) { $0.sessionChain?.confirm(at: Date()) }
@@ -24,7 +24,8 @@ extension AppModel {
             targetProviderSessionID: handlesBySessionID[id]?.providerSessionID ?? record.providerSessionID,
             targetStorageLocation: TaskStorageLocation(of: record), clientMessageUUID: UUID().uuidString.lowercased(),
             promptFingerprint: SwitchDeliveryCheck.fingerprint(text), startedAt: Date(), receivedFirstReply: false,
-            messageText: person, transcriptEntryID: entryID)
+            messageText: person.text, transcriptEntryID: entryID, message: person)
+        continuations.switchChecks.removeValue(forKey: id)
         try await store.changeSessionChain(id: id) { record in
             record.sessionChain?.markSent(send)
             record.sessionChain?.noteTargetSession(send.targetProviderSessionID)
@@ -89,12 +90,14 @@ extension AppModel {
 
     func harnessSwitchTurnEnded(_ id: UUID, as status: SessionStatus, cause: TurnEndCause) async {
         guard let pending = store.session(id)?.sessionChain?.pending else { return }
-        if pending.phase == .prepared, status == .failed, cause == .notStarted {
-            _ = try? await cancelHarnessSwitch(of: id)
+        if pending.phase == .prepared {
+            if status == .failed, cause == .notStarted { _ = try? await cancelHarnessSwitch(of: id) }
             return
         }
-        guard pending.phase == .sent, status != .running, status != .waitingForApproval else { return }
+        guard status != .running, status != .waitingForApproval else { return }
         guard status == .completed || status == .ready && store.session(id)?.completionState == .completed else {
+            guard pending.phase == .sent, let sent = pending.send?.clientMessageUUID,
+                  composerDrafts.tasks.existingDraft(for: id)?.untakenSwitchSend != sent else { return }
             await harnessSwitchSendFailed(id)
             return
         }
@@ -105,19 +108,25 @@ extension AppModel {
 
     @discardableResult
     func harnessSwitchSendFailed(_ id: UUID, restoresDraft: Bool = true) async -> SwitchDeliveryVerdict? {
-        guard let record = store.session(id), let pending = record.sessionChain?.pending else { return nil }
-        switch pending.phase {
-        case .prepared:
+        let phase = store.session(id)?.sessionChain?.pending?.phase
+        if phase == .prepared {
             _ = try? await cancelHarnessSwitch(of: id)
             return .notDelivered
-        case .sent:
-            guard let send = pending.send else { return nil }
-            let verdict = await harnessSwitchDelivery(of: record, send)
-            await settleHarnessSwitch(id, as: verdict, restoring: restoresDraft ? send.messageText : nil)
-            return verdict
-        case .deliveredWithoutReply, .uncertain:
-            return nil
         }
+        if let check = continuations.switchChecks[id] { return await check.value }
+        guard phase == .sent, let record = store.session(id), let send = record.sessionChain?.pending?.send else { return nil }
+        let check = Task { await checkHarnessSwitch(record, send, restoresDraft: restoresDraft) }
+        continuations.switchChecks[id] = check
+        return await check.value
+    }
+
+    private func checkHarnessSwitch(_ record: SessionRecord, _ send: PendingSwitchSend,
+                                    restoresDraft: Bool) async -> SwitchDeliveryVerdict? {
+        let verdict = await harnessSwitchDelivery(of: record, send)
+        guard let pending = store.session(record.id)?.sessionChain?.pending, pending.phase == .sent,
+              pending.send?.clientMessageUUID == send.clientMessageUUID else { return nil }
+        await settleHarnessSwitch(record.id, as: verdict, restoring: restoresDraft ? send.messageText : nil)
+        return verdict
     }
 
     func resolveUncertainHarnessSwitch(_ id: UUID, delivered: Bool) async {
@@ -134,6 +143,8 @@ extension AppModel {
     }
 
     func settleHarnessSwitch(_ id: UUID, as verdict: SwitchDeliveryVerdict, restoring text: String?) async {
+        let send = store.session(id)?.sessionChain?.pending?.send
+        let message = text.map { text in send.flatMap { $0.messageText == text ? $0.written : nil } ?? CodexComposerDraft(text) }
         if verdict == .notDelivered { await detachRuntime(of: id, reason: .harnessSwitch)?.value }
         if verdict == .notDelivered, let pending = store.session(id)?.sessionChain?.pending {
             dropUndeliveredSwitchMessage(pending, of: id)
@@ -151,8 +162,8 @@ extension AppModel {
         }
         forgetRuntimeState(of: id)
         followArchiveSegment(of: updated)
-        let draft = composerDrafts.tasks.draft(for: id)
-        if let text, !text.isEmpty, draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { draft.text = text }
+        guard let message, !message.isEmpty, !followUps.queue(for: id).contains(where: { $0.draft == message }) else { return }
+        giveBack(message, to: .composer, in: id, reason: nil)
     }
 
     private func dropUndeliveredSwitchMessage(_ pending: PendingHarnessSwitch, of id: UUID) {
