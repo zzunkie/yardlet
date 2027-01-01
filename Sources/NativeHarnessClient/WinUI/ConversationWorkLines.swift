@@ -304,7 +304,7 @@ enum ConversationWorkLines {
                 }
                 if !commandOutput.isEmpty { stack.children.append(output.makeView(copying: showsCommand ? nil : command.command)) }
                 if let exitCode = command.exitCode, exitCode != 0 {
-                    let exit = ConversationStyle.prose(L10n.format("Exit code %lld", exitCode),
+                    let exit = ConversationStyle.prose(HarnessAdapterError.exitWords(exitCode),
                                                        size: ConversationStyle.captionSize)
                     exit.foreground = ConversationStyle.red.solid.brush
                     ConversationStyle.steadyDigits(exit)

@@ -212,11 +212,8 @@ actor ACPProcessTransport: ACPTransport {
 
     private func runningChannel() throws -> LineDelimitedProcessChannel {
         guard let channel, channel.isRunning else {
-            let stderrText = channel?.stderrText ?? ""
-            throw HarnessAdapterError.processExited(
-                code: channel?.exitCode ?? -1,
-                message: stderrText.isEmpty ? L10n.string("ACP agent is not running") : stderrText
-            )
+            throw HarnessAdapterError.notRunning(channel?.exitCode, printed: channel?.stderrText ?? "",
+                                                 L10n.string("ACP agent is not running"))
         }
         return channel
     }

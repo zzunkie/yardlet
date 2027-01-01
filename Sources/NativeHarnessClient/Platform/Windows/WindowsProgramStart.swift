@@ -3,7 +3,8 @@ import WinSDK
 
 enum WindowsProgramStart {
     private static let refusals = [ERROR_ACCESS_DENIED, ERROR_VIRUS_INFECTED, ERROR_VIRUS_DELETED, ERROR_ACCESS_DISABLED_BY_POLICY,
-                                   ERROR_ACCESS_DISABLED_NO_SAFER_UI_BY_POLICY, ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION]
+                                   ERROR_ACCESS_DISABLED_NO_SAFER_UI_BY_POLICY, ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION,
+                                   ERROR_BAD_EXE_FORMAT, ERROR_EXE_MACHINE_TYPE_MISMATCH]
     private static let longCommand = 32_000
 
     static func failure(_ error: any Error, of program: URL?, running executable: URL?, arguments: [String]) -> any Error {
@@ -13,6 +14,9 @@ enum WindowsProgramStart {
         var details = failure.userInfo
         if refusals.contains(code) {
             details[NSFilePathErrorKey] = executable.nativePath
+        } else if [ERROR_SHARING_VIOLATION, ERROR_LOCK_VIOLATION].contains(code) {
+            details[NSLocalizedDescriptionKey] = L10n.format(
+                "“%@” is in use, perhaps by its own update. Try again in a moment.", executable.lastPathComponent)
         } else if code == ERROR_FILENAME_EXCED_RANGE, WindowsCommandLine.joined(arguments).utf16.count > longCommand {
             details[NSLocalizedDescriptionKey] = L10n.format(
                 "Windows can't hand this much text to “%@” when it starts. Shorten the message, or put the long part in a file and name that file.",

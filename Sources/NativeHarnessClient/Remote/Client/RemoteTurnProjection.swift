@@ -228,7 +228,7 @@ enum RemoteTurnProjection {
         if let additions = item.additions, let deletions = item.deletions {
             tool.lineCounts = .init(additions: additions, deletions: deletions)
         }
-        if let code = item.exitCode, code != 0 { tool.errorMessage = L10n.format("Exit code %lld", code) }
+        if let code = item.exitCode, code != 0 { tool.errorMessage = HarnessAdapterError.exitWords(code) }
         let detail = item.hasDetail == true ? details[item.id] : nil
         if item.hasDetail == true {
             tool.loadsDetailOnOpen = true

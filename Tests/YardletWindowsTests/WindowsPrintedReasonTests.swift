@@ -145,4 +145,34 @@ final class WindowsPrintedReasonTests: XCTestCase {
             XCTAssertEqual(told(code), L10n.format("Harness process exited (%@): %@", shown, "bye"))
         }
     }
+
+    func testACrashWithoutWordsIsExplained() {
+        func told(_ code: Int32, _ message: String = "") -> String {
+            HarnessAdapterError.processExited(code: code, message: message).localizedDescription
+        }
+        let words = [
+            (-1_073_741_515, "0xC0000135", "A file this program needs is missing or damaged. Install the program again."),
+            (-1_073_741_795, "0xC000001D",
+             "This program can't run on this PC. It is damaged or made for another kind of processor."),
+            (-1_073_741_819, "0xC0000005", "The program crashed. Try again. If it keeps crashing, update it or install it again."),
+            (-1_073_741_510, "0xC000013A", "Something outside Yardlet closed the program."),
+            (1_073_807_364, "0x40010004", "Something outside Yardlet closed the program.")
+        ] as [(Int32, String, String)]
+        for (code, shown, reason) in words {
+            XCTAssertEqual(told(code), L10n.format("Harness process exited (%@): %@", shown, L10n.string(reason)))
+            XCTAssertEqual(told(code, "Error: no disk"), L10n.format("Harness process exited (%@): %@", shown, "Error: no disk"))
+            XCTAssertEqual(HarnessAdapterError.notRunning(code, printed: "", "It is not running").localizedDescription, told(code))
+        }
+        XCTAssertEqual(told(3), L10n.format("Harness process exited (%@)", "3"))
+        XCTAssertEqual(HarnessAdapterError.notRunning(nil, printed: "", "It is not running"),
+                       .processExited(code: -1, message: "It is not running"))
+        XCTAssertEqual(HarnessAdapterError.notRunning(1, printed: "bye", "It is not running"), .processExited(code: 1, message: "bye"))
+    }
+
+    func testAnExitCodeOfWindowsIsShownByItsWholeCode() {
+        XCTAssertEqual(HarnessAdapterError.exitWords(2), L10n.format("Exit code %lld", Int64(2)))
+        XCTAssertEqual(HarnessAdapterError.exitWords(-1), L10n.format("Exit code %lld", Int64(-1)))
+        XCTAssertEqual(HarnessAdapterError.exitWords(-1_073_741_510), L10n.format("Exit code %@", "0xC000013A"))
+        XCTAssertEqual(HarnessAdapterError.exitWords(3_221_225_786), L10n.format("Exit code %@", "0xC000013A"))
+    }
 }

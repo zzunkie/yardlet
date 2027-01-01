@@ -2328,7 +2328,7 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
 
     private func requireRegistered(_ session: HarnessSessionHandle) throws {
         guard handles[session.localSessionID] == session else {
-            throw HarnessAdapterError.invalidProviderEvent("Codex session is not attached")
+            throw HarnessAdapterError.invalidProviderEvent(L10n.string("Codex session is not attached"))
         }
     }
 

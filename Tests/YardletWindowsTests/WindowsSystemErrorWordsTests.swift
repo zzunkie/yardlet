@@ -52,9 +52,12 @@ final class WindowsSystemErrorWordsTests: XCTestCase {
             let failure = WindowsProgramStart.failure(error, of: program, running: executable, arguments: arguments)
             return words(failure) ?? failure.localizedDescription
         }
-        for code in [5, 225, 226, 1260, 4551] {
+        for code in [5, 193, 216, 225, 226, 1260, 4551] {
             XCTAssertEqual(told(code), WindowsErrorWords.known(UInt32(code), about: "node.exe"), "\(code)")
             XCTAssertTrue(told(code).contains("node.exe"), "\(code)")
+        }
+        for code in [32, 33] {
+            XCTAssertEqual(told(code), L10n.format("“%@” is in use, perhaps by its own update. Try again in a moment.", "node.exe"))
         }
         let long = String(repeating: "가", count: 40_000)
         XCTAssertEqual(told(206, ["--print", long]), L10n.format(

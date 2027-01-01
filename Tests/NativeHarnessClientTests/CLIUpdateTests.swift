@@ -15,6 +15,21 @@ final class CLIUpdateTests: XCTestCase {
         try? FileManager.default.removeItem(at: root)
     }
 
+    func testAFailedUpdateTellsItsReasonAndNotWhereTheLogIs() {
+        func told(_ code: String, _ lines: String...) -> String {
+            let log = "npm error A complete log of this run can be found in: /Users/me/.npm/_logs/debug-0.log"
+            let stderr = (["npm error code \(code)"] + lines.map { "npm error \($0)" } + [log]).joined(separator: "\n")
+            return CLICommandResult(exitCode: 1, stdout: "", stderr: stderr).failureSummary
+        }
+        XCTAssertEqual(told("ECONNREFUSED", "syscall connect", "errno ECONNREFUSED", "FetchError: request to http://127.0.0.1:9 failed"),
+                       L10n.string("Couldn't connect to the server."))
+        XCTAssertEqual(told("EACCES", "syscall mkdir", "path /usr/local/lib", "errno -13", "Error: EACCES: permission denied"),
+                       "Error: EACCES: permission denied")
+        XCTAssertEqual(told("1", "path /usr/local/lib", "command failed", "command sh -c node install.js", "Downloading",
+                            "Error: no build for this Mac"), "Error: no build for this Mac")
+        XCTAssertEqual(CLICommandResult(exitCode: 3, stdout: "", stderr: "").failureSummary, L10n.format("exit code %lld", Int64(3)))
+    }
+
     func testDetectsHomebrewAndNpmInstallsFromWhereTheRuntimeLeads() throws {
         let brew = try executable("opt/homebrew/bin/brew")
         try executable("opt/homebrew/Caskroom/codex/0.157.1/bin/codex", version: "0.157.1")
@@ -139,8 +154,8 @@ final class CLIUpdateTests: XCTestCase {
                        "`brew outdated` exits 1 when the cask it names is outdated")
         XCTAssertEqual(cask.latest(from: ok(#"{"formulae":[],"casks":[]}"#), installed: "0.163.0"), .upToDate)
         guard case .failed = cask.latest(from: ok("Error: not JSON"), installed: "0.157.1") else { return XCTFail() }
-        guard case .failed = cask.latest(from: CLICommandResult(exitCode: 1, stdout: "", stderr: "Error: Another active Homebrew process"),
-                                         installed: "0.157.1") else { return XCTFail() }
+        XCTAssertEqual(cask.latest(from: CLICommandResult(exitCode: 1, stdout: "", stderr: "Error: Another active Homebrew process"),
+                                   installed: "0.157.1"), .failed("Error: Another active Homebrew process"))
 
         try executable("opt/homebrew/bin/npm")
         try executable("opt/homebrew/lib/node_modules/opencode-ai/bin/opencode.exe")

@@ -1092,7 +1092,7 @@ actor MuseAdapter:
     private func requireRegistered(_ session: HarnessSessionHandle) throws {
         guard handles[session.localSessionID] == session else {
             throw HarnessAdapterError.invalidProviderEvent(
-                "Muse session is not attached"
+                L10n.string("Muse session is not attached")
             )
         }
     }

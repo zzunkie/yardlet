@@ -81,7 +81,7 @@ actor ClaudeProcessTransport: ClaudeTransport {
 
     func request(_ value: JSONValue, id: String) async throws -> JSONValue {
         guard let channel, channel.isRunning else {
-            throw await exitError(fallback: "Claude CLI is not running")
+            throw await exitError()
         }
         let data = try codec.encodeLine(value)
 
@@ -104,7 +104,7 @@ actor ClaudeProcessTransport: ClaudeTransport {
 
     func send(_ value: JSONValue) async throws {
         guard let channel, channel.isRunning else {
-            throw await exitError(fallback: "Claude CLI is not running")
+            throw await exitError()
         }
         try channel.write(codec.encodeLine(value))
     }
@@ -249,7 +249,7 @@ actor ClaudeProcessTransport: ClaudeTransport {
             if response["subtype"]?.stringValue == "error" {
                 pendingRequest.continuation.resume(
                     throwing: HarnessAdapterError.invalidProviderEvent(
-                        response["error"]?.stringValue ?? "Claude control request failed"
+                        response["error"]?.stringValue ?? L10n.string("Claude request failed")
                     )
                 )
             } else {
@@ -264,18 +264,14 @@ actor ClaudeProcessTransport: ClaudeTransport {
         guard let pendingRequest = pending.removeValue(forKey: id) else { return }
         pendingRequest.continuation.resume(
             throwing: HarnessAdapterError.invalidProviderEvent(
-                "Claude control request \(id) timed out"
+                L10n.string("Claude request timed out")
             )
         )
     }
 
-    private func exitError(fallback: String) async -> HarnessAdapterError {
+    private func exitError() async -> HarnessAdapterError {
         await readerTask?.value
-        let detail = channel?.stderrText ?? ""
-        return HarnessAdapterError.processExited(
-            code: channel?.exitCode ?? -1,
-            message: detail.isEmpty ? fallback : detail
-        )
+        return .notRunning(channel?.exitCode, printed: channel?.stderrText ?? "", L10n.string("Claude CLI is not running"))
     }
 
     private func failPending(_ error: Error) {

@@ -247,7 +247,7 @@ final class MuseAdapterTests: XCTestCase {
             try await adapter.send("after crash", to: active)
             XCTFail("Expected ended session to reject further prompts")
         } catch let error as HarnessAdapterError {
-            XCTAssertEqual(error, .invalidProviderEvent("Muse session is not attached"))
+            XCTAssertEqual(error, .invalidProviderEvent(L10n.string("Muse session is not attached")))
         }
 
         let idle = try await adapter.createSession(CreateHarnessSessionRequest(

@@ -1,3 +1,4 @@
+#if os(Windows)
 import Foundation
 import WinSDK
 
@@ -71,3 +72,4 @@ enum WindowsErrorWords {
         return words.isEmpty || words.contains("%1") ? nil : words
     }
 }
+#endif

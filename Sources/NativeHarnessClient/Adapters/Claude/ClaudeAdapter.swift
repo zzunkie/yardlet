@@ -1538,7 +1538,7 @@ actor ClaudeAdapter:
     private func transport(for session: HarnessSessionHandle) throws -> any ClaudeTransport {
         guard handles[session.localSessionID] == session,
               let transport = transports[session.localSessionID] else {
-            throw HarnessAdapterError.invalidProviderEvent("Claude session is not attached")
+            throw HarnessAdapterError.invalidProviderEvent(L10n.string("Claude session is not attached"))
         }
         return transport
     }

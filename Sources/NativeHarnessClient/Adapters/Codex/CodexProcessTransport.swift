@@ -163,10 +163,8 @@ actor CodexProcessTransport: CodexTransport {
 
     private func runningChannel() throws -> LineDelimitedProcessChannel {
         guard let channel, channel.isRunning else {
-            throw HarnessAdapterError.processExited(
-                code: channel?.exitCode ?? -1,
-                message: "Codex App Server is not running"
-            )
+            throw HarnessAdapterError.notRunning(channel?.exitCode, printed: channel?.lastWords ?? "",
+                                                 L10n.string("Codex App Server is not running"))
         }
         return channel
     }

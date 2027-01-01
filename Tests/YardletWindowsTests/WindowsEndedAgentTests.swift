@@ -172,7 +172,7 @@ final class WindowsEndedAgentTests: XCTestCase {
             XCTFail("Nothing runs that could be stopped")
         } catch {
             XCTAssertEqual(error as? HarnessAdapterError,
-                           .processExited(code: -1, message: "Codex App Server is not running"))
+                           .processExited(code: -1, message: L10n.string("Codex App Server is not running")))
         }
     }
 

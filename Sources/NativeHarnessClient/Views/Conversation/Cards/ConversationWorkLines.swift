@@ -402,7 +402,7 @@ struct ConversationWorkLine: View, Equatable {
                                        command: showsCommand ? nil : command.command)
                 }
                 if let exitCode = command.exitCode, exitCode != 0 {
-                    Text(L10n.format("Exit code %lld", exitCode))
+                    Text(HarnessAdapterError.exitWords(exitCode))
                         .font(.yardlet(.caption2, scale: interfaceScale).monospacedDigit())
                         .foregroundStyle(ConversationDesign.failureInk)
                 }

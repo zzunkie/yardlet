@@ -7,13 +7,21 @@ enum PrintedReason {
     static func words(in printed: String) -> String? {
         let printed = TerminalEscapes.plain(printed)
         let lines = lines(of: printed)
-        guard let last = lines.last else { return nil }
-        let telling = (asksForAccount(printed) ? lines.last(where: asksForAccount) : nil)
-            ?? named(in: Array(lines.suffix(40)))
-            ?? lines.last { !isAside($0) }
-            ?? last
+        guard let telling = telling(printed, lines) else { return nil }
         let end = lastWhole(lines)
         return (end.first == telling ? end : [telling] + end).joined(separator: "\n")
+    }
+
+    static func line(in printed: String) -> String? {
+        let printed = TerminalEscapes.plain(printed)
+        return telling(printed, lines(of: printed))
+    }
+
+    private static func telling(_ printed: String, _ lines: [String]) -> String? {
+        (asksForAccount(printed) ? lines.last(where: asksForAccount) : nil)
+            ?? named(in: Array(lines.suffix(40)))
+            ?? lines.last { !isAside($0) }
+            ?? lines.last
     }
 
     private static func lines(of printed: String) -> [String] {

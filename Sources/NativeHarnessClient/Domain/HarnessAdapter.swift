@@ -124,8 +124,20 @@ extension HarnessAdapterError {
         code == 0 && !PrintedReason.isNamed(in: printed) ? nil : .processExited(code: code, message: printed)
     }
 
+    static func notRunning(_ code: Int32?, printed: String, _ words: String) -> HarnessAdapterError {
+        let code = code ?? -1
+        return .processExited(code: code, message: printed.isEmpty && ProgramCrash.words(code) == nil ? words : printed)
+    }
+
+    static func isPlain(_ code: Int32) -> Bool { code >= -1 && code < 0x4000_0000 }
+
     static func shown(_ code: Int32) -> String {
-        code < -1 ? "0x" + String(UInt32(bitPattern: code), radix: 16, uppercase: true) : String(code)
+        isPlain(code) ? String(code) : "0x" + String(UInt32(bitPattern: code), radix: 16, uppercase: true)
+    }
+
+    static func exitWords(_ code: Int64) -> String {
+        let short = Int32(truncatingIfNeeded: code)
+        return isPlain(short) ? L10n.format("Exit code %lld", code) : L10n.format("Exit code %@", shown(short))
     }
 }
 
@@ -133,10 +145,11 @@ extension HarnessAdapterError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case let .runtimeNotFound(url):
-            return L10n.format(
-                "Runtime executable was not found: %@",
-                url?.programPath ?? L10n.string("Unknown path")
-            )
+            guard let url else {
+                return L10n.string("This harness's program wasn't found. Install it, or choose it in Settings › Harnesses.")
+            }
+            return L10n.format("“%@” wasn't found. Install it again, or choose another program in Settings › Harnesses.",
+                               url.programPath)
         case let .unsupportedRuntime(version):
             return L10n.format(
                 "Yardlet doesn't work with this version: %@. Look for an update in Settings › CLI Updates, or update Yardlet.",
@@ -145,7 +158,7 @@ extension HarnessAdapterError: LocalizedError {
         case let .capabilityUnavailable(message), let .invalidProviderEvent(message):
             return message
         case let .processExited(code, message):
-            guard let detail = PrintedReason.words(in: message) else {
+            guard let detail = PrintedReason.words(in: message) ?? ProgramCrash.words(code) else {
                 return L10n.format("Harness process exited (%@)", Self.shown(code))
             }
             return L10n.format("Harness process exited (%@): %@", Self.shown(code), detail)

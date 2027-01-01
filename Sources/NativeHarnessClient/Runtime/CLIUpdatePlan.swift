@@ -17,9 +17,9 @@ struct CLICommandResult: Equatable, Sendable {
     var succeeded: Bool { exitCode == 0 }
 
     var failureSummary: String {
-        let text = [stderr, stdout].map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.first { !$0.isEmpty } ?? ""
-        let line = text.split(whereSeparator: \.isNewline).last.map(String.init) ?? ""
-        return line.isEmpty ? L10n.format("exit code %lld", Int64(exitCode)) : String(line.prefix(160))
+        CLIFailureWords.of(stderr) ?? CLIFailureWords.of(stdout) ?? ProgramCrash.words(exitCode)
+            ?? (HarnessAdapterError.isPlain(exitCode) ? L10n.format("exit code %lld", Int64(exitCode))
+                : HarnessAdapterError.exitWords(Int64(exitCode)))
     }
 }
 
