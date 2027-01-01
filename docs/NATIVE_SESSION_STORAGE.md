@@ -684,7 +684,9 @@ context without native metadata is not linked to the current account by guesswor
 created and inserted into history already saved. Restoring files is a `rewind_files` dry run on the original user UUID
 followed by an explicit separate run, and does not switch the conversation. For changed files, only regular files in the
 stored workspace or additional roots are read, their fingerprint is fixed at review, and it is checked again before the
-run. Symlinks, FIFOs, files outside the scope and review results that changed are rejected.
+run. Symlinks, FIFOs, files outside the scope and review results that changed are rejected. When Claude Code answers the
+run with an error, the run is over and the conversation goes on; only a run that was never answered, or that Claude Code
+calls unfinished, holds back messages and further restores until the program ends.
 
 **Native fork and reset.** Forking from a chosen Codex turn sends the original ID together with `lastTurnId` and creates
 a separate local record with a new provider thread ID. The source's history is not rolled back or reverted. A Claude fork

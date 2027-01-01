@@ -249,7 +249,7 @@ actor ClaudeProcessTransport: ClaudeTransport {
             pendingRequest.timeoutTask.cancel()
             if response["subtype"]?.stringValue == "error" {
                 pendingRequest.continuation.resume(
-                    throwing: HarnessAdapterError.invalidProviderEvent(
+                    throwing: HarnessAdapterError.requestRefused(
                         response["error"]?.stringValue ?? L10n.string("Claude request failed")
                     )
                 )

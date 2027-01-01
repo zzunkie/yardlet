@@ -40,4 +40,27 @@ final class ClaudeProcessTransportTests: XCTestCase {
         XCTAssertEqual(values.compactMap { $0["index"]?.integerValue }, (0..<frames).map(Int64.init))
         await transport.stop()
     }
+
+    func testARequestTheCLIRefusesIsToldAsRefused() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "yardlet-claude-refusal-\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let executable = root.appending(path: "fake-claude")
+        let script = """
+        #!/bin/sh
+        IFS= read -r request
+        printf '%s\\n' '{"type":"control_response","response":{"subtype":"error","request_id":"initialize-1","error":"Not now"}}'
+        IFS= read -r rest
+        """
+        try Data(script.utf8).write(to: executable)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+        let transport = ClaudeProcessTransport(executableURL: executable, requestTimeout: .seconds(20))
+        try await transport.start(ClaudeLaunchConfiguration(providerSessionID: "session-1", workspaceURL: root,
+                                                            resumesExistingSession: false))
+        do {
+            _ = try await transport.request(ClaudeProtocol.initialize(id: "initialize-1"), id: "initialize-1")
+            XCTFail("a refused request was told as answered")
+        } catch { XCTAssertEqual(error as? HarnessAdapterError, .requestRefused("Not now")) }
+        await transport.stop()
+    }
 }

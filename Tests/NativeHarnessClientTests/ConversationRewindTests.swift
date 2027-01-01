@@ -206,6 +206,29 @@ final class ConversationRewindTests: XCTestCase {
         await adapter.close(handle)
     }
 
+    func testARestoreThatClaudeRefusesDoesNotHoldUpTheConversation() async throws {
+        let transport = FakeClaudeTransport()
+        let adapter = ClaudeAdapter(executableURL: URL(filePath: "/tmp/claude"), transportFactory: { _ in transport })
+        let handle = try await adapter.createSession(.init(localSessionID: UUID(), workspaceURL: URL(filePath: "/tmp"), initialPrompt: nil))
+        await transport.setFileRewindResponses([previewJSON, previewJSON, previewJSON])
+        let userID = UUID().uuidString
+        let preview = try await adapter.previewFileRewind(userMessageID: userID, in: handle)
+        let refusal = HarnessAdapterError.requestRefused("No file checkpoint found for this message.")
+        await transport.setFileRestoreError(refusal)
+        do {
+            _ = try await adapter.restoreFiles(userMessageID: userID, expecting: preview, in: handle)
+            XCTFail("a refused restore was told as done")
+        } catch { XCTAssertEqual(error as? HarnessAdapterError, refusal) }
+        try await adapter.requireReadyForRewind(in: handle)
+        await transport.setFileRestoreError(.invalidProviderEvent("Claude request timed out"))
+        do {
+            _ = try await adapter.restoreFiles(userMessageID: userID, expecting: preview, in: handle)
+            XCTFail("a restore without an answer was told as done")
+        } catch {}
+        do { try await adapter.send("Must not race restore", to: handle); XCTFail("a message raced the restore") } catch {}
+        await adapter.close(handle)
+    }
+
     func testEditMetadataRoundTripsAndDoesNotMatchAnotherAccount() throws {
         let source = SessionRecord(harness: .claudeCode, workspaceURL: URL(filePath: "/tmp"),
             runtimeExecutableURL: URL(filePath: "/tmp/claude"), title: "Original", providerSessionID: UUID().uuidString)

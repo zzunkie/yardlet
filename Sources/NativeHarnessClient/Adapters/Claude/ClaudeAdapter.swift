@@ -603,6 +603,8 @@ actor ClaudeAdapter:
             let result = try await fileRewind(userMessageID: userMessageID, dryRun: false, in: session)
             if result.inFlight == true { uncertainFileRewinds.insert(session.localSessionID) }
             return result
+        } catch HarnessAdapterError.requestRefused(let reason) {
+            throw HarnessAdapterError.requestRefused(reason)
         } catch {
             uncertainFileRewinds.insert(session.localSessionID)
             throw error

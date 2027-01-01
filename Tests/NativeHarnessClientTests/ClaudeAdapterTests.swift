@@ -686,6 +686,7 @@ actor FakeClaudeTransport: ClaudeTransport {
     private var heldRewindPreview: CheckedContinuation<Void, Never>?
     var hasHeldRewindPreview: Bool { heldRewindPreview != nil }
     private var fileRewindError: HarnessAdapterError?
+    private var fileRestoreError: HarnessAdapterError?
     private var flagValues: [String: JSONValue] = [:]
     private var appliedValues: [String: JSONValue] = [:]
     private var contextUsageResponse: JSONValue?
@@ -747,6 +748,7 @@ actor FakeClaudeTransport: ClaudeTransport {
                 await withCheckedContinuation { heldRewindPreview = $0 }
             }
             if let fileRewindError { throw fileRewindError }
+            if let fileRestoreError, value["request"]?["dry_run"] == .bool(false) { throw fileRestoreError }
             guard !fileRewindResponses.isEmpty else { throw HarnessAdapterError.invalidProviderEvent("No fixture rewind response") }
             return fileRewindResponses.removeFirst()
         }
@@ -797,6 +799,7 @@ actor FakeClaudeTransport: ClaudeTransport {
         heldCancel = nil
     }
     func setFileRewindError(_ error: HarnessAdapterError?) { fileRewindError = error }
+    func setFileRestoreError(_ error: HarnessAdapterError?) { fileRestoreError = error }
 
     func messages() async -> AsyncStream<ClaudeRawFrame> {
         stream

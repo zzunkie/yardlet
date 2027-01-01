@@ -115,6 +115,7 @@ enum HarnessAdapterError: Error, Equatable, Sendable {
     case unsupportedRuntime(version: String)
     case capabilityUnavailable(String)
     case invalidProviderEvent(String)
+    case requestRefused(String)
     case processExited(code: Int32, message: String)
     case attachmentUnreadable(URL)
 }
@@ -155,7 +156,7 @@ extension HarnessAdapterError: LocalizedError {
                 "Yardlet doesn't work with this version: %@. Look for an update in Settings › CLI Updates, or update Yardlet.",
                 version
             )
-        case let .capabilityUnavailable(message), let .invalidProviderEvent(message):
+        case let .capabilityUnavailable(message), let .invalidProviderEvent(message), let .requestRefused(message):
             return message
         case let .processExited(code, message):
             guard let detail = PrintedReason.words(in: message) ?? ProgramCrash.words(code) else {
