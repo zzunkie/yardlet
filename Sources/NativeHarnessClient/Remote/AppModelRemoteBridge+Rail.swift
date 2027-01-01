@@ -11,6 +11,7 @@ extension AppModelRemoteBridge {
                 state.debounce?.cancel()
                 state.reread?.cancel()
             }
+            model?.pullRequests.hideRemote(id)
             model?.pullRequestDetails.hideRemote(taskID: id)
         }
         for id in watchedRails where railStates[id]?.timer == nil {
@@ -86,6 +87,7 @@ extension AppModelRemoteBridge {
         let notStale = currentIsWatched && railStates[current.id]?.cacheGeneration == capturedGeneration
         if notStale {
             railStates[current.id, default: RailState()].hasTerminals = hasActiveWork
+            model.pullRequests.showRemote(TaskPullRequestTarget(session: current))
             if let pr = model.pullRequests.pullRequest(for: current.id) {
                 model.pullRequestDetails.showRemote(taskID: current.id, pullRequest: pr, folder: current.workspaceURL)
             } else { model.pullRequestDetails.hideRemote(taskID: current.id) }

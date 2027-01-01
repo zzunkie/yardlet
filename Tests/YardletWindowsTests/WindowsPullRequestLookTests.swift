@@ -43,6 +43,34 @@ final class WindowsPullRequestLookTests: XCTestCase {
         monitor.stop()
     }
 
+    func testATaskOnlyAnotherDeviceWatchesIsLookedAtBehindAnotherApplication() async {
+        let reads = Reads(), monitor = monitor(reads), row = target("row"), watched = target("watched")
+        await monitor.showRow(row).value
+        monitor.setApplicationActive(false)
+        await monitor.showRemote(watched).value
+        await monitor.showRemote(watched).value
+        XCTAssertEqual(reads.counts, ["row": 1, "watched": 1])
+        await monitor.lookAtShownTasks()
+        XCTAssertEqual(reads.counts, ["row": 1, "watched": 2])
+        monitor.hideRemote(watched.taskID)
+        await monitor.lookAtShownTasks()
+        XCTAssertEqual(reads.counts, ["row": 1, "watched": 2])
+        monitor.stop()
+    }
+
+    func testATaskShownHereAndWatchedFromAfarIsLookedAtOnceASweep() async {
+        let reads = Reads(), monitor = monitor(reads), both = target("both")
+        await monitor.showRow(both).value
+        await monitor.showRemote(both).value
+        XCTAssertEqual(reads.counts, ["both": 2])
+        await monitor.lookAtShownTasks()
+        XCTAssertEqual(reads.counts, ["both": 3])
+        monitor.hideRow(both.taskID)
+        await monitor.lookAtShownTasks()
+        XCTAssertEqual(reads.counts, ["both": 4])
+        monitor.stop()
+    }
+
     func testADeletedTaskIsForgotten() async {
         let reads = Reads(), monitor = monitor(reads), gone = target("gone"), kept = target("kept")
         await monitor.showHome([gone, kept], screen: UUID()).value

@@ -90,6 +90,35 @@ final class RemoteRailTests: XCTestCase {
         XCTAssertEqual(railCount.value, 1)
     }
 
+    func testAWatchedTaskTellsItsPullRequestWhileNoWindowShowsTheTask() async throws {
+        let session = SessionRecord(harness: .claudeCode, workspaceURL: URL(filePath: "/tmp/rail-pull-request"),
+                                    runtimeExecutableURL: URL(filePath: "/tmp/claude"), title: "Pull request",
+                                    providerSessionID: "talk")
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("RemoteRailTests")))
+        let model = AppModel(store: SessionStore(sessions: [session], repository: InMemorySessionRepository(sessions: [session])),
+                             runtimeSelections: RuntimeSelectionStore(defaults: defaults), restoresIndexOnLaunch: false)
+        defer { Task { await model.shutdown() } }
+        let address = try XCTUnwrap(URL(string: "https://github.com/o/r/pull/7"))
+        let link = TaskPullRequestLink(number: 7, url: address, repository: "o/r")
+        model.pullRequests.start(TaskPullRequestSources(
+            scanLink: { _, _ in nil }, gitHubBranch: { _ in nil },
+            gitHub: GitHubPullRequestClient(cli: FakeGitHubCLI { _, _ in throw GitHubCLIFailure.timedOut }),
+            appLinks: { _ in [link] }))
+        model.pullRequests.setApplicationActive(false)
+        defer { model.pullRequests.stop() }
+        let bridge = AppModelRemoteBridge(model: model)
+        final class Counter: @unchecked Sendable { var value = 0 }
+        let railCount = Counter()
+        bridge.setChangeHandler { if case .taskRail = $0 { railCount.value += 1 } }
+        let id = session.id.uuidString
+        await bridge.setWatchedRailTasks(Set([id]))
+        _ = await bridge.taskRail(taskID: id)
+        try await waitUntil(message: "The pull request should be told") { railCount.value > 0 }
+        let facts = try await bridge.taskRail(taskID: id).get()
+        XCTAssertEqual(facts.pullRequest?.number, 7)
+        await bridge.setWatchedRailTasks(Set())
+    }
+
     func testRapidObservableChangesCoalesceThroughDebounce() async throws {
         let session = SessionRecord(harness: .claudeCode, workspaceURL: URL(filePath: "/tmp/rail-coalesce"),
                                     runtimeExecutableURL: URL(filePath: "/tmp/claude"), title: "Coalesce")

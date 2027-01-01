@@ -2906,7 +2906,9 @@ its rail while subscribed. `taskRail` with optional `watching: false` ends that 
 reading any facts; absent `watching` means true. Leaving the displayed task ends its watch even
 when its conversation remains cached. Unsubscribing or disconnecting also ends the watch, and the
 host stops periodic rail reads once no connection watches it. Reads follow the displayed task;
-they do not expand the general snapshot with every task's rail. A client coalesces invalidations
+they do not expand the general snapshot with every task's rail. The host looks for the pull request
+of a watched task as it does for one on its own screen, also while none of its windows shows the task
+or another application is in front. A client coalesces invalidations
 while a read is in flight. Loopback links use `openHostBrowserLink` (§15.30); they never open the
 client's localhost. The local rail currently has no separate Servers card, so the remote adds none.
 

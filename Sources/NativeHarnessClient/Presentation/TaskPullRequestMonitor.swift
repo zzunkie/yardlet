@@ -15,6 +15,7 @@ final class TaskPullRequestMonitor {
     @ObservationIgnored private var focused: [UUID: TaskPullRequestTarget] = [:]
     @ObservationIgnored private var rows: [UUID: TaskPullRequestTarget] = [:]
     @ObservationIgnored private var homes: [UUID: [UUID: TaskPullRequestTarget]] = [:]
+    @ObservationIgnored private var remotes: [UUID: TaskPullRequestTarget] = [:]
     @ObservationIgnored private var records: [UUID: Record] = [:]
     @ObservationIgnored private var asking: Set<Subject> = []
     @ObservationIgnored private var lastAnswers: [Subject: (askedAt: Date, answer: GitHubPullRequestClient.Answer)] = [:]
@@ -90,9 +91,23 @@ final class TaskPullRequestMonitor {
         return look(at: looks)
     }
 
+    @discardableResult
+    func showRemote(_ target: TaskPullRequestTarget) -> Task<Void, Never> {
+        let looks = changes(from: { remotes[$0] }, to: [target])
+        remotes[target.taskID] = target
+        updateLoop()
+        return look(at: looks)
+    }
+
+    func hideRemote(_ taskID: UUID) {
+        guard remotes.removeValue(forKey: taskID) != nil else { return }
+        updateLoop()
+    }
+
     func forget(_ taskID: UUID) {
         focused[taskID] = nil
         rows[taskID] = nil
+        remotes[taskID] = nil
         homes = homes.compactMapValues { targets in
             let kept = targets.filter { $0.key != taskID }
             return kept.isEmpty ? nil : kept
@@ -113,7 +128,12 @@ final class TaskPullRequestMonitor {
 
     private var shownTargets: [TaskPullRequestTarget] {
         let homeTargets = homeTargets.values.filter { focused[$0.taskID] == nil && rows[$0.taskID] == nil }
-        return Array(focused.values) + rows.values.filter { focused[$0.taskID] == nil } + homeTargets
+        let local = Array(focused.values) + rows.values.filter { focused[$0.taskID] == nil } + homeTargets
+        return local.filter { remotes[$0.taskID] == nil } + remotes.values
+    }
+
+    private func mayLook(at taskID: UUID, _ occasion: TaskPullRequestRefreshPolicy.Occasion) -> Bool {
+        isApplicationActive || occasion == .shown || remotes[taskID] != nil
     }
 
     private func changes(
@@ -146,7 +166,8 @@ final class TaskPullRequestMonitor {
     }
 
     private func updateLoop() {
-        let wanted = sources != nil && isApplicationActive && !(focused.isEmpty && rows.isEmpty && homes.isEmpty)
+        let isShown = isApplicationActive && !(focused.isEmpty && rows.isEmpty && homes.isEmpty)
+        let wanted = sources != nil && (isShown || !remotes.isEmpty)
         if !wanted {
             stop()
         } else if loop == nil {
@@ -174,10 +195,11 @@ final class TaskPullRequestMonitor {
     }
 
     private func isShown(_ target: TaskPullRequestTarget) -> Bool {
-        let current = shownTarget(target.taskID)
-        return current.map {
-            $0.workspaceURL == target.workspaceURL && $0.claudeConversation == target.claudeConversation
-        } == true
+        [shownTarget(target.taskID), remotes[target.taskID]].contains { current in
+            current.map {
+                $0.workspaceURL == target.workspaceURL && $0.claudeConversation == target.claudeConversation
+            } == true
+        }
     }
 
     private actor FolderBranches {
@@ -194,8 +216,8 @@ final class TaskPullRequestMonitor {
 
     private func look(at target: TaskPullRequestTarget, occasion: TaskPullRequestRefreshPolicy.Occasion,
                       branches: FolderBranches) async {
-        guard let sources, isApplicationActive || occasion == .shown else { return }
         let id = target.taskID
+        guard let sources, mayLook(at: id, occasion) else { return }
         let previousScan = records[id]?.scan
         let read = await Task.detached(priority: .utility) {
             let scan = target.claudeConversation.flatMap { sources.scanLink($0, previousScan) }
@@ -251,7 +273,7 @@ final class TaskPullRequestMonitor {
             if case let .found(pullRequest)? = last?.answer { settled = pullRequest.isSettled }
             guard policy.shouldAsk(lastAsked: last?.askedAt, now: now(), occasion: occasion, subjectChanged: false,
                                    settled: settled) else { continue }
-            await ask(subject, askedAt: now(), in: target.workspaceURL, occasion: occasion)
+            await ask(subject, askedAt: now(), of: target, occasion: occasion)
         }
     }
 
@@ -271,14 +293,14 @@ final class TaskPullRequestMonitor {
         guard let subject else { return }
         let settled = pullRequests[id]?.isSettled == true
         guard policy.shouldAsk(lastAsked: records[id]?.lastAsked, now: now(), occasion: occasion,
-                               isFocused: focused[id] != nil, subjectChanged: subjectChanged,
+                               isFocused: focused[id] != nil || remotes[id] != nil, subjectChanged: subjectChanged,
                                settled: settled) else { return }
         let askedAt = now()
         records[id]?.lastAsked = askedAt
-        await ask(subject, askedAt: askedAt, in: target.workspaceURL, occasion: occasion)
+        await ask(subject, askedAt: askedAt, of: target, occasion: occasion)
     }
 
-    private func ask(_ subject: Subject, askedAt: Date, in folder: URL,
+    private func ask(_ subject: Subject, askedAt: Date, of target: TaskPullRequestTarget,
                      occasion: TaskPullRequestRefreshPolicy.Occasion) async {
         guard let sources else { return }
         guard asking.insert(subject).inserted else { return }
@@ -286,8 +308,9 @@ final class TaskPullRequestMonitor {
 
         await acquireQuerySlot()
         defer { releaseQuerySlot() }
-        guard isApplicationActive || occasion == .shown else { return }
+        guard mayLook(at: target.taskID, occasion) else { return }
         questionCount += 1
+        let folder = target.workspaceURL
         let answer: GitHubPullRequestClient.Answer
         switch subject {
         case let .link(text):
