@@ -30,6 +30,10 @@ enum YardletAccentPreference: String, CaseIterable, Identifiable, Sendable, Coda
             + [.ink, .grove, .iris, .nord, .catppuccin, .ember, .tidepool]
     }
 
+    init(from decoder: any Decoder) throws {
+        self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .system
+    }
+
     var id: Self { self }
 
     var title: String {

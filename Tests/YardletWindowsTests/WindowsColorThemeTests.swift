@@ -23,6 +23,16 @@ final class WindowsColorThemeTests: XCTestCase {
         }
     }
 
+    func testAThemeThisVersionDoesNotKnowKeepsTheColorsAndTheFontBesideIt() throws {
+        var theme = ColorTheme(preset: .tidepool, font: .serif)
+        theme.dark.background = ThemeRGB(value: 0x101820)
+        let stored = String(decoding: try JSONEncoder().encode(theme), as: UTF8.self)
+        XCTAssertTrue(stored.contains("\"tidepool\""))
+        let later = Data(stored.replacingOccurrences(of: "\"tidepool\"", with: "\"fromALaterVersion\"").utf8)
+        theme.preset = .system
+        XCTAssertEqual(ColorTheme.read(later, legacy: .ink), theme)
+    }
+
     func testAContrastThemeIsDarkWhenItsWindowIsDarkerThanItsText() {
         let black = ThemeTone(red: 0, green: 0, blue: 0), white = ThemeTone(red: 1, green: 1, blue: 1)
         let desert = ThemeTone(red: 1, green: 0.98, blue: 0.94), brown = ThemeTone(red: 0.24, green: 0.24, blue: 0.24)
