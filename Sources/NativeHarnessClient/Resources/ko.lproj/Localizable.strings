@@ -1781,7 +1781,7 @@
 "Recreate worktree" = "워크트리 다시 만들기";
 "Recreate empty folder" = "빈 폴더 다시 만들기";
 "Use the moved folder" = "옮겨진 폴더에서 계속";
-"Windows didn't let Yardlet make a folder in Documents. If Controlled folder access is on, allow Yardlet in Windows Security." = "Windows가 문서 폴더에 새 폴더를 만드는 것을 막았습니다. 제어된 폴더 액세스가 켜져 있다면 Windows 보안에서 Yardlet을 허용하세요.";
+"Windows didn't let Yardlet make a folder in Documents. If Controlled folder access is on, allow Yardlet and your agents' programs in Windows Security." = "Windows가 문서 폴더에 새 폴더를 만드는 것을 막았습니다. 제어된 폴더 액세스가 켜져 있다면 Windows 보안에서 Yardlet과 에이전트 프로그램을 허용하세요.";
 "Finish active work before recreating the task folder." = "진행 중인 작업이 끝나면 작업 폴더를 다시 만들 수 있습니다.";
 "Continue in original repository" = "원래 저장소에서 계속";
 "Choose another folder…" = "다른 폴더에서 계속…";
@@ -5325,3 +5325,5 @@
 "Stopped without giving a reason" = "이유를 남기지 않고 멈췄습니다";
 "Up to three at a time" = "한 번에 셋까지 부를 수 있습니다";
 "Calendar (sidebar)" = "일정";
+"Yardlet keeps running" = "Yardlet이 계속 실행 중입니다";
+"Tasks and schedules go on. Yardlet's icon is in the notification area beside the clock; “%@” in its menu ends it." = "작업과 예약 실행은 계속됩니다. 시계 옆 알림 영역에 Yardlet 아이콘이 있고, 그 메뉴의 “%@”를 누르면 Yardlet이 종료됩니다.";

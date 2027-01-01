@@ -2,7 +2,7 @@ import Foundation
 
 struct ChatFolderRefused: LocalizedError, Equatable {
     var errorDescription: String? {
-        L10n.string("Windows didn't let Yardlet make a folder in Documents. If Controlled folder access is on, allow Yardlet in Windows Security.")
+        L10n.string("Windows didn't let Yardlet make a folder in Documents. If Controlled folder access is on, allow Yardlet and your agents' programs in Windows Security.")
     }
 }
 

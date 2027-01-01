@@ -1781,7 +1781,7 @@
 "Recreate worktree" = "重新创建工作树";
 "Recreate empty folder" = "重新创建空文件夹";
 "Use the moved folder" = "在移动后的文件夹中继续";
-"Windows didn't let Yardlet make a folder in Documents. If Controlled folder access is on, allow Yardlet in Windows Security." = "Windows 不允许 Yardlet 在“文档”中创建文件夹。如果已开启受控制的文件夹访问，请在 Windows 安全中心中允许 Yardlet。";
+"Windows didn't let Yardlet make a folder in Documents. If Controlled folder access is on, allow Yardlet and your agents' programs in Windows Security." = "Windows 不允许 Yardlet 在“文档”中创建文件夹。如果已开启受控制的文件夹访问，请在 Windows 安全中心中允许 Yardlet 以及各代理所用的程序。";
 "Finish active work before recreating the task folder." = "请先结束正在进行的工作，再重新创建任务文件夹。";
 "Continue in original repository" = "在原仓库中继续";
 "Choose another folder…" = "在其他文件夹中继续…";
@@ -5292,3 +5292,5 @@
 "Notes in the file were not imported." = "文件中的备注未导入。";
 "Reset This Site's Permissions" = "重置此网站的权限";
 "This site asks again when it needs a permission. What it uses now stops when you reload the page." = "此网站需要权限时会再次询问。正在使用的权限会在重新加载页面后停止。";
+"Yardlet keeps running" = "Yardlet 仍在运行";
+"Tasks and schedules go on. Yardlet's icon is in the notification area beside the clock; “%@” in its menu ends it." = "任务和计划会继续进行。Yardlet 的图标在时钟旁的通知区域中，选择其菜单中的“%@”即可退出。";

@@ -64,18 +64,29 @@ enum WorkspaceFileListing {
         return entries.prefix(fileLimit).map { String(decoding: $0, as: UTF8.self) }
     }
 
-    static func walkedFiles(in root: URL, limit: Int = fileLimit) -> [String]? {
-        let root = root.standardizedFileURL
+    static func walkedFiles(in root: URL, limit: Int = fileLimit, last: FoldersReadLast? = nil) -> [String]? {
+        let root = root.standardizedFileURL, last = last ?? FoldersReadLast(in: root)
         let keys: Set<URLResourceKey> = [.isDirectoryKey]
         guard (try? root.resourceValues(forKeys: keys))?.isDirectory == true,
-              let walk = FolderWalk(root, reading: keys, options: [.skipsPackageDescendants]) else { return nil }
+              var walk = FolderWalk(root, reading: keys, options: [.skipsPackageDescendants]) else { return nil }
         var files: [String] = []
         var visited = 0
-        while let item = walk.next(), files.count < limit {
+        var later: [URL] = []
+        while files.count < limit {
+            guard let item = walk.next() else {
+                guard !later.isEmpty else { break }
+                if let next = FolderWalk(later.removeFirst(), reading: keys, options: [.skipsPackageDescendants]) { walk = next }
+                continue
+            }
             visited += 1
             guard visited <= walkVisitLimit else { break }
             if item.isFolder {
-                if skippedDirectories.contains(item.url.lastPathComponent) { walk.skipDescendants() }
+                if skippedDirectories.contains(item.url.lastPathComponent) {
+                    walk.skipDescendants()
+                } else if last.contains(item.url) {
+                    later.append(item.url)
+                    walk.skipDescendants()
+                }
                 continue
             }
             guard let path = walk.path(of: item, in: root) ?? PathRules.current.relativePath(of: item.url.standardizedFileURL, in: root),

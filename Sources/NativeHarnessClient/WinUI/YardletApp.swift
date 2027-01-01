@@ -162,7 +162,11 @@ final class YardletApp: XamlApplication {
                         guard let windows, let window else { return .close }
                         return windows.answer(closing: window, quit: quit, tray: tray)
                     },
-                    onHide: { [weak window] in window?.hiddenToTray() },
+                    onHide: { [weak window, weak model] in
+                        window?.hiddenToTray()
+                        guard let center = model?.systemNotificationCenter else { return }
+                        Task { await HiddenWindowNotice.tellOnce(through: center) { window?.isInTray == true } }
+                    },
                     onSeen: { [weak window, weak tray] in
                         window?.setSeen($0)
                         tray?.update()

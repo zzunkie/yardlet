@@ -335,19 +335,19 @@ enum WorkspaceFileService {
         ".git", ".build", "node_modules", ".next", ".venv", "__pycache__", ".swiftpm"
     ])
 
-    static func index(in workspace: URL, limit: Int = 20_000) throws -> WorkspaceFileIndex {
-        let root = workspace.standardizedFileURL.resolvingSymlinksInPath()
+    static func index(in workspace: URL, limit: Int = 20_000, last: FoldersReadLast? = nil) throws -> WorkspaceFileIndex {
+        let root = workspace.standardizedFileURL.resolvingSymlinksInPath(), last = last ?? FoldersReadLast(in: root)
         let bound = min(max(1, limit), 20_000)
         guard (try? root.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true,
               var walk = Self.walk(root) else { throw UnreachableFolder(folder: workspace) }
         var paths: [String] = []
         var visited = 0
         var limited = false
-        var built: [URL] = [], isAmongBuilt = false
+        var later: [URL] = [], isLater = false
         while true {
             guard let item = walk.next() else {
-                guard let folder = built.popLast() else { break }
-                isAmongBuilt = true
+                guard let folder = later.popLast() else { break }
+                isLater = true
                 if let next = Self.walk(folder) { walk = next }
                 continue
             }
@@ -357,8 +357,8 @@ enum WorkspaceFileService {
             if item.isFolder {
                 if skippedDirectories.contains(item.url.lastPathComponent) || item.isLink {
                     walk.skipDescendants()
-                } else if !isAmongBuilt, holdsBuildOutput(item.url) {
-                    built.append(item.url)
+                } else if !isLater, last.contains(item.url) || holdsBuildOutput(item.url) {
+                    later.append(item.url)
                     walk.skipDescendants()
                 }
             } else if item.isFile || item.isLink {

@@ -1781,7 +1781,7 @@
 "Recreate worktree" = "ワークツリーを再作成";
 "Recreate empty folder" = "空のフォルダを再作成";
 "Use the moved folder" = "移動先のフォルダで続ける";
-"Windows didn't let Yardlet make a folder in Documents. If Controlled folder access is on, allow Yardlet in Windows Security." = "Windows により、ドキュメントにフォルダを作成できませんでした。コントロールされたフォルダー アクセスがオンの場合は、Windows セキュリティで Yardlet を許可してください。";
+"Windows didn't let Yardlet make a folder in Documents. If Controlled folder access is on, allow Yardlet and your agents' programs in Windows Security." = "Windows により、ドキュメントにフォルダを作成できませんでした。コントロールされたフォルダー アクセスがオンの場合は、Windows セキュリティで Yardlet とエージェントのプログラムを許可してください。";
 "Finish active work before recreating the task folder." = "進行中の作業が終了すると、タスクフォルダを再作成できます。";
 "Continue in original repository" = "元のリポジトリで続ける";
 "Choose another folder…" = "別のフォルダで続ける…";
@@ -5292,3 +5292,5 @@
 "Notes in the file were not imported." = "ファイル内のメモは読み込まれませんでした。";
 "Reset This Site's Permissions" = "このサイトの権限をリセット";
 "This site asks again when it needs a permission. What it uses now stops when you reload the page." = "このサイトは、権限が必要になると再び確認を求めます。現在使用中のものは、ページを再読み込みすると止まります。";
+"Yardlet keeps running" = "Yardlet は実行を続けています";
+"Tasks and schedules go on. Yardlet's icon is in the notification area beside the clock; “%@” in its menu ends it." = "タスクとスケジュールは続きます。時計の横の通知領域に Yardlet のアイコンがあり、そのメニューの「%@」で終了できます。";

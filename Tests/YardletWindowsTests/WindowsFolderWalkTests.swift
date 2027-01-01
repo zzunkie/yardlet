@@ -63,6 +63,42 @@ final class WindowsFolderWalkTests: XCTestCase {
         XCTAssertFalse(whole.isLimited)
     }
 
+    func testAUserFolderIsSearchedBeforeItsProgramData() throws {
+        let home = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appending(path: "yardlet-home-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: home) }
+        for path in [".cache/1", ".cache/2", ".tool/3", "AppData/Local/4", "AppData/Roaming/5", "Desktop/report.txt", "Work/.github/a.yml",
+                     ".git/objects/a", ".venv/Lib/b.py"] {
+            let file = home.appending(path: path)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data().write(to: file)
+        }
+        let last = FoldersReadLast(in: home, home: home, environment: [:])
+        let near: Set = ["Desktop/report.txt", "Work/.github/a.yml"]
+        XCTAssertEqual(Set(try WorkspaceFileService.index(in: home, limit: 2, last: last).paths), near)
+        XCTAssertEqual(Set(try XCTUnwrap(WorkspaceFileListing.walkedFiles(in: home, limit: 2, last: last))), near)
+        XCTAssertEqual(try WorkspaceFileService.index(in: home, last: last).paths.count, 7)
+        XCTAssertEqual(WorkspaceFileListing.walkedFiles(in: home, last: last)?.count, 7)
+    }
+
+    func testOnlyFoldersOfWindowsAndOfProgramsAreReadLast() {
+        let home = URL(filePath: "C:\\Users\\me", directoryHint: .isDirectory)
+        let windows = ["SystemRoot": "C:\\Windows", "ProgramFiles": "C:\\Program Files", "ProgramData": "C:\\ProgramData"]
+        func isLast(_ folder: String, in root: String) -> Bool {
+            FoldersReadLast(in: URL(filePath: root, directoryHint: .isDirectory), home: home, environment: windows)
+                .contains(URL(filePath: folder, directoryHint: .isDirectory))
+        }
+        for folder in ["C:\\WINDOWS", "C:\\Program Files", "C:\\ProgramData", "C:\\Users\\me\\AppData", "C:\\Users\\me\\.cargo"] {
+            XCTAssertTrue(isLast(folder, in: "C:\\"), folder)
+        }
+        XCTAssertTrue(isLast("C:\\Users\\me\\AppData", in: "C:\\Users\\me"))
+        for folder in ["C:\\work", "C:\\Users", "C:\\Users\\me\\Desktop", "C:\\work\\.github", "D:\\Windows"] {
+            XCTAssertFalse(isLast(folder, in: "C:\\"), folder)
+        }
+        XCTAssertFalse(isLast("C:\\Users\\me\\AppData", in: "C:\\Users\\me\\AppData"))
+        XCTAssertFalse(isLast("C:\\Users\\me\\app\\.git", in: "C:\\Users\\me\\app"))
+    }
+
     func testInstructionFilesAreLookedForUpToTheDrive() {
         let folder = URL(filePath: "C:\\work\\app", directoryHint: .isDirectory)
         XCTAssertEqual(InstructionSourceProjection.folderChain(from: folder).map(\.nativePath), ["C:\\work\\app", "C:\\work", "C:\\"])

@@ -37,7 +37,8 @@ What each feature does is in the document [FEATURES](FEATURES.md) names for it. 
 
 Closing the last window hides it, and Yardlet keeps working from its icon in the notification area: tasks go on, and
 schedules and the remote stay on. **Quit Yardlet** in the icon's menu ends it. With Settings › General › **Show in
-notification area** off, closing the last window quits. Starting Yardlet again brings the open one forward.
+notification area** off, closing the last window quits. Starting Yardlet again brings the open one forward. The first
+time a window hides this way, a notification says so.
 
 A task that ends or asks something counts as unseen while its window is minimized, hidden, on another virtual desktop or
 wholly behind other windows, or while the PC is locked. Then Windows' notification comes and the task is marked unread

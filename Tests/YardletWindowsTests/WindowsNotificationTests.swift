@@ -3,6 +3,18 @@ import XCTest
 @testable import NativeHarnessClient
 
 @MainActor
+private final class MadeUpCenter: SystemNotificationCenter {
+    var given: SystemNotificationAuthorization
+    private(set) var posted: [(title: String, body: String, identifier: String)] = []
+
+    init(_ given: SystemNotificationAuthorization) { self.given = given }
+
+    func authorization() async -> SystemNotificationAuthorization { given }
+    func requestAuthorization() async -> Bool { given.isDeliverable }
+    func post(title: String, body: String, identifier: String) async { posted.append((title, body, identifier)) }
+}
+
+@MainActor
 final class WindowsNotificationTests: XCTestCase {
     private var defaults = UserDefaults()
     private let suite = "yardlet-windows-notifications-\(UUID().uuidString)"
@@ -13,6 +25,20 @@ final class WindowsNotificationTests: XCTestCase {
 
     override func tearDown() async throws {
         defaults.removePersistentDomain(forName: suite)
+    }
+
+    func testTheFirstHiddenWindowSaysOnceThatYardletGoesOn() async {
+        let center = MadeUpCenter(.denied)
+        await HiddenWindowNotice.tellOnce(through: center, defaults: defaults, after: .zero) { true }
+        XCTAssertEqual(center.posted.count, 0)
+        center.given = .authorized
+        await HiddenWindowNotice.tellOnce(through: center, defaults: defaults, after: .zero) { false }
+        XCTAssertEqual(center.posted.count, 0, "Yardlet is open again")
+        await HiddenWindowNotice.tellOnce(through: center, defaults: defaults, after: .zero) { true }
+        XCTAssertEqual(center.posted.map(\.title), [L10n.string("Yardlet keeps running")])
+        XCTAssertTrue(center.posted.first?.body.contains(L10n.format("Quit %@", YardletProduct.name)) == true)
+        await HiddenWindowNotice.tellOnce(through: center, defaults: defaults, after: .zero) { true }
+        XCTAssertEqual(center.posted.count, 1)
     }
 
     private func payload(_ sound: String) -> String {
