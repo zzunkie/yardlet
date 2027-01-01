@@ -135,20 +135,20 @@ final class MarkdownCode {
         more.fontSize = ConversationStyle.captionSize
         more.margin = Thickness(left: 6, top: 2, right: 6, bottom: 6)
         more.click.addHandler { [weak self] sender, _ in self?.openWhole(over: (sender as? UIElement)?.xamlRoot) }
-        rest.children.append(MarkdownView.rule())
+        let look = ConversationStyle.look, line = MarkdownView.rule()
+        if look.isDesign { line.margin = Thickness(left: look.codeRuleInset, top: 0, right: look.codeRuleInset, bottom: 0) }
+        rest.children.append(line)
         rest.children.append(more)
         rest.visibility = .collapsed
 
         let stack = StackPanel()
         stack.children.append(header(action))
-        stack.children.append(MarkdownView.rule())
+        if !look.isDesign { stack.children.append(MarkdownView.rule()) }
         stack.children.append(holder)
         stack.children.append(rest)
         let frame = Border()
-        frame.background = WindowsTheme.subtleFill.brush
-        frame.borderBrush = WindowsTheme.separator.brush
-        frame.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-        frame.cornerRadius = ConversationStyle.corners(9)
+        ConversationStyle.dressSurface(frame, fill: look.isDesign ? WindowsTheme.userBubbleFill : WindowsTheme.subtleFill,
+                                       edge: ConversationStyle.surfaceEdge, radius: look.codeRadius)
         frame.child = stack
         try? AutomationProperties.setName(frame, language ?? L10n.string("Code"))
         return frame
@@ -157,11 +157,12 @@ final class MarkdownCode {
     private func header(_ action: UIElement?) -> Grid {
         let title = ConversationStyle.text(language ?? L10n.string("Code"), size: ConversationStyle.codeTitleSize,
                                            tone: .secondary, selectable: false, wraps: false)
-        title.fontFamily = ConversationStyle.codeFont()
+        let look = ConversationStyle.look
+        if !look.isDesign { title.fontFamily = ConversationStyle.codeFont() }
         title.verticalAlignment = .center
         let header = Grid()
-        header.background = WindowsTheme.subtleFill.brush
-        header.padding = Thickness(left: 12, top: 6, right: 8, bottom: 6)
+        if !look.isDesign { header.background = WindowsTheme.subtleFill.brush }
+        header.padding = Thickness(left: look.codeTitleLeading, top: 6, right: 8, bottom: 6)
         for width in [GridLength(value: 1, gridUnitType: .star), GridLength(value: 0, gridUnitType: .auto)] {
             let column = ColumnDefinition()
             column.width = width

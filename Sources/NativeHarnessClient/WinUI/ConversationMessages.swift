@@ -11,7 +11,7 @@ enum ConversationMessages {
 
     static func sent(_ item: ConversationItem, text: String, images: [TranscriptImageAttachment],
                      edit: (@MainActor () -> Void)? = nil, more: [UIElement] = [],
-                     texts: FindableTexts? = nil, sender: Sender? = nil,
+                     texts: FindableTexts? = nil, sender: Sender? = nil, from: TaskMessageSender? = nil,
                      links: ConversationLinks = ConversationLinks(), choices: ConversationDisclosureChoices? = nil) -> UIElement {
         let fold = Fold(choices: choices, key: "sent:" + item.id)
         if let notice = item.backgroundTaskNotice {
@@ -29,6 +29,7 @@ enum ConversationMessages {
             return line
         }
         if let message = item.taskMessage {
+            if let from { return TaskMessageView.view(message, text: text, from: from, opens: sender, texts: texts, fold: fold) }
             let stack = StackPanel()
             stack.spacing = 4
             let label = ConversationStyle.row([
@@ -101,10 +102,8 @@ enum ConversationMessages {
         if !chips.isEmpty { column.children.append(SentAttachmentChips.view(chips, links: links)) }
         if !text.isEmpty || images.isEmpty && chips.isEmpty && clip != .scheduledTaskMessage {
             let bubble = Border()
-            bubble.background = WindowsTheme.userBubbleFill.brush
-            bubble.borderBrush = WindowsTheme.separator.brush
-            bubble.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-            bubble.cornerRadius = ConversationStyle.corners(ConversationStyle.sentBubbleCornerRadius)
+            ConversationStyle.dressSurface(bubble, fill: WindowsTheme.userBubbleFill, edge: ConversationStyle.surfaceEdge,
+                                           radius: ConversationStyle.sentBubbleCornerRadius)
             bubble.padding = ConversationStyle.sentBubblePadding
             bubble.maxWidth = ConversationStyle.sentBubbleMaximumWidth
             bubble.horizontalAlignment = .right
@@ -141,25 +140,24 @@ enum ConversationMessages {
     private static func received(_ text: String, clip: ConversationMessageClip, texts: FindableTexts?,
                                  fold: Fold) -> UIElement {
         let box = Border()
-        box.background = receivedFill.brush
-        box.borderBrush = WindowsTheme.separator.brush
-        box.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-        box.cornerRadius = ConversationStyle.corners(ConversationStyle.sentBubbleCornerRadius)
+        ConversationStyle.dressSurface(box, fill: receivedFill, edge: ConversationStyle.surfaceEdge,
+                                       radius: ConversationStyle.sentBubbleCornerRadius)
         box.padding = ConversationStyle.sentBubblePadding
         box.child = clipped(text, clip: clip, texts: texts, choice: fold)
         return HoverCopy.over(box, [HoverCopy(title: L10n.string("Copy message")) { text }])
     }
 
-    private static func quoted(_ quote: TaskMessage.Quote) -> UIElement {
+    static func quoted(_ quote: TaskMessage.Quote) -> UIElement {
         let words = StackPanel()
-        words.spacing = 2
+        let isDesign = ConversationStyle.look.isDesign
+        words.spacing = isDesign ? 3 : 2
         words.children.append(ConversationStyle.prose(quote.text))
         words.children.append(ConversationStyle.prose(quote.label, size: ConversationStyle.captionSize, tone: .secondary))
         let bar = Border()
         bar.borderBrush = WindowsTheme.separator.brush
         bar.borderThickness = Thickness(left: 2, top: 0, right: 0, bottom: 0)
-        bar.padding = Thickness(left: 8, top: 0, right: 0, bottom: 0)
-        bar.margin = Thickness(left: 4, top: 2, right: 0, bottom: 0)
+        bar.padding = Thickness(left: isDesign ? 9 : 8, top: 0, right: 0, bottom: 0)
+        bar.margin = Thickness(left: isDesign ? 2 : 4, top: isDesign ? 0 : 2, right: 0, bottom: 0)
         bar.child = words
         return bar
     }
@@ -173,8 +171,8 @@ enum ConversationMessages {
         return label
     }
 
-    private static func clipped(_ text: String, clip: ConversationMessageClip, texts: FindableTexts?,
-                                choice: Fold) -> UIElement {
+    static func clipped(_ text: String, clip: ConversationMessageClip, lines: Int? = nil, texts: FindableTexts?,
+                        choice: Fold) -> UIElement {
         let words = ConversationStyle.text(text)
         words.lineHeight = ConversationStyle.proseLineHeight(ConversationStyle.bodySize)
         words.margin = Thickness(left: 0, top: 0, right: 0, bottom: -ConversationStyle.spaceBelow())
@@ -182,11 +180,15 @@ enum ConversationMessages {
         let stack = StackPanel()
         stack.spacing = 6
         stack.children.append(words)
-        let label = ConversationStyle.text("", tone: .secondary, selectable: false, wraps: false)
+        let isTold = lines != nil
+        let label = ConversationStyle.text("", size: isTold ? Double(DesignTypeMetrics.control) : ConversationStyle.bodySize,
+                                           tone: .secondary, selectable: false, wraps: false)
+        if isTold { label.fontWeight = UWP.FontWeight(weight: 500) }
+        let less = isTold ? L10n.string("Show less") : L10n.string("Show less of a sent message")
         let chevron = ConversationStyle.icon(ConversationStyle.Glyph.chevronDown, size: 9)
         let toggle = HyperlinkButton()
         toggle.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
-        toggle.content = ConversationStyle.row([label, chevron], shortening: 0, spacing: 4)
+        toggle.content = isTold ? label : ConversationStyle.row([label, chevron], shortening: 0, spacing: 4)
         try? AutomationProperties.setLabeledBy(toggle, label)
         toggle.visibility = prefix.isWhole && !choice.isOpen ? .collapsed : .visible
         stack.children.append(toggle)
@@ -194,9 +196,9 @@ enum ConversationMessages {
         let fold = { (folded: Bool) in
             state.isFolded = folded
             WholeWords.show(folded ? prefix.text : text, in: words)
-            words.maxLines = folded ? Int32(clip.lineCount) : 0
+            words.maxLines = folded ? Int32(lines ?? clip.lineCount) : 0
             words.textTrimming = folded ? .characterEllipsis : .none
-            label.text = folded ? L10n.string("Show more") : L10n.string("Show less of a sent message")
+            label.text = folded ? L10n.string("Show more") : less
             chevron.glyph = folded ? ConversationStyle.Glyph.chevronDown : ConversationStyle.Glyph.chevronUp
         }
         fold(!choice.isOpen)
@@ -225,7 +227,7 @@ enum ConversationMessages {
     }
 
     @MainActor
-    private struct Fold {
+    struct Fold {
         let choices: ConversationDisclosureChoices?
         let key: String
 
@@ -315,11 +317,7 @@ enum ConversationMessages {
         card.children.append(errorDetails(error, harness: [.home, .localTask].contains(surface) ? harness : nil))
 
         let frame = Border()
-        frame.padding = Thickness(left: 13, top: 13, right: 13, bottom: 13)
-        frame.cornerRadius = ConversationStyle.corners(11)
-        frame.background = ConversationStyle.red.opacity(0.035).brush
-        frame.borderBrush = ConversationStyle.red.opacity(0.18).brush
-        frame.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        ConversationStyle.dressNotice(frame, tint: ConversationStyle.red, fill: 0.035, line: 0.18, padding: 13)
         frame.child = card
         try? AutomationProperties.setName(frame, title)
         return frame

@@ -55,6 +55,7 @@ final class ConversationWorkFold {
     var onToggle: @MainActor (Bool) -> Void = { _ in }
     var onLines: @MainActor (Int) -> Void = { _ in }
     var linesArrived: @MainActor () -> Void = {}
+    private let look = ConversationStyle.look
     private let beside = Grid()
     private let steps = StackPanel()
     private let frame = Border()
@@ -92,15 +93,9 @@ final class ConversationWorkFold {
         beside.verticalAlignment = .top
         try? Grid.setColumn(beside, 1)
         header.children.append(beside)
-        steps.padding = Thickness(left: 0, top: 4, right: 0, bottom: 4)
         ScreenReader.gather(steps)
-        frame.cornerRadius = ConversationStyle.corners(10)
-        frame.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-        frame.borderBrush = WindowsTheme.separator.brush
-        raise()
         frame.margin = Thickness(left: 0, top: 0, right: 0, bottom: 4)
-        steps.margin = Thickness(left: -1, top: -1, right: -1, bottom: -1)
-        frame.child = steps
+        if look.isDesign { standOnRule() } else { standInBox() }
         view.spacing = 6
         view.children.append(header)
         view.children.append(frame)
@@ -146,7 +141,33 @@ final class ConversationWorkFold {
         notes?.show(live)
     }
 
-    private func raise() { frame.background = isLive ? nil : WindowsTheme.elevated.brush }
+    private func standInBox() {
+        steps.padding = Thickness(left: 0, top: 4, right: 0, bottom: 4)
+        frame.cornerRadius = ConversationStyle.corners(10)
+        frame.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        frame.borderBrush = WindowsTheme.separator.brush
+        raise()
+        steps.margin = Thickness(left: -1, top: -1, right: -1, bottom: -1)
+        frame.child = steps
+    }
+
+    private func standOnRule() {
+        let rule = Border()
+        rule.width = 1
+        rule.horizontalAlignment = .left
+        rule.background = WindowsTheme.separator.brush
+        rule.margin = Thickness(left: look.ruleLeading, top: look.ruleInset, right: 0, bottom: look.ruleInset)
+        steps.margin = Thickness(left: look.workLeading, top: 0, right: 0, bottom: 0)
+        let opened = Grid()
+        opened.children.append(rule)
+        opened.children.append(steps)
+        frame.child = opened
+    }
+
+    private func raise() {
+        guard !look.isDesign else { return }
+        frame.background = isLive ? nil : WindowsTheme.elevated.brush
+    }
 
     private func makeNotes() -> ConversationLiveNotes {
         let notes = ConversationLiveNotes { [weak self] in
@@ -244,9 +265,9 @@ final class ConversationWorkFold {
 
     private func frame(_ line: UIElement, isFirst: Bool) -> Border {
         let cell = Border()
-        cell.padding = Thickness(left: 8, top: 2, right: 8, bottom: 2)
+        cell.padding = Thickness(left: look.cellSide, top: 2, right: look.cellSide, bottom: 2)
         cell.borderBrush = WindowsTheme.separator.brush
-        cell.borderThickness = Thickness(left: 0, top: isFirst ? 0 : 1, right: 0, bottom: 0)
+        cell.borderThickness = Thickness(left: 0, top: isFirst || !look.showsLineRules ? 0 : 1, right: 0, bottom: 0)
         cell.child = line
         return cell
     }

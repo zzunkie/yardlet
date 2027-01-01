@@ -222,7 +222,7 @@ enum ConversationWorkLines {
             hand.fontFamily = FontFamily("Segoe UI Symbol")
             hand.isColorFontEnabled = false
             hand.fontSize = 12
-            hand.foreground = ConversationStyle.orange.solid.brush
+            hand.foreground = (ConversationStyle.look.isDesign ? WindowsTheme.accentText : ConversationStyle.orange.solid).brush
             hand.verticalAlignment = .center
             let room = SidebarStyle.words(14, size: 12).value
             hand.maxWidth = room
@@ -257,7 +257,8 @@ enum ConversationWorkLines {
             return toolLine(item, tool, context: context, startsOpen: startsOpen, actions: actions, record: record)
         case let .reasoning(summary, detail, isStreaming) where ConversationWorkGrouping.showsThought(item):
             let texts = [summary, detail].compactMap { $0 }.filter { !$0.isEmpty }
-            let title = L10n.string(isStreaming ? "Thinking" : "Thought process")
+            let isDesign = ConversationStyle.look.isDesign
+            let title = ConversationLineWording.thoughtTitle(isStreaming: isStreaming, newDesign: isDesign)
             var thought: (@MainActor () -> UIElement)?
             if !texts.isEmpty {
                 thought = {
@@ -272,7 +273,7 @@ enum ConversationWorkLines {
                 }
             }
             return statusLine(words: [ConversationLineWords(verb: title)], phase: isStreaming ? .running : .completed,
-                              name: L10n.string("Thought process"), startsOpen: startsOpen, actions: actions,
+                              name: ConversationLineWording.thoughtTitle(isStreaming: false, newDesign: isDesign), startsOpen: startsOpen, actions: actions,
                               detail: thought, made: context.made, texts: context.texts, onToggle: record)
         default:
             return nil

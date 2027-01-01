@@ -257,6 +257,7 @@ final class TaskConversationPane {
                 model.taskSuggestionActions(for: session, askForFolder: window.askForFolder,
                                             openTask: window.openTask)
             }
+            timeline.senders = session.map(model.taskMessageSenders)
             onDraw(session)
         }
         let placeholder = session == nil ? L10n.string(hasTasks ? "Choose a task" : "No tasks yet") : nil

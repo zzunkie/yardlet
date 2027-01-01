@@ -96,6 +96,7 @@ final class ConversationTimeline {
         return links
     }
     var suggestions: TaskSuggestionActions? { didSet { actionsChanged = true } }
+    var senders: TaskMessageSenderLookup?
     var agents: ConversationAgentActions? { didSet { actionsChanged = true } }
     var shellRun: (@MainActor (UUID) -> ClaudeShellCommandRun?)?
     var connectorViews: ConnectorViewHost?
@@ -945,6 +946,7 @@ final class ConversationTimeline {
         context.limitCardEntryID = presentation.limitCardEntryID
         context.chooseLimitAccount = chooseLimitAccount
         context.suggestions = suggestions
+        context.senders = senders
         context.agents = agents
         context.shellRun = shellRun
         context.keepEnd = { [weak self] change in

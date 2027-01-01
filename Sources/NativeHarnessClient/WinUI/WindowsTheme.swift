@@ -61,6 +61,7 @@ enum WindowsTheme {
                                     design: \.addFill)
     static let delFill = ThemeColor(light: .rgba(1, 0.231, 0.188, 0.1), dark: .rgba(1, 0.271, 0.227, 0.1),
                                     design: \.delFill)
+    static let quietEdge = ThemeColor(light: .ink(0), dark: .paper(0))
     static let focus = ThemeColor(light: .ink(0.85), dark: .paper(0.85), design: \.focus)
     static let selection = accentColor(design: \.selection)
 
@@ -132,7 +133,7 @@ enum WindowsTheme {
                                   requestPanelFill, innerRail, raisedCardFill, TerminalColors.background,
                                   CalendarParts.quietCheck, MailBodyPage.paper, ComposerEffortTrack.stopColor,
                                   raised, lifted, well, addFill, delFill])
-        show(colors?.text, in: [edge, focus, text, secondaryText, separator, strongSeparator, WindowChrome.layerStroke,
+        show(colors?.text, in: [edge, quietEdge, focus, text, secondaryText, separator, strongSeparator, WindowChrome.layerStroke,
                                 TerminalColors.text, TerminalColors.dimText, MailBodyPage.ink,
                                 ComposerEffortTrack.railColor, ComposerEffortTrack.edgeColor])
         show(colors?.text.with(alpha: 0.15), in: [subtleFill, userBubbleFill])

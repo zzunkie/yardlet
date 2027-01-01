@@ -35,12 +35,16 @@ enum ConversationStyle {
     static let topPadding: Double = 24
     static let bottomPadding: Double = 28
     static let sentMessageLeadingSpace: Double = 96
-    static let sentBubbleMaximumWidth: Double = 472
-    static let sentBubbleCornerRadius: Double = 10
+    static let look = ConversationLook.shown
+    static let sentBubbleMaximumWidth = look.bubbleWidth
+    static let sentBubbleCornerRadius = look.bubbleRadius
     static let cardCornerRadius: Double = 10
-    static let sentBubblePadding = Thickness(left: 11, top: 7, right: 11, bottom: 7)
+    static let sentBubblePadding = Thickness(left: look.bubbleSide, top: look.bubbleAbove, right: look.bubbleSide,
+                                             bottom: look.bubbleAbove)
+    static var surfaceEdge: ThemeColor { look.isDesign ? WindowsTheme.quietEdge : WindowsTheme.separator }
     static let proseLineSpacing: Double = 5
-    static let statusLineSize: Double = 14
+    static let statusLineSize = look.lineSize
+    static let summarySize = look.summarySize
     static let statusLineHeight: Double = 24
 
     static let captionSize: Double = 12
@@ -179,6 +183,21 @@ enum ConversationStyle {
         row.children.append(mark)
         row.children.append(words)
         return row
+    }
+
+    static func dressSurface(_ frame: Border, fill: ThemeColor, edge: ThemeColor, radius: Double) {
+        frame.background = fill.brush
+        frame.borderBrush = edge.brush
+        frame.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        frame.cornerRadius = corners(radius)
+        if look.isDesign { frame.backgroundSizing = .outerBorderEdge }
+    }
+
+    static func dressNotice(_ frame: Border, tint: Tint, fill: Double, line: Double, padding: Double) {
+        let room = look.noticePadding(padding)
+        frame.padding = Thickness(left: room, top: room, right: room, bottom: room)
+        dressSurface(frame, fill: look.isDesign ? WindowsTheme.userBubbleFill : tint.opacity(fill),
+                     edge: look.isDesign ? WindowsTheme.quietEdge : tint.opacity(line), radius: look.noticeRadius)
     }
 
     static func corners(_ radius: Double) -> CornerRadius {

@@ -148,6 +148,7 @@ final class ArchivedTasksPane {
         cache = ConversationProjectionCache()
         try? AutomationProperties.setName(unarchive, L10n.format("Unarchive %@", record.session.title))
         timeline.workspaceURL = record.session.workspaceURL
+        timeline.senders = model.taskMessageSenders(for: record.session)
         log.write("archived task shown")
         Task { await model.readArchivedConversation(reading) }
         followReading()

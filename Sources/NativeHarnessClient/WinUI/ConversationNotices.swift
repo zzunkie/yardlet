@@ -211,11 +211,7 @@ enum ConversationNotices {
             stack.children.append(actionWords(moving, wraps: true))
         }
         let frame = Border()
-        frame.padding = Thickness(left: 14, top: 14, right: 14, bottom: 14)
-        frame.cornerRadius = ConversationStyle.corners(11)
-        frame.background = ConversationStyle.orange.opacity(0.04).brush
-        frame.borderBrush = ConversationStyle.orange.opacity(0.2).brush
-        frame.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        ConversationStyle.dressNotice(frame, tint: ConversationStyle.orange, fill: 0.04, line: 0.2, padding: 14)
         frame.child = stack
         try? AutomationProperties.setName(frame, ProviderNoticeText.limitHeadline(limit))
         return (frame, resets)

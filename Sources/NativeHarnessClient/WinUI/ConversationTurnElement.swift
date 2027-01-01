@@ -29,6 +29,7 @@ struct ConversationTurnContext {
     var chooseLimitAccount: (@MainActor () -> Void)? = nil
     var dockedPlanTurnID: String? = nil
     var suggestions: TaskSuggestionActions? = nil
+    var senders: TaskMessageSenderLookup? = nil
     var agents: ConversationAgentActions? = nil
     var shellRun: (@MainActor (UUID) -> ClaudeShellCommandRun?)? = nil
     var keepEnd: @MainActor (() -> Void) -> Void = { $0() }
@@ -497,11 +498,12 @@ final class ConversationTurnElement {
             put(outcome, id: "outcome:" + item.id, isTurnOutcome: false)
         case let .userMessage(text, images):
             let edit = offersEdit ? editMessage : nil, buttons = self.buttons(on: item), sender = sender(of: item)
-            let source = SentSource(item: item, offersEdit: edit != nil, buttons: buttons, opensSender: sender != nil)
+            let from = taskSender(of: item, canOpen: sender != nil)
+            let source = SentSource(item: item, offersEdit: edit != nil, buttons: buttons, opensSender: sender != nil, sender: from)
             let links = context.links, answers = context.answers
             put(item, message: text, from: source) { texts in
                 ConversationMessages.sent(item, text: text, images: images, edit: edit, more: views(of: buttons), texts: texts,
-                                          sender: sender, links: links, choices: answers)
+                                          sender: sender, from: from, links: links, choices: answers)
             }
         case let .compaction(compaction):
             put("item:" + item.id, from: item) { ConversationNotices.compaction(compaction) }
@@ -579,6 +581,12 @@ final class ConversationTurnElement {
               context.suggestions?.canOpenTask(id) == true, context.links.openTask != nil else { return nil }
         let links = context.links
         return .init(link: TaskLink.url(id), links: links)
+    }
+
+    private func taskSender(of item: ConversationItem, canOpen: Bool) -> TaskMessageSender? {
+        guard ConversationStyle.look.isDesign, let message = item.taskMessage else { return nil }
+        return context.senders?.sender(of: message, canOpen: canOpen)
+            ?? TaskMessageSender.resolve(message, receiver: .init(), peer: nil, canOpen: canOpen)
     }
 
     private func show(_ message: ClaudeBashMessage, entryID: UUID, of item: ConversationItem) {
@@ -769,7 +777,7 @@ final class ConversationTurnElement {
             keepFold(fold, as: "header")
             return fold
         }
-        let title = ConversationStyle.text(time, size: ConversationStyle.captionSize, tone: .secondary,
+        let title = ConversationStyle.text(time, size: ConversationStyle.summarySize, tone: .secondary,
                                            selectable: false, wraps: false)
         title.verticalAlignment = .center
         texts.add(line: title, at: .text, showing: time) { [title] }
@@ -795,12 +803,12 @@ final class ConversationTurnElement {
     private func workDetailsFold(title: String? = nil, isOpen: Bool, texts: FindableTexts,
                                  toggle: @escaping @MainActor (Bool) -> Void) -> ToggleButton {
         let title = title ?? L10n.string("Work details")
-        let words = ConversationStyle.text(title, size: ConversationStyle.captionSize, tone: .secondary,
+        let words = ConversationStyle.text(title, size: ConversationStyle.summarySize, tone: .secondary,
                                            selectable: false, wraps: false)
         words.verticalAlignment = .center
         texts.add(line: words, at: .text, showing: title) { [words] }
-        let label = ConversationStyle.row([ConversationStyle.icon(ConversationStyle.Glyph.list, size: 11), words,
-                                           ConversationStyle.caret(isOpen: isOpen)], shortening: 1)
+        let symbol = ConversationStyle.look.showsFoldSymbol ? [ConversationStyle.icon(ConversationStyle.Glyph.list, size: 11)] : []
+        let label = ConversationStyle.row(symbol + [words, ConversationStyle.caret(isOpen: isOpen)], shortening: symbol.count)
         label.minHeight = 20
         return ConversationStyle.disclosure(label, name: title, isOpen: isOpen, toggle: toggle)
     }
@@ -1045,6 +1053,7 @@ final class ConversationTurnElement {
         let offersEdit: Bool
         let buttons: ConversationMessageButtons
         let opensSender: Bool
+        let sender: TaskMessageSender?
     }
 
     private struct ErrorSource: Equatable {

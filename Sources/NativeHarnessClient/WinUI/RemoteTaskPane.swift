@@ -273,6 +273,7 @@ final class RemoteTaskPane {
         let suggestions = SuggestionPlace(conversation: ObjectIdentifier(conversation), options: shown.suggestionOptions)
         if suggestions != offersSuggestions {
             offersSuggestions = suggestions
+            timeline.senders = model.taskMessageSenders(in: conversation)
             timeline.suggestions = model.suggestionActions(in: conversation) { [weak self] id in
                 self?.openTask(id.uuidString)
             }
