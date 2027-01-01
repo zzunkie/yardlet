@@ -378,18 +378,25 @@ final class MainWindows {
         for window in all { window.close() }
     }
 
-    func saveBeforeQuit() {
+    func saveBeforeQuit(endsSession: Bool = false) {
         guard !hasSavedForQuit else { return }
         hasSavedForQuit = true
         starting.stop()
         DraftTyping.keepAll()
         for window in all { window.saveNotes() }
+        if endsSession { rescueNotes() }
         model.followUps.stopForQuit()
         model.recordWorkForRestart(trigger: updater?.downloaded == nil ? .quit : .update)
         model.mailbox.putWritingAside()
         directory.persistNow()
         saveWindowState()
         NativeSurfaceResourceRegistry.shared.stopAll()
+    }
+
+    private func rescueNotes() {
+        var written: Set<String> = [], count = 0
+        for window in all { count += window.rescueNotes(skipping: &written) }
+        if count > 0 { log.write("notes: \(count) kept as new notes at the end of the session") }
     }
 
     var noteBooks: [NoteBook] { all.compactMap(\.noteBook) }

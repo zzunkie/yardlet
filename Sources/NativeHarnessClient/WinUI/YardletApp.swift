@@ -173,7 +173,7 @@ final class YardletApp: XamlApplication {
                         tray?.update()
                     },
                     onSessionEnd: { [weak model, weak windows, weak tray] in
-                        windows?.saveBeforeQuit()
+                        windows?.saveBeforeQuit(endsSession: true)
                         model?.interruptAgentRunsForQuit()
                         model?.finishSavesBeforeQuit()
                         AppBrowser.shared.saveAddresses()

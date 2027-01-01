@@ -1553,6 +1553,8 @@ final class MainWindow {
 
     func saveNotes() { noteSync.save() }
 
+    func rescueNotes(skipping written: inout Set<String>) -> Int { noteSync.rescue(skipping: &written) }
+
     func unsavedNotes() -> [String] { notes?.unsaved() ?? [] }
 
     func mayCloseNotes() async -> Bool { await notes?.mayClose(over: root.xamlRoot) ?? true }

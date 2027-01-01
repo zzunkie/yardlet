@@ -201,6 +201,21 @@ final class WindowsNotePlacesTests: XCTestCase {
         XCTAssertEqual(second.book.unsavedTitles, ["Plan"])
     }
 
+    func testWordsKeptAtTheEndOfTheSessionTakeTheShownPlace() throws {
+        try write("Plan")
+        let windows = windows(), window = window(windows.front, in: windows)
+        window.splits.activate(.notes("Plan.md"))
+        window.sync.show()
+        window.book.edit("Plan\nmine")
+        try write("Plan\ntheirs", to: "Plan")
+        window.sync.save()
+        var written: Set<String> = []
+        XCTAssertEqual(window.sync.rescue(skipping: &written), 1)
+        let kept = try XCTUnwrap(window.book.selection)
+        XCTAssertNotEqual(kept, "Plan.md")
+        XCTAssertEqual(window.splits.tabs, [.notes(kept)])
+    }
+
     func testTheSettingsSearchFindsTheNotesFolderOnlyWhereItsRowIs() {
         func finds(_ places: Set<String>) -> Bool {
             WindowsSettingsSearch.items(sections: [.general], places: places, context: YardletSettingsContext(defaults: defaults))

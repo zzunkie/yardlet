@@ -57,6 +57,16 @@ final class WindowNoteSync {
         takeMove(in: book)
     }
 
+    func rescue(skipping written: inout Set<String>) -> Int {
+        guard !isEnded, let book else { return 0 }
+        let old = book.selection, count = book.rescue(skipping: &written)
+        guard let old, let name = book.selection, name != old else { return count }
+        chosen = name
+        splits.replace(.notes(old), with: .notes(name))
+        onFollow()
+        return count
+    }
+
     func saved(_ item: WindowItem) -> WindowItem {
         save()
         guard !splits.tabs.contains(item), case let .notes(name?) = item, let move = book?.moved, move.from == name,

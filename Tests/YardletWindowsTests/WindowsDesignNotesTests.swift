@@ -192,6 +192,50 @@ final class WindowsDesignNotesTests: XCTestCase {
     }
 
     @MainActor
+    func testWordsLeftAtTheEndOfTheSessionBecomeANoteOfTheirOwn() throws {
+        let place = try place("notes"), book = book(in: place), old = place.appending(path: "Plan.md")
+        try Data("Plan\r\nold\r\n".utf8).write(to: old)
+        book.open("Plan.md")
+        book.edit("Plan\nmine\n")
+        try Data("Plan\r\ntheirs\r\n".utf8).write(to: old)
+        book.flush()
+        var written: Set<String> = []
+        XCTAssertEqual(book.rescue(skipping: &written), 1)
+        let name = try XCTUnwrap(book.selection), file = try XCTUnwrap(book.url(of: name))
+        XCTAssertNotEqual(name, "Plan.md")
+        XCTAssertEqual(try Data(contentsOf: file), Data("Plan\r\nmine\r\n".utf8))
+        XCTAssertEqual(try Data(contentsOf: old), Data("Plan\r\ntheirs\r\n".utf8))
+        XCTAssertFalse(book.hasUnsavedEdits)
+        XCTAssertEqual(defaults.string(forKey: NoteBook.shownKey), name)
+        XCTAssertEqual(book.rescue(skipping: &written), 0)
+        XCTAssertEqual(book.notes.count, 2)
+    }
+
+    @MainActor
+    func testOnlyWordsThatAreNowhereElseAreKeptAtTheEndOfTheSession() throws {
+        let place = try place("notes"), book = book(in: place), other = NoteBook(defaults: defaults)
+        try Data("Same".utf8).write(to: place.appending(path: "Same.md"))
+        try Data("Held".utf8).write(to: place.appending(path: "Held.md"))
+        other.saveDelay = .seconds(60)
+        for each in [book, other] {
+            each.open("Held.md")
+            each.edit("Held\nmine")
+        }
+        try Data("Held\ntheirs".utf8).write(to: place.appending(path: "Held.md"))
+        for each in [book, other] { each.flush() }
+        book.open("Same.md")
+        book.edit("Same\nmine")
+        try Data("Same\nmine".utf8).write(to: place.appending(path: "Same.md"))
+        book.flush()
+        XCTAssertEqual(book.unsavedTitles, ["Same", "Held"])
+        var written: Set<String> = []
+        XCTAssertEqual(book.rescue(skipping: &written), 1)
+        XCTAssertEqual(other.rescue(skipping: &written), 0)
+        XCTAssertEqual(written, ["Held\nmine"])
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: place.nativePath).count, 3)
+    }
+
+    @MainActor
     func testAnotherFolderWaitsForEveryOpenNote() throws {
         let first = try place("first"), second = try place("second")
         let book = book(in: first), other = NoteBook(defaults: defaults)

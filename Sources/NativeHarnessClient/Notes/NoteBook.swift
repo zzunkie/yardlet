@@ -239,6 +239,31 @@ final class NoteBook {
         check()
     }
 
+    func rescue(skipping written: inout Set<String>) -> Int {
+        saveTask?.cancel()
+        let library = library, shown = selection.map { NoteKey($0) }
+        var count = 0
+        func keep(_ text: String, of name: String, _ letters: NoteLetters) -> NoteFile? {
+            guard text.hasWords, !written.contains(text) else { return nil }
+            let letters = letters.data(text) == nil ? NoteLetters() : letters
+            let digest = letters.data(text).map(WorkspaceFileReplacement.digest)
+            guard digest.map({ library.look(at: name) != .digest($0) }) ?? true,
+                  let file = try? library.create(text, letters: letters) else { return nil }
+            written.insert(text)
+            count += 1
+            return file
+        }
+        for (key, kept) in unresolved.sorted(by: { $0.value.name < $1.value.name }) where key != shown {
+            if keep(kept.text, of: kept.name, kept.letters) != nil { unresolved[key] = nil }
+        }
+        if let name = selection, isDirty, let file = keep(text, of: name, letters) {
+            unresolved[NoteKey(name)] = nil
+            show(file)
+        }
+        if count > 0 { refresh() }
+        return count
+    }
+
     private func leave() {
         flush()
         guard conflict != nil || isOnWindows else { return }
