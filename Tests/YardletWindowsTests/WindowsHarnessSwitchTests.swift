@@ -32,20 +32,37 @@ final class WindowsHarnessSwitchTests: XCTestCase {
         XCTAssertEqual(Piece(planned), .bar(words: planned.pickerNote ?? "", summary: nil, isPlanned: true))
         XCTAssertEqual(Piece(prepared), .bar(words: prepared.barTitle, summary: prepared.barSummary, isPlanned: false))
         XCTAssertNotNil(prepared.barSummary)
-        for stage in [HarnessHandoffState.Stage.uncertain, .deliveredWithoutReply] {
-            let asking = handoff(stage)
-            XCTAssertEqual(Piece(asking), .card(title: asking.deliveryTitle, stay: L10n.format("Stay with %@", "Codex"),
-                                                goBack: L10n.format("Go back to %@", "Claude Code")))
-        }
+        let asking = handoff(.uncertain)
+        XCTAssertEqual(Piece(asking), .card(title: asking.deliveryTitle, stay: L10n.format("Stay with %@", "Codex"),
+                                            goBack: L10n.format("Go back to %@", "Claude Code")))
+        XCTAssertNil(Piece(handoff(.deliveredWithoutReply)), "a message that arrived has no way back")
     }
 
-    func testAPlanStartsOnlyOnceTheTaskRests() {
-        func state(_ stage: HarnessHandoffState.Stage, isIdle: Bool) -> TaskHarnessSwitch.State {
-            .init(handoff: handoff(stage), choices: [], isIdle: isIdle)
+    func testTheWordsOfBothAIsStandInTheOrderTheyWereSaid() throws {
+        let start = Date(timeIntervalSince1970: 1_800_000_000), taken = start + 100
+        func entry(_ harness: HarnessKind, _ order: Int, from begin: Date, to end: Date?) -> TaskSessionEntry {
+            let storage = TaskStorageLocation(scope: .native, connection: nil, runtimeExecutableURL: URL(filePath: "C:/bin/agent.exe"),
+                                              workspaceURL: URL(filePath: "C:/work", directoryHint: .isDirectory))
+            return TaskSessionEntry(id: UUID(), harness: harness, device: TaskSessionChain.thisDevice, providerSessionID: "s",
+                                    storage: storage, order: order, providerOptions: [:],
+                                    ranges: [TaskHandoffRange(start: .start, end: nil, startedAt: begin, endedAt: end)],
+                                    createdAt: begin, lastUsedAt: end ?? begin)
         }
-        XCTAssertTrue(state(.planned, isIdle: true).startsPlan)
-        XCTAssertFalse(state(.planned, isIdle: false).startsPlan)
-        XCTAssertFalse(state(.prepared, isIdle: true).startsPlan)
+        let claude = entry(.claudeCode, 0, from: start, to: taken), codex = entry(.codex, 1, from: taken, to: nil)
+        let chain = TaskSessionChain(entries: [claude, codex], activeEntryID: codex.id, pending: nil)
+        let entries = [start + 1, taken + 2].map { TranscriptEntry(createdAt: $0, content: .user(text: "Asked", images: [])) }
+        let others = try XCTUnwrap(ChainedConversationTurns.others(of: TranscriptTurns(entries), chain: chain))
+        XCTAssertEqual(others.harness, .claudeCode)
+        let cache = ConversationProjectionCache()
+        var shown = cache.transcript(TranscriptTurns([entries[1]]), harness: .codex, status: .ready,
+                                     latestTurnIsComplete: true)
+        let own = shown.turns.map(\.id)
+        shown.join(others, by: ConversationProjectionCache())
+        XCTAssertEqual(shown.turns.count, 2)
+        XCTAssertEqual(shown.turns.last?.id, own.last)
+        XCTAssertEqual(shown.turns.first?.actions, ConversationTurnActions(), "nothing of the other AI's turn can be done here")
+        shown.join(nil, by: cache)
+        XCTAssertEqual(shown.turns.count, 2)
     }
 
     private func source(_ switching: DesignPickerSwitch?, isNewTask: Bool = false) -> DesignModelPickerSource {
@@ -112,7 +129,9 @@ final class WindowsHarnessSwitchTests: XCTestCase {
         let start = Date(timeIntervalSince1970: 1_800_000_000)
         let marks = [HarnessSwitchMark(id: "a", harness: .codex, isReturn: false, startedAt: start + 60, handoff: "x"),
                      HarnessSwitchMark(id: "b", harness: .claudeCode, isReturn: true, startedAt: start + 120, handoff: nil)]
-        let turns: [(id: String, startedAt: Date?)] = [("one", start), ("two", start + 61), ("three", nil), ("four", start + 130)]
+        let turns: [(id: String, startedAt: Date?, isCodex: Bool)] = [
+            ("one", start, false), ("two", start + 61, true), ("three", nil, true), ("four", start + 130, false)
+        ]
         let placed = HarnessSwitchMark.placements(marks, turns: turns)
         XCTAssertEqual(placed.mapValues(\.id), ["two": "a", "four": "b"])
     }

@@ -75,6 +75,7 @@ final class ConversationTimeline {
     var answerWrittenQuestion: (@MainActor (String) -> Void)? { didSet { actionsChanged = true } }
     var implementPlan: (@MainActor (String, String) -> Void)? { didSet { actionsChanged = true } }
     var switches: [HarnessSwitchMark] = []
+    var codexTurnIDs: (() -> Set<String>)?
     var openHandoff: (@MainActor (HarnessSwitchMark) -> Void)?
     var startsTurns = true
     var isKept = false
@@ -114,6 +115,7 @@ final class ConversationTimeline {
     var notices: TaskProviderNotices?
     var paymentRefusal: PaymentRefusal?
     var chooseLimitAccount: (@MainActor () -> Void)?
+    var chooseOtherHarness: (@MainActor () -> Void)? { didSet { actionsChanged = true } }
     var surface = PrivateFeedbackContext.Surface.localTask
     private var limitState: LimitState?
     private let findBar = ConversationFindBar()
@@ -923,8 +925,9 @@ final class ConversationTimeline {
                 if isRenamed { returnsTo = ConversationPlaces.Place(reading.position.bookmark) ?? place }
                 return
             }
-            let isRenamed = !order.isEmpty && presentation.turns.last { drawn[$0.id] != nil } == nil
-            if isRenamed, !hold.isResting, returnsTo == nil { returnsTo = ConversationPlaces.Place(reading.position.bookmark) }
+            guard !order.isEmpty, !hold.isResting, returnsTo == nil else { return }
+            let isRenamed = presentation.turns.last { drawn[$0.id] != nil } == nil || losesPlace(in: presentation)
+            if isRenamed { returnsTo = ConversationPlaces.Place(reading.position.bookmark) }
             return
         }
         startedReading = reading.position
@@ -933,6 +936,11 @@ final class ConversationTimeline {
         guard returnsTo == nil else { return }
         returnsTo = ConversationPlaces.Place(ConversationAnchorResolver(presentation: presentation, threadID: threadID)
             .startingBookmark(saved: reading.position.bookmark, earlier: earlier))
+    }
+
+    private func losesPlace(in presentation: ConversationPresentation) -> Bool {
+        guard !switches.isEmpty, let turn = turnInView.map(Self.turnID(ofRow:)) else { return false }
+        return !presentation.turns.contains { $0.id == turn }
     }
 
     private func saveReading() {
@@ -1047,6 +1055,7 @@ final class ConversationTimeline {
         context.notices = notices
         context.limitCardEntryID = presentation.limitCardEntryID
         context.chooseLimitAccount = chooseLimitAccount
+        context.chooseOtherHarness = chooseOtherHarness
         context.suggestions = suggestions
         context.senders = senders
         context.agents = agents
@@ -1070,8 +1079,7 @@ final class ConversationTimeline {
         context.connectorViews = connectorViews
         context.surface = surface
         if !switches.isEmpty {
-            let turns = rows.turns.turns.map { ($0.id, $0.timing.startedAt) }
-            context.switchMarks = HarnessSwitchMark.placements(switches, turns: turns)
+            context.switchMarks = HarnessSwitchMark.placements(switches, in: rows.turns.turns, codexTurnIDs: codexTurnIDs)
             context.openHandoff = openHandoff
         }
         let asking = rows.recentTurns(with: presentation.turns).filter { !$0.requests.isEmpty }

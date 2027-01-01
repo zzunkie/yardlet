@@ -125,6 +125,7 @@ enum ConversationNotices {
         let reset: AccountChoice.ID?
         let hasHostReset: Bool
         let choosesAccount: Bool
+        let choosesHarness: Bool
         let hasHostAccounts: Bool
         let setsAutoContinue: Bool
         let refusals: Int
@@ -134,7 +135,7 @@ enum ConversationNotices {
 
         @MainActor
         init(_ limit: HarnessRateLimit, entryID: UUID, isLatest: Bool, notices: TaskProviderNotices?, choosesAccount: Bool,
-             now: Date = Date()) {
+             choosesHarness: Bool = false, now: Date = Date()) {
             self.limit = limit
             self.entryID = entryID
             let offers = isLatest && notices?.canContinue == true, resetsAt = limit.resetsAt.flatMap { $0 > now ? $0 : nil }
@@ -147,6 +148,7 @@ enum ConversationNotices {
             reset = offers ? notices?.usageReset()?.choice.id : nil
             hasHostReset = offers && notices?.hostUsageReset != nil
             self.choosesAccount = offers && choosesAccount && notices?.accounts()?.others.isEmpty == false
+            self.choosesHarness = offers && choosesHarness
             hasHostAccounts = offers && notices?.hostAccounts != nil
             setsAutoContinue = offers && notices?.setAutoContinue != nil
             refusals = notices?.autoContinueRefusals ?? 0
@@ -157,7 +159,8 @@ enum ConversationNotices {
     }
 
     static func limitCard(_ source: LimitSource, notices: TaskProviderNotices?, now: @escaping @MainActor () -> TaskProviderNotices?,
-                          chooseAccount: @escaping @MainActor () -> Void) -> (card: UIElement, resets: [UsageResetButton]) {
+                          chooseAccount: @escaping @MainActor () -> Void,
+                          chooseHarness: @escaping @MainActor () -> Void = {}) -> (card: UIElement, resets: [UsageResetButton]) {
         let limit = source.limit, entryID = source.entryID
         let words = StackPanel()
         words.spacing = 5
@@ -191,6 +194,10 @@ enum ConversationNotices {
             } else if let hostAccounts = notices.hostAccounts {
                 actions.append(hostAccountMenu(load: { await (now()?.hostAccounts ?? hostAccounts)() },
                                                choose: { (now() ?? notices).continueWithHostAccount($0) }))
+            }
+            if source.choosesHarness {
+                let title = L10n.string("Continue with another AI")
+                actions.append(ConversationStyle.plainButton(actionWords(title), name: title, action: chooseHarness))
             }
             if let resetsAt = source.waitsForReset {
                 if source.setsAutoContinue {

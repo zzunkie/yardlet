@@ -27,6 +27,7 @@ struct ConversationTurnContext {
     var notices: TaskProviderNotices? = nil
     var limitCardEntryID: UUID? = nil
     var chooseLimitAccount: (@MainActor () -> Void)? = nil
+    var chooseOtherHarness: (@MainActor () -> Void)? = nil
     var dockedPlanTurnID: String? = nil
     var suggestions: TaskSuggestionActions? = nil
     var senders: TaskMessageSenderLookup? = nil
@@ -1001,7 +1002,8 @@ final class ConversationTurnElement {
         case let .usageLimit(limit, entryID):
             let isLatest = entryID == context.limitCardEntryID
             let source = ConversationNotices.LimitSource(limit, entryID: entryID, isLatest: isLatest, notices: context.notices,
-                                                         choosesAccount: context.chooseLimitAccount != nil)
+                                                         choosesAccount: context.chooseLimitAccount != nil,
+                                                         choosesHarness: context.chooseOtherHarness != nil)
             if let resetsAt = source.waitsForReset {
                 limitReset = Task { @MainActor [weak self] in
                     await UsageLimitAutoContinue.wait(until: resetsAt)
@@ -1013,7 +1015,8 @@ final class ConversationTurnElement {
             for reset in kept?.resets ?? [] { reset.lookAgain() }
             let shown = kept ?? {
                 let made = ConversationNotices.limitCard(source, notices: context.notices, now: { [weak self] in self?.context.notices },
-                                                         chooseAccount: { [weak self] in self?.context.chooseLimitAccount?() })
+                                                         chooseAccount: { [weak self] in self?.context.chooseLimitAccount?() },
+                                                         chooseHarness: { [weak self] in self?.context.chooseOtherHarness?() })
                 return (source, made.card, made.resets)
             }()
             limitCard = shown

@@ -107,34 +107,36 @@ extension [HarnessSwitchChoice] {
 }
 
 extension ChainedConversation {
-    private struct MergeKey: Equatable {
-        let others: TurnTimes
-        let codex: TurnTimes
-        let codexStarts: [Date]
-    }
-
-    private struct MergeOrder {
-        let steps: [(isOther: Bool, index: Int)]
-    }
-
-    @MainActor private static var merges = RecentResults<MergeKey, MergeOrder>()
-
-    @MainActor static func mergedTurns(_ others: [ConversationTurn], into codex: [ConversationTurn],
-                                       codexStarts: [Date]) -> [ConversationTurn] {
-        guard !others.isEmpty else { return codex }
-        let key = MergeKey(others: TurnTimes(others), codex: TurnTimes(codex), codexStarts: codexStarts)
-        let order = merges.value(for: key) {
-            let all = others.indices.map { (isOther: true, index: $0, at: others[$0].timing.startedAt) }
-                + codex.indices.map { index in
-                    (isOther: false, index: index,
-                     at: codex[index].timing.startedAt.map { codexTime($0, startingAt: codexStarts) })
-                }
-            return MergeOrder(steps: all.enumerated().sorted { lhs, rhs in
-                let left = lhs.element.at ?? .distantFuture, right = rhs.element.at ?? .distantFuture
-                return (left, lhs.offset) < (right, rhs.offset)
-            }.map { (isOther: $0.element.isOther, index: $0.element.index) })
+    static func readOnly(_ turns: [ConversationTurn]) -> [ConversationTurn] {
+        let none = ConversationTurnActions()
+        guard turns.contains(where: { $0.actions != none }) else { return turns }
+        return turns.map { turn in
+            var turn = turn
+            if turn.actions != none { turn.actions = none }
+            return turn
         }
-        return order.steps.map { $0.isOther ? others[$0.index] : codex[$0.index] }
+    }
+
+    static func mergedTurns(_ others: [ConversationTurn], into codex: [ConversationTurn],
+                            hasEarlier: Bool = false, codexStarts: [Date] = []) -> [ConversationTurn] {
+        let others = readOnly(others)
+        guard !others.isEmpty, !codex.isEmpty else { return codex.isEmpty ? others : codex }
+        var codexTimes = codex.map { $0.timing.startedAt.map { codexTime($0, startingAt: codexStarts) } ?? .distantFuture }
+        for index in codex.indices.dropLast().reversed() where codex[index].timing.startedAt == nil {
+            codexTimes[index] = codexTimes[index + 1]
+        }
+        var merged: [ConversationTurn] = [], next = 0, time = Date.distantPast
+        merged.reserveCapacity(others.count + codex.count)
+        for turn in others {
+            time = turn.timing.startedAt ?? time
+            if hasEarlier, time < codexTimes[0] { continue }
+            while next < codex.count, codexTimes[next] < time {
+                merged.append(codex[next])
+                next += 1
+            }
+            merged.append(turn)
+        }
+        return merged + codex[next...]
     }
 }
 
@@ -160,7 +162,7 @@ struct ChainedConversationTurns {
     @MainActor private static var found = RecentResults<Key, Found>()
 
     @MainActor static func others(of transcript: TranscriptTurns, chain: TaskSessionChain?,
-                                  codex: CodexTaskState?) -> ChainedConversationTurns? {
+                                  codex: CodexTaskState? = nil) -> ChainedConversationTurns? {
         guard let ranges = ChainedConversation.codexRanges(in: chain),
               let harness = ChainedConversation.otherHarness(in: chain) else { return nil }
         let entries = transcript.entries

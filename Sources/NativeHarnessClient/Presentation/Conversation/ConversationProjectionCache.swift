@@ -36,6 +36,7 @@ final class ConversationProjectionCache {
     }
 
     private var kept: AnyObject?
+    private var lastReadOnly: (turns: [ConversationTurn], readOnly: [ConversationTurn])?
     let codexItems = CodexItemMemo()
     let transcriptItems = TranscriptItemMemo()
     var lastCodex: (state: CodexTaskState, workspaceURL: URL, historySelection: CodexHistorySearchSelection?,
@@ -50,6 +51,13 @@ final class ConversationProjectionCache {
     func keptWhole(_ presentation: ConversationPresentation) -> ConversationPresentation {
         counts.reused += presentation.turns.count
         return presentation
+    }
+
+    func readOnly(_ turns: [ConversationTurn]) -> [ConversationTurn] {
+        if let lastReadOnly, lastReadOnly.turns.sharesStorage(with: turns) { return lastReadOnly.readOnly }
+        let readOnly = ChainedConversation.readOnly(turns)
+        lastReadOnly = (turns, readOnly)
+        return readOnly
     }
 
     func turns<Inputs: ConversationTurnInputs>(

@@ -49,7 +49,7 @@ final class TaskConversationPane {
         self.log = log
         self.window = window
         self.place = place
-        marksSwitches = place == .task && NewDesign.shows(.harnessSwitch)
+        marksSwitches = place != .sideChat && NewDesign.shows(.harnessSwitch)
         self.signIn = signIn
         timeline = ConversationTimeline(answersFromComposer: true, fadesTop: place == .task)
         composer = TaskComposer(model: model, log: log, place: place)
@@ -255,6 +255,7 @@ final class TaskConversationPane {
             _ = session.map { model.isAttached($0.id) }
             _ = LimitState(notices, card: presentation?.limitCardEntryID, refusal: nil)
             _ = (ComposerSendKeys.shared.choice, CodexQuestionSkips.shared.itemIDs)
+            _ = marksSwitches ? session.map { model.hasAnotherHarness(than: $0) } : nil
             return (session, presentation, error,
                     session.flatMap { PaymentRefusal([presentation?.turns.last?.outcome?.error?.message, error?.message],
                                                      harness: $0.harness, notices: notices) },
@@ -295,6 +296,10 @@ final class TaskConversationPane {
             timeline.fork = forks ? fork : nil
         }
         timeline.notices = notices
+        if composer.offersOtherHarness != (timeline.chooseOtherHarness != nil) {
+            let choose: @MainActor () -> Void = { [weak self] in self?.composer.openModelMenu() }
+            timeline.chooseOtherHarness = timeline.chooseOtherHarness == nil ? choose : nil
+        }
         timeline.paymentRefusal = refusal
         checkAccounts(refusal, notices)
         if limitCheck.isDue(card: presentation?.limitCardEntryID, offersActions: notices?.canContinue == true), let notices {
@@ -306,6 +311,14 @@ final class TaskConversationPane {
         timeline.startsTurns = startsTurns
         timeline.offersRetry = retries
         timeline.switches = switches
+        var codexTurnIDs: (() -> Set<String>)?
+        if let session, !switches.isEmpty, AppModelRemoteBridge.codexState(of: session, in: model) != nil {
+            codexTurnIDs = { [weak model] in
+                let state = model.flatMap { AppModelRemoteBridge.codexState(of: session, in: $0) }
+                return Set(state?.thread?.turns.map(\.id) ?? [])
+            }
+        }
+        timeline.codexTurnIDs = codexTurnIDs
         timeline.threadID = session?.providerSessionID
         timeline.reading = place == .task ? session.map(reading(of:)) : nil
         timeline.historySelection = session.flatMap { model.codexHistorySelectionBySessionID[$0.id] }
@@ -384,9 +397,7 @@ final class TaskConversationPane {
 
     private func showHandoff(_ mark: HarnessSwitchMark) {
         log.write("harness switch: preview shown")
-        DesignHandoffDialog(title: L10n.format("What %@ received", mark.harness.displayName)) {
-            .init(text: mark.handoff ?? "")
-        }.show(over: view)
+        DesignHandoffDialog(of: mark).show(over: view)
     }
 
     private func retry(_ turnID: String) {

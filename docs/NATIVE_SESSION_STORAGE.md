@@ -213,16 +213,25 @@ its own: "Continue with another AI" on the limit banner and limit card only open
   read; on any other harness, every range. Quitting saves Codex's transcript the same way
   (`ChainedConversation.snapshot`).
   An archived task whose harness has no history of its own to read, such as Pi, is read from the archive alone. Only
-  the person's messages and the agents' replies come back this way, not tool calls.
+  the person's messages and the agents' replies come back this way, not tool calls. Beside Codex's thread those turns
+  offer no edit, retry or fork.
 - **Dividers and the merged order:** Codex dates its turns to the whole second, so a Codex turn that seems to start
   up to a second before its range is taken to start with the range (`ChainedConversation.codexTime`): for the Codex
   divider, only for turns of the Codex thread; in the merged order; and for Codex entries kept in a transcript or
   read back from the archive from a Codex range; entries from other harnesses' ranges keep their time. A turn of the
-  harness before the switch stays above the divider, even at a whole second. An entry takes the time either list gives its id. One
-  without a time sorts just after the entry before it in its own list, and one before the first timed entry just
-  ahead of that entry, worked out before the two lists drop their shared entries. The merged order, the Codex entry ids and the divider places
-  are kept for the last few inputs they were worked out for, keyed by every turn's id and start and, for the dividers,
-  whether each turn is Codex's, so two windows on different tasks do not make each other sort again.
+  harness before the switch stays above the divider, even at a whole second. An entry takes the time either list gives
+  its id. One without a time sorts just after the entry before it in its own list, and one before the first timed entry
+  just ahead of that entry, worked out before the two lists drop their shared entries. The Codex entry ids and the
+  divider places are kept for the last few inputs they were worked out for, keyed by every turn's id and start and, for
+  the dividers, whether each turn is Codex's, so two windows on different tasks do not make each other work them out
+  again.
+- **On Windows:** the picker's column and note (`WinUI/DesignModelPicker.swift`, `DesignPickerNote.swift`), the bar and
+  the delivery card (`TaskHarnessSwitch.swift`, `DesignSwitchHeader.swift`), the view of the record
+  (`DesignHandoffDialog.swift`) and the divider (`DesignSwitchDivider.swift`) follow the Mac's; no released Windows app
+  shows the new design yet. Places go to the next harness as Windows writes them
+  (`ConversationArchiveAttachment.programLocation`). A picture in a folder that may be slow to answer, such as one on the
+  network, is looked for off the main thread for at most two seconds and left out when nothing comes
+  (`HarnessSwitchImages`).
 
 ### Turns made in the harness's own app
 

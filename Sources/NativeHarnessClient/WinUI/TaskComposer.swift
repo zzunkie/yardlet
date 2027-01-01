@@ -309,6 +309,11 @@ final class TaskComposer {
         if chips.leaveTask() { redrawControls() }
     }
 
+    var offersOtherHarness: Bool {
+        guard switching != nil, let session else { return false }
+        return model.hasAnotherHarness(than: session)
+    }
+
     func openModelMenu() {
         chips.openModelMenu()
     }
@@ -371,7 +376,7 @@ final class TaskComposer {
                 switchAccount = { [weak self] in self?.onChooseAccount?(session.id) }
             }
             var continueElsewhere: (@MainActor () -> Void)?
-            if switching != nil { continueElsewhere = { [weak self] in self?.chips.openModelMenu() } }
+            if offersOtherHarness { continueElsewhere = { [weak self] in self?.chips.openModelMenu() } }
             card.showLimit(limit, continueElsewhere: continueElsewhere, switchAccount: switchAccount) { [weak self] in
                 self?.submit(action, allowing: limit)
             }
@@ -1013,11 +1018,11 @@ final class TaskComposer {
             self.take(ModelPickerLayout.choices(applying: recent, menu: slot.menu, apply: slot.apply), in: session)
             return false
         }
-        guard place == .task else { return source }
         if let switching {
             source.switching = { [weak switching] in switching?.picker }
             source.manageHarnesses = { [weak self] in self?.onManageHarnesses?() }
         }
+        guard place == .task else { return source }
         source.account = { [weak self] leave in
             guard let self, let session = self.session else { return nil }
             let account = self.model.connections.railAccount(for: session.harness, connection: session.connection)

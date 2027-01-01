@@ -148,6 +148,10 @@ final class ArchivedTasksPane {
         cache = ConversationProjectionCache()
         try? AutomationProperties.setName(unarchive, L10n.format("Unarchive %@", record.session.title))
         timeline.workspaceURL = record.session.workspaceURL
+        timeline.openHandoff = { [weak self] mark in
+            guard let self else { return }
+            DesignHandoffDialog(of: mark).show(over: self.timeline.view)
+        }
         timeline.senders = model.taskMessageSenders(for: record.session)
         log.write("archived task shown")
         Task { await model.readArchivedConversation(reading) }
@@ -189,10 +193,15 @@ final class ArchivedTasksPane {
         refusal.visibility = reason.isEmpty ? .collapsed : .visible
         timeline.view.visibility = reason.isEmpty ? .visible : .collapsed
         guard reason.isEmpty else { return timeline.show(nil, conversationID: id, placeholder: nil) }
-        let presentation = codex.map { cache.codex($0, workspaceURL: session.workspaceURL, historySelection: nil) }
-            ?? cache.transcript(transcript, harness: session.harness, status: .ready,
+        let presentation = codex.map {
+            var shown = cache.codex($0, workspaceURL: session.workspaceURL, historySelection: nil)
+            shown.join(ChainedConversationTurns.others(of: transcript, chain: session.sessionChain, codex: $0), by: cache)
+            return shown
+        } ?? cache.transcript(transcript, harness: session.harness, status: .ready,
                                 latestTurnIsComplete: session.completionState == .completed,
                                 latestTurnWasCutOff: session.completionState == .interrupted)
+        timeline.switches = NewDesign.shows(.harnessSwitch) ? HarnessSwitchMark.marks(in: session.sessionChain) : []
+        timeline.codexTurnIDs = codex.map { state in { Set(state.thread?.turns.map(\.id) ?? []) } }
         timeline.show(presentation, conversationID: id, isLoading: outcome == .reading)
     }
 

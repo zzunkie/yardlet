@@ -123,6 +123,10 @@ final class DesignHandoffDialog {
         self.setMode = setMode
     }
 
+    convenience init(of mark: HarnessSwitchMark) {
+        self.init(title: L10n.format("What %@ received", mark.harness.displayName), content: { .init(text: mark.handoff ?? "") })
+    }
+
     func show(over owner: FrameworkElement) {
         guard !Self.isShown, let root = owner.xamlRoot, let first = content() else { return }
         Self.isShown = true

@@ -252,6 +252,7 @@ struct ConversationTimeline: View {
                 let others = cache.transcript(interleaved.turns, harness: interleaved.harness, status: .ready,
                                               latestTurnIsComplete: true)
                 presentation.turns = ChainedConversation.mergedTurns(others.turns, into: presentation.turns,
+                                                                     hasEarlier: presentation.earlier != .none,
                                                                      codexStarts: interleaved.codexStarts)
             }
         case let .transcript(transcript, harness, status, latestTurnIsComplete, latestTurnWasCutOff):
