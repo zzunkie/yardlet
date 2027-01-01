@@ -20,6 +20,7 @@ final class TaskConversationPane {
     var windowID: UUID { window.splits.id }
     private let signIn: HarnessSignIn
     private let place: TaskComposer.Place
+    private let marksSwitches: Bool
     let backgroundTasks: BackgroundTasksTray
     private lazy var covered = CoveredColumn(in: view, under: [timeline.view])
     private let errorCard: TaskErrorCard
@@ -48,6 +49,7 @@ final class TaskConversationPane {
         self.log = log
         self.window = window
         self.place = place
+        marksSwitches = place == .task && NewDesign.shows(.harnessSwitch)
         self.signIn = signIn
         timeline = ConversationTimeline(answersFromComposer: true, fadesTop: place == .task)
         composer = TaskComposer(model: model, log: log, place: place)
@@ -179,6 +181,7 @@ final class TaskConversationPane {
             guard let self, let session = self.session else { return }
             Task { await self.model.loadMoreCodexItems(for: session, turnID: turnID) }
         }
+        timeline.openHandoff = { [weak self] in self?.showHandoff($0) }
         timeline.showHarnessSettings = { [weak self] in self?.showHarnessSettings() }
         errorCard.showHarnessSettings = { [weak self] in self?.showHarnessSettings() }
         errorCard.onLoseKeyboard = { [weak self] in self?.composer.focus() }
@@ -211,6 +214,8 @@ final class TaskConversationPane {
         }
         composer.onRename = { [weak self] id in self?.window.actions()?.rename(id) }
         composer.onChooseAccount = { [weak self] id in self?.window.actions()?.chooseAccount(id) }
+        composer.onOpenAccounts = window.openAccounts
+        composer.onManageHarnesses = { [window] in window.openSettings(SettingsDestination(.harnesses)) }
         composer.onContinueElsewhere = window.openTask
         composer.onBranch = { [weak self] id, point in
             guard let actions = self?.window.actions() else { return }
@@ -243,7 +248,7 @@ final class TaskConversationPane {
         reads += 1
         let read = reads
         let (session, presentation, error, refusal, loading, hasTasks, notices, forks, wanted,
-             startsTurns, retries) = withObservationTracking {
+             startsTurns, retries, switches) = withObservationTracking {
             let session = session, notices = session.flatMap { model.providerNotices(for: $0) }
             let presentation = session.map(conversations.presentation(of:))
             let error = session.flatMap { TaskErrorCard.Reading(of: $0, in: model, notices: notices) }
@@ -258,7 +263,8 @@ final class TaskConversationPane {
                     session.map { model.canBranch($0) } ?? false,
                     session.flatMap { wantedPlace(in: $0.id) },
                     session.map { conversations.startsCodexTurns(in: $0) } ?? false,
-                    session.map { conversations.canRetry(in: $0) } ?? false)
+                    session.map { conversations.canRetry(in: $0) } ?? false,
+                    marksSwitches ? HarnessSwitchMark.marks(in: session?.sessionChain) : [])
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, read == self.reads else { return }
@@ -299,6 +305,7 @@ final class TaskConversationPane {
         timeline.problem = error?.message
         timeline.startsTurns = startsTurns
         timeline.offersRetry = retries
+        timeline.switches = switches
         timeline.threadID = session?.providerSessionID
         timeline.reading = place == .task ? session.map(reading(of:)) : nil
         timeline.historySelection = session.flatMap { model.codexHistorySelectionBySessionID[$0.id] }
@@ -373,6 +380,13 @@ final class TaskConversationPane {
     private func chooseLimitAccount() {
         guard let session, let notices = model.providerNotices(for: session) else { return }
         TaskAccountDialog(source: .local(model), task: session, log: log, continuing: notices.continueWithAccount).show(in: view)
+    }
+
+    private func showHandoff(_ mark: HarnessSwitchMark) {
+        log.write("harness switch: preview shown")
+        DesignHandoffDialog(title: L10n.format("What %@ received", mark.harness.displayName)) {
+            .init(text: mark.handoff ?? "")
+        }.show(over: view)
     }
 
     private func retry(_ turnID: String) {

@@ -74,6 +74,8 @@ final class ConversationTimeline {
     var answerQuestionWhileWorking: (@MainActor (String, String) -> Void)? { didSet { actionsChanged = true } }
     var answerWrittenQuestion: (@MainActor (String) -> Void)? { didSet { actionsChanged = true } }
     var implementPlan: (@MainActor (String, String) -> Void)? { didSet { actionsChanged = true } }
+    var switches: [HarnessSwitchMark] = []
+    var openHandoff: (@MainActor (HarnessSwitchMark) -> Void)?
     var startsTurns = true
     var isKept = false
     var offersRetry = true
@@ -1067,6 +1069,11 @@ final class ConversationTimeline {
         context.selection = selection
         context.connectorViews = connectorViews
         context.surface = surface
+        if !switches.isEmpty {
+            let turns = rows.turns.turns.map { ($0.id, $0.timing.startedAt) }
+            context.switchMarks = HarnessSwitchMark.placements(switches, turns: turns)
+            context.openHandoff = openHandoff
+        }
         let asking = rows.recentTurns(with: presentation.turns).filter { !$0.requests.isEmpty }
         let plan = docksPlan ? rows.turns.composerPlan(hasWaitingRequest: !asking.isEmpty) : nil
         let planTurnID = plan == nil ? nil : rows.turns.turns.last?.id
@@ -1108,7 +1115,8 @@ final class ConversationTimeline {
                 let isSame = turn.isUnchanged(from: element.turn) || turn == element.turn
                 let losesQuestion = !skipped.isEmpty && turn.actions.questionsToAnswer.contains { skipped.contains($0.itemID) }
                 let turnsQuestions = element.answersWrittenQuestions != element.isLatestEnded(in: context)
-                if redrawsAll || latestRedraws || losesQuestion || turnsQuestions || undocked.contains(turn.id) || element.part != part || !isSame {
+                if redrawsAll || latestRedraws || losesQuestion || turnsQuestions || undocked.contains(turn.id)
+                    || element.part != part || !isSame || element.switchMark != element.switchMark(in: context) {
                     element.update(turn, part: part, context: context)
                 }
                 next[turn.id] = element

@@ -46,6 +46,8 @@ struct ConversationTurnContext {
     var selection: ConversationTextSelection?
     var connectorViews: ConnectorViewHost?
     var surface = PrivateFeedbackContext.Surface.localTask
+    var switchMarks: [String: HarnessSwitchMark] = [:]
+    var openHandoff: (@MainActor (HarnessSwitchMark) -> Void)? = nil
     var codeFont = CodeFont.shared.value
     var textScale = TextScale.shared.value
 }
@@ -239,6 +241,12 @@ final class ConversationTurnElement {
         part.kind.drawsEnd && turnID == context.latestEndedTurnID
     }
 
+    private(set) var switchMark: HarnessSwitchMark?
+
+    func switchMark(in context: ConversationTurnContext) -> HarnessSwitchMark? {
+        part.kind.continuesTurn ? nil : context.switchMarks[turnID]
+    }
+
     private var wholeTurn: ConversationTurn { part.kind == .whole ? turn : context.wholeTurn(turn) }
 
     private var live: ConversationLiveWork? {
@@ -287,6 +295,12 @@ final class ConversationTurnElement {
         let isDocked = turn.status == .running && turn.id == context.dockedPlanTurnID
         let plan = isDocked ? nil : turn.plan
 
+        switchMark = switchMark(in: context)
+        if let switchMark {
+            put("switch", from: switchMark) { [weak self] in
+                DesignSwitchDivider.element(switchMark) { self?.context.openHandoff?(switchMark) }
+            }
+        }
         for item in turn.prompt { add(item, offersEdit: wholeTurn.place(of: item).isRequest) }
         for item in turn.notices { add(item) }
         if turn.showsHeader, turn.showsWorkTime || (foldsWork && opensWork) { putHeader(canExpand: foldsWork && opensWork) }

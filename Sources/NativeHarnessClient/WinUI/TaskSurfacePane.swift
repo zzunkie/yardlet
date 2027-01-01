@@ -18,6 +18,7 @@ final class TaskSurfacePane {
         var askForFolder: @MainActor (@escaping (URL?) -> Void) -> Void
         var startSuggestedTask: @MainActor (_ prompt: String, _ from: SessionRecord) -> Void
         var openSettings: @MainActor (SettingsDestination) -> Void
+        var openAccounts: @MainActor (HarnessKind) -> Void
 
         @MainActor
         func offerResults(in links: inout ConversationLinks, of model: AppModel) {

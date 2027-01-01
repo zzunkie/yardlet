@@ -2037,7 +2037,8 @@ final class MainWindow {
         openSettings: { [weak self] destination in
             self?.showSettings()
             self?.settings?.open(destination)
-        })
+        },
+        openAccounts: { [weak self] in self?.showAccounts(of: $0, adding: false) })
 
     private func makeSurface() -> TaskSurfacePane {
         let surface = TaskSurfacePane(model: model, conversations: conversations, signIn: signIn, log: log, window: surfaceWindow)
