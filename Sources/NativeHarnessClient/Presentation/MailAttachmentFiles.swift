@@ -50,17 +50,25 @@ enum MailAttachmentFiles {
 
     static func holds(_ url: URL?) -> Bool {
         guard let url, url.isFileURL else { return false }
-        func path(_ url: URL) -> String {
-            let path = url.standardizedFileURL.resolvingSymlinksInPath().path(percentEncoded: false)
-            #if os(Windows)
-            return path.lowercased()
-            #else
-            return path
-            #endif
+        #if os(Windows)
+        let places = places(of: url)
+        return self.places(of: root).contains { root in
+            places.contains { PathRules.current.isStrictlyInside($0, folder: root) }
         }
+        #else
+        func path(_ url: URL) -> String { url.standardizedFileURL.resolvingSymlinksInPath().path(percentEncoded: false) }
         let inside = path(root)
         return path(url).hasPrefix(inside.hasSuffix("/") ? inside : inside + "/")
+        #endif
     }
+
+    #if os(Windows)
+    private static func places(of url: URL) -> [String] {
+        let rules = PathRules.current, written = rules.path(of: url.standardizedFileURL)
+        guard !rules.isNetworkOrDevice(written) else { return [written] }
+        return [written, FileRepositoryResolver.standardized(written), rules.path(of: url.resolvingSymlinksInPath())]
+    }
+    #endif
 
     static func keepMark(from source: URL?, on copy: URL) {
         if holds(source) { MailAttachmentDownload.mark(copy) }
@@ -165,9 +173,9 @@ enum MailAttachmentFiles {
 
     private static func newest(in folder: URL) -> Date {
         let key = URLResourceKey.contentModificationDateKey
-        var newest = (try? folder.resourceValues(forKeys: [key]).contentModificationDate) ?? .distantPast
+        var newest = (try? folder.fileValues(forKeys: [key]).contentModificationDate) ?? .distantPast
         for item in children(of: folder) where !isLink(item) {
-            let date = isFolder(item) ? self.newest(in: item) : (try? item.resourceValues(forKeys: [key]).contentModificationDate)
+            let date = isFolder(item) ? self.newest(in: item) : (try? item.fileValues(forKeys: [key]).contentModificationDate)
             newest = max(newest, date ?? .distantPast)
         }
         return newest

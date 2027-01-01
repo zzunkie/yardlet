@@ -55,7 +55,7 @@ enum FileLinks {
     }
 
     static func remove(at path: String) -> Bool {
-        native(path).withCString(encodedAs: UTF16.self) { path in
+        UndeletableFiles.extended(native(path)).withCString(encodedAs: UTF16.self) { path in
             let attributes = GetFileAttributesW(path)
             guard attributes != INVALID_FILE_ATTRIBUTES, attributes & DWORD(FILE_ATTRIBUTE_REPARSE_POINT) != 0 else {
                 return false
