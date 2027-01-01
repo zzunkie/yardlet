@@ -337,7 +337,9 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
             }
         }
         try await waitUntil { remote.hostAccountsState?.accounts.contains { $0.id == connections[1].id } == true }
-        XCTAssertTrue(idleMenu.item(withTitle: otherName)?.isEnabled == true)
+        try await waitUntil(message: "The retained menu should offer the other account after its next check") {
+            idleMenu.item(withTitle: otherName)?.isEnabled == true
+        }
         remote.openSettings(section: SettingsSection.accounts.rawValue)
         try accountStore.remove(connections[1])
         try await waitUntil { remote.hostAccountsState?.accounts.contains { $0.id == connections[1].id } == false }
