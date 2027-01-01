@@ -71,7 +71,8 @@ sessions belong to the task and in what order (`Domain/TaskSessionChain.swift`).
   its transcript syncs only the items inside that harness's current range, anchored at the range's start
   (`ConversationArchiveCoordinator.startSegment`), so the other harnesses' items are not marked rewound. A sync marks
   rewound only the items after the last one it still holds, so reading just the recent part of a range keeps the rest,
-  and a sync with nothing in the range changes nothing. A Codex task's archive is written only from Codex's own thread.
+  and a sync with nothing in the range changes nothing. A rewind recorded while a range is in use, such as an edit,
+  never goes back past the range's start. A Codex task's archive is written only from Codex's own thread.
   Changed files sent with a switch come from Yardlet's per-turn snapshots inside the range (`TurnScopedChangedFiles`, net of reverted
   edits). Claude Code's own file rewind is used only for turns that ran in the same Claude Code session; other turns use
   Yardlet's snapshots. In a chained task, reading a harness's saved conversation adds only the turns that are new in
@@ -99,7 +100,7 @@ task messages, queueing and Claude Code shell commands (`TaskSendRefusal.switchU
 wait and go out once the switch is confirmed; when the first message did not arrive, it returns to the composer ahead
 of them. A queued message or shell output that is the first after a switch goes through the same journal as one sent
 from the composer. Until the switch is confirmed, the task also refuses message edits, Codex's `/compact` and
-`/review` and Codex turn retries, because each would reach the new session without the journal; a switch in turn waits
+reviews (from the composer, the review sheet or a phone) and Codex turn retries, because each would reach the new session without the journal; a switch in turn waits
 while a message is being edited or a shell command or its output is on its way. Once a chain spans harnesses, only a
 turn inside the current harness's range can be edited, so an edit never rewinds another harness's turns. When the
 provider fails the send itself, Yardlet checks first and gives the message back only when it did not arrive.

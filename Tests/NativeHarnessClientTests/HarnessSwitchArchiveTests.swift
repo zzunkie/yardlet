@@ -144,6 +144,74 @@ final class HarnessSwitchArchiveTests: XCTestCase {
         XCTAssertTrue((model.transcriptBySessionID[record.id] ?? []).contains { $0.content == .user(text: "Thanks") })
     }
 
+    func testAnEditInTheCurrentRangeNeverRewindsAnEarlierHarness() async throws {
+        let claude = turn("Start in Claude", at: -590)
+        let codex = turn("First Codex request", at: -450)
+        var record = SessionRecord(harness: .claudeCode, workspaceURL: root, runtimeExecutableURL: runtime, title: "Switch",
+                                   createdAt: Date().addingTimeInterval(-600), providerSessionID: "claude-origin")
+        try move(&record, to: .codex, providerID: "thread-1", at: -500,
+                 after: TaskArchiveBoundary(sequence: 2, itemKey: claude[1].id.uuidString))
+        let model = try makeModel(record)
+        try await model.conversationArchive.store.enrollTask(ConversationArchiveTaskIdentity(
+            taskID: record.id, harness: HarnessKind.codex.rawValue, providerSessionID: "thread-1", enrolledReason: .started))
+        try await write(claude, to: model, task: record.id, after: nil)
+        try await write(codex, to: model, task: record.id, after: claude[1].id.uuidString)
+        model.prepareSessionChainsAtLaunch()
+
+        model.recordConversationArchiveRevision(for: record.id, kind: .edit, affectedItemKey: codex[0].id.uuidString,
+                                                droppedCount: 2, detail: "Edited message", rewoundToKey: "")
+        await model.flushConversationArchive()
+        let items = try await model.conversationArchive.loadItems(for: record.id)
+        XCTAssertEqual(items.compactMap(\.payload.revision).last?.rewoundToKey, claude[1].id.uuidString)
+        let context = contextText(items)
+        XCTAssertTrue(context.contains("Start in Claude"), context)
+        XCTAssertFalse(context.contains("First Codex request"), context)
+
+        let range = try XCTUnwrap(model.store.session(record.id)?.sessionChain?.entryInUse?.ranges.last)
+        let second = Date(timeIntervalSince1970: range.startedAt.timeIntervalSince1970.rounded(.down))
+        XCTAssertTrue(model.harnessSwitchAllowsEdit(of: record, turnAt: second))
+        XCTAssertFalse(model.harnessSwitchAllowsEdit(of: record, turnAt: second.addingTimeInterval(-1)))
+        XCTAssertFalse(model.harnessSwitchAllowsEdit(of: record, turnAt: TranscriptEntry.unrecordedTime))
+    }
+
+    func testAnEditAfterComingBackKeepsTheOtherHarnessesTurns() async throws {
+        let first = turn("Codex one", at: -590)
+        let middle = turn("Claude two", at: -450)
+        let last = turn("Codex three", at: -350)
+        var record = SessionRecord(harness: .codex, workspaceURL: root, runtimeExecutableURL: runtime, title: "Switch",
+                                   createdAt: Date().addingTimeInterval(-600), providerSessionID: "thread-1")
+        try move(&record, to: .claudeCode, providerID: "claude-1", at: -500,
+                 after: TaskArchiveBoundary(sequence: 2, itemKey: first[1].id.uuidString))
+        try move(&record, to: .codex, providerID: nil, at: -400,
+                 after: TaskArchiveBoundary(sequence: 4, itemKey: middle[1].id.uuidString))
+        XCTAssertEqual(record.providerSessionID, "thread-1")
+        let model = try makeModel(record)
+        try await model.conversationArchive.store.enrollTask(ConversationArchiveTaskIdentity(
+            taskID: record.id, harness: HarnessKind.codex.rawValue, providerSessionID: "thread-1", enrolledReason: .started))
+        try await write(first, to: model, task: record.id, after: nil)
+        try await write(middle, to: model, task: record.id, after: first[1].id.uuidString)
+        try await write(last, to: model, task: record.id, after: middle[1].id.uuidString)
+        model.prepareSessionChainsAtLaunch()
+
+        model.recordConversationArchiveRevision(for: record.id, kind: .edit, affectedItemKey: last[1].id.uuidString,
+                                                droppedCount: 1, detail: "Edited message", rewoundToKey: last[0].id.uuidString)
+        model.recordConversationArchiveRevision(for: record.id, kind: .edit, affectedItemKey: last[0].id.uuidString,
+                                                droppedCount: 2, detail: "Edited message", rewoundToKey: first[1].id.uuidString)
+        await model.flushConversationArchive()
+        let items = try await model.conversationArchive.loadItems(for: record.id)
+        XCTAssertEqual(items.compactMap(\.payload.revision).map(\.rewoundToKey),
+                       [last[0].id.uuidString, middle[1].id.uuidString])
+        let context = contextText(items)
+        XCTAssertTrue(context.contains("Codex one"), context)
+        XCTAssertTrue(context.contains("Claude two"), context)
+        XCTAssertFalse(context.contains("Codex three"), context)
+    }
+
+    private func contextText(_ items: [ConversationArchiveItem]) -> String {
+        HarnessSwitchContext.envelope(HarnessSwitchContext.bundle(archive: items, nativeTurns: [], returningAfter: nil,
+                                                                  changedFiles: []), isReturn: false, from: .codex).text
+    }
+
     private func turn(_ request: String, at offset: TimeInterval) -> [TranscriptEntry] {
         [TranscriptEntry(createdAt: Date().addingTimeInterval(offset), content: .user(text: request)),
          TranscriptEntry(createdAt: Date().addingTimeInterval(offset + 1),

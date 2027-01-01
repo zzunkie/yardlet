@@ -263,6 +263,14 @@ final class HarnessSwitchSendTests: XCTestCase {
                                           "error": .object(["codexErrorInfo": .string("serverOverloaded")]),
                                           "items": .array([])])])
             ])))
+            codexModel.composerDrafts.tasks.draft(for: task.id).notice = nil
+            await codexModel.startCodexReview(.uncommittedChanges, in: task)
+            XCTAssertEqual(codexModel.composerDrafts.tasks.draft(for: task.id).notice,
+                           codexModel.sendRefusal(for: task)?.message ?? finish)
+            let remote = await AppModelRemoteBridge(model: codexModel).runComposerCommand(
+                taskID: task.id.uuidString, command: "compact", arguments: nil)
+            if case let .failure(error) = remote { XCTAssertEqual(error.code, .busy) } else { XCTFail("\(phase)") }
+
             XCTAssertTrue(CodexTurnRecoveryProjection.canRetryNatively("failed-turn", in: state))
             codexModel.codexPresentations[task.id] = state
             await codexModel.retryTurn("failed-turn", in: task)

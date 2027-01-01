@@ -282,13 +282,15 @@ final class ConversationArchiveCoordinator {
         let store = self.store
         let tracker = self.codexDiffTracker
         let now = Date()
+        let floorKey = segments[taskID]?.afterKey
         enqueueWrite(for: taskID) { _ in
             await tracker.reset(taskID: taskID)
             try await store.recordRevision(
                 taskID: taskID,
                 revision: revision,
                 timestamp: now,
-                rewoundToKey: rewoundToKey
+                rewoundToKey: rewoundToKey,
+                notBefore: floorKey
             )
             return .nothing
         }

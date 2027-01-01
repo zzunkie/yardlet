@@ -47,8 +47,10 @@ extension AppModel {
 
     func harnessSwitchAllowsEdit(of session: SessionRecord, turnAt date: Date?) -> Bool {
         guard let chain = store.session(session.id)?.sessionChain, chain.spansHarnesses else { return true }
-        guard let date, let range = chain.entryInUse?.ranges.last else { return false }
-        return range.contains(date)
+        guard let date, date != TranscriptEntry.unrecordedTime, let range = chain.entryInUse?.ranges.last else { return false }
+        if range.contains(date) { return true }
+        guard session.harness == .codex, range.endedAt.map({ date <= $0 }) ?? true else { return false }
+        return date >= Date(timeIntervalSince1970: range.startedAt.timeIntervalSince1970.rounded(.down))
     }
 
     func harnessSwitchRefusesEdit(of session: SessionRecord, turnAt date: Date?) -> String? {

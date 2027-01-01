@@ -5914,6 +5914,10 @@ final class AppModel {
     }
 
     func startCodexReview(_ target: CodexReviewTarget, in source: SessionRecord, submittedDraft: TaskDraftSnapshot? = nil) async {
+        if let refused = harnessSwitchHoldsChanges(source) {
+            composerDrafts.tasks.draft(for: source.id).notice = refused
+            return
+        }
         guard let session = matchingSession(source), session.status != .running, session.status != .waitingForApproval,
               !isHeld(session, by: TaskBlocker.holdingOffRuntimeUse), followUps.queue(for: session.id).isEmpty,
               composerDrafts.tasks.draft(for: session.id).editState == nil,

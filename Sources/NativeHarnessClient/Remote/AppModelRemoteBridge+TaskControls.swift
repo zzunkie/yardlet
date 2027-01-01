@@ -229,6 +229,9 @@ extension AppModelRemoteBridge {
                                                             reason: .changing))
         case nil: break
         }
+        if Self.speaksToTheAgent(name), model.harnessSwitchHoldsChanges(session) != nil {
+            return .failure(RemoteError(.busy, "The task's switch to another AI is not finished", reason: .changing))
+        }
         if Self.isRunning(session), name == "compact" || name == "clear" || name == "new" {
             return .failure(RemoteError(.busy, "Available when the turn ends", reason: .running))
         }
