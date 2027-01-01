@@ -11,6 +11,12 @@ enum KoreanParticles {
         ("(으)로", "으로", "로"), ("(이)", "이", "")
     ].map { (Array($0.0), $0.1, $0.2) }
 
+    private static let spokenNames: [String: Sound] = [
+        "Codex": .open, "Claude": .open, "Claude Code": .open, "Muse Code": .open, "OpenCode": .open, "Cursor Agent": .open,
+        "Antigravity CLI": .open, "Kimi Code": .open, "Grok Build": .open, "Hermes Agent": .open, "Kiro CLI": .open,
+        "Pi": .open, "Gemini": .open, "Grok": .closed
+    ]
+
     static func fitted(_ template: String, _ arguments: [CVarArg], locale: Locale = .current) -> String {
         guard template.utf8.contains(UInt8(ascii: "(")), template.contains("%") else { return template }
         let characters = Array(template)
@@ -59,7 +65,7 @@ enum KoreanParticles {
     }
 
     private static func ending(_ text: String) -> Sound? {
-        text.last { !isSkipped($0) }.flatMap(sound)
+        spokenNames[text] ?? text.last { !isSkipped($0) }.flatMap(sound)
     }
 
     private static func isSkipped(_ character: Character) -> Bool {

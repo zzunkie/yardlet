@@ -44,6 +44,16 @@ final class KoreanParticlesTests: XCTestCase {
         }
     }
 
+    func testEveryAIsNameIsReadInKorean() {
+        for name in HarnessCatalog.builtIns.map(\.displayName) {
+            XCTAssertEqual(filled("%@(으)로 이어 가기", name), "\(name)로 이어 가기")
+            XCTAssertEqual(filled("%@이(가) 답했습니다", name), "\(name)가 답했습니다")
+        }
+        XCTAssertEqual(filled("%@은(는) 쉽니다", "Claude"), "Claude는 쉽니다")
+        XCTAssertEqual(filled("%@을(를) 엽니다", "Grok"), "Grok을 엽니다")
+        XCTAssertEqual(filled("%@을(를) 엽니다", "Codex.txt"), "Codex.txt을(를) 엽니다")
+    }
+
     func testTheNameItselfIsNeverTouched() {
         XCTAssertEqual(filled("“%@”을(를) 엽니다", "나을(를) 너이(가)"), "“나을(를) 너이(가)”를 엽니다")
         XCTAssertEqual(filled("%@을(를) %@", "50%", "100%@"), "50%을(를) 100%@")
