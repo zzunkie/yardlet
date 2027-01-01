@@ -18,6 +18,7 @@ final class WindowsDesignComposerTests: XCTestCase {
         let plain = ComposerControlLook(height: 24, side: 7, radius: 6, gap: 5, chevron: 8, detailMark: "· ")
         XCTAssertEqual(ComposerControlLook.plain(today), plain)
         XCTAssertEqual(ComposerControlLook.model(today), plain)
+        XCTAssertEqual(ComposerControlLook.place(today), plain)
     }
 
     func testTheDesignsComposerHasItsNumbers() {
@@ -26,6 +27,8 @@ final class WindowsDesignComposerTests: XCTestCase {
         XCTAssertEqual(ComposerControlLook.model(design),
                        ComposerControlLook(height: 28, side: 9, radius: 14, gap: 6, chevron: 8.5, detailMark: ""))
         XCTAssertEqual(ComposerControlLook.plain(design).height, 24)
+        XCTAssertEqual(ComposerControlLook.place(design),
+                       ComposerControlLook(height: 24, side: 7, radius: 7, gap: 5, chevron: 8, detailMark: ""))
         XCTAssertTrue(ComposerControlLook.model(design).isCapsule)
         XCTAssertFalse(ComposerControlLook.plain(design).isCapsule)
     }

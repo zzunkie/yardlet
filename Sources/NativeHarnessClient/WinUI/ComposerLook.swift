@@ -44,6 +44,12 @@ struct ComposerControlLook: Equatable {
         Self(height: 24, side: 7, radius: look.controlRadius, gap: 5, chevron: 8, detailMark: "· ")
     }
 
+    static func place(_ look: ComposerLook) -> Self {
+        var place = plain(look)
+        if look.isDesign { place.detailMark = "" }
+        return place
+    }
+
     static func model(_ look: ComposerLook) -> Self {
         guard look.isDesign else { return plain(look) }
         let height = Double(DesignMetrics.small)

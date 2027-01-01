@@ -105,7 +105,7 @@ enum NewTaskParts {
     static func destinationControl(_ place: String, isChat: Bool, menu: MenuFlyout) -> Button {
         let title = L10n.string("New task")
         let button = ComposerParts.control(title: title, detail: place, glyph: isChat ? "\u{E8BD}" : ComposerParts.Glyph.folder,
-                                           chevron: true, name: title) { label in
+                                           chevron: true, name: title, look: .place(.shown)) { label in
             label.title.foreground = WindowsTheme.text.brush
             label.detail.foreground = WindowsTheme.secondaryText.brush
             label.detail.maxWidth = TextScale.shared.value.width(160, holding: 13)
