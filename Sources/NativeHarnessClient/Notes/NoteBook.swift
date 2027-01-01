@@ -76,6 +76,10 @@ final class NoteBook {
 
     var hasUnsavedEdits: Bool { isDirty || !unresolved.isEmpty }
 
+    var unsavedTitles: [String] {
+        (isDirty ? [title] : []) + unresolved.values.sorted { $0.name < $1.name }.map { NoteTitle.shownTitle(of: $0.text) }
+    }
+
     private var reserved: Set<String> { Set(unresolved.values.map(\.name)) }
 
     func url(of name: String) -> URL? { try? library.fileURL(name) }
