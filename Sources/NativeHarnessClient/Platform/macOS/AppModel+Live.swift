@@ -85,6 +85,7 @@ extension AppModel {
                 browserClient: macBrowserClient
             )
             model.transcriptSnapshots.fileRewind = FileRewindCenter(storageRoot: storageRootURL)
+            model.transcriptSnapshots.fileRewind?.cleanUp()
             model.accountAssignments = AccountAssignmentLog(
                 fileURL: storageRootURL.appending(path: AccountAssignmentLog.fileName))
             model.mailbox.writing.restore(from: storageRootURL.appending(path: "drafts"))

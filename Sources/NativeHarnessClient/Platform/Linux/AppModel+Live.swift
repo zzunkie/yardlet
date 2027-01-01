@@ -56,6 +56,7 @@ extension AppModel {
                 applicationAttention: nil
             )
             model.transcriptSnapshots.fileRewind = FileRewindCenter(storageRoot: storageRootURL)
+            model.transcriptSnapshots.fileRewind?.cleanUp()
             model.accountAssignments = AccountAssignmentLog(
                 fileURL: storageRootURL.appending(path: AccountAssignmentLog.fileName))
             model.followRuntimeChoices()

@@ -22,6 +22,15 @@ final class FileRewindCenter {
         self.init(engine: TurnSnapshotEngine(store: store, limits: limits))
     }
 
+    @discardableResult
+    func cleanUp(after delay: Duration = .seconds(60)) -> Task<Void, Never> {
+        let engine = engine
+        return Task(priority: .background) {
+            try? await Task.sleep(for: delay)
+            await engine.evictIfIdle()
+        }
+    }
+
     static func route(harnessRewindsFiles: Bool) -> FileRewindRoute {
         harnessRewindsFiles ? .harness : .snapshot
     }

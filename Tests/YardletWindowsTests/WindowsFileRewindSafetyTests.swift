@@ -120,6 +120,20 @@ final class WindowsFileRewindSafetyTests: XCTestCase {
         XCTAssertEqual(reviewing.selection, ["b.txt", "c.txt"])
     }
 
+    @MainActor
+    func testKeptCopiesThatAreTooOldGoAfterAStart() async throws {
+        let place = place!
+        _ = try await Self.changedTurn(place.engine(), in: place)
+        var limits = FileRewindLimits.standard
+        await FileRewindCenter(engine: TurnSnapshotEngine(store: place.store, limits: limits)).cleanUp(after: .zero).value
+        XCTAssertEqual(place.store.turns(of: place.task).count, 1)
+        XCTAssertFalse(place.store.blobSizes().isEmpty)
+        limits.retention = -60
+        await FileRewindCenter(engine: TurnSnapshotEngine(store: place.store, limits: limits)).cleanUp(after: .zero).value
+        XCTAssertEqual(place.store.turns(of: place.task), [])
+        XCTAssertTrue(place.store.blobSizes().isEmpty)
+    }
+
     func testAFileThatGoesWhileItIsWrittenComesBack() async throws {
         let folder = place.repo, spoiled = place.blob(RewindFileSystem.digest(of: "b0"))
         let engine = place.engine { path in

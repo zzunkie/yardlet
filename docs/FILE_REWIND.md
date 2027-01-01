@@ -136,6 +136,8 @@ Snapshots live in `rewind-snapshots/` inside Yardlet's data folder (`~/.yardlet/
 size, time and hash of each file last seen. Nothing is written inside the project, its `.git` folder or its index.
 Deleting a task deletes its records, the repository files no other task still uses, and, as soon as no capture is
 running, the content nothing names any more; removing Yardlet's data folder removes everything.
+Records past the limits below go after a turn, at most once an hour, and a minute after a start, so they also go when
+no turn is recorded any more.
 
 `FileRewindLimits` holds the limits in one place:
 
