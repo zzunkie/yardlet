@@ -31,6 +31,8 @@ final class MailAttachmentPane {
     private var drawnFetch: (item: MailAttachmentViewer.Item, fetch: MailAttachmentViewer.Fetch?)?
     private var progress: (item: MailAttachmentViewer.Item, words: TextBlock)?
     private var layout = MailFileHeader.beside
+    private let content = FileContentPreview()
+    private var opening: Task<Void, Never>?
     private var showsFilm = false
     private var isFocusInside = false
     private var wantsKeyboard = false
@@ -216,6 +218,9 @@ final class MailAttachmentPane {
         }
         progress = nil
         showsFilm = false
+        opening?.cancel()
+        opening = nil
+        content.clear()
         switch state.fetch {
         case .ready(let url)?:
             let unavailable: @MainActor () -> UIElement = { [weak self] in
@@ -230,7 +235,7 @@ final class MailAttachmentPane {
             case .pdf?: PDFPages.view(url, name: name, home: home, unavailable: { _ in unavailable() })
             case let kind? where kind == .movie || kind == .audio:
                 FilePreviews.film(url, name: name, isSound: kind == .audio, unavailable: unavailable)
-            default: unavailable()
+            default: reading(url, unavailable: unavailable)
             }
         case .asking?:
             slot.child = notice(item.file.name, MailAttachmentFiles.askingWords(item.file, oversize: viewer.isOversize(item)),
@@ -249,6 +254,19 @@ final class MailAttachmentPane {
             slot.child = Self.ring()
         }
         return true
+    }
+
+    private func reading(_ url: URL, unavailable: @escaping @MainActor () -> UIElement) -> UIElement {
+        opening = Task { [weak self, content] in
+            var links = ConversationLinks()
+            links.opensOnlyPages = true
+            let page = await content.words(of: url, links: links)
+            guard !Task.isCancelled, let self else { return }
+            let held = self.held
+            self.slot.child = page ?? unavailable()
+            if let held { self.keep(held, isReplaced: true) }
+        }
+        return FilePreviews.loading()
     }
 
     private static func amount(_ share: Double?, of words: String) -> String {
