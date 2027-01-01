@@ -283,7 +283,6 @@ final class SplitStore {
         let active = restored.first { $0.item == shown }?.id
         activeSlotID = active
         visitedSlotID = active
-        recentSlotIDs = active.map { [$0] } ?? []
         hasSavedSelection = snapshot.selection != nil
         if savedIDs != nil, var saved = snapshot.visits {
             saved.limit = Self.historyLimit
@@ -295,6 +294,7 @@ final class SplitStore {
         publishedSessionID = nil
         publishedSessionID = focusedSessionID
         reconcileTabs()
+        noteShown()
     }
 
     var activeSplit: SplitGroup? {
@@ -414,6 +414,7 @@ final class SplitStore {
         reconcileTabs()
         visitedSelection = selection
         visitedSlotID = activeSlotID
+        noteShown()
     }
 
     func restore(knownSessionIDs: Set<UUID>, fallbackSessionID: UUID?) {
@@ -1098,6 +1099,7 @@ final class SplitStore {
         let visited: [WindowItem] = (visits.back + visits.forward).map(\.item)
         let open: [WindowItem] = tabs + closedTabs.map(\.slot.item) + Array(lastShown.values)
         guard (open + visited).contains(where: { transform($0) != $0 }) else { return }
+        let left = activeSlotIndex.map { slots[$0] }
         visits.rewrite(transform)
         lastShown = lastShown.compactMapValues(transform)
         closedTabs.removeAll { transform($0.slot.item) != $0.slot.item }
@@ -1109,10 +1111,17 @@ final class SplitStore {
         }
         if let shown = transform(selection) {
             selection = shown
+        } else if let recent = recentTab(in: .tasks) {
+            selection = recent
+            activeSlotID = slotID(of: recent)
+        } else if var left, let last = lastItem(in: .tasks) {
+            left.item = last
+            left.isPinned = false
+            slots.append(left)
+            selection = last
         } else {
-            let recent = recentTab(in: .tasks)
-            selection = recent ?? .home
-            activeSlotID = recent.flatMap(slotID)
+            selection = .home
+            activeSlotID = nil
         }
         reconcileTabs()
         visitedSelection = selection

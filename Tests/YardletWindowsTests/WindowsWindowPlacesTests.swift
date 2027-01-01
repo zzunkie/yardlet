@@ -109,6 +109,47 @@ final class WindowsWindowPlacesTests: XCTestCase {
         XCTAssertFalse(store.canGoBack)
     }
 
+    func testTheTaskAWindowOpensWithIsTheOneTheTasksTabGoesBackTo() {
+        let repository = InMemorySplitRepository()
+        let before = store(repository)
+        before.activate(.session(task))
+        before.persistNow()
+        for isTurnedOff in [false, true] {
+            let store = store(repository)
+            XCTAssertEqual(store.selection, .session(task))
+            store.openInSection(.mail(nil))
+            XCTAssertEqual(store.tabs, [.mail(nil)], "mail takes the one tab")
+            if isTurnedOff {
+                store.keepPlaces(where: WindowPlacesOffered(mail: false, calendar: false).keeps)
+            } else {
+                store.showSection(.tasks, fallback: .home)
+            }
+            XCTAssertEqual(store.selection, .session(task))
+            XCTAssertEqual(store.tabs, [.session(task)])
+        }
+        let chosen = SplitStore(repository: InMemorySplitRepository(), crossesTabs: true)
+        chosen.adopt(selection: other, knownSessionIDs: [task, other], isFinal: true)
+        chosen.openInSection(.calendar)
+        chosen.showSection(.tasks, fallback: .home)
+        XCTAssertEqual(chosen.selection, .session(other))
+    }
+
+    func testATaskWhoseTabAPlaceTookOverIsBackInItOnceThePlaceIsTurnedOff() {
+        let store = store()
+        store.activate(.session(task))
+        store.openInSection(.calendar)
+        store.openInSection(.mail(nil))
+        store.openInSection(.mail(first))
+        XCTAssertFalse(store.tabs.contains(.session(task)), "mail took the tab of the task")
+        store.keepPlaces(where: WindowPlacesOffered(mail: false, calendar: false).keeps)
+        XCTAssertEqual(store.selection, .session(task))
+        XCTAssertEqual(store.tabs, [.session(task)])
+        store.goBack()
+        XCTAssertEqual(store.selection, .home, "the task isn't a step back from itself")
+        store.goForward()
+        XCTAssertEqual(store.selection, .session(task))
+    }
+
     func testWithoutATaskTabHomeIsShownOnceAPlaceIsTurnedOff() {
         let store = store()
         store.activate(.mail(nil))
