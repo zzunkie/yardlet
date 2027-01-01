@@ -1,5 +1,6 @@
 import Foundation
 import YardletAgentTools
+import YardletRemote
 
 enum ContextBundleSectionKind: String, Codable, Equatable, Hashable, Sendable {
     case initialRequest
@@ -386,7 +387,8 @@ enum ContextBundleBuilder {
             let trimmed = CredentialText.scrub(rawPath).trimmingCharacters(in: .whitespacesAndNewlines)
             guard !trimmed.isEmpty else { return }
             let path = ContextBundleBuilder.lexicallyNormalizedPath(trimmed)
-            guard seenChangedFiles.insert(path).inserted else { return }
+            let key = PathRules.current.key(WorkspaceFileLocation.onDrive(path, from: nil))
+            guard seenChangedFiles.insert(key).inserted else { return }
             changedFiles.append(path)
         }
 
@@ -634,7 +636,7 @@ enum ContextBundleBuilder {
     static func lexicallyNormalizedPath(_ path: String) -> String {
         let separator: Character = path.contains("\\") && !path.contains("/") ? "\\" : "/"
         let separatorText = String(separator)
-        let leading = path.hasPrefix(separatorText + separatorText) && separator == "\\"
+        let leading = path.hasPrefix(separatorText + separatorText) && (separator == "\\" || PathRules.current.isWindows)
             ? separatorText + separatorText
             : (path.hasPrefix(separatorText) ? separatorText : "")
         var parts: [Substring] = []
