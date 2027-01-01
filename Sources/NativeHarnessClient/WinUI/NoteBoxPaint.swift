@@ -21,6 +21,7 @@ final class NoteBoxPaint {
     private var isOn = false
     private var next: Task<Void, Never>?
     private(set) var isPainting = false
+    var onPainted: @MainActor () -> Void = {}
     var mayPaint: @MainActor () -> Bool = { true }
 
     init(_ box: RichEditBox) { self.box = box }
@@ -66,6 +67,7 @@ final class NoteBoxPaint {
                 _ = try? document.applyDisplayUpdates()
                 if isFresh { try? document.clearUndoRedoHistory() }
                 isPainting = false
+                onPainted()
             }
         }
         settleCaret(in: inks)

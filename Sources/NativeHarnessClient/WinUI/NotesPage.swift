@@ -49,6 +49,8 @@ final class NotesPage {
     var onNew: @MainActor () -> Void = {}
     private let book: NoteBook
     private let doors: Doors
+    private let searched: NoteSearch
+    private let find: FileFind
     private let ask = NoteAskRow()
     private let card = NoteSuggestionCard()
     private let status = ComposerParts.label("", size: Double(DesignTypeMetrics.caption), weight: 400)
@@ -72,6 +74,8 @@ final class NotesPage {
     init(book: NoteBook, doors: Doors) {
         self.book = book
         self.doors = doors
+        searched = NoteSearch(editor)
+        find = FileFind(in: searched, editor: nil, log: .shared, place: "notes")
         other = DesignParts.button("", size: .small) {}
         layOut()
         listen()
@@ -95,14 +99,29 @@ final class NotesPage {
         if let button = KeptKeyboard.controls(in: empty).first { WindowKeyboard.give(to: button) }
     }
 
+    func openFind() -> Bool {
+        guard book.selection != nil else { return false }
+        editor.sync()
+        find.open(with: editor.isComposing ? nil : NoteSearchRules.wordsToFind(at: editor.selection, in: editor.words))
+        return true
+    }
+
+    func findNext(backward: Bool) -> Bool {
+        guard book.selection != nil else { return false }
+        guard find.isOpen else { return openFind() }
+        editor.sync()
+        find.step(backward: backward)
+        return true
+    }
+
     private func layOut() {
         view.background = ComposerParts.clear
         MailParts.rows(view, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star])
         let top = ConnectorSetupParts.line(spacing: 8, [waiting, status])
         top.margin = DesignParts.sides(16, 8)
         SidebarStyle.least(18, of: top)
-        MailParts.rows(writing, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
-        for (row, part) in ([editor.box, card.view, ask.view] as [FrameworkElement]).enumerated() {
+        MailParts.rows(writing, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
+        for (row, part) in ([find.view, searched.view, card.view, ask.view] as [FrameworkElement]).enumerated() {
             try? Grid.setRow(part, Int32(row))
             writing.children.append(part)
         }
@@ -167,8 +186,10 @@ final class NotesPage {
 
     private func listen() {
         editor.onEdit = { [weak self] text in
-            guard let self, self.shownID == self.book.loadID else { return }
-            self.book.edit(text)
+            guard let self else { return }
+            self.searched.textChanged()
+            self.find.textChanged()
+            if self.shownID == self.book.loadID { self.book.edit(text) }
         }
         editor.onSelection = { [weak self] in self?.showAsk() }
         editor.onSettled = { [weak self] in self?.settled() }
@@ -188,12 +209,14 @@ final class NotesPage {
         }
         view.previewKeyDown.addHandler { [weak self] _, args in
             guard let self, let args, args.key == .escape, !self.editor.isComposing else { return }
-            if self.book.revision != nil {
-                args.handled = true
-                self.keepAsIs()
-            } else if case .failed = self.book.asking {
-                args.handled = true
-                self.book.clearRevision()
+            let next = NoteEscape.next(isFinding: self.find.isOpen, hasSuggestion: self.book.revision != nil,
+                                       asking: self.book.asking)
+            guard let next, next != .find || !self.find.isComposing else { return }
+            args.handled = true
+            switch next {
+            case .find: self.find.close()
+            case .suggestion: self.keepAsIs()
+            case .failure: self.book.clearRevision()
             }
         }
     }
@@ -252,14 +275,25 @@ final class NotesPage {
 
     private func load(_ next: Drawing, takesKeyboard: Bool) {
         let isNew = shownID != nil && book.text.isEmpty && next.selection != nil
-        if shownNote != next.selection { ask.request = "" }
+        if shownNote != next.selection {
+            ask.request = ""
+            leaveFind()
+        }
+        searched.mark(nil, current: nil)
         shownID = next.loadID
         shownNote = next.selection
         editor.put(book.text)
         if isNew, takesKeyboard { editor.focus() }
     }
 
+    private func leaveFind() {
+        guard find.isOpen else { return }
+        KeptKeyboard.handOn(from: find.view, to: editor.box)
+        find.close(givesKeyboard: false)
+    }
+
     private func settled() {
+        find.textChanged()
         showStatus()
         showAsk()
         takeEdit()

@@ -6,18 +6,22 @@ import WinSDK
 import WinUI
 
 @MainActor
-protocol FileTextView: AnyObject {
+protocol SearchedText: AnyObject {
+    var words: String { get }
+    var selected: Range<Int> { get }
+    func focus(line: Int?)
+    func select(_ range: Range<Int>)
+    func mark(_ matches: FileMatches?, current: Int?)
+}
+
+@MainActor
+protocol FileTextView: SearchedText {
     var element: FrameworkElement { get }
     var scroller: ScrollViewer? { get }
     var line: Int? { get set }
     var column: Int? { get set }
     var isLoaded: Bool { get }
-    var words: String { get }
-    var selected: Range<Int> { get }
     func showLine()
-    func focus(line: Int?)
-    func select(_ range: Range<Int>)
-    func mark(_ matches: FileMatches?, current: Int?)
 }
 
 extension FileTextView {

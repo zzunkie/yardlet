@@ -16,6 +16,7 @@ final class NoteBox {
     var onSelection: @MainActor () -> Void = {}
     var onSettled: @MainActor () -> Void = {}
     var onLink: @MainActor (URL) -> Void = { _ in }
+    var onPainted: @MainActor () -> Void = {}
     var onRevise: (@MainActor () -> Void)?
     private(set) var current = "" { didSet { count = current.utf16.count } }
     private(set) var count = 0
@@ -67,6 +68,15 @@ final class NoteBox {
         return NSRange(location: ends[0], length: ends[1] - ends[0])
     }
 
+    var words: String { isFaithful ? current : NoteBoxText.source(read()) }
+
+    func frame(of range: Range<Int>) -> WindowsFoundation.Rect? {
+        var frame = WindowsFoundation.Rect(x: 0, y: 0, width: 0, height: 0), hit: Int32 = 0
+        guard let words = try? box.document.getRange(Int32(range.lowerBound), Int32(range.upperBound)),
+              (try? words.getRect(.none, &frame, &hit)) != nil else { return nil }
+        return frame
+    }
+
     private func follow() {
         box.sizeChanged.addHandler { [weak self] _, change in
             guard let change, change.newSize.width != change.previousSize.width else { return }
@@ -101,6 +111,7 @@ final class NoteBox {
             guard let self, self.canEdit, !self.isComposing else { return nil }
             return { [weak self] in self?.drop($0, at: $1) }
         }
+        paint.onPainted = { [weak self] in self?.onPainted() }
         paint.mayPaint = { [weak self] in
             guard let self else { return false }
             guard self.canEdit, !self.isTaking, !self.isComposing else { return false }
@@ -267,16 +278,18 @@ final class NoteBox {
         let isSet = (try? place.setText(.none, NoteBoxText.shown(words))) != nil
         try? document.endUndoGroup()
         sync()
-        if let next {
-            select(next)
-            try? document.selection.scrollIntoView(.none)
-        }
+        if let next { show(next) }
         return isSet
     }
 
     func select(_ range: NSRange) {
         let range = NoteBoxText.clamped(range, to: count)
         try? box.document.selection.setRange(Int32(range.location), Int32(NSMaxRange(range)))
+    }
+
+    func show(_ range: NSRange) {
+        select(range)
+        try? box.document.selection.scrollIntoView(.none)
     }
 
     func focus() { WindowKeyboard.give(to: box) }
@@ -390,9 +403,7 @@ final class NoteBox {
     }
 
     private func covers(_ range: NSRange, _ point: Point) -> Bool {
-        var frame = WindowsFoundation.Rect(x: 0, y: 0, width: 0, height: 0), hit: Int32 = 0
-        guard let words = try? box.document.getRange(Int32(range.location), Int32(NSMaxRange(range))),
-              (try? words.getRect(.none, &frame, &hit)) != nil else { return false }
+        guard let frame = frame(of: range.location..<NSMaxRange(range)) else { return false }
         return (frame.x - 2...frame.x + frame.width + 2).contains(point.x) && (frame.y...frame.y + frame.height).contains(point.y)
     }
 

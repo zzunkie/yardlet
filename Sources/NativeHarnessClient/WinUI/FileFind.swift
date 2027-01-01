@@ -110,19 +110,21 @@ final class FileFind {
     let view = StackPanel()
     private let row: BrowserFindRow
     private let replacing: FileReplaceRow?
-    private let text: any FileTextView
+    private let text: any SearchedText
     private let editor: FileEditor?
     private let log: QAEventLog
+    private let place: String
     private var matches: FileMatches?
     private var searched = ""
     private var search: Task<Void, Never>?
     private var isLooking = false
     private var waiting: Waiting?
 
-    init(in text: any FileTextView, editor: FileEditor?, log: QAEventLog) {
+    init(in text: any SearchedText, editor: FileEditor?, log: QAEventLog, place: String = "files") {
         self.text = text
         self.editor = editor
         self.log = log
+        self.place = place
         row = BrowserFindRow(name: L10n.string("Find"), offersReplace: editor != nil)
         replacing = editor == nil ? nil : FileReplaceRow()
         view.children.append(row.view)
@@ -136,11 +138,12 @@ final class FileFind {
         replacing.close = { [weak self] in self?.close() }
     }
 
-    private var isOpen: Bool { row.view.visibility == .visible }
+    var isOpen: Bool { row.view.visibility == .visible }
+    var isComposing: Bool { row.isComposing }
 
-    func open() {
+    func open(with words: String? = nil) {
         let wasOpen = isOpen
-        row.open()
+        row.open(with: wasOpen ? nil : words)
         if !wasOpen { look() }
     }
 
@@ -192,13 +195,13 @@ final class FileFind {
         look(moves: !all, telling: all ? L10n.format("%lld replaced", Int64(next.count)) : nil)
     }
 
-    private func close() {
+    func close(givesKeyboard: Bool = true) {
         search?.cancel()
         isLooking = false
         waiting = nil
         matches = nil
         text.mark(nil, current: nil)
-        text.focus(line: nil)
+        if givesKeyboard { text.focus(line: nil) }
         showReplacing(false)
         row.hide()
     }
@@ -221,7 +224,7 @@ final class FileFind {
             self.matches = found
             self.searched = searched
             self.isLooking = false
-            self.log.write("files: found \(found.starts.count) matches")
+            self.log.write("\(self.place): found \(found.starts.count) matches")
             self.show(found.index(from: self.text.selected.lowerBound), moves: moves, telling: words)
             self.goOn(moved: moves)
         }

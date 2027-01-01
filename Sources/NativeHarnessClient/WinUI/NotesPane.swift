@@ -57,6 +57,10 @@ final class NotesPane {
 
     func focusPage() { writing.focus() }
 
+    func openFind() -> Bool { writing.openFind() }
+
+    func findNext(backward: Bool) -> Bool { writing.findNext(backward: backward) }
+
     func unsaved() -> [String] {
         book.flush()
         return book.unsavedTitles

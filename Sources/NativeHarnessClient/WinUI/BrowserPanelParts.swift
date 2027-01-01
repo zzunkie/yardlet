@@ -392,8 +392,9 @@ final class BrowserFindRow {
 
     var text: String { field.text }
 
-    func open() {
+    func open(with words: String? = nil) {
         view.visibility = .visible
+        if let words, field.text != words { field.text = words }
         try? view.updateLayout()
         _ = try? field.focus(.programmatic)
         try? field.selectAll()

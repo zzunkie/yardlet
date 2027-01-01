@@ -354,6 +354,7 @@ final class MainWindow {
                 mail.focusSearch()
                 return true
             }
+            if self.isShowingNotes, self.notes?.openFind() == true { return true }
             switch self.shown {
             case .task: return self.surface.openFind()
             case .remote: return self.shownDetail?.openFind() ?? false
@@ -364,6 +365,7 @@ final class MainWindow {
         }
         keys.findNext = { [weak self] backward in
             guard let self else { return false }
+            if self.isShowingNotes { return self.notes?.findNext(backward: backward) ?? false }
             switch self.shown {
             case .task: return self.surface.timeline.findNext(backward: backward)
             case .remote: return self.shownDetail?.findNext(backward: backward) ?? false
