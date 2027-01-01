@@ -111,7 +111,8 @@ final class HarnessSettings {
         line.background = WindowsTheme.separator.brush
         line.margin = Thickness(left: 0, top: 16, right: 0, bottom: 0)
         rows.margin = Thickness(left: 0, top: 8, right: 0, bottom: 0)
-        controls.children.append(SearchRow.style(search, words: L10n.string("Search harnesses")))
+        controls.children.append(SearchRow.style(search, words: L10n.string("Search harnesses"),
+                                                 height: SettingsStyle.headControlHeight, cornerRadius: SettingsStyle.headSearchRadius))
         controls.children.append(ConversationStyle.row([filters, refresh], spacing: 12))
         search.textChanged.addHandler { [weak self] _, _ in self?.follow() }
         refresh.click.addHandler { [weak self] _, _ in self?.lookAgain() }

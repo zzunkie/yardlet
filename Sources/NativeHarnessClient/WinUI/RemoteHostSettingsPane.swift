@@ -135,6 +135,7 @@ final class RemoteHostSettingsPane {
             }
         }
         Self.show(refusal, in: problem)
+        frame.name(model.name)
         navigation.offer(sections)
         guard let settings else {
             drawn = nil

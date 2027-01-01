@@ -48,7 +48,8 @@ final class PasswordSettings {
         codes = PasswordCodeList(vault: vault)
         unlinked = PasswordCodeLinks(vault: vault)
         items = PasswordItemList()
-        searchRow = SearchRow.style(search, words: L10n.string("Search passwords"))
+        searchRow = SearchRow.style(search, words: L10n.string("Search passwords"),
+                                    height: SettingsStyle.headControlHeight, cornerRadius: SettingsStyle.headSearchRadius)
         files = PasswordFiles(vault: vault, log: log, windowHandle: windowHandle, after: otherBrowser, before: addButton)
         files.onEnd = { [weak self] in self?.refresh() }
         items.onOpen = { [weak self] in self?.edit($0) }

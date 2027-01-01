@@ -6,31 +6,35 @@ import WinUI
 
 @MainActor
 enum SettingsStyle {
-    static var listWidth: Double { TextScale.shared.value.width(220, holding: 13, atMost: 320) }
-    static let listInset: Double = 12
-    static let listRowInset: Double = 8
-    static let listRowHeight: Double = 30
+    static let look = SettingsLook.shown
+    static var listWidth: Double { TextScale.shared.value.width(look.list, holding: 13, atMost: 320) + look.listOutside }
+    static let listInset = look.listInset
+    static let listRowInset = look.rowInset
+    static let listRowHeight = look.row
     static let listRowSpacing: Double = 2
-    static let rowCornerRadius: Double = 8
+    static let rowCornerRadius = look.rowRadius
     static let iconSize: Double = 13
-    static let iconWidth: Double = 18
-    static let iconSpacing: Double = 8
+    static let iconWidth = look.iconWidth
+    static let iconSpacing = look.iconGap
     static let accountRowHeight: Double = 46
-    static let accountRowInset: Double = 4
-    static let accountMarkSize: Double = 26
-    static let accountMarkWidth: Double = 30
+    static let accountRowInset = look.accountInset
+    static let accountMarkSize = look.accountMark
+    static let accountMarkWidth = look.accountMarkWidth
     static let controlFontSize: Double = 13
     static let detailFontSize: Double = 12
     static let titleFontSize: Double = 18
     static let titleHeight: Double = 24
     static let headerSpacing: Double = 16
-    static let controlSpacing: Double = 36
-    static let groupSpacing: Double = 24
+    static let controlSpacing = look.controlGap
+    static let groupSpacing = look.groupGap
     static let groupTitleSpacing: Double = 8
-    static let pageInset: Double = 20
-    static let searchHeight: Double = 28
-    static let headControlHeight: Double = 30
-    static let searchCornerRadius: Double = 6
+    static let groupRadius = look.groupRadius
+    static let titleLeading = look.titleLeading
+    static let pageInset = look.pageInset
+    static let searchHeight = look.search
+    static let headControlHeight = look.headControl
+    static let searchCornerRadius = look.searchRadius
+    static let headSearchRadius = look.headSearchRadius
 
     static func glyph(_ section: SettingsSection) -> String {
         switch section {
@@ -74,10 +78,12 @@ final class SettingsNavigation {
     private var resultRows: [String: ListViewItem] = [:]
     private var opened: String?
     private let head = Border()
+    private var searchRow = Grid()
     var isAbovePage = false {
         didSet {
             guard isAbovePage != oldValue else { return }
             head.visibility = isAbovePage ? .collapsed : .visible
+            guard !SettingsStyle.look.isDesign else { return placePlate() }
             view.borderThickness = Thickness(left: 0, top: 0, right: isAbovePage ? 0 : 1, bottom: isAbovePage ? 1 : 0)
         }
     }
@@ -97,12 +103,15 @@ final class SettingsNavigation {
         }
         let heading = SidebarStyle.label(L10n.string("Settings"), size: SettingsStyle.controlFontSize,
                                          color: WindowsTheme.text, semibold: true)
-        head.minHeight = SettingsStyle.titleHeight
+        head.minHeight = SettingsStyle.look.listHead
         head.margin = Thickness(left: SettingsStyle.listInset + SettingsStyle.listRowInset, top: SettingsStyle.pageInset,
                                 right: SettingsStyle.listInset, bottom: 0)
         head.child = heading
+        if SettingsStyle.look.isDesign { dressPlate() }
         column.children.append(head)
         let field = makeSearch()
+        searchRow = field
+        if SettingsStyle.look.isDesign { placePlate() }
         try? Grid.setRow(field, 1)
         column.children.append(field)
 
@@ -129,6 +138,21 @@ final class SettingsNavigation {
         try? Grid.setRow(scroller, 2)
         column.children.append(scroller)
         view.child = column
+    }
+
+    private func dressPlate() {
+        view.borderBrush = WindowsTheme.quietEdge.brush
+        view.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        view.cornerRadius = ConversationStyle.corners(SettingsStyle.look.listRadius)
+        view.backgroundSizing = .outerBorderEdge
+        head.margin.top = 0
+        scroller.margin = Thickness(left: 0, top: 0, right: 0, bottom: 6)
+    }
+
+    private func placePlate() {
+        let outside = SettingsStyle.look.listOutside
+        view.margin = Thickness(left: outside, top: outside, right: isAbovePage ? outside : 0, bottom: isAbovePage ? 0 : outside)
+        searchRow.margin.top = isAbovePage ? SettingsStyle.listInset : 0
     }
 
     func choose(_ section: SettingsSection) {
@@ -242,7 +266,7 @@ final class SettingsNavigation {
                                 top: 0, right: 0, bottom: 0)
         mark.horizontalAlignment = .left
         mark.verticalAlignment = .center
-        let person = SidebarStyle.glyph(SettingsStyle.glyph(section), size: 13, color: WindowsTheme.innerRail)
+        let person = SidebarStyle.glyph(SettingsStyle.glyph(section), size: size / 2, color: WindowsTheme.innerRail)
         person.horizontalAlignment = .center
         person.verticalAlignment = .center
         mark.child = person
@@ -251,7 +275,7 @@ final class SettingsNavigation {
         title.fontWeight = UWP.FontWeight(weight: 500)
         (accountWords.parent as? StackPanel)?.children.clear()
         let words = StackPanel()
-        words.spacing = 2
+        words.spacing = SettingsStyle.look.accountGap
         words.verticalAlignment = .center
         words.children.append(title)
         words.children.append(accountWords)
@@ -331,7 +355,8 @@ final class SettingsNavigation {
     private static func resultRow(_ item: SettingsSearchItem) -> SidebarItem {
         let words = StackPanel()
         words.spacing = 2
-        words.margin = Thickness(left: 0, top: 8, right: 0, bottom: 8)
+        let room = SettingsStyle.look.resultPadding
+        words.margin = Thickness(left: 0, top: room, right: 0, bottom: room)
         words.verticalAlignment = .center
         let title = SidebarStyle.label(item.title, size: SettingsStyle.controlFontSize, color: WindowsTheme.text)
         WholeWords.wrap(title, lines: 2)
@@ -353,10 +378,11 @@ final class SettingsNavigation {
         let plate = SidebarList.shape(item, around: grid, cornerRadius: SettingsStyle.rowCornerRadius, isOutlined: false)
         item.margin = Thickness(left: SettingsStyle.listInset, top: 0, right: SettingsStyle.listInset,
                                 bottom: SettingsStyle.listRowSpacing)
+        let isDesign = SettingsStyle.look.isDesign
         let mark = SidebarStyle.glyph(SettingsStyle.glyph(section), size: SettingsStyle.iconSize,
-                                      color: WindowsTheme.secondaryText)
+                                      color: isDesign ? WindowsTheme.accentText : WindowsTheme.secondaryText)
         mark.minWidth = SettingsStyle.iconWidth
-        mark.margin = Thickness(left: SettingsStyle.listRowInset, top: isTall ? 10 : 0,
+        mark.margin = Thickness(left: SettingsStyle.listRowInset, top: isTall ? SettingsStyle.look.resultPadding + 2 : 0,
                                 right: SettingsStyle.iconSpacing, bottom: 0)
         mark.horizontalAlignment = .left
         mark.verticalAlignment = isTall ? .top : .center
@@ -364,7 +390,7 @@ final class SettingsNavigation {
         try? Grid.setColumn(content, 1)
         grid.children.append(content)
         plate.onChosen = { isChosen in
-            mark.foreground = (isChosen ? WindowsTheme.text : WindowsTheme.secondaryText).brush
+            if !isDesign { mark.foreground = (isChosen ? WindowsTheme.text : WindowsTheme.secondaryText).brush }
             title.fontWeight = UWP.FontWeight(weight: isChosen ? 500 : 400)
         }
         item.content = grid

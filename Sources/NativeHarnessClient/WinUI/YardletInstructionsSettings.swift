@@ -107,7 +107,7 @@ final class YardletInstructionsSettings {
         editorCard.background = WindowsTheme.elevated.brush
         editorCard.borderBrush = WindowsTheme.separator.brush
         editorCard.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-        editorCard.cornerRadius = ConversationStyle.corners(WindowsTheme.panelCornerRadius)
+        editorCard.cornerRadius = ConversationStyle.corners(SettingsStyle.groupRadius)
         editorCard.padding = Thickness(left: 10, top: 10, right: 10, bottom: 10)
         editorCard.child = editor
         view.children.append(editorCard)

@@ -322,7 +322,7 @@ final class TaskHarnessSettingsDialog {
         buttons.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
         words.children.append(buttons)
         question.padding = Thickness(left: 14, top: 12, right: 14, bottom: 12)
-        question.cornerRadius = ConversationStyle.corners(WindowsTheme.panelCornerRadius)
+        question.cornerRadius = ConversationStyle.corners(SettingsStyle.groupRadius)
         question.background = ConversationStyle.orange.opacity(0.04).brush
         question.borderBrush = ConversationStyle.orange.opacity(0.2).brush
         question.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)

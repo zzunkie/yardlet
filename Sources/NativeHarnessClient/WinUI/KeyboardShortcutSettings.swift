@@ -103,7 +103,8 @@ final class KeyboardShortcutSettings {
             self?.editor.cancel()
             self?.list()
         }
-        top.children.append(SearchRow.style(search, words: L10n.string("Search commands")))
+        top.children.append(SearchRow.style(search, words: L10n.string("Search commands"),
+                                            height: SettingsStyle.headControlHeight, cornerRadius: SettingsStyle.headSearchRadius))
         restoreAll.click.addHandler { [weak self] _, _ in
             self?.editor.cancel()
             self?.editor.confirmsRestore = true

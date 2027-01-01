@@ -82,7 +82,7 @@ final class HarnessAccountSettings {
         self.host = host
         self.log = log
         settings = CatalogSettingRows([.newTaskAccountAutomatically, .continueAtUsageLimit, .moveTasksToAccountsWithRoom],
-                                      log: log, group: SettingsGroup(isCard: false), source: switches)
+                                      log: log, group: SettingsGroup(isCard: SettingsStyle.look.isDesign), source: switches)
         head.spacing = 12
         head.children.append(makeHeader())
         head.children.append(filters.view)
@@ -128,7 +128,8 @@ final class HarnessAccountSettings {
         let header = Grid()
         header.columnSpacing = 12
         SidebarStyle.columns(header, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
-        header.children.append(SearchRow.style(search, words: L10n.string("Search accounts")))
+        header.children.append(SearchRow.style(search, words: L10n.string("Search accounts"),
+                                               height: SettingsStyle.headControlHeight, cornerRadius: SettingsStyle.headSearchRadius))
         search.textChanged.addHandler { [weak self] _, _ in self?.follow() }
         refresh.click.addHandler { [weak self] _, _ in
             if let self, !PressUnderWay.isUnderWay(self.refresh) { self.check(.refresh) }

@@ -215,7 +215,7 @@ final class ConnectorSettings {
         let header = Grid()
         SidebarStyle.columns(header, [SidebarStyle.star, SidebarStyle.auto])
         header.minHeight = 22
-        header.margin = Thickness(left: 0, top: 12, right: 0, bottom: 0)
+        header.margin = Thickness(left: SettingsStyle.titleLeading, top: 12, right: 0, bottom: 0)
         let title = SettingsGroup.groupTitle(L10n.string("Your connectors"))
         title.margin = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         title.verticalAlignment = .center
@@ -260,7 +260,7 @@ final class ConnectorSettings {
         let claude = SettingsGroup()
         places[setting.id] = claude.append(SettingsGroup.row(title: setting.title, description: setting.detail,
                                                              control: claudeSwitch).row)
-        claude.view.margin = Thickness(left: 0, top: 16, right: 0, bottom: 0)
+        claude.view.margin = Thickness(left: 0, top: SettingsStyle.look.partGap(16), right: 0, bottom: 0)
         if let externalAgents { places[WindowsSettingsSearch.externalAgents] = externalAgents.view }
         let parts: [UIElement?] = [intro, host == nil ? nil : hostNote, warning, header, late, empty, list, imports?.view, tiles?.view,
                                    claude.view, externalAgents?.view]

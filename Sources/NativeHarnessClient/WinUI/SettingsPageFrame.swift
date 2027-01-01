@@ -17,11 +17,13 @@ final class SettingsPageFrame {
     let view = Grid()
     private static let pageWidth: Double = 860
     private static let lowestWithFoot: Double = 560
+    private let look = SettingsStyle.look
     private let side = Grid()
     private var navigation: SettingsNavigation?
     private var listHeight = 0.0
     private let title = SettingsPageFrame.heading()
     private let headTitle = SettingsPageFrame.heading()
+    private let hostName = SidebarStyle.label("", size: SettingsStyle.controlFontSize)
     private let head = Border()
     private let headHolder = Border()
     private let headLine = Border()
@@ -59,7 +61,7 @@ final class SettingsPageFrame {
         scroller.horizontalScrollBarVisibility = .disabled
 
         headColumn.maxWidth = Self.pageWidth
-        headColumn.children.append(headTitle)
+        headColumn.children.append(look.isDesign ? headBar() : headTitle)
         headColumn.children.append(headHolder)
         let headParts = StackPanel()
         headParts.children.append(headColumn)
@@ -103,6 +105,25 @@ final class SettingsPageFrame {
         return title
     }
 
+    private func headBar() -> Grid {
+        let bar = Grid()
+        bar.minHeight = look.header
+        bar.columnSpacing = 8
+        SidebarStyle.columns(bar, [SidebarStyle.auto, SidebarStyle.star])
+        for words in [title, headTitle] { words.margin.left = look.titleLeading }
+        headTitle.margin.bottom = 0
+        headTitle.verticalAlignment = .center
+        hostName.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
+        try? Grid.setColumn(hostName, 1)
+        bar.children.append(headTitle)
+        bar.children.append(hostName)
+        return bar
+    }
+
+    func name(_ host: String) {
+        if look.isDesign, hostName.text != host { hostName.text = host }
+    }
+
     func add(_ navigation: SettingsNavigation) {
         self.navigation = navigation
         view.children.insertAt(0, navigation.view)
@@ -117,7 +138,9 @@ final class SettingsPageFrame {
     private func placeList() {
         let above = Self.listHeight(width: view.actualWidth, height: view.actualHeight,
                                     listWidth: SettingsStyle.listWidth)
-        listHeight = above ?? 0
+        let wasAbove = listHeight > 0
+        listHeight = above.map { $0 + look.listOutside } ?? 0
+        if look.isDesign, wasAbove != (above != nil) { placeTitle() }
         try? Grid.setRow(side, above == nil ? 0 : 1)
         try? Grid.setRowSpan(side, above == nil ? 2 : 1)
         try? Grid.setColumn(side, above == nil ? 1 : 0)
@@ -138,15 +161,10 @@ final class SettingsPageFrame {
         held?.hold.begin()
         highlight.hide()
         fixedHighlight.hide()
-        let isFixed = page.head != nil, inset = SettingsStyle.pageInset
         shown = page
         title.text = section.title
         headTitle.text = section.title
-        title.visibility = isFixed ? .collapsed : .visible
-        head.visibility = isFixed ? .visible : .collapsed
-        column.padding = Thickness(left: inset, top: isFixed ? 0 : inset, right: inset,
-                                   bottom: page.foot == nil ? 2 * inset : 16)
-        headColumn.padding = Thickness(left: inset, top: inset, right: inset, bottom: page.lineBelowHead == nil ? 12 : 0)
+        placeTitle()
         headHolder.child = page.head
         headLine.child = page.lineBelowHead
         body.child = page.body
@@ -157,6 +175,18 @@ final class SettingsPageFrame {
         showFoot()
         if place > 0 { try? scroller.updateLayout() }
         _ = try? scroller.changeView(nil, min(place, scroller.scrollableHeight), nil, true)
+    }
+
+    private func placeTitle() {
+        guard let page = shown else { return }
+        let inset = look.pageInset, hasHead = page.head != nil
+        let isFixed = look.showsHeader(hasHead: hasHead, isListAbove: listHeight > 0)
+        title.visibility = isFixed ? .collapsed : .visible
+        head.visibility = isFixed ? .visible : .collapsed
+        column.padding = Thickness(left: inset, top: hasHead ? 0 : look.pageAbove, right: inset,
+                                   bottom: page.foot == nil ? look.pageBelow : 16)
+        headColumn.padding = Thickness(left: inset, top: look.isDesign ? 0 : inset, right: inset,
+                                       bottom: hasHead && page.lineBelowHead == nil ? 12 : 0)
     }
 
     private var isLow: Bool { view.actualHeight > 0 && view.actualHeight - listHeight < Self.lowestWithFoot }

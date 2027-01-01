@@ -63,7 +63,7 @@ final class ConnectorRegistryList {
         more.horizontalAlignment = .center
         card = ConnectorSetupParts.card([rows, more], spacing: 0)
         card.padding = Thickness(left: 12, top: 0, right: 12, bottom: 0)
-        card.cornerRadius = ConversationStyle.corners(WindowsTheme.panelCornerRadius)
+        card.cornerRadius = ConversationStyle.corners(SettingsStyle.groupRadius)
         card.margin = Thickness(left: 0, top: 2, right: 0, bottom: 0)
         view.spacing = 6
         view.children.append(ConnectorSetupParts.line(spacing: 6, [

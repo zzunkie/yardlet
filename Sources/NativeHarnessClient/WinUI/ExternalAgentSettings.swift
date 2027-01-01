@@ -46,7 +46,8 @@ final class ExternalAgentSettings {
         let kept = KeptKeyboard(in: view)
         view.children.clear()
         let title = SettingsGroup.groupTitle(L10n.string("External agents"))
-        title.margin = Thickness(left: 0, top: 16, right: 0, bottom: SettingsStyle.groupTitleSpacing)
+        title.margin = Thickness(left: SettingsStyle.titleLeading, top: SettingsStyle.look.partGap(16), right: 0,
+                                 bottom: SettingsStyle.groupTitleSpacing)
         view.children.append(title)
         let group = SettingsGroup()
         group.append(switchRow(isOn: isOn))

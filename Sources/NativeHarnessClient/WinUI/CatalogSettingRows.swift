@@ -29,6 +29,7 @@ final class CatalogSettingRows {
     private var refusals: [String: String] = [:]
     private var wasReached = true
     private var changing: [String: [String]] = [:]
+    private var lines: [Border] = []
     private(set) var places: [String: FrameworkElement] = [:]
     var onSet: @MainActor (YardletSetting, String) -> Void = { _, _ in }
 
@@ -46,10 +47,18 @@ final class CatalogSettingRows {
         let explained = settings.filter { Self.isExplained($0, in: settings) }
         for setting in settings where !explained.contains(where: { $0.id == setting.id }) {
             let below = explained.filter { $0.shownWhileOn == setting.id }
-            places[setting.id] = group.append(row(for: setting, below: below))
+            let line = group.append(row(for: setting, below: below))
+            lines.append(line)
+            places[setting.id] = line
+        }
+        if SettingsStyle.look.isDesign {
+            keepRoomForNotes()
+            TextScale.shared.follow(self) { [weak self] in self?.keepRoomForNotes() }
         }
         refresh()
     }
+
+    private func keepRoomForNotes() { SettingsGroup.keepRoomForNote(in: lines) }
 
     func append(_ content: UIElement) -> Border { group.append(content, padding: 0) }
 

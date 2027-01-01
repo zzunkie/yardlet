@@ -325,10 +325,7 @@ enum ConnectorSetupParts {
 
     static func card(_ contents: [UIElement], spacing: Double = 8) -> Border {
         let card = Border()
-        card.background = WindowsTheme.elevated.brush
-        card.borderBrush = WindowsTheme.separator.brush
-        card.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-        card.cornerRadius = ConversationStyle.corners(10)
+        SettingsGroup.dressCard(card, radius: SettingsStyle.look.radius(10))
         card.padding = Thickness(left: 12, top: 10, right: 12, bottom: 10)
         card.child = column(spacing: spacing, contents)
         return card
@@ -337,7 +334,7 @@ enum ConnectorSetupParts {
     static func list(_ rows: [UIElement], inset: Double, sides: Double = 12, radius: Double = 12) -> Border {
         let group = SettingsGroup()
         group.view.padding = Thickness(left: sides, top: 0, right: sides, bottom: 0)
-        group.view.cornerRadius = ConversationStyle.corners(radius)
+        group.view.cornerRadius = ConversationStyle.corners(SettingsStyle.look.radius(radius))
         for row in rows { group.append(row, padding: 8, separatorInset: inset) }
         return group.view
     }

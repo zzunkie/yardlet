@@ -18,7 +18,7 @@ final class ConnectorSetupTiles {
     init(tiles: [ConnectorSetupTile], onOpen: @escaping @MainActor (ConnectorPreset) -> Void) {
         view.spacing = 4
         let title = SettingsGroup.groupTitle(L10n.string("Set up in one go"))
-        title.margin = Thickness(left: 0, top: 16, right: 0, bottom: 0)
+        title.margin = Thickness(left: SettingsStyle.titleLeading, top: SettingsStyle.look.partGap(16), right: 0, bottom: 0)
         view.children.append(title)
         view.children.append(SettingsGroup.text(L10n.string("For services that need an app of your own.")))
         let group = SettingsGroup()

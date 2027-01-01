@@ -329,6 +329,7 @@ final class GeneralSettings {
     private let tasks: CatalogSettingRows
     private let terminal: CatalogSettingRows
     private var appPlaces: [String: FrameworkElement] = [:]
+    private var launchRow: Border?
     private let checkButton = ConversationStyle.compactButton()
     private let restartButton = ConversationStyle.compactButton()
     private var updateLine = TextBlock()
@@ -388,7 +389,13 @@ final class GeneralSettings {
                 refusal.visibility = reason.isEmpty ? .collapsed : .visible
                 self.launchToggle.isOn = launch.isOn == true
             }
-            add(YardletSetting.launchAtLogin.id, content)
+            let row = app.append(content)
+            appPlaces[YardletSetting.launchAtLogin.id] = row
+            launchRow = row
+            if SettingsStyle.look.isDesign {
+                keepRoomForRefusal()
+                TextScale.shared.follow(self) { [weak self] in self?.keepRoomForRefusal() }
+            }
         }
         beside = CatalogSettingRows([.mailbox, .calendar], log: log, group: app, context: context)
         add(WindowsSettingsSearch.appVersion, row)
@@ -414,6 +421,8 @@ final class GeneralSettings {
         followUpdates()
         followLaunch()
     }
+
+    private func keepRoomForRefusal() { SettingsGroup.keepRoomForNote(in: launchRow.map { [$0] } ?? []) }
 
     var places: [String: FrameworkElement] {
         [beside?.places ?? [:], tasks.places, terminal.places].reduce(appPlaces) { $0.merging($1) { first, _ in first } }
@@ -645,19 +654,36 @@ final class SettingsGroup {
         self.isCard = isCard
         self.leastRow = leastRow
         if isCard {
-            view.background = WindowsTheme.elevated.brush
-            view.borderBrush = WindowsTheme.separator.brush
-            view.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-            view.cornerRadius = ConversationStyle.corners(WindowsTheme.panelCornerRadius)
+            Self.dressCard(view)
             view.padding = Thickness(left: 16, top: 0, right: 16, bottom: 0)
         }
         view.child = rows
         for content in contents { append(content) }
     }
 
+    static func dressCard(_ card: Border, radius: Double = SettingsStyle.groupRadius) {
+        let isDesign = SettingsStyle.look.isDesign
+        card.background = (isDesign ? WindowsTheme.cardFill : WindowsTheme.elevated).brush
+        card.borderBrush = (isDesign ? WindowsTheme.quietEdge : WindowsTheme.separator).brush
+        card.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        card.cornerRadius = ConversationStyle.corners(radius)
+        if isDesign { card.backgroundSizing = .outerBorderEdge }
+    }
+
+    static func keepRoomForNote(in rows: [Border]) {
+        guard let room = SettingsStyle.look.roomForNote(TextScale.shared.value) else { return }
+        for row in rows { row.minHeight = room + row.padding.top + row.padding.bottom + 1 }
+    }
+
     @discardableResult
-    func append(_ content: UIElement, padding: Double = 12, separatorInset: Double = 0) -> Border {
-        let row = Border()
+    func append(_ content: UIElement, padding own: Double? = nil, separatorInset: Double = 0) -> Border {
+        let row = Border(), padding = own ?? SettingsStyle.look.rowPadding
+        if own == nil, SettingsStyle.look.leastRow > 0 {
+            row.minHeight = SettingsStyle.look.leastRow
+            if let content = content as? FrameworkElement, content.verticalAlignment == .stretch {
+                content.verticalAlignment = .center
+            }
+        }
         row.padding = Thickness(left: 0, top: padding, right: 0, bottom: padding)
         if leastRow > 0 { row.minHeight = leastRow }
         if rows.children.size > 0, separatorInset > 0 {
@@ -681,7 +707,7 @@ final class SettingsGroup {
         block.fontSize = 13
         block.fontWeight = UWP.FontWeight(weight: 600)
         block.foreground = WindowsTheme.text.brush
-        block.margin = Thickness(left: 0, top: isFirst ? 0 : SettingsStyle.groupSpacing, right: 0,
+        block.margin = Thickness(left: SettingsStyle.titleLeading, top: isFirst ? 0 : SettingsStyle.groupSpacing, right: 0,
                                  bottom: SettingsStyle.groupTitleSpacing)
         try? AutomationProperties.setHeadingLevel(block, .level2)
         return block
