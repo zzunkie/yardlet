@@ -83,6 +83,7 @@ final class ConversationTurnMemory {
     var openedStretches: Set<String> = []
     var shownLines: [String: Int] = [:]
     var moving: Moving?
+    var planWords: String?
     weak var end: ConversationTurnElement?
 }
 
@@ -125,6 +126,7 @@ final class ConversationTurnElement {
     private var signInRow: SignInRow?
     private var heldRetry: WaitingButton?
     private var heldPlan: WaitingButton?
+    private var planPromptCard: PlanPromptCard?
     private var shownChildren: [UIElement] = []
     private var nextChildren: [UIElement] = []
     private var heldFocus: [HeldFocus] = []
@@ -163,6 +165,7 @@ final class ConversationTurnElement {
             shellRows = [:]
             scheduleRows = [:]
             planCards = [:]
+            planPromptCard = nil
             if memory.moving != nil { memory.moving = .init() }
         }
         self.turn = turn
@@ -294,8 +297,18 @@ final class ConversationTurnElement {
         }
         for item in turn.answers { add(item) }
         if let plan = turn.actions.planToImplement, context.implementPlan != nil {
-            put("implement", from: [plan, "\(context.isStartingTurn)"]) { waiting(planPrompt(plan)) }
-            showWait(on: heldPlan)
+            if RequestLook.plan.isDesign {
+                let card = planPromptCard ?? PlanPromptCard(memory)
+                planPromptCard = card
+                if let held = card.heldFocus { heldFocus.append(held) }
+                card.implement = { [weak self] in self?.implement(plan) }
+                card.askForChanges = context.answerWrittenQuestion
+                card.wait = context.nextStepsWait
+                put(waiting(card.view))
+            } else {
+                put("implement", from: [plan, "\(context.isStartingTurn)"]) { waiting(planPrompt(plan)) }
+                showWait(on: heldPlan)
+            }
         }
         if let answered = turn.actions.answeredQuestions, let make = context.questionCard {
             place(make(turn, answered.questions, answered.answers, nil))
@@ -356,14 +369,17 @@ final class ConversationTurnElement {
         question.fontWeight = UWP.FontWeight(weight: 500)
         stack.children.append(question)
         let button = ConversationStyle.prominentButton(L10n.string("Yes, implement this plan")) { [weak self] in
-            guard let self else { return }
-            self.context.implementPlan?(self.turnID, plan)
+            self?.implement(plan)
         }
         let held = WaitingButton(button)
         held.view.horizontalAlignment = .left
         heldPlan = held
         stack.children.append(held.view)
         return stack
+    }
+
+    private func implement(_ plan: String) {
+        context.implementPlan?(turnID, plan)
     }
 
     private func showWait(on held: WaitingButton?) {

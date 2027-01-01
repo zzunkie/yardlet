@@ -4,7 +4,10 @@ import WinUI
 
 struct RequestCardDoors {
     var look = RequestLook.plain
+    var planLook = RequestLook.plain
     var takesReason = false
+    var modes: ConversationPlanProceed?
+    var proceed: (@MainActor (ConversationRequest, String) -> Void)?
 }
 
 @MainActor
@@ -26,6 +29,7 @@ final class RequestCard {
     let doors: RequestCardDoors
     var isExplaining = false
     var denial: Control?
+    var planPreview: PlanPreview?
     let workspaceURL: URL?
     let links: ConversationLinks
     var input = ConversationRequestFormInput()
@@ -41,6 +45,7 @@ final class RequestCard {
     let keys = QuestionKeys()
     var behind: TextBlock?
     private var answering: Task<Void, Never>?
+    private var drawnScale = TextScale.shared.value
     private static let longestAnswer = Duration.seconds(4)
     var waitingBehind = 0 {
         didSet { if waitingBehind != oldValue { showBehind() } }
@@ -68,7 +73,7 @@ final class RequestCard {
         let canRespondChanged = (self.respond == nil) != (respond == nil)
         self.respond = respond
         guard request != self.request || note != self.note || canRespondChanged
-                || composerKeys != self.composerKeys else { return }
+                || composerKeys != self.composerKeys || drawnScale != TextScale.shared.value else { return }
         let isSame = request.id == self.request.id, typed = isSame ? heldFocus : nil
         let held = isSame && typed == nil ? KeptKeyboard(in: content) : nil
         self.composerKeys = composerKeys
@@ -122,13 +127,14 @@ final class RequestCard {
     }
 
     var shownLook: RequestLook {
-        if case .planReview = request.form { return .plain }
+        if case .planReview = request.form { return doors.planLook }
         return doors.look
     }
 
     var answersForm: Bool { responses.contains { $0.route == .structured } }
 
     func draw() {
+        drawnScale = TextScale.shared.value
         content.children.clear()
         texts = nil
         refreshers = []
@@ -741,7 +747,10 @@ final class RequestCard {
         reason.placeholderText = title
         RequestParts.takeLines(in: reason, showing: input.reason, enter: enter)
         try? AutomationProperties.setName(reason, title)
-        typing.follow({ FeedbackDialog.lines(reason.text) }) { [weak self] in self?.input.reason = $0 }
+        typing.follow({ FeedbackDialog.lines(reason.text) }) { [weak self] in
+            self?.input.reason = $0
+            if self?.shownLook.isDesign == true { self?.refresh() }
+        }
         reason.textChanged.addHandler { [weak self] _, _ in self?.typing.take() }
         DroppedWords.take(on: reason)
         fields.append(reason)
@@ -817,22 +826,22 @@ final class RequestCard {
         return nil
     }
 
-    func send(_ response: ConversationRequestResponse) {
+    func send(_ response: ConversationRequestResponse, mode: String? = nil) {
         typing.take()
         mcpFields?.takeTyped()
         guard answering == nil, respond != nil, let route = request.route(for: response, input: input) else { return }
         let recordsForm = response.route == .structured && request.form?.questionSteps.isEmpty == false
         var answer = response
         answer.route = route
-        guard let confirm else { return carryOut(answer, recordsForm: recordsForm) }
+        guard let confirm else { return carryOut(answer, recordsForm: recordsForm, mode: mode) }
         let request = request
         Task { @MainActor [weak self] in
             guard await confirm(request, answer), let self, self.request.id == request.id else { return }
-            self.carryOut(answer, recordsForm: recordsForm)
+            self.carryOut(answer, recordsForm: recordsForm, mode: mode)
         }
     }
 
-    private func carryOut(_ answer: ConversationRequestResponse, recordsForm: Bool) {
+    private func carryOut(_ answer: ConversationRequestResponse, recordsForm: Bool, mode: String?) {
         guard answering == nil, let respond else { return }
         if recordsForm { sent = input }
         view.isHitTestVisible = false
@@ -845,7 +854,7 @@ final class RequestCard {
             try? await Task.sleep(for: Self.longestAnswer)
             if !Task.isCancelled { self?.takesAnswers() }
         }
-        respond(request, answer)
+        if let mode, let proceed = doors.proceed { proceed(request, mode) } else { respond(request, answer) }
     }
 
     private func takesAnswers() {

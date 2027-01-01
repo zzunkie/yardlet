@@ -154,6 +154,9 @@ final class TaskConversationPane {
         timeline.shellRun = { [model] in model.shellCommandRun(entryID: $0) }
         timeline.respond = { [weak self] request, response in self?.answer(request, response) }
         timeline.takesDenialReasons = true
+        timeline.proceedWithPlan = { [weak self] request, mode in
+            self?.answer(request) { $0.proceedWithPlan(request, mode: mode, in: $1) }
+        }
         timeline.stillAsks = { [model] id, byRequest in
             guard let id = UUID(uuidString: id) else { return false }
             return byRequest ? model.taskAttentionDetails[id]?.pendingRequest != nil
@@ -356,10 +359,14 @@ final class TaskConversationPane {
     }
 
     private func answer(_ request: ConversationRequest, _ response: ConversationRequestResponse) {
+        answer(request) { $0.answer(request, response, in: $1) }
+    }
+
+    private func answer(_ request: ConversationRequest, by send: (TaskConversations, SessionRecord) -> Void) {
         guard let session = session else { return }
         let waitsOn = onReplied != nil && (model.railChildWait(session)?.requests ?? []).contains { $0.id != request.id }
         if timeline.requestHasKeyboard { composer.focus() }
-        conversations.answer(request, response, in: session)
+        send(conversations, session)
         if !waitsOn { onReplied?() }
     }
 

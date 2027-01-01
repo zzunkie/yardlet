@@ -85,6 +85,11 @@ final class TaskConversations {
         }
     }
 
+    func proceedWithPlan(_ request: ConversationRequest, mode: String, in session: SessionRecord) {
+        log.write("proceeding with a plan: \(mode)")
+        Task { await model.proceedWithPlan(request.id, mode: mode, in: session) }
+    }
+
     func startsCodexTurns(in session: SessionRecord) -> Bool {
         session.status != .running && session.status != .waitingForApproval
             && AppModelRemoteBridge.codexState(of: session, in: model)?.activeTurnID == nil

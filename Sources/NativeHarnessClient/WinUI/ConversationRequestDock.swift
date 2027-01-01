@@ -103,7 +103,8 @@ final class ConversationRequestDock {
             let end = self.scroll.scrollableHeight
             self.outline.visibility = end > 0 ? .visible : .collapsed
             guard end != self.previousScrollEnd else { return }
-            let followedEnd = self.previousScrollEnd.map { self.scroll.verticalOffset >= $0 - 1 } ?? true
+            let readsPlan = self.front?.planPreview?.isWhole == true
+            let followedEnd = !readsPlan && (self.previousScrollEnd.map { self.scroll.verticalOffset >= $0 - 1 } ?? true)
             self.previousScrollEnd = end
             if followedEnd { _ = try? self.scroll.changeView(nil, end, nil, true) }
         }

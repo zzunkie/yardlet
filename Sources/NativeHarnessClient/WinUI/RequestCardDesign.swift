@@ -7,6 +7,7 @@ extension RequestCard {
         denial = nil
         content.spacing = look.gap
         RequestDesignParts.dress(view, isFloating: true)
+        if case let .planReview(plan) = request.form { return drawPlan(plan) }
         content.children.append(designHeader(steps))
         if request.descriptionHeadline == nil, steps.isEmpty, let detail = request.detail, !detail.isEmpty,
            request.preview?.repeats(detail) != true {
@@ -48,10 +49,6 @@ extension RequestCard {
     private var takesReason: Bool { doors.takesReason && request.isPlainProviderPermission }
 
     private func designHeader(_ steps: [ConversationQuestionStep]) -> Grid {
-        let behind = ConversationStyle.text("", size: ConversationStyle.captionSize, tone: .secondary, selectable: false,
-                                            wraps: false)
-        self.behind = behind
-        showBehind()
         let question = ConversationQuestionStepper(steps: steps, index: questionIndex).current?.text
         let title = question.flatMap { $0.isEmpty ? nil : $0 } ?? request.descriptionHeadline ?? request.title
         let changesFile = switch request.preview {
@@ -59,10 +56,18 @@ extension RequestCard {
         default: false
         }
         return RequestDesignParts.header(changesFile ? ConversationStyle.Glyph.edit : waitingSymbol, title,
-                                         isWhole: !steps.isEmpty, behind: behind, hint: request.method)
+                                         isWhole: !steps.isEmpty, behind: waitingLine(), hint: request.method)
     }
 
-    private func noAnswers() {
+    func waitingLine() -> TextBlock {
+        let behind = ConversationStyle.text("", size: ConversationStyle.captionSize, tone: .secondary, selectable: false,
+                                            wraps: false)
+        self.behind = behind
+        showBehind()
+        return behind
+    }
+
+    func noAnswers() {
         let words = respond == nil ? note
             : request.unanswerableReason ?? L10n.string("This Codex request needs a structured response.")
         if let words { content.children.append(Self.text(words, size: ConversationStyle.captionSize, muted: true)) }
@@ -148,7 +153,7 @@ extension RequestCard {
         }
     }
 
-    private func isOffered(_ response: ConversationRequestResponse) -> Bool {
+    func isOffered(_ response: ConversationRequestResponse) -> Bool {
         responses.contains(response) && request.route(for: response, input: input) != nil
     }
 

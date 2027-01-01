@@ -48,7 +48,9 @@ final class ConversationTimeline {
     private var requestNote: String?
     var respond: ((ConversationRequest, ConversationRequestResponse) -> Void)?
     var takesDenialReasons = false
+    var proceedWithPlan: (@MainActor (ConversationRequest, String) -> Void)?
     private let requestLook = RequestLook.current
+    private let planLook = RequestLook.plan
     var confirmAnswer: (@MainActor (ConversationRequest, ConversationRequestResponse) async -> Bool)?
     var answerIsTaken: (@MainActor (ConversationRequest) async -> Bool)?
     var stillAsks: (@MainActor (_ conversationID: String, _ byRequest: Bool) -> Bool)?
@@ -1294,8 +1296,12 @@ final class ConversationTimeline {
     }
 
     private var requestDoors: RequestCardDoors {
-        let takesReason = shown.map { ConversationRequestControls.takesDenialReasons($0.presentation.harness) } ?? false
-        return RequestCardDoors(look: requestLook, takesReason: takesDenialReasons && takesReason)
+        let harness = shown?.presentation.harness
+        let takesReason = harness.map { ConversationRequestControls.takesDenialReasons($0) } ?? false
+        return RequestCardDoors(
+            look: requestLook, planLook: planLook, takesReason: takesDenialReasons && takesReason,
+            modes: proceedWithPlan == nil ? nil : harness.flatMap { ConversationPlanProceed.offered(by: $0) },
+            proceed: { [weak self] request, mode in self?.proceedWithPlan?(request, mode) })
     }
 
     private func keepAnswers() {

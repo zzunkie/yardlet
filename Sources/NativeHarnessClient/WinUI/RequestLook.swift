@@ -5,6 +5,8 @@ struct RequestLook: Equatable {
     static let design = RequestLook(isDesign: true)
     static var current: RequestLook { NewDesign.shows(.requestCards) ? design : plain }
 
+    static var plan: RequestLook { NewDesign.shows(.planCard) ? design : plain }
+
     let isDesign: Bool
 
     var radius: Double { isDesign ? Double(DesignRadiusMetrics.composer) : 12 }

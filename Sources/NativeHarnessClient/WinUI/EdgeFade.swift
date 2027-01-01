@@ -8,12 +8,13 @@ enum EdgeFade {
     enum Edge: Hashable { case top, bottom, left, right }
 
     enum Ground: Hashable {
-        case canvas, block
+        case canvas, block, raised
 
         @MainActor var color: ThemeColor {
             switch self {
             case .canvas: WindowsTheme.canvasShade
             case .block: WindowsTheme.blockShade
+            case .raised: WindowsTheme.raised
             }
         }
     }
