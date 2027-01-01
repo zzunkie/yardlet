@@ -97,8 +97,9 @@ final class DiffScopeBar {
             ) { [weak self] value in
                 if let scope = GitDiffScope(rawValue: value) { self?.pick(scope) }
             }
-            segmentsWidth = HomeRows.width(track)
             segments.child = track
+            track.loaded.addHandler { [weak self] _, _ in self?.measureSegments() }
+            segmentsWidth = HomeRows.width(track)
             held?.restore(in: segments)
         } else if let track = segments.child as? Border, let index = next.firstIndex(of: chosen) {
             _ = ChoiceSegments.choose(index, in: track)
@@ -116,6 +117,12 @@ final class DiffScopeBar {
 
     func showRewind(_ isShown: Bool, or next: WinUI.Control) {
         KeptKeyboard.show(rewind, when: isShown, or: next)
+        fit()
+    }
+
+    private func measureSegments() {
+        guard let track = segments.child else { return }
+        segmentsWidth = HomeRows.width(track)
         fit()
     }
 
