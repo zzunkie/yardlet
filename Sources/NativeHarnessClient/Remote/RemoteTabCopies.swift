@@ -125,7 +125,7 @@ final class RemoteTabCopies {
 
     func notePrint(_ printing: Bool, on tab: BrowserTab) {
         guard printing else { prints[tab.id] = nil; return }
-        if prints[tab.id] == nil { prints[tab.id] = .some(devicesCopy(on: tab)) }
+        if prints[tab.id] == nil { prints[tab.id] = .some(devicesCopy(on: tab, within: RemoteTabCopyPermit.wait)) }
     }
 
     func openedPrint(on tab: BrowserTab, permit: RemoteTabPermit) -> Bool {
@@ -176,9 +176,9 @@ final class RemoteTabCopies {
         }
     }
 
-    private func devicesCopy(on tab: BrowserTab) -> RemoteTabPermit? {
+    private func devicesCopy(on tab: BrowserTab, within time: Duration = .seconds(RemoteProtocol.tabCopyWindow)) -> RemoteTabPermit? {
         guard let input = inputs[tab.id], input.permit.isValid, isWatched(tab), tab.remoteInputIsLast,
-              ContinuousClock.now - input.at <= .seconds(RemoteProtocol.tabCopyWindow) else { return nil }
+              ContinuousClock.now - input.at <= time else { return nil }
         return input.permit
     }
 

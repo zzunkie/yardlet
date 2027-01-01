@@ -2064,6 +2064,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
 
     func liftStop(of id: UUID) {
         continuations.stoppedByPerson.remove(id)
+        continuations.unstartedByStop.remove(id)
         let released = sessionTools.releaseReplies(to: id)
         if sessionTools.mayTakeReplies(id) || released { sendHeldReplies(to: id) }
     }
