@@ -1589,6 +1589,7 @@
 "Stop the current turn before editing a message." = "메시지를 편집하려면 현재 턴을 먼저 중지하세요.";
 "Stop active work before rewinding this conversation." = "대화를 되돌리려면 진행 중인 작업을 먼저 중지하세요.";
 "File restore is unavailable." = "파일을 복원할 수 없습니다.";
+"Claude Code couldn't rewind the files: %@" = "Claude Code가 파일을 되돌리지 못했습니다: %@";
 "“%@” couldn't be changed. These files had already been changed and couldn't be put back: %@." = "“%@” 파일을 바꿀 수 없습니다. 다음 파일은 이미 바뀌었고 되돌리지 못했습니다: %@.";
 "“%@” couldn't be changed, so nothing was changed." = "“%@” 파일을 바꿀 수 없어 아무 파일도 바꾸지 않았습니다.";
 "“%@” couldn't be changed, so nothing was changed. Close the program that uses it, then try again." = "“%@” 파일을 바꿀 수 없어 아무 파일도 바꾸지 않았습니다. 이 파일을 사용하는 프로그램을 닫고 다시 시도하세요.";

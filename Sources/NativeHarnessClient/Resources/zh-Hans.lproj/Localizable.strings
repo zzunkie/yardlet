@@ -1589,6 +1589,7 @@
 "Stop the current turn before editing a message." = "请先停止当前轮次，再编辑消息。";
 "Stop active work before rewinding this conversation." = "请先停止正在进行的工作，再回退此对话。";
 "File restore is unavailable." = "文件恢复不可用。";
+"Claude Code couldn't rewind the files: %@" = "Claude Code 无法回退文件：%@";
 "Couldn't be read" = "无法读取";
 "“%@” couldn't be changed. These files had already been changed and couldn't be put back: %@." = "无法更改“%@”。以下文件已被更改且无法还原：%@。";
 "“%@” couldn't be changed, so nothing was changed." = "无法更改“%@”，因此未更改任何文件。";

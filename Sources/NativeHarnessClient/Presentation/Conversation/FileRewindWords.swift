@@ -18,6 +18,11 @@ extension ClaudeConversationPoint {
 extension HarnessFileRewindResult {
     var isRestored: Bool { canRewind && inFlight != true }
 
+    static func refusal(_ reason: String?) -> String {
+        guard let reason, !reason.isEmpty else { return L10n.string("File restore is unavailable.") }
+        return L10n.format("Claude Code couldn't rewind the files: %@", reason)
+    }
+
     var changedLines: String? {
         guard let insertions, let deletions else { return nil }
         return "+\(insertions) / −\(deletions)"

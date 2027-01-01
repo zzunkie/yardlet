@@ -1654,6 +1654,7 @@
 "Stop the current turn before editing a message." = "Stop the current turn before editing a message.";
 "Stop active work before rewinding this conversation." = "Stop active work before rewinding this conversation.";
 "File restore is unavailable." = "File restore is unavailable.";
+"Claude Code couldn't rewind the files: %@" = "Claude Code couldn't rewind the files: %@";
 "“%@” couldn't be changed. These files had already been changed and couldn't be put back: %@." = "“%@” couldn't be changed. These files had already been changed and couldn't be put back: %@.";
 "“%@” couldn't be changed, so nothing was changed." = "“%@” couldn't be changed, so nothing was changed.";
 "“%@” couldn't be changed, so nothing was changed. Close the program that uses it, then try again." = "“%@” couldn't be changed, so nothing was changed. Close the program that uses it, then try again.";

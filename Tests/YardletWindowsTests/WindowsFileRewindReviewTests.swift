@@ -174,6 +174,16 @@ final class WindowsFileRewindReviewTests: XCTestCase {
         XCTAssertFalse(reviewing.canApply)
     }
 
+    func testARefusalOfClaudeCodeKeepsItsReason() {
+        XCTAssertEqual(HarnessFileRewindResult.refusal("No file checkpoint found for this message."),
+                       L10n.format("Claude Code couldn't rewind the files: %@", "No file checkpoint found for this message."))
+        for missing in [nil, ""] {
+            XCTAssertEqual(HarnessFileRewindResult.refusal(missing), L10n.string("File restore is unavailable."))
+        }
+        let korean = L10n.string("Claude Code couldn't rewind the files: %@", languageCode: "ko")
+        XCTAssertEqual(korean, "Claude Code가 파일을 되돌리지 못했습니다: %@")
+    }
+
     func testTheListLeavesRoomForTheButtons() {
         XCTAssertEqual(FileRewindDialog.listHeight(window: 1_000, textRatio: 1), 420)
         XCTAssertEqual(FileRewindDialog.listHeight(window: 600, textRatio: 1), 280)

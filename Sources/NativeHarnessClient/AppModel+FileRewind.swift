@@ -76,7 +76,7 @@ extension AppModel {
             guard let point = try await loadClaudeFilePoints(in: session).last else { throw FileRewindError.unavailable }
             let preview = try await previewClaudeFiles(pointID: point.id, in: session)
             guard preview.result.canRewind else {
-                throw HarnessAdapterError.capabilityUnavailable(preview.result.error ?? L10n.string("File restore is unavailable."))
+                throw HarnessAdapterError.capabilityUnavailable(HarnessFileRewindResult.refusal(preview.result.error))
             }
             return FileRewindReview(harness: preview, taskID: session.id, turn: turn, workspace: session.workspaceURL)
         }
@@ -97,9 +97,14 @@ extension AppModel {
         case let .harness(preview, turnIDs, root, paths):
             try await requireUnchangedClaudeFiles(preview, in: session, root: root)
             let before = try await rewind.currentStates(of: paths, root: root)
-            let result = try await restoreClaudeFiles(preview)
+            let result: HarnessFileRewindResult
+            do {
+                result = try await restoreClaudeFiles(preview)
+            } catch HarnessAdapterError.requestRefused(let reason) {
+                throw HarnessAdapterError.capabilityUnavailable(HarnessFileRewindResult.refusal(reason))
+            }
             guard result.canRewind else {
-                throw HarnessAdapterError.capabilityUnavailable(result.error ?? L10n.string("File restore is unavailable."))
+                throw HarnessAdapterError.capabilityUnavailable(HarnessFileRewindResult.refusal(result.error))
             }
             return try await rewind.recordHarnessRewind(taskID: review.taskID, turnIDs: turnIDs, root: root, before: before)
         }
