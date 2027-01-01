@@ -76,9 +76,8 @@ actor FileTaskIndex {
             if let read = try? claude.reader.fileTouchScan(sessionID: claude.sessionID, previous: current) {
                 current = read
             }
-        } else {
-            for touch in candidate.liveTouches { current.record(touch) }
         }
+        for touch in candidate.liveTouches { current.record(touch) }
         touches[candidate.id] = current
         if current != before { repository.save(current, for: candidate.id) }
         return current

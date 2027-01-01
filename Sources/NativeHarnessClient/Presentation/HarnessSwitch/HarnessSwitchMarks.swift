@@ -138,6 +138,39 @@ extension ChainedConversation {
         }
         return merged + codex[next...]
     }
+
+    static func turns(of others: ChainedConversationTurns, beside codex: CodexConversationProjection.TurnInputs,
+                      hasEarlier: Bool, reading: ([String]) -> Range<Int>) -> [ConversationTurn] {
+        var requests = TranscriptRequestIndex()
+        let said = TranscriptConversationProjection.turnInputs(others.turns, harness: others.harness, status: .ready,
+                                                               latestTurnIsComplete: true, requests: &requests)
+        func outline(_ id: String, _ startedAt: Date?) -> ConversationTurn {
+            ConversationTurn(id: id, status: .unknown(nil), timing: ConversationTurnTiming(startedAt: startedAt))
+        }
+        let all = mergedTurns(said.turns.map { outline($0.id.uuidString, $0.entries.first?.recordedAt) },
+                              into: codex.turns.map { outline($0.id, $0.startedAt) }, hasEarlier: hasEarlier,
+                              codexStarts: others.codexStarts)
+        let read = reading(all.map(\.id)).clamped(to: all.indices)
+        let codexPlaces = Dictionary(codex.turns.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let saidPlaces = Dictionary(said.turns.enumerated().map { ($1.id.uuidString, $0) }, uniquingKeysWith: { first, _ in first })
+        return all.enumerated().map { index, turn in
+            guard read.contains(index) else { return turn }
+            if let place = codexPlaces[turn.id] { return CodexConversationProjection.turn(codex.input(at: place)) }
+            guard let place = saidPlaces[turn.id] else { return turn }
+            return readOnly([TranscriptConversationProjection.turn(said.input(at: place))])[0]
+        }
+    }
+}
+
+extension ConversationPresentation {
+    @MainActor mutating func join(_ others: ChainedConversationTurns?, by cache: ConversationProjectionCache) {
+        guard let others else { return }
+        let earlier = cache.transcript(others.turns, harness: others.harness, status: .ready, latestTurnIsComplete: true)
+        let ownLast = turns.last?.id
+        turns = ChainedConversation.mergedTurns(cache.readOnly(earlier.turns), into: turns, hasEarlier: self.earlier != .none,
+                                                 codexStarts: others.codexStarts)
+        if turns.last?.id != ownLast { limitCardEntryID = nil }
+    }
 }
 
 struct ChainedConversationTurns {

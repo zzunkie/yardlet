@@ -88,6 +88,18 @@ final class WindowsFileTaskTests: XCTestCase {
         XCTAssertEqual(matches.last?.marks.read?.callID, "call-read")
     }
 
+    func testATaskThatCameToClaudeKeepsTheFilesAnotherAIEdited() async throws {
+        let app = root.appending(path: "moved", directoryHint: .isDirectory), file = app.appending(path: "Notes.md").nativePath
+        try FileManager.default.createDirectory(at: app, withIntermediateDirectories: true)
+        let reader = ClaudeSubagentTranscriptReader(configDirectory: root.appending(path: "empty", directoryHint: .isDirectory))
+        let candidate = FileTaskIndex.Candidate(
+            id: UUID(), folders: [app.nativePath], claude: .init(reader: reader, sessionID: UUID().uuidString),
+            liveTouches: [FileTouch(path: file, kind: .edit, at: Date(timeIntervalSince1970: 1_000), callID: "codex-edit")])
+        let index = FileTaskIndex(repository: FileTouchRepository(directoryURL: root.appending(path: "moved-activity")))
+        let matches = await index.matches(for: file, among: [candidate], knownWorktrees: [:])
+        XCTAssertEqual(matches.map(\.marks.edit?.callID), ["codex-edit"])
+    }
+
     func testAClaudeWorktreeBelongsToItsRepositoryOnADriveAndOnAShare() {
         for app in ["/D:/app", "//server/share/app", "//server/share"] {
             var resolver = FileRepositoryResolver()

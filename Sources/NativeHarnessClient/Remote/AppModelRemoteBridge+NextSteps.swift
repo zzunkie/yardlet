@@ -52,7 +52,7 @@ extension AppModelRemoteBridge {
             Task { await model.retryTurn(turnID, in: session) }
         case .resumeAfterReset:
             guard session.harness == .claudeCode, session.status != .running, session.status != .waitingForApproval,
-                  let card = UsageLimitContinuation.card(in: model.transcriptBySessionID[session.id] ?? []),
+                  let card = Self.claudeLimitCard(of: session, in: model),
                   case let .usageLimit(limit) = card.content, let resetsAt = limit.resetsAt, resetsAt <= Date(),
                   case let .usageLimit(_, entryID)? = turn.outcome, entryID == card.id else { return RemoteError(.notAllowed) }
             Task { await model.continueAfterUsageLimitReset(entryID: card.id, for: session) }

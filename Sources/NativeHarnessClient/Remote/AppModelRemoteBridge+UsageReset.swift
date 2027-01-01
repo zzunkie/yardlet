@@ -73,12 +73,8 @@ extension AppModelRemoteBridge {
     }
 
     private func hasResetLimitCard(_ session: SessionRecord, in model: AppModel) -> Bool {
-        if session.harness == .claudeCode {
-            return UsageLimitContinuation.card(in: model.transcriptBySessionID[session.id] ?? []) != nil
-        }
-        return presentation(of: session, in: model).turns.last.map { turn in
-            if case .usageLimit? = turn.outcome { return true }; return false
-        } == true
+        if session.harness == .claudeCode { return Self.claudeLimitCard(of: session, in: model) != nil }
+        return Self.lastTurnLimit(presentation(of: session, in: model), of: session, in: model) != nil
     }
 
     private static func resetPresentation(choice: AccountChoice, token: String, state: UsageResetState?) -> RemoteUsageReset {

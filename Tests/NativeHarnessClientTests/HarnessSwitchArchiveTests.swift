@@ -325,6 +325,50 @@ final class HarnessSwitchArchiveTests: XCTestCase {
         }
     }
 
+    func testADeviceAndAnAgentReadTheWordsOfEveryAI() async throws {
+        let claude = turn("Start in Claude", at: -590), notes = root.appending(path: "NOTES.md")
+        let diff = HarnessActivityDiff(path: notes.path(percentEncoded: false), newText: "Said\n")
+        let edited = TranscriptEntry(createdAt: Date().addingTimeInterval(-580), content: .activity(
+            HarnessActivity(id: "claude-edit", kind: "file_change", title: "Edit", diff: diff), state: .completed))
+        let limit = TranscriptEntry(createdAt: Date().addingTimeInterval(-550),
+                                    content: .usageLimit(HarnessRateLimit(status: .rejected, window: .session)))
+        var record = SessionRecord(harness: .claudeCode, workspaceURL: root, runtimeExecutableURL: runtime, title: "Switch",
+                                   createdAt: Date().addingTimeInterval(-600), providerSessionID: "claude-origin")
+        try move(&record, to: .codex, providerID: "thread-1", at: -500,
+                 after: TaskArchiveBoundary(sequence: 2, itemKey: claude[1].id.uuidString))
+        let model = try makeModel(record, files: FileTaskIndex(repository: FileTouchRepository(
+            directoryURL: root.appending(path: "file-activity"))))
+        model.mutateTranscript(for: record.id, publishImmediately: true) {
+            $0 = TranscriptBuilder(entries: claude + [edited, limit])
+        }
+        let bridge = AppModelRemoteBridge(model: model)
+        let moved = bridge.presentation(of: record, in: model)
+        XCTAssertNil(AppModelRemoteBridge.lastTurnLimit(moved, of: record, in: model), "the limit is Claude's, not Codex's")
+
+        model.codexPresentations[record.id] = CodexTaskState(thread: CodexTaskDecoder().thread(from: .object([
+            "id": .string("thread-1"), "status": .object(["type": .string("idle")]),
+            "turns": .array([.object([
+                "id": .string("turn-1"), "status": .string("completed"),
+                "startedAt": .integer(Int64(Date().addingTimeInterval(-400).timeIntervalSince1970)),
+                "items": .array([.object([
+                    "id": .string("asked"), "type": .string("userMessage"),
+                    "content": .array([.object(["type": .string("text"), "text": .string("Asked Codex")])])
+                ])])
+            ])])
+        ])))
+        let expected = [claude[0].id.uuidString, "turn-1"]
+        XCTAssertEqual(bridge.presentation(of: record, in: model).turns.map(\.id), expected)
+        XCTAssertEqual(model.sessionToolPresentation(of: record).turns.map(\.id), expected)
+        let told = try XCTUnwrap(bridge.conversation(of: record.id.uuidString, detail: .full))
+        XCTAssertEqual(told.turns.map(\.id), expected)
+        XCTAssertFalse(told.turns[0].items.contains { $0.options?.contains("continueWithAccount") == true })
+        let read = try XCTUnwrap(model.sessionToolConversation(of: record, turns: 10, cursor: nil))
+        XCTAssertEqual(read.totalTurns, 2)
+        XCTAssertTrue(read.text.contains("Start in Claude") && read.text.contains("Asked Codex"))
+        let tasks = await model.tasks(touching: notes)
+        XCTAssertEqual(tasks.edited.map(\.callID), ["claude-edit"])
+    }
+
     private func contextText(_ items: [ConversationArchiveItem]) -> String {
         HarnessSwitchContext.envelope(HarnessSwitchContext.bundle(archive: items, nativeTurns: [], returningAfter: nil,
                                                                   changedFiles: []), isReturn: false, from: .codex).text
@@ -370,7 +414,7 @@ final class HarnessSwitchArchiveTests: XCTestCase {
         return Data(lines.joined(separator: "\n").utf8)
     }
 
-    private func makeModel(_ record: SessionRecord, keepsRows: Bool = false) throws -> AppModel {
+    private func makeModel(_ record: SessionRecord, keepsRows: Bool = false, files: FileTaskIndex? = nil) throws -> AppModel {
         let suite = testDefaultsSuite("NativeHarnessClientTests.HarnessSwitchArchive")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         let model = AppModel(store: SessionStore(sessions: [record],
@@ -384,6 +428,7 @@ final class HarnessSwitchArchiveTests: XCTestCase {
             preferences: defaults,
             codexPendingRequestRepository: UserDefaultsCodexPendingServerRequestRepository(defaults: defaults),
             codexTimelineItemRepository: UserDefaultsCodexTimelineItemRepository(defaults: defaults),
+            fileTaskIndex: files,
             codexHistorySelectionRepository: UserDefaultsCodexHistorySelectionRepository(defaults: defaults),
             transcriptRepository: UserDefaultsTranscriptRepository(defaults: defaults),
             sessionTitleResolver: { _ in nil },

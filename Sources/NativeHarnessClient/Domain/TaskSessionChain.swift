@@ -96,6 +96,11 @@ struct TaskSessionChain: Codable, Hashable, Sendable {
         pending.flatMap { entry($0.targetEntryID) } ?? activeEntry
     }
 
+    func isSinceLastSwitch(_ date: Date) -> Bool {
+        guard spansHarnesses, let range = entryInUse?.ranges.last else { return true }
+        return date >= range.startedAt
+    }
+
     func reconciled(with record: SessionRecord, device: String, at date: Date) -> TaskSessionChain {
         var chain = self
         guard let index = chain.entries.firstIndex(where: { $0.id == (chain.entryInUse?.id ?? activeEntryID) })

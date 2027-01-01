@@ -82,6 +82,10 @@ sessions belong to the task and in what order (`Domain/TaskSessionChain.swift`).
   edits). Claude Code's own file rewind is used only for turns that ran in the same Claude Code session; other turns use
   Yardlet's snapshots. In a chained task, reading a harness's saved conversation adds only the turns that are new in
   its range to the conversation shown, rather than replacing the conversation, so the other harnesses' turns stay.
+- **Read from elsewhere:** a phone, a paired computer and an agent's `read_task` get the turns of every harness in the
+  order they happened, also while Codex's own thread is shown. Other harnesses' turns older than the loaded part of the
+  thread come with the older part. A usage limit that stopped an earlier harness offers them no accounts, reset or
+  automatic continuation for the harness in use.
 
 ### Sending the first message after a switch
 
@@ -1827,6 +1831,8 @@ own folder. Provider history is only read, and the formats of harness settings a
     calls are parsed (`ClaudeFileTouchScanner`).
   - For Codex and other harness tasks, Yardlet adds the conversation it holds in memory at the time (file changes and
     command reads of Codex threads, file changes of other harnesses). Codex rollouts are not read.
+  - For a task that several harnesses worked in, the edits every harness left in the conversation Yardlet holds count
+    beside what is read for the harness in use.
 - **Size:** an index file holds paths, times and call IDs, not file contents, and grows with the number of file paths.
 - **How to remove it:** the whole folder can be deleted. The next time a file is viewed, the entries of Claude Code
   tasks are rebuilt from history, and those of other tasks are collected again from what Yardlet reads after that.

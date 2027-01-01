@@ -17,7 +17,8 @@ extension AppModel {
                 claude: session.harness == .claudeCode ? session.providerSessionID.map {
                     FileTaskIndex.ClaudeSource(reader: claudeSessionReader(for: session), sessionID: $0)
                 } : nil,
-                liveTouches: session.harness == .claudeCode ? [] : liveFileTouches(of: session)
+                liveTouches: session.harness == .claudeCode && session.sessionChain?.spansHarnesses != true
+                    ? [] : liveFileTouches(of: session)
             )
         }
         var knownWorktrees: [String: String] = [:]
@@ -45,7 +46,8 @@ extension AppModel {
 
     private func liveFileTouches(of session: SessionRecord) -> [FileTouch] {
         if let thread = codexPresentationBySessionID[session.id]?.thread {
-            return thread.turns.flatMap { turn in
+            let others = session.sessionChain?.spansHarnesses == true ? transcriptFileTouches(of: session) : []
+            return others + thread.turns.flatMap { turn in
                 turn.items.flatMap { item -> [FileTouch] in
                     let at = item.completedAt ?? item.startedAt ?? turn.completedAt ?? turn.startedAt ?? Date()
                     switch item.content {
@@ -67,7 +69,11 @@ extension AppModel {
                 }
             }
         }
-        return (transcriptBySessionID[session.id] ?? []).flatMap { entry -> [FileTouch] in
+        return transcriptFileTouches(of: session)
+    }
+
+    private func transcriptFileTouches(of session: SessionRecord) -> [FileTouch] {
+        (transcriptBySessionID[session.id] ?? []).flatMap { entry -> [FileTouch] in
             guard case let .activity(activity, .completed) = entry.content, activity.outcome == nil else { return [] }
             return activity.diffs.map { diff in
                 FileTouch(path: Self.absolute(diff.path, in: session.workspaceURL.path(percentEncoded: false)),

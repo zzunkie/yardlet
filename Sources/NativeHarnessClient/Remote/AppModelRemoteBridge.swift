@@ -399,16 +399,32 @@ final class AppModelRemoteBridge: RemoteBridge {
         guard session.status != .running, session.status != .waitingForApproval,
               !model.isHeld(session, by: TaskBlocker.holdingOffActions) else { return nil }
         if HarnessPresentationPolicy(harness: session.harness).usesCodexTimeline,
-           let turn = presentation.turns.last, case let .usageLimit(_, entryID)? = turn.outcome {
-            return (turn.id, entryID, nil)
+           let limit = lastTurnLimit(presentation, of: session, in: model) {
+            return (limit.turnID, limit.entryID, nil)
         }
-        guard session.harness == .claudeCode, let card = UsageLimitContinuation.card(in: model.transcriptBySessionID[session.id] ?? []),
+        guard session.harness == .claudeCode, let card = claudeLimitCard(of: session, in: model),
               case let .usageLimit(limit) = card.content,
               let turn = presentation.turns.last(where: { turn in
                   if case let .usageLimit(_, entryID)? = turn.outcome { return entryID == card.id }
                   return false
               }) else { return nil }
         return (turn.id, card.id, limit.resetsAt.flatMap { $0 > Date() ? $0 : nil })
+    }
+
+    static func lastTurnLimit(_ presentation: ConversationPresentation, of session: SessionRecord,
+                              in model: AppModel) -> (turnID: String, entryID: UUID)? {
+        guard let turn = presentation.turns.last, case let .usageLimit(_, entryID)? = turn.outcome else { return nil }
+        guard let chain = session.sessionChain, chain.spansHarnesses else { return (turn.id, entryID) }
+        let isOwn = HarnessPresentationPolicy(harness: session.harness).usesCodexTimeline
+            ? codexState(of: session, in: model)?.thread?.turns.last?.id == turn.id
+            : chain.isSinceLastSwitch(turn.timing.startedAt ?? .distantPast)
+        return isOwn ? (turn.id, entryID) : nil
+    }
+
+    static func claudeLimitCard(of session: SessionRecord, in model: AppModel) -> TranscriptEntry? {
+        guard let card = UsageLimitContinuation.card(in: model.transcriptBySessionID[session.id] ?? []),
+              session.sessionChain?.isSinceLastSwitch(card.createdAt) != false else { return nil }
+        return card
     }
 
     private func withSuggestionStates(_ conversation: RemoteConversation, of session: SessionRecord,
@@ -1584,7 +1600,12 @@ final class AppModelRemoteBridge: RemoteBridge {
             cache = created
         }
         if let state = Self.codexState(of: session, in: model) {
-            return cache.codex(state, workspaceURL: session.workspaceURL, historySelection: nil)
+            var presentation = cache.codex(state, workspaceURL: session.workspaceURL, historySelection: nil)
+            if session.sessionChain?.spansHarnesses == true {
+                presentation.join(ChainedConversationTurns.others(of: model.transcript(for: session.id), chain: session.sessionChain,
+                                                                  codex: state), by: cache)
+            }
+            return presentation
         }
         return cache.transcript(
             model.transcript(for: session.id), harness: session.harness, status: session.status,

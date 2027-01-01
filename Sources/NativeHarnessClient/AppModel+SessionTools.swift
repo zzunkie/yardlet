@@ -513,9 +513,14 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
         if HarnessPresentationPolicy(harness: session.harness).usesCodexTimeline,
            let state = codexState, state.thread?.turns.isEmpty == false {
+            let others = ChainedConversationTurns.others(of: transcript, chain: session.sessionChain, codex: state)
             return CodexConversationProjection.presentation(state, workspaceURL: session.workspaceURL,
                                                             historySelection: nil) { inputs in
-                project(ids: (0..<inputs.count).map(inputs.id(at:))) { CodexConversationProjection.turn(inputs.input(at: $0)) }
+                if let others {
+                    return ChainedConversation.turns(of: others, beside: inputs, hasEarlier: state.thread?.turnsNextCursor != nil,
+                                                     reading: reading)
+                }
+                return project(ids: (0..<inputs.count).map(inputs.id(at:))) { CodexConversationProjection.turn(inputs.input(at: $0)) }
             }
         }
         var requests = TranscriptRequestIndex()

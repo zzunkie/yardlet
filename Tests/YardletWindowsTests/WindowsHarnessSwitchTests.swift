@@ -118,6 +118,45 @@ final class WindowsHarnessSwitchTests: XCTestCase {
         }
     }
 
+    func testAReaderOfTheTaskGetsTheTurnsOfEveryAIInOrder() throws {
+        let chain = chain([(.claudeCode, "c", start), (.codex, "t", taken), (.claudeCode, "c", taken + 100), (.codex, "t", taken + 200)])
+        func turn(_ id: String, at date: Date) -> JSONValue {
+            .object(["id": .string(id), "status": .string("completed"), "startedAt": .integer(Int64(date.timeIntervalSince1970)),
+                     "items": .array([.object(["id": .string("asked-\(id)"), "type": .string("userMessage"), "content": .array([
+                        .object(["type": .string("text"), "text": .string("Asked \(id)")])])])])])
+        }
+        let state = CodexTaskState(thread: CodexTaskDecoder().thread(from: .object([
+            "id": .string("t"), "turns": .array([turn("one", at: taken + 10), turn("two", at: taken + 210)])])))
+        let thread = try XCTUnwrap(state.thread)
+        let said = [asked("Before", at: start + 1), asked("Between", at: taken + 110)]
+        let others = try XCTUnwrap(ChainedConversationTurns.others(of: TranscriptTurns(said), chain: chain, codex: state))
+        let inputs = CodexConversationProjection.turnInputs(state, thread: thread, workspaceURL: URL(filePath: "C:/Work"),
+                                                            historySelection: nil)
+        let whole = [said[0].id.uuidString, "one", said[1].id.uuidString, "two"]
+        var offered: [String] = []
+        let all = ChainedConversation.turns(of: others, beside: inputs, hasEarlier: false) { ids in
+            offered = ids
+            return ids.indices
+        }
+        XCTAssertEqual(offered, whole)
+        XCTAssertEqual(all.map(\.id), whole)
+        XCTAssertTrue(all.allSatisfy { !$0.prompt.isEmpty })
+        XCTAssertEqual([all[0], all[2]].map(\.actions), Array(repeating: ConversationTurnActions(), count: 2))
+        let last = ChainedConversation.turns(of: others, beside: inputs, hasEarlier: false) { $0.indices.suffix(1) }
+        XCTAssertEqual(last.map(\.id), whole)
+        XCTAssertEqual(last.map(\.prompt.isEmpty), [true, true, true, false], "only what is read is made")
+        XCTAssertEqual(last[3], all[3])
+        XCTAssertEqual(ChainedConversation.turns(of: others, beside: inputs, hasEarlier: true) { $0.indices }.map(\.id),
+                       Array(whole.dropFirst()), "what is older than the loaded turns waits for them")
+    }
+
+    func testAUsageLimitFromBeforeTheChangeIsNotTheNextAIs() {
+        let moved = chain(.claudeCode, then: .codex)
+        XCTAssertFalse(moved.isSinceLastSwitch(taken - 1))
+        XCTAssertTrue(moved.isSinceLastSwitch(taken + 1))
+        XCTAssertTrue(chain([(.claudeCode, "c", taken)]).isSinceLastSwitch(start), "a task of one AI has no change")
+    }
+
     private func archived(_ harness: HarnessKind, chain: TaskSessionChain?) -> ArchivedTaskReading {
         var session = SessionRecord(harness: harness, workspaceURL: URL(filePath: "C:/work", directoryHint: .isDirectory),
                                     runtimeExecutableURL: URL(filePath: "C:/bin/agent.exe"), title: "Task", providerSessionID: "s")

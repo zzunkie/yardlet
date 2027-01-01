@@ -1,16 +1,5 @@
 import Foundation
 
-extension ConversationPresentation {
-    @MainActor mutating func join(_ others: ChainedConversationTurns?, by cache: ConversationProjectionCache) {
-        guard let others else { return }
-        let earlier = cache.transcript(others.turns, harness: others.harness, status: .ready, latestTurnIsComplete: true)
-        let ownLast = turns.last?.id
-        turns = ChainedConversation.mergedTurns(cache.readOnly(earlier.turns), into: turns, hasEarlier: self.earlier != .none,
-                                                 codexStarts: others.codexStarts)
-        if turns.last?.id != ownLast { limitCardEntryID = nil }
-    }
-}
-
 @MainActor
 final class TaskConversations {
     private let model: AppModel
