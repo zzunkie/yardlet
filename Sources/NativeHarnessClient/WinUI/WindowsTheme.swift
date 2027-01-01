@@ -414,7 +414,7 @@ private final class OpenDialog {
 
 @MainActor
 final class ThemeColor {
-    let brush: SolidColorBrush
+    private var made: SolidColorBrush?
     private let ownLight: UWP.Color
     private let ownDark: UWP.Color
     typealias Role = @MainActor (WindowsDesignSkin) -> DesignColor
@@ -436,7 +436,6 @@ final class ThemeColor {
         let dark = skins.flatMap { skins in design.map { UWP.Color($0(skins.dark)) } } ?? dark
         self.light = light
         self.dark = dark
-        brush = SolidColorBrush(WindowsTheme.isDark ? dark : light)
         WindowsTheme.colors.append(self)
     }
 
@@ -446,6 +445,13 @@ final class ThemeColor {
     }
 
     var color: UWP.Color { contrast ?? (WindowsTheme.isDark ? dark : light) }
+
+    var brush: SolidColorBrush {
+        if let made { return made }
+        let brush = SolidColorBrush(color)
+        made = brush
+        return brush
+    }
 
     fileprivate func take(_ skins: WindowsDesignSkins) {
         guard let design else { return }
@@ -459,7 +465,7 @@ final class ThemeColor {
     }
 
     fileprivate func apply(dark isDark: Bool) {
-        brush.color = contrast ?? (isDark ? dark : light)
+        made?.color = contrast ?? (isDark ? dark : light)
         onApply?()
     }
 }
