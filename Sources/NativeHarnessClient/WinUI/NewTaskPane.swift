@@ -249,6 +249,7 @@ final class NewTaskPane {
         sendButton.click.addHandler { [weak self] _, _ in PressOnce.act { self?.startTask() } }
 
         chips.redraw = { [weak self] in self?.showControls() }
+        chips.place = .newTask
         chips.host = { [weak self] in self?.card.view }
         chips.relabeled = { [weak self] in self?.card.fitFooter() }
         chips.namesModelKey = true

@@ -42,7 +42,8 @@ final class ComposerAttachments {
         commandSearch = ComposerCommandSearch(log: log)
         connectorList = ComposerConnectorsFlyout(log: log)
         plusButton = ComposerParts.iconButton(ComposerParts.Glyph.plus, name: L10n.string("Add files and more"),
-                                              foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
+                                              foreground: WindowsTheme.secondaryText, fill: nil,
+                                              radius: ComposerLook.shown.controlRadius)
         HoverHint.show(L10n.string("Add files and more"), on: plusButton)
         plusButton.visibility = .collapsed
 
@@ -311,7 +312,8 @@ final class ComposerAttachments {
         if case let .image(url, _) = input, url.isFileURL || url.scheme == "data" || url.scheme == TranscriptMemoryImages.scheme {
             return Self.thumbnail(url, name: name, remove: remove)
         }
-        let chip = Self.labelChip(name, glyph: Self.glyph(for: input), remove: remove)
+        let note = ComposerLook.shown.isDesign && input.goesAsPath ? L10n.string("Sent as a path") : nil
+        let chip = Self.labelChip(name, glyph: Self.glyph(for: input), note: note, remove: remove)
         try? AutomationProperties.setName(chip, "\(L10n.string("Attached input")): \(name)")
         try? ToolTipService.setToolTip(chip, name)
         return chip
@@ -326,7 +328,7 @@ final class ComposerAttachments {
     }
 
     static func labelChip(_ name: String, glyph: String, tint: ThemeColor = WindowsTheme.secondaryText, isBusy: Bool = false,
-                          removing: String = L10n.string("Remove attachment"),
+                          note: String? = nil, removing: String = L10n.string("Remove attachment"),
                           remove: @escaping @MainActor () -> Void) -> Border {
         let row = StackPanel()
         row.orientation = .horizontal
@@ -336,6 +338,11 @@ final class ComposerAttachments {
         let words = MiddleLabel(name, size: 11, weight: 400).view
         words.maxWidth = 220
         row.children.append(words)
+        if let note {
+            let label = ComposerParts.label("· " + note, size: 11, weight: 400)
+            HoverHint.show(L10n.string("The harness gets this file's path and reads the file itself."), on: label)
+            row.children.append(label)
+        }
         row.children.append(removeButton(size: 16, name: removing, of: name, action: remove))
         let chip = Border()
         SidebarStyle.least(24, of: chip)

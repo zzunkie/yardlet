@@ -87,6 +87,7 @@ final class TaskComposer {
         var missingFolder: MissingFolder?
         var accountMove: String?
         var codexCommands: CodexComposerCommandContext?
+        var approvalWait: ApprovalWaitSend?
     }
 
     private struct MissingFolder: Equatable {
@@ -225,6 +226,7 @@ final class TaskComposer {
         chips.host = { [weak self] in self?.card.view }
         chips.relabeled = { [weak self] in self?.card.fitFooter() }
         chips.namesModelKey = place == .task
+        chips.place = .task
         queueRows.act = { [weak self] action, message in self?.queued(action, message) }
         chips.choose = { [weak self] id, value, apply in self?.choose(id, value, apply) }
         chips.prepareModels = { [weak self] in await self?.prepareModels(hasChoices: $0) }
@@ -322,6 +324,7 @@ final class TaskComposer {
             missingFolder.show(nil)
             accountMove.show(nil)
             ComposerParts.enableSend(sendButton, false)
+            card.showWait(nil, isWaiting: false)
             return
         }
         let draft = model.composerDrafts.tasks.draft(for: id)
@@ -430,7 +433,8 @@ final class TaskComposer {
                          hasThread: session.providerSessionID != nil, isRunning: isRunning,
                          canOpenSideChat: onOpenSideChat != nil, workspaceURL: session.workspaceURL, modelCatalog: codexCapabilities.modelCatalog,
                          modes: codexCapabilities.modes, selectedModeID: codexCapabilities.selectedModeID,
-                         tokenUsage: codexUsage, skills: codexCapabilities.skills))
+                         tokenUsage: codexUsage, skills: codexCapabilities.skills),
+                     approvalWait: ComposerLook.shown.isDesign ? model.approvalWaitSend(for: session) : nil)
     }
 
     private var followUpMode: FollowUpMode { shown?.accountMove == nil ? model.followUpMode : .queue }
@@ -611,6 +615,14 @@ final class TaskComposer {
         let carries = draft.map { !$0.attachments.isEmpty || $0.sendsComments || $0.attaching.isUnderWay } ?? false
         ComposerParts.enableSend(sendButton, sessionID != nil && !held && draft?.isCheckingFiles != true
             && (ComposerKeys.canSend(typed) || carries), beside: card.field)
+        showWait(hasMessage: ComposerKeys.canSend(typed) || draft.map { !$0.attachments.isEmpty || $0.sendsComments } ?? false)
+    }
+
+    private func showWait(hasMessage: Bool) {
+        let shown = shown.flatMap { $0.id == sessionID ? $0 : nil }
+        card.showWait(ComposerWaitWords(shown?.approvalWait, isRunning: shown?.isRunning == true,
+                                        isShellMode: shown?.isShellMode == true, hasMessage: hasMessage),
+                      isWaiting: shown?.approvalWait != nil)
     }
 
     private var personQueue: [QueuedFollowUp] {

@@ -109,36 +109,44 @@ enum ComposerParts {
     struct ControlLabel {
         let title: TextBlock
         let detail: TextBlock
+        var detailMark = "· "
         var hasDetail: Bool { !detail.text.isEmpty }
         var titleLimit: Double { TextScale.shared.value.width(hasDetail ? 196 : 138, holding: 13) }
 
         func showDetail(_ words: String?) {
-            detail.text = words.map { "· \($0)" } ?? ""
+            detail.text = words.map { detailMark + $0 } ?? ""
             detail.visibility = hasDetail ? .visible : .collapsed
         }
     }
 
     static func control(title: String, detail: String? = nil, glyph code: String? = nil, chevron: Bool = false,
                         tint: ThemeColor = WindowsTheme.secondaryText, border: SolidColorBrush? = nil, name: String? = nil,
+                        look: ComposerControlLook = .plain(.shown), icon: FrameworkElement? = nil,
+                        chevronTint: ThemeColor? = nil,
                         onLabel: ((ControlLabel) -> Void)? = nil) -> Button {
         let button = Button()
-        styleFlat(button, border: border)
-        SidebarStyle.least(controlHeight, of: button)
-        button.padding = Thickness(left: 7, top: 0, right: 7, bottom: 0)
+        styleFlat(button, border: border, radius: look.radius)
+        SidebarStyle.least(look.height, of: button)
+        button.padding = Thickness(left: look.side, top: 0, right: look.side, bottom: 0)
         button.verticalAlignment = .center
         let row = StackPanel()
         row.orientation = .horizontal
-        row.spacing = 5
+        row.spacing = look.gap
+        if let icon {
+            icon.verticalAlignment = .center
+            row.children.append(icon)
+        }
         if let code { row.children.append(glyph(code, size: 11.5, color: tint)) }
         let words = label(title, color: tint)
-        let controlLabel = ControlLabel(title: words, detail: label("", color: WindowsTheme.tertiaryText))
+        let controlLabel = ControlLabel(title: words, detail: label("", color: WindowsTheme.tertiaryText),
+                                        detailMark: look.detailMark)
         controlLabel.showDetail(detail)
         controlLabel.detail.maxWidth = TextScale.shared.value.width(120, holding: 13)
         words.maxWidth = controlLabel.titleLimit
         row.children.append(words)
         row.children.append(controlLabel.detail)
         onLabel?(controlLabel)
-        if chevron { row.children.append(glyph(Glyph.chevronDown, size: 8, color: tint)) }
+        if chevron { row.children.append(glyph(Glyph.chevronDown, size: look.chevron, color: chevronTint ?? tint)) }
         button.content = row
         try? AutomationProperties.setName(button, name ?? title)
         showValue([title, detail].compactMap(\.self).joined(separator: ", "), of: button)
@@ -167,29 +175,41 @@ enum ComposerParts {
     }
 
     static func sendButton(name: String) -> Button {
+        let look = ComposerLook.shown
         let button = iconButton(Glyph.arrowUp, name: name, size: 13, foreground: WindowsTheme.primaryActionForeground,
-                                fill: WindowsTheme.primaryActionFill, disabledFill: WindowsTheme.subtleFill, radius: 6)
+                                fill: WindowsTheme.primaryActionFill,
+                                disabledFill: look.isDesign ? WindowsTheme.sendRestFill : WindowsTheme.subtleFill,
+                                radius: look.sendRadius)
         enableSend(button, false)
         return button
     }
 
     static func stopButton(name: String) -> Button {
-        iconButton(Glyph.stop, name: name, size: 11, foreground: white, fill: red, radius: buttonSize / 2)
+        let look = ComposerLook.shown
+        let button = iconButton(Glyph.stop, name: name, size: look.stopGlyph,
+                                foreground: look.isDesign ? WindowsTheme.primaryActionForeground : white,
+                                fill: look.isDesign ? WindowsTheme.primaryActionFill : red,
+                                radius: look.stopSide / 2, side: look.stopSide)
+        if look.stopMargin != 0 {
+            button.margin = Thickness(left: look.stopMargin, top: look.stopMargin, right: look.stopMargin,
+                                      bottom: look.stopMargin)
+        }
+        return button
     }
 
     static func enableSend(_ button: Button, _ enabled: Bool, beside field: TextBox? = nil) {
         guard button.isEnabled != enabled else { return }
         if !enabled, button.focusState != .unfocused, let field { WindowKeyboard.give(to: field) }
         button.isEnabled = enabled
-        (button.content as? FontIcon)?.foreground
-            = (enabled ? WindowsTheme.primaryActionForeground : WindowsTheme.tertiaryText).brush
+        let resting = ComposerLook.shown.isDesign ? WindowsTheme.sendRestForeground : WindowsTheme.tertiaryText
+        (button.content as? FontIcon)?.foreground = (enabled ? WindowsTheme.primaryActionForeground : resting).brush
     }
 
     static func enableStop(_ button: Button, _ enabled: Bool, beside field: TextBox) {
         guard button.isEnabled != enabled else { return }
         if !enabled, button.focusState != .unfocused { WindowKeyboard.give(to: field) }
         button.isEnabled = enabled
-        button.opacity = enabled ? 1 : 0.5
+        button.opacity = enabled ? 1 : ComposerLook.shown.stoppingOpacity
     }
 
     static func name(_ button: Button, _ title: String, sending keys: SendShortcut) {
@@ -255,6 +275,9 @@ final class ComposerCard {
     private let footer = ComposerFooter()
     private var modelLabel: ComposerParts.ControlLabel?
     private let metrics: Metrics
+    private let look = ComposerLook.shown
+    private var waitHint: ComposerWaitHint?
+    private var saidWait: String?
     private let shellBadge = Border()
     private(set) var isShellMode = false
     var prompt: ComposerPrompt?
@@ -304,7 +327,7 @@ final class ComposerCard {
         drop.place(in: view)
         showFocus(false)
 
-        for _ in 0..<8 {
+        for _ in 0..<9 {
             let row = RowDefinition()
             row.height = GridLength(value: 0, gridUnitType: .auto)
             grid.rowDefinitions.append(row)
@@ -320,17 +343,17 @@ final class ComposerCard {
         top.spacing = 4
         top.margin = Thickness(left: 10, top: 8, right: 10, bottom: 0)
         top.visibility = .collapsed
-        try? Grid.setRow(top, 1)
+        try? Grid.setRow(top, 2)
         grid.children.append(top)
 
-        try? Grid.setRow(chips, 2)
+        try? Grid.setRow(chips, 3)
         grid.children.append(chips)
 
-        try? Grid.setRow(suggestions, 3)
+        try? Grid.setRow(suggestions, 4)
         grid.children.append(suggestions)
 
         styleField(metrics)
-        try? Grid.setRow(field, 4)
+        try? Grid.setRow(field, 5)
         grid.children.append(field)
         makeShellBadge()
 
@@ -355,14 +378,14 @@ final class ComposerCard {
         }
         publicReportButton.click.addHandler { [weak self] _, _ in self?.reportPublicly?() }
         noticePanel.children.append(ConversationStyle.row([reportButton, publicReportButton], spacing: 14))
-        try? Grid.setRow(noticePanel, 5)
+        try? Grid.setRow(noticePanel, 6)
         grid.children.append(noticePanel)
 
         extras.margin = Thickness(left: metrics.text.left, top: 0, right: metrics.text.right, bottom: 0)
-        try? Grid.setRow(extras, 6)
+        try? Grid.setRow(extras, 7)
         grid.children.append(extras)
 
-        try? Grid.setRow(footer.view, 7)
+        try? Grid.setRow(footer.view, 8)
         grid.children.append(footer.view)
         view.sizeChanged.addHandler { [weak self] _, change in
             guard let change, change.newSize.width != change.previousSize.width else { return }
@@ -393,7 +416,7 @@ final class ComposerCard {
         shellBadge.verticalAlignment = .top
         shellBadge.visibility = .collapsed
         try? ToolTipService.setToolTip(shellBadge, L10n.string("Run as a shell command"))
-        try? Grid.setRow(shellBadge, 4)
+        try? Grid.setRow(shellBadge, 5)
         grid.children.append(shellBadge)
     }
 
@@ -450,6 +473,13 @@ final class ComposerCard {
     }
 
     private func showFocus(_ isFocused: Bool) {
+        guard !look.isDesign else {
+            frame.background = WindowsTheme.input.brush
+            frame.borderBrush = (isShellMode ? WindowsTheme.accent
+                                 : isFocused ? WindowsTheme.composerFocusEdge : WindowsTheme.edge).brush
+            shadow.look = .composer(isInFront: emphasis != .unfocused)
+            return
+        }
         let isFlat = emphasis == .unfocused, isInUse = emphasis == .focused
         frame.background = (isFlat ? WindowsTheme.blockShade : WindowsTheme.input).brush
         frame.borderBrush = (isShellMode ? WindowsTheme.accent
@@ -529,6 +559,24 @@ final class ComposerCard {
         }
     }
 
+    func showWait(_ next: ComposerWaitWords?, isWaiting: Bool) {
+        if !isWaiting { saidWait = nil }
+        guard next != nil || waitHint != nil else { return }
+        let hint = waitHint ?? makeWaitHint()
+        hint.show(next)
+        guard let words = next?.words, words != saidWait else { return }
+        saidWait = words
+        say(words)
+    }
+
+    private func makeWaitHint() -> ComposerWaitHint {
+        let hint = ComposerWaitHint()
+        waitHint = hint
+        try? Grid.setRow(hint.view, 1)
+        grid.children.append(hint.view)
+        return hint
+    }
+
     func showNotice(_ text: String?, report: PrivateFeedbackContext? = nil, reportPublicly: (@MainActor () -> Void)? = nil) {
         let text = text ?? "", isNew = text != WholeWords.plain(notice.text)
         WholeWords.show(text, in: notice)
@@ -545,7 +593,7 @@ final class ComposerCard {
         ScreenReader.say(words, from: field, about: .conversation)
     }
 
-    func placed(top: Double = 6, bottom: Double = 16) -> FrameworkElement {
+    func placed(top: Double = ComposerLook.spaceAbove, bottom: Double = 16) -> FrameworkElement {
         view.maxWidth = WindowsTheme.conversationColumnWidth
         view.horizontalAlignment = .stretch
         let frame = Grid()

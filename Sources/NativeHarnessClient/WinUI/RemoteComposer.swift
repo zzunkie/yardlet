@@ -185,6 +185,7 @@ final class RemoteComposer {
         stopButton.visibility = .collapsed
         sending.margin = Thickness(left: 4, top: 0, right: 4, bottom: 0)
         chips.redraw = { [weak self] in self?.redrawControls() }
+        chips.place = .task
         chips.host = { [weak self] in self?.card.view }
         chips.relabeled = { [weak self] in self?.card.fitFooter() }
         queueRows.act = { [weak self] action, message in self?.queued(action, message) }

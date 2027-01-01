@@ -3,7 +3,7 @@ import WinUI
 
 @MainActor
 enum ComposerTray {
-    static let tuck: Double = 22
+    static let tuck = ComposerLook.shown.trayTuck
     private static let cornerRadius: Double = 16
 
     static func style(_ tray: Border) {
@@ -12,7 +12,7 @@ enum ComposerTray {
         tray.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 0)
         tray.cornerRadius = CornerRadius(topLeft: cornerRadius, topRight: cornerRadius, bottomRight: 0, bottomLeft: 0)
         tray.padding = Thickness(left: 0, top: 0, right: 0, bottom: tuck)
-        WindowsTheme.conversationColumn(tray, inset: 12, top: 6, bottom: -tuck)
+        WindowsTheme.conversationColumn(tray, inset: ComposerLook.trayInset, top: 6, bottom: -tuck)
     }
 
     static func button(_ title: String, color: ThemeColor, action: @escaping @MainActor () -> Void) -> Button {

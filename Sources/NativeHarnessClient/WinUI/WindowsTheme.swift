@@ -8,7 +8,7 @@ enum WindowsTheme {
     static let contentWidth: Double = 768
     static let conversationInset: Double = 32
     static let conversationColumnWidth = contentWidth - 2 * conversationInset
-    static let composerCornerRadius: Double = 14
+    static let composerCornerRadius = ComposerLook.shown.radius
     static let panelCornerRadius: Double = 12
     static let bodyFontSize: Double = 14
     static let proseBlockSpacing: Double = 15
@@ -46,6 +46,13 @@ enum WindowsTheme {
     static let historyMatchFill = accentColor(light: 0.055, dark: 0.055)
     static let composerFocusBorder = accentColor(light: 0.32, dark: 0.38)
     static let composerFocusHalo = accentColor(light: 0.07, dark: 0.11)
+    static let composerFocusEdge = ThemeColor(light: .ink(0.32), dark: .paper(0.34), design: {
+        DesignColor($0.text.rgb, ComposerLook.focusOpacity(over: $0.edge.alpha))
+    })
+    static let sendRestFill = ThemeColor(light: .rgba(0.20, 0.20, 0.20, 0.4), dark: .rgba(0.88, 0.88, 0.88, 0.4), design: {
+        $0.accentShade(light: DesignButtonMetrics.disabledOpacity, dark: DesignButtonMetrics.disabledOpacity)
+    })
+    static let sendRestForeground = ThemeColor(light: .gray(1), dark: .gray(0.12), design: \.onAccent)
     static let accentSoftFill = accentColor(light: 0.08, dark: 0.12)
     static let accentSoftBorder = accentColor(light: 0.22, dark: 0.22)
 
@@ -136,12 +143,12 @@ enum WindowsTheme {
         show(colors?.text, in: [edge, quietEdge, focus, text, secondaryText, separator, strongSeparator, WindowChrome.layerStroke,
                                 TerminalColors.text, TerminalColors.dimText, MailBodyPage.ink,
                                 ComposerEffortTrack.railColor, ComposerEffortTrack.edgeColor])
-        show(colors?.text.with(alpha: 0.15), in: [subtleFill, userBubbleFill])
-        show(colors?.disabledText, in: [tertiaryText])
+        show(colors?.text.with(alpha: 0.15), in: [subtleFill, userBubbleFill, sendRestFill])
+        show(colors?.disabledText, in: [tertiaryText, sendRestForeground])
         show(colors?.link, in: [accentText])
         show(NewDesign.shows(.colors) ? colors?.link : colors?.highlight, in: [accentWords])
         show(colors?.highlight, in: [selection, accent, accentPointerOver, accentPressed, primaryActionFill, dropBorder,
-                                     composerFocusBorder, accentSoftBorder])
+                                     composerFocusBorder, composerFocusEdge, accentSoftBorder])
         show(colors?.highlight.with(alpha: 0.25), in: [hoverFill, dropFill, historyMatchFill, composerFocusHalo, accentSoftFill])
         show(colors?.highlight.with(alpha: 0.45), in: [selectedFill, fillHover, TerminalColors.selection])
         show(colors?.highlightText, in: [onAccent, primaryActionForeground])

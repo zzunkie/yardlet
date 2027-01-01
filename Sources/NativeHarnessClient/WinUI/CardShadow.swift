@@ -39,6 +39,13 @@ final class CardShadow {
         static func single(light: Double, dark: Double, radius: Double, drop: Double) -> Look {
             Look(edge: .none, soft: Layer(light: light, dark: dark, blur: Float(2 * radius), drop: Float(drop)))
         }
+
+        static func composer(isInFront: Bool) -> Look {
+            typealias Surface = DesignFloatingSurfaceMetrics
+            return Look(edge: isInFront ? Layer(light: 0.05, dark: 0.05, blur: 20, drop: 3) : .none,
+                        soft: Layer(light: Surface.shadowOpacity, dark: Surface.darkShadowOpacity,
+                                    blur: Float(2 * Surface.shadowRadius), drop: Float(Surface.shadowY)))
+        }
     }
 
     private struct Layer {

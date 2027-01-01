@@ -45,8 +45,12 @@ final class ComposerOptionChips {
         }
     }
 
+    enum Place { case settings, task, newTask }
+
+    var place = Place.settings
+    private var showsDesignChip: Bool { ComposerLook.shown.isDesign && place != .settings }
     private(set) var modelLabel: ComposerParts.ControlLabel?
-    private var modelWords = ""
+    private var modelWords: ComposerModelWords?
     var relabeled: (() -> Void)?
 
     @discardableResult
@@ -66,13 +70,13 @@ final class ComposerOptionChips {
         guard let picker else { return }
         picker.show(options?.model)
         guard picker.flyout.isOpen, let menu = options?.model?.menu, let label = modelLabel else { return }
-        let words = [menu.triggerTitle, menu.triggerDetail].compactMap(\.self).joined(separator: ", ")
+        let words = self.words(menu)
         guard words != modelWords else { return }
         modelWords = words
-        label.title.text = menu.triggerTitle
-        label.showDetail(menu.triggerDetail)
+        label.title.text = words.title
+        label.showDetail(words.detail)
         label.title.maxWidth = label.titleLimit
-        if let chip = drawn["model"] { ComposerParts.showValue(words, of: chip) }
+        if let chip = drawn["model"] { ComposerParts.showValue(words.value, of: chip) }
         relabeled?()
     }
 
@@ -202,9 +206,9 @@ final class ComposerOptionChips {
         modelLabel = nil
         guard let slot = options.model else { return [] }
         let menu = slot.menu
-        let control = ComposerParts.control(title: menu.triggerTitle, detail: menu.triggerDetail, chevron: true,
-                                            name: L10n.string("Model")) { self.modelLabel = $0 }
-        modelWords = [menu.triggerTitle, menu.triggerDetail].compactMap(\.self).joined(separator: ", ")
+        let words = self.words(menu)
+        let control = modelControl(words, harness: options.input.harness)
+        modelWords = words
         nameModel(control)
         let canChoose = menu.canChoose && !menu.isEmpty
         attach(key: "model", to: control, canChoose: canChoose) { [weak self] in
@@ -220,6 +224,23 @@ final class ComposerOptionChips {
             }
         }
         return [control]
+    }
+
+    private func words(_ menu: ComposerModelMenu) -> ComposerModelWords {
+        ComposerModelWords(menu, isDesign: showsDesignChip, isNewTask: place == .newTask)
+    }
+
+    private func modelControl(_ words: ComposerModelWords, harness: HarnessKind) -> Button {
+        let name = L10n.string("Model")
+        guard showsDesignChip else {
+            return ComposerParts.control(title: words.title, detail: words.detail, chevron: true, name: name) { self.modelLabel = $0 }
+        }
+        let icon = place == .task ? HarnessIcon.element(for: harness, size: Double(DesignComposerMetrics.chipIcon)) : nil
+        let control = ComposerParts.control(title: words.title, detail: words.detail, chevron: true, tint: WindowsTheme.text,
+                                            name: name, look: .model(.shown), icon: icon,
+                                            chevronTint: WindowsTheme.secondaryText) { self.modelLabel = $0 }
+        ComposerParts.showValue(words.value, of: control)
+        return control
     }
 
     private func nameModel(_ control: Button?) {
