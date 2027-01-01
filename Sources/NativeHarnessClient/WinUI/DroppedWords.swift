@@ -88,7 +88,7 @@ enum DroppedWords {
         return inText(point, of: element)
     }
 
-    private static func inText(_ point: Point, of element: UIElement) -> Point {
+    static func inText(_ point: Point, of element: UIElement) -> Point {
         guard let scroller = DialogScale.part("ContentElement", of: element, depth: 4) as? ScrollViewer,
               let corner = try? scroller.transformToVisual(element)?.transformPoint(Point(x: 0, y: 0)) else { return point }
         return Point(x: point.x - corner.x - Float(scroller.padding.left - scroller.horizontalOffset),
