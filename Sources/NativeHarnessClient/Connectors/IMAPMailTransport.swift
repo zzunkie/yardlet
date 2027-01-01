@@ -410,6 +410,7 @@ actor IMAPMailSession {
         } catch is CancellationError {
             throw CancellationError()
         } catch {
+            if error is MailSocketFailure || (error as? IMAPFailure) == .responseTooLarge { drop() }
             return (html, [])
         }
         var found: [String: Data] = [:]

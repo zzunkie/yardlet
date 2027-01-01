@@ -16,10 +16,13 @@ enum MailAttachmentFiles {
         ByteCountFormatter.string(fromByteCount: Int64(max(0, file.size)), countStyle: .file)
     }
 
-    static func askingWords(_ file: MailAttachment) -> String {
-        if isLarge(file) { return L10n.format("This file is %@. It is downloaded only when you ask.", sizeText(file)) }
-        let limit = ByteCountFormatter.string(fromByteCount: Int64(asksAbove), countStyle: .file)
-        return L10n.format("This file is larger than %@. It is downloaded only when you ask.", limit)
+    static func askingWords(_ file: MailAttachment, oversize: Bool) -> String {
+        if oversize, !isLarge(file) {
+            let limit = ByteCountFormatter.string(fromByteCount: Int64(asksAbove), countStyle: .file)
+            return L10n.format("This file is larger than %@. It is downloaded only when you ask.", limit)
+        }
+        guard file.size > 0 else { return L10n.string("This file is downloaded only when you ask.") }
+        return L10n.format("This file is %@. It is downloaded only when you ask.", sizeText(file))
     }
 
     static func isLarge(_ file: MailAttachment) -> Bool { file.size > asksAbove }

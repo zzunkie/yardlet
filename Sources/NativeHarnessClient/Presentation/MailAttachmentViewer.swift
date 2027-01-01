@@ -106,6 +106,8 @@ final class MailAttachmentViewer {
 
     func fetch(of item: Item) -> Fetch? { fetches[item] }
 
+    func isOversize(_ item: Item) -> Bool { oversize.contains(item) }
+
     func url(of item: Item) -> URL? {
         if case let .ready(url) = fetches[item] { url } else { nil }
     }

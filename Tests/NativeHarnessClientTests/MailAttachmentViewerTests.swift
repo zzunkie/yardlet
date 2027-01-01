@@ -106,12 +106,19 @@ final class MailAttachmentViewerTests: XCTestCase {
         let pictureLimits = await files.limits
         XCTAssertEqual(pictureLimits, [MailAttachmentFiles.pictureLimit], "A preview reads at most 10 MB")
         viewer.showPicture(items[1])
-        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertNil(viewer.fetch(of: items[1]), "A picture found too large is not read again for its preview")
         let refused = await files.limits
-        XCTAssertEqual(refused.count, 1, "A picture found too large is not read again for its preview")
+        XCTAssertEqual(refused.count, 1)
 
         viewer.show(items[1])
         try await waitUntil { viewer.fetch(of: items[1]) == .asking }
+        XCTAssertTrue(viewer.isOversize(items[1]))
+        XCTAssertTrue(MailAttachmentFiles.askingWords(understated, oversize: true).contains("larger than"))
+        let cancelled = MailAttachment(id: "d", name: "notes.pdf", size: 2_000_000, mimeType: "application/pdf")
+        XCTAssertEqual(MailAttachmentFiles.askingWords(cancelled, oversize: false),
+                       L10n.format("This file is %@. It is downloaded only when you ask.", MailAttachmentFiles.sizeText(cancelled)),
+                       "A small file stopped by Cancel says its own size")
+        XCTAssertEqual(MailAttachmentFiles.askingWords(unsized, oversize: false), L10n.string("This file is downloaded only when you ask."))
         let shownLimits = await files.limits
         XCTAssertEqual(shownLimits.last, MailAttachmentFiles.asksAbove)
         viewer.show(items[0])

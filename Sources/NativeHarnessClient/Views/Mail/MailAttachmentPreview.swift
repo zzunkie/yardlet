@@ -14,6 +14,15 @@ struct MailAttachmentPreview: View {
         let url = viewer.url(of: item)
         VStack(spacing: 0) {
             header(ready: url != nil)
+            if let failure = viewer.saveFailure {
+                Text(failure)
+                    .font(.parity(.caption, scale: scale))
+                    .foregroundStyle(ParityTheme.statusBad)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 6)
+            }
             HStack(spacing: 14) {
                 turn(previous: true)
                 content(fetch, url: url)
@@ -83,7 +92,7 @@ struct MailAttachmentPreview: View {
                    }))
         case .asking?:
             notice(title: item.file.name,
-                   detail: MailAttachmentFiles.askingWords(item.file),
+                   detail: MailAttachmentFiles.askingWords(item.file, oversize: viewer.isOversize(item)),
                    action: (L10n.string("Download"), { viewer.read(item, confirmed: true) }))
         case .reading(let share)?:
             VStack(spacing: 12) {

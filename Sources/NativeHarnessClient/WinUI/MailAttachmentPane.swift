@@ -93,6 +93,7 @@ final class MailAttachmentPane {
         view.children.append(body)
         openElsewhere.click.addHandler { [weak self] _, _ in self?.openOutside() }
         save.click.addHandler { [weak self] _, _ in self?.saveShown() }
+        view.loaded.addHandler { [weak self] _, _ in self?.takeKeyboard() }
         view.previewKeyDown.addHandler { [weak self] _, args in
             guard let self, let args else { return }
             switch args.key {
@@ -109,6 +110,8 @@ final class MailAttachmentPane {
     }
 
     private func showContent(_ state: State) {
+        let hadKeyboard = KeptKeyboard(in: slot) != nil
+        defer { if hadKeyboard { takeKeyboard() } }
         drawnFetch = (state.item, state.fetch)
         let item = state.item, words = MailAttachmentFiles.sizeText(item.file)
         let name = MailAttachmentDownload.safeName(item.file.name)
@@ -126,7 +129,7 @@ final class MailAttachmentPane {
             default: unavailable()
             }
         case .asking?:
-            slot.child = notice(item.file.name, MailAttachmentFiles.askingWords(item.file),
+            slot.child = notice(item.file.name, MailAttachmentFiles.askingWords(item.file, oversize: viewer.isOversize(item)),
                                 action: (L10n.string("Download"), { [viewer] in viewer.read(item, confirmed: true) }))
         case .reading(let share)?:
             var parts: [FrameworkElement] = [ComposerParts.glyph(MailParts.Glyph.attachment, size: 34),
