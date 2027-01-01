@@ -17,6 +17,17 @@ enum WindowsRewindFiles {
         return .file(RewindFileStamp(size: size, modified: seconds(found.ftLastWriteTime), executable: false))
     }
 
+    static func checkMayChange(_ url: URL) throws {
+        let handle = wide(url) {
+            CreateFileW($0, DWORD(DELETE), DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE), nil, DWORD(OPEN_EXISTING),
+                        DWORD(FILE_FLAG_OPEN_REPARSE_POINT), nil)
+        }
+        guard let handle, handle != INVALID_HANDLE_VALUE else {
+            throw WindowsFileOpening.failure(GetLastError(), .fileWriteUnknown, at: url.nativePath)
+        }
+        CloseHandle(handle)
+    }
+
     private static func seconds(_ time: FILETIME) -> Double {
         let ticks = Int64(time.dwHighDateTime) << 32 | Int64(time.dwLowDateTime)
         return Double(ticks - 116_444_736_000_000_000) / 10_000_000

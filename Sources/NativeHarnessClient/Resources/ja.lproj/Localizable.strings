@@ -1588,6 +1588,9 @@
 "Stop the current turn before editing a message." = "メッセージを編集する前に現在のターンを停止してください。";
 "Stop active work before rewinding this conversation." = "この会話を巻き戻す前に、実行中の作業を停止してください。";
 "File restore is unavailable." = "ファイルの復元は利用できません。";
+"“%@” couldn't be changed. These files had already been changed and couldn't be put back: %@." = "“%@” を変更できませんでした。次のファイルはすでに変更され、元に戻せませんでした: %@。";
+"“%@” couldn't be changed, so nothing was changed. Close the program that uses it, then try again." = "“%@” を変更できないため、ファイルは何も変更していません。このファイルを使用しているプログラムを閉じて、もう一度お試しください。";
+"Nothing was changed: Yardlet couldn't save what it needs to put the files back again." = "ファイルは何も変更していません。あとで再適用するための記録を保存できませんでした。";
 "The file changes have changed. Review them again." = "ファイルの変更内容が更新されました。もう一度確認してください。";
 "File restore is still running." = "ファイルの復元がまだ実行中です。";
 "A restore file is outside this project's folders." = "復元対象のファイルがこのプロジェクトのフォルダ外にあります。";

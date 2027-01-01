@@ -165,13 +165,24 @@ enum FileRewindError: Error, Equatable, LocalizedError {
     case nothingSelected
     case changedSincePreview([String])
     case unsafePath(String)
-    case writeFailed(String)
+    case writeFailed(String, stillChanged: [String] = [])
+    case recordNotSaved
 
     var errorDescription: String? {
         switch self {
         case .changedSincePreview: L10n.string("The file changes have changed. Review them again.")
         case .unknownPreview, .nothingSelected: L10n.string("Review the file changes before restoring them.")
+        case .recordNotSaved:
+            L10n.string("Nothing was changed: Yardlet couldn't save what it needs to put the files back again.")
+        case let .writeFailed(path, left) where !left.isEmpty:
+            L10n.format("“%@” couldn't be changed. These files had already been changed and couldn't be put back: %@.", path, Self.names(left))
+        case let .writeFailed(path, _) where PathRules.current.isWindows:
+            L10n.format("“%@” couldn't be changed, so nothing was changed. Close the program that uses it, then try again.", path)
         case .unavailable, .unsafePath, .writeFailed: L10n.string("File restore is unavailable.")
         }
+    }
+
+    private static func names(_ paths: [String]) -> String {
+        paths.prefix(5).joined(separator: ", ") + (paths.count > 5 ? ", …" : "")
     }
 }

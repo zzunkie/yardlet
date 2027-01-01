@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 extension TurnSnapshotEngine {
     private struct Plan {
@@ -100,19 +101,28 @@ extension TurnSnapshotEngine {
         var changed: [String] = []
         for file in chosen {
             if let problem = fileSystem.containmentProblem(of: file.path) {
-                guard problem == .outsideWorkspace else { changed.append(file.path); continue }
-                throw FileRewindError.unsafePath(file.path)
+                switch problem {
+                case .outsideWorkspace: throw FileRewindError.unsafePath(file.path)
+                case .unreadable: throw FileRewindError.writeFailed(file.path)
+                default: changed.append(file.path)
+                }
+                continue
             }
-            if fileSystem.fingerprint(of: file.path) != file.fingerprint { changed.append(file.path) }
+            let current = fileSystem.fingerprint(of: file.path)
+            guard !current.isUnreadable else { throw FileRewindError.writeFailed(file.path) }
+            if current != file.fingerprint { changed.append(file.path) }
         }
         guard changed.isEmpty else { throw FileRewindError.changedSincePreview(changed) }
         guard Set(chosen.compactMap(\.target.digest)).allSatisfy(store.hasWholeBlob) else { throw FileRewindError.unavailable }
+        for file in chosen where file.fingerprint.exists {
+            do { try fileSystem.checkMayChange(file.path) } catch { throw FileRewindError.writeFailed(file.path) }
+        }
         var saved: [RewindReapplyEntry] = []
         for file in chosen {
             let current: RewindFileState
             switch fileSystem.kind(of: file.path) {
             case let .file(stamp):
-                guard let blob = try? store.ingest(fileSystem.url(of: file.path)), blob.digest == file.fingerprint.digest else {
+                guard let blob = try? store.ingestWhole(fileSystem.url(of: file.path)), blob.digest == file.fingerprint.digest else {
                     throw FileRewindError.changedSincePreview([file.path])
                 }
                 current = .file(digest: blob.digest, size: blob.size, executable: stamp.executable)
@@ -123,55 +133,99 @@ extension TurnSnapshotEngine {
             }
             saved.append(RewindReapplyEntry(path: file.path, beforeRewind: current, afterRewind: file.target))
         }
+        switch preview.kind {
+        case let .rewind(turnIDs): return try rewind(saved, turnIDs, of: preview, in: fileSystem)
+        case let .reapply(recordID): return try reapply(saved, recordID, of: preview, in: fileSystem)
+        }
+    }
+
+    private func rewind(_ entries: [RewindReapplyEntry], _ turnIDs: [UUID], of preview: TurnRewindPreview,
+                        in fileSystem: RewindFileSystem) throws -> FileRewindOutcome {
+        let paths = entries.map(\.path)
+        func record(_ entries: [RewindReapplyEntry], _ changes: [RewindTurnChange], _ id: UUID) -> RewindReapplyRecord {
+            RewindReapplyRecord(id: id, taskID: preview.taskID, workspaceRoot: preview.workspaceRoot.nativePath,
+                                createdAt: Date(), lastUsedAt: Date(), entries: entries, turnChanges: changes)
+        }
+        let kept = record(entries, changes(of: Set(paths), from: turnIDs, in: preview.taskID, fileSystem), UUID())
+        do { try store.save(kept) } catch { throw FileRewindError.recordNotSaved }
+        do {
+            try write(entries, in: fileSystem)
+        } catch let FileRewindError.writeFailed(path, left) {
+            if left.isEmpty {
+                store.removeReapplyRecord(kept.id, of: preview.taskID)
+            } else {
+                let rest = record(kept.entries.filter { left.contains($0.path) },
+                                  kept.turnChanges.filter { left.contains($0.change.path) }, kept.id)
+                try? store.save(rest)
+                removeChanges(rest.turnChanges, in: preview.taskID)
+            }
+            throw FileRewindError.writeFailed(path, stillChanged: left)
+        }
+        removeChanges(kept.turnChanges, in: preview.taskID)
+        return FileRewindOutcome(reapplyRecordID: kept.id, paths: paths, notice: FileRewindNotice(kind: .reverted, paths: paths))
+    }
+
+    private func reapply(_ entries: [RewindReapplyEntry], _ recordID: UUID, of preview: TurnRewindPreview,
+                         in fileSystem: RewindFileSystem) throws -> FileRewindOutcome {
+        let paths = entries.map(\.path)
+        let record = store.reapplyRecord(recordID, of: preview.taskID)
+        do {
+            try write(entries, in: fileSystem)
+        } catch let FileRewindError.writeFailed(path, left) {
+            putBack((record?.turnChanges ?? []).filter { left.contains($0.change.path) }, in: preview.taskID)
+            throw FileRewindError.writeFailed(path, stillChanged: left)
+        }
+        let listed = Set(record?.entries.map(\.path) ?? [])
+        let returning = (record?.turnChanges ?? []).filter { paths.contains($0.change.path) || !listed.contains($0.change.path) }
+        if putBack(returning, in: preview.taskID) { store.removeReapplyRecord(recordID, of: preview.taskID) }
+        return FileRewindOutcome(reapplyRecordID: nil, paths: paths, notice: FileRewindNotice(kind: .reapplied, paths: paths))
+    }
+
+    private func write(_ entries: [RewindReapplyEntry], in fileSystem: RewindFileSystem) throws {
         var written: [RewindReapplyEntry] = []
-        for entry in saved.filter({ $0.afterRewind == .absent }) + saved.filter({ $0.afterRewind != .absent }) {
+        for entry in entries.filter({ $0.afterRewind == .absent }) + entries.filter({ $0.afterRewind != .absent }) {
             do {
                 try write(entry.afterRewind, to: entry.path, in: fileSystem)
                 written.append(entry)
             } catch {
-                for done in written.reversed() { try? write(done.beforeRewind, to: done.path, in: fileSystem) }
-                throw FileRewindError.writeFailed(entry.path)
+                let left = written.reversed().filter { done in
+                    (try? KeptFile.patiently { try write(done.beforeRewind, to: done.path, in: fileSystem) }) == nil
+                }
+                throw FileRewindError.writeFailed(entry.path, stillChanged: left.map(\.path).sorted())
             }
-        }
-        let paths = saved.map(\.path)
-        switch preview.kind {
-        case let .rewind(turnIDs):
-            let record = RewindReapplyRecord(id: UUID(), taskID: preview.taskID, workspaceRoot: preview.workspaceRoot.nativePath,
-                                             createdAt: Date(), lastUsedAt: Date(), entries: saved,
-                                             turnChanges: takeChanges(of: Set(paths), from: turnIDs, in: preview.taskID))
-            try? store.save(record)
-            return FileRewindOutcome(reapplyRecordID: record.id, paths: paths,
-                                     notice: FileRewindNotice(kind: .reverted, paths: paths))
-        case let .reapply(recordID):
-            if let record = store.reapplyRecord(recordID, of: preview.taskID) {
-                putBack(record.turnChanges.filter { paths.contains($0.change.path) }, in: preview.taskID)
-            }
-            store.removeReapplyRecord(recordID, of: preview.taskID)
-            return FileRewindOutcome(reapplyRecordID: nil, paths: paths,
-                                     notice: FileRewindNotice(kind: .reapplied, paths: paths))
         }
     }
 
-    func takeChanges(of paths: Set<String>, from turnIDs: [UUID], in taskID: UUID) -> [RewindTurnChange] {
-        var taken: [RewindTurnChange] = []
-        for var turn in store.turns(of: taskID) where turnIDs.contains(turn.id) {
-            let moved = turn.changes.filter { paths.contains($0.path) }
-            guard !moved.isEmpty else { continue }
-            taken += moved.map { RewindTurnChange(turnID: turn.id, change: $0) }
-            turn.changes.removeAll { paths.contains($0.path) }
+    func changes(of paths: Set<String>, from turnIDs: [UUID], in taskID: UUID, _ fileSystem: RewindFileSystem) -> [RewindTurnChange] {
+        let turns = store.turns(of: taskID).filter { turnIDs.contains($0.id) }
+        let others = Set(turns.flatMap(\.changes).map(\.path)).subtracting(paths)
+        let renamed = fileSystem.sameFiles(as: others, among: paths)
+        return turns.flatMap { turn in
+            turn.changes.filter { paths.contains($0.path) || renamed[$0.path] != nil }
+                .map { RewindTurnChange(turnID: turn.id, change: $0) }
+        }
+    }
+
+    func removeChanges(_ taken: [RewindTurnChange], in taskID: UUID) {
+        let paths = Dictionary(grouping: taken, by: \.turnID).mapValues { Set($0.map(\.change.path)) }
+        for var turn in store.turns(of: taskID) {
+            guard let gone = paths[turn.id] else { continue }
+            turn.changes.removeAll { gone.contains($0.path) }
             try? store.save(turn)
         }
-        return taken
     }
 
-    private func putBack(_ changes: [RewindTurnChange], in taskID: UUID) {
+    @discardableResult
+    private func putBack(_ changes: [RewindTurnChange], in taskID: UUID) -> Bool {
+        var isSaved = true
         for var turn in store.turns(of: taskID) {
             let returning = changes.filter { $0.turnID == turn.id }.map(\.change)
             guard !returning.isEmpty else { continue }
             let paths = Set(returning.map(\.path))
             turn.changes = (turn.changes.filter { !paths.contains($0.path) } + returning).sorted { $0.path < $1.path }
-            try? store.save(turn)
+            do { try store.save(turn) } catch { isSaved = false }
         }
+        return isSaved
     }
 
     private func write(_ state: RewindFileState, to path: String, in fileSystem: RewindFileSystem) throws {
@@ -182,15 +236,21 @@ extension TurnSnapshotEngine {
         case .absent:
             switch fileSystem.kind(of: path) {
             case .missing: break
-            case .file: try manager.removeItem(at: url)
+            case .file: try KeptFile.remove(url)
             case .symbolicLink, .other, .unreadable: throw FileRewindError.unsafePath(path)
             }
+            guard case .missing = fileSystem.kind(of: path) else { throw FileRewindError.unsafePath(path) }
             fileSystem.removeEmptyFolders(above: path)
         case let .file(digest, _, executable):
             let data = try store.checkedBlob(digest)
+            var isNewFolder = false
+            if case .missing = RewindFileSystem.kind(at: url.deletingLastPathComponent()) { isNewFolder = true }
+            var isWritten = false
+            defer { if isNewFolder, !isWritten { fileSystem.removeEmptyFolders(above: path) } }
             try manager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             guard fileSystem.containmentProblem(of: path) == nil else { throw FileRewindError.unsafePath(path) }
-            try data.write(to: url, options: .atomic)
+            try fileSystem.replace(path, with: data)
+            isWritten = true
             if !PathRules.current.isWindows {
                 let mode = (try? manager.attributesOfItem(atPath: url.nativePath)[.posixPermissions] as? NSNumber)?.intValue ?? 0o644
                 let wanted = executable ? mode | 0o111 : mode & ~0o111

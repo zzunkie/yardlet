@@ -1588,6 +1588,9 @@
 "Stop the current turn before editing a message." = "请先停止当前轮次，再编辑消息。";
 "Stop active work before rewinding this conversation." = "请先停止正在进行的工作，再回退此对话。";
 "File restore is unavailable." = "文件恢复不可用。";
+"“%@” couldn't be changed. These files had already been changed and couldn't be put back: %@." = "无法更改“%@”。以下文件已被更改且无法还原：%@。";
+"“%@” couldn't be changed, so nothing was changed. Close the program that uses it, then try again." = "无法更改“%@”，因此未更改任何文件。请关闭正在使用它的程序，然后重试。";
+"Nothing was changed: Yardlet couldn't save what it needs to put the files back again." = "未更改任何文件：Yardlet 无法保存之后重新应用所需的记录。";
 "The file changes have changed. Review them again." = "文件更改已发生变化，请重新检查。";
 "File restore is still running." = "文件恢复仍在运行。";
 "A restore file is outside this project's folders." = "待恢复的文件位于此项目文件夹之外。";

@@ -42,8 +42,10 @@ extension TurnSnapshotEngine {
         }
         let record = RewindReapplyRecord(id: UUID(), taskID: taskID, workspaceRoot: root, createdAt: Date(),
                                          lastUsedAt: Date(), entries: entries,
-                                         turnChanges: takeChanges(of: Set(paths), from: turnIDs, in: taskID))
+                                         turnChanges: changes(of: Set(paths), from: turnIDs, in: taskID,
+                                                              RewindFileSystem(root: URL(filePath: root, directoryHint: .isDirectory))))
         try store.save(record)
+        removeChanges(record.turnChanges, in: taskID)
         return FileRewindOutcome(reapplyRecordID: record.id, paths: paths, notice: FileRewindNotice(kind: .reverted, paths: paths))
     }
 

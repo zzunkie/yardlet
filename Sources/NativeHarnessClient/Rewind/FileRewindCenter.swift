@@ -112,7 +112,14 @@ final class FileRewindCenter {
     }
 
     func apply(_ preview: TurnRewindPreview, selecting selection: Set<String>) async throws -> FileRewindOutcome {
-        let outcome = try await engine.apply(preview, selecting: selection)
+        let outcome: FileRewindOutcome
+        do { outcome = try await engine.apply(preview, selecting: selection) } catch let FileRewindError.writeFailed(path, left) {
+            var isReapply = false
+            if case .reapply = preview.kind { isReapply = true }
+            record(FileRewindNotice(kind: isReapply ? .reapplied : .reverted, paths: left), for: preview.taskID)
+            await refresh(preview.taskID)
+            throw FileRewindError.writeFailed(path, stillChanged: left)
+        }
         record(outcome.notice, for: preview.taskID)
         if case .reapply = preview.kind, !outcome.paths.isEmpty {
             reappliedEntries[preview.taskID, default: []].append(

@@ -1,5 +1,6 @@
 import Crypto
 import Foundation
+import YardletRemote
 #if os(Linux)
 import Glibc
 #endif
@@ -135,6 +136,16 @@ struct RewindFileSystem: Sendable {
             guard FileLinks.removeEmptyFolder(at: folder.nativePath) else { return }
             folder = folder.deletingLastPathComponent()
         }
+    }
+
+    func checkMayChange(_ path: String) throws {
+        #if os(Windows)
+        try KeptFile.patiently { try WindowsRewindFiles.checkMayChange(url(of: path)) }
+        #endif
+    }
+
+    func replace(_ path: String, with data: Data) throws {
+        try KeptFile.replace(url(of: path), with: data)
     }
 
     func fingerprint(of path: String) -> RewindFingerprint {

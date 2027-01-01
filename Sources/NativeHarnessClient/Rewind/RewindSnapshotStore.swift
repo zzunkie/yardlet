@@ -94,6 +94,14 @@ final class RewindSnapshotStore: @unchecked Sendable {
         return data
     }
 
+    func ingestWhole(_ source: URL) throws -> (digest: String, size: Int64) {
+        let blob = try ingest(source)
+        guard !hasWholeBlob(blob.digest) else { return blob }
+        let again = try ingest(source)
+        guard hasWholeBlob(again.digest) else { throw CocoaError(.fileReadCorruptFile) }
+        return again
+    }
+
     func hasWholeBlob(_ digest: String) -> Bool { (try? checkedBlob(digest)) != nil }
 
     private func dropBlob(_ digest: String) {
