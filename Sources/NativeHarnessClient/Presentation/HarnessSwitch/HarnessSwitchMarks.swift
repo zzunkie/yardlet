@@ -163,7 +163,7 @@ struct ChainedConversationTurns {
 
     @MainActor static func others(of transcript: TranscriptTurns, chain: TaskSessionChain?,
                                   codex: CodexTaskState? = nil) -> ChainedConversationTurns? {
-        guard let ranges = ChainedConversation.codexRanges(in: chain),
+        guard let ranges = ChainedConversation.codexRanges(in: chain, thread: codex?.thread?.id),
               let harness = ChainedConversation.otherHarness(in: chain) else { return nil }
         let entries = transcript.entries
         let thread = codex?.thread

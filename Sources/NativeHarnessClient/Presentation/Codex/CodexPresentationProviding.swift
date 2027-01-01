@@ -36,4 +36,5 @@ protocol CodexProgramEnding: Actor {
 enum CodexThreadPaging {
     static let newestTurns: Int64 = 5
     static let earlierTurns: Int64 = 10
+    static let pagesBeforeLeaving = 50
 }

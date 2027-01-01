@@ -61,6 +61,13 @@ struct TaskSessionEntry: Codable, Hashable, Identifiable, Sendable {
     var account: String? { storage.connection?.id }
 
     var lastBoundary: TaskArchiveBoundary? { ranges.last?.end }
+
+    var ownRanges: [TaskHandoffRange] {
+        guard order == 0, !ranges.isEmpty else { return ranges }
+        var ranges = ranges
+        ranges[0].startedAt = .distantPast
+        return ranges
+    }
 }
 
 struct TaskSessionChain: Codable, Hashable, Sendable {

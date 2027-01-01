@@ -58,7 +58,12 @@ extension AppModel {
         guard base.harness != target.harness else { throw HarnessSwitchError.sameHarness }
         await detachRuntime(of: current.id, reason: .harnessSwitch)?.value
         await readNativeAppTurns(of: base, replacing: base.sessionChain != current.sessionChain)
-        keepCodexTurnsInTranscript(of: base)
+        if current.sessionChain?.pending == nil {
+            await readEarlierClaudeTurns(beforeLeaving: current)
+            await keepCodexTurnsInTranscript(beforeLeaving: current)
+        } else {
+            addCodexTurnsToTranscript(ofOrigin: base)
+        }
         await flushConversationArchive()
         let archive = (try? await conversationArchive.loadItems(for: current.id)) ?? []
         guard let latest = store.session(current.id), latest.harness == current.harness,
@@ -145,35 +150,88 @@ extension AppModel {
             ConversationArchiveSegment(afterKey: range.start.itemKey, startedAt: range.startedAt), for: record.id)
     }
 
-    private func keepCodexTurnsInTranscript(of record: SessionRecord) {
-        keepCodexTurnsInTranscript(of: record, adding: [])
+    func savesCodexTranscript(of id: UUID) -> Bool {
+        guard let record = store.session(id) else { return true }
+        return record.harness == .codex
+    }
+
+    func codexRanges(beside state: CodexTaskState, of id: UUID) -> [TaskHandoffRange]? {
+        ChainedConversation.codexRanges(in: store.session(id)?.sessionChain, thread: state.thread?.id)
+    }
+
+    private func readEarlierClaudeTurns(beforeLeaving record: SessionRecord) async {
+        guard record.sessionChain?.spansHarnesses != true else { return }
+        while hasEarlierClaudeHistory(record), let tail = claudeTranscriptTailBySessionID[record.id],
+              tail.bytes < ClaudeTranscriptTail.leavingBytes,
+              (transcriptBySessionID[record.id] ?? []).count < FileTranscriptRepository.limit {
+            await readEarlierClaudeHistory(for: record)
+            guard claudeTranscriptTailBySessionID[record.id] != tail else { return }
+        }
+    }
+
+    private func readEarlierCodexTurns(into state: inout CodexTaskState, beforeLeaving record: SessionRecord) async {
+        guard let threadID = state.thread?.id, state.thread?.turnsNextCursor != nil,
+              let reader = await detachedCodexThreadReader(for: record) else { return }
+        for _ in 0..<CodexThreadPaging.pagesBeforeLeaving {
+            guard let cursor = state.thread?.turnsNextCursor,
+                  CodexTranscriptSnapshotProjection.entries(from: state).count < CodexTranscriptSnapshotProjection.limit,
+                  let page = try? await reader.readThreadTurns(threadID: threadID, cursor: cursor,
+                                                               limit: CodexThreadPaging.earlierTurns) else { break }
+            CodexTaskReducer().mergeTurnPage(page, prepending: true, into: &state)
+            guard state.thread?.turnsNextCursor != cursor else { break }
+        }
+        syncCodexStateToArchive(state, for: record.id, force: true)
+    }
+
+    private func keepCodexTurnsInTranscript(beforeLeaving record: SessionRecord) async {
+        guard record.harness == .codex, var state = codexPresentationBySessionID[record.id], state.thread != nil else { return }
+        await readEarlierCodexTurns(into: &state, beforeLeaving: record)
+        guard matchingSession(record) != nil, handlesBySessionID[record.id] == nil else { return }
+        keepTurns(of: state, inTranscriptOf: record)
+        transcriptSnapshots.scheduleSave(transcriptBySessionID[record.id] ?? [], for: record.id)
+    }
+
+    private func addCodexTurnsToTranscript(ofOrigin record: SessionRecord) {
+        guard record.harness == .codex, let state = codexPresentationBySessionID[record.id],
+              let thread = state.thread?.id, thread == record.providerSessionID,
+              preparedSwitchOrigin(of: record) != nil, handlesBySessionID[record.id] == nil else { return }
+        let codex = ChainedConversation.codexEntries(CodexTranscriptSnapshotProjection.entries(from: state),
+                                                     in: ChainedConversation.codexRanges(in: record.sessionChain, thread: thread))
+        keepTranscript(ChainedConversation.merged(transcriptBySessionID[record.id] ?? [], codex), of: record)
     }
 
     func keepCodexTurnsInTranscript(of record: SessionRecord, adding archived: [TranscriptEntry]) {
-        let transcript = transcriptBySessionID[record.id] ?? []
-        let ranges = ChainedConversation.codexRanges(in: record.sessionChain)
-        let codex = record.harness != .codex ? []
-            : codexPresentationBySessionID[record.id].map(CodexTranscriptSnapshotProjection.entries(from:)) ?? []
-        let merged: [TranscriptEntry]
-        if codex.isEmpty {
-            merged = ChainedConversation.merged(archived, transcript)
-        } else {
-            let others = ranges.map {
-                ChainedConversation.otherHarnessEntries(transcript, codexRanges: $0, codexIDs: Set(codex.map(\.id)))
-            } ?? []
-            merged = ChainedConversation.merged(ChainedConversation.merged(archived, others),
-                                                ChainedConversation.codexEntries(codex, in: ranges))
+        guard record.harness == .codex, let state = codexPresentationBySessionID[record.id], state.thread != nil else {
+            return keepTranscript(ChainedConversation.merged(archived, transcriptBySessionID[record.id] ?? []), of: record)
         }
-        guard merged != transcript else { return }
+        keepTurns(of: state, inTranscriptOf: record, adding: archived)
+    }
+
+    private func keepTurns(of state: CodexTaskState, inTranscriptOf record: SessionRecord, adding archived: [TranscriptEntry] = []) {
+        let codex = CodexTranscriptSnapshotProjection.entries(from: state)
+        let transcript = transcriptBySessionID[record.id] ?? []
+        guard !codex.isEmpty else { return keepTranscript(ChainedConversation.merged(archived, transcript), of: record) }
+        let ranges = codexRanges(beside: state, of: record.id)
+        let others = ranges.map {
+            ChainedConversation.otherHarnessEntries(transcript, codexRanges: $0, codexIDs: Set(codex.map(\.id)))
+        } ?? []
+        keepTranscript(ChainedConversation.merged(ChainedConversation.merged(archived, others),
+                                                  ChainedConversation.codexEntries(codex, in: ranges)), of: record)
+    }
+
+    private func keepTranscript(_ merged: [TranscriptEntry], of record: SessionRecord) {
+        guard merged != transcriptBySessionID[record.id] ?? [] else { return }
         mutateTranscript(for: record.id, publishImmediately: true) { builder in
             builder = TranscriptBuilder(entries: merged, limit: merged.count + 2_000)
         }
+        transcriptSnapshots.scheduleSave(merged, for: record.id)
     }
 
     func restoreChainedHistory(of id: UUID) async {
         guard let record = store.session(id), !store.isTemporary(id) else { return }
         let ranges = ChainedConversation.archivedRanges(in: record.sessionChain,
-                                                        otherThan: record.harness == .codex ? .codex : nil)
+                                                        otherThan: record.harness == .codex ? .codex : nil,
+                                                        session: record.providerSessionID)
         guard !ranges.isEmpty else { return }
         await flushConversationArchive()
         guard let items = try? await conversationArchive.loadItems(for: id) else { return }

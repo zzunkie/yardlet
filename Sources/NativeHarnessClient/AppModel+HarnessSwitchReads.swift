@@ -58,15 +58,16 @@ extension AppModel {
                                       _ read: () async throws -> (entries: [TranscriptEntry], isComplete: Bool)) async {
         guard let native = try? await read(), let current = readingRecord(of: session),
               handlesBySessionID[session.id] == nil else { return }
-        let ranges = current.sessionChain?.entryInUse?.ranges
+        let entry = current.sessionChain?.entryInUse, ranges = entry?.ownRanges
         let inRanges = { (date: Date) in ranges.map { $0.contains { $0.contains(date) } } ?? true }
+        let isSinceReturn = { (date: Date) in entry.map { $0.ranges.last?.contains(date) == true } ?? true }
         let shown = (transcriptBySessionID[session.id] ?? []).filter { inRanges($0.createdAt) }
         let archived = (try? await conversationArchive.loadItems(for: session.id)) ?? []
         let archivedRequests = archived.filter { $0.kind == .userMessage && inRanges($0.timestamp) }.count
         let now = Date()
         let added = NativeAppTurnReading.addedTurns(native: native.entries, shown: shown, archivedRequests: archivedRequests,
                                                     nativeIsComplete: native.isComplete)
-            .map { $0.createdAt == TranscriptEntry.unrecordedTime || !inRanges($0.createdAt) ? $0.made(at: now) : $0 }
+            .map { $0.createdAt == TranscriptEntry.unrecordedTime || !isSinceReturn($0.createdAt) ? $0.made(at: now) : $0 }
         guard !added.isEmpty, readingRecord(of: session) != nil, handlesBySessionID[session.id] == nil else { return }
         mutateTranscript(for: session.id, publishImmediately: true) { builder in
             let entries = Array(builder.entries) + added

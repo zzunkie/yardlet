@@ -43,8 +43,10 @@ extension AppModel {
     private func keepEveryHarnessesWords(in reading: ArchivedTaskReading) async {
         let session = reading.session
         let saved: [UUID: [TranscriptEntry]] = await transcriptSnapshots.restore([session.id]) { _, saved in (saved, nil) }
-        let readsOwn = Self.readsSavedConversation(of: session.harness) && session.providerSessionID != nil
-        let ranges = ChainedConversation.archivedRanges(in: session.sessionChain, otherThan: readsOwn ? session.harness : nil)
+        let providerID = session.providerSessionID
+        let readsOwn = Self.readsSavedConversation(of: session.harness) && providerID != nil
+        let ranges = ChainedConversation.archivedRanges(in: session.sessionChain, otherThan: readsOwn ? session.harness : nil,
+                                                        session: providerID)
         let items = ranges.isEmpty ? [] : (try? await archivedConversationItems(for: session.id)) ?? []
         reading.keep(saved[session.id] ?? [], archived: ChainedConversation.archivedEntries(items, in: ranges))
     }

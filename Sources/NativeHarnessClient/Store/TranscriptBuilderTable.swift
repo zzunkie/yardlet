@@ -31,6 +31,10 @@ final class TranscriptBuilderTable {
         unread = Set(ids).subtracting(builders.keys)
     }
 
+    func expectAgain(_ id: UUID) {
+        if builders[id] == nil { unread.insert(id) }
+    }
+
     func isUnread(_ id: UUID) -> Bool { unread.contains(id) }
 
     func readIfUnread(_ id: UUID) {

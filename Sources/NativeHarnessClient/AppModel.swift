@@ -3696,6 +3696,10 @@ final class AppModel {
             await restoreWorktree(for: session)
             guard let restored = try await store.unarchiveSession(id: session.id) else { return }
             followArchiveSegment(of: restored)
+            if restored.sessionChain?.spansHarnesses == true {
+                transcriptBuilders.expectAgain(restored.id)
+                await loadPersistedTranscripts([restored.id])
+            }
             if FollowUpPolicy(harness: restored.harness) != nil { followUps.takeBack(restored.id) }
             if [.claudeCode, .codex].contains(restored.harness), restored.providerSessionID != nil {
                 keepListedWhileSourceArchives(restored.id)
@@ -6597,16 +6601,14 @@ final class AppModel {
         adaptersBySessionID.removeAll()
         codexPresentations.removeAll()
         codexHistorySelectionBySessionID.removeAll()
-        let chained = codexStates.keys.reduce(into: [UUID: ([TaskHandoffRange], [TranscriptEntry])]()) { chained, id in
-            guard let ranges = ChainedConversation.codexRanges(in: store.session(id)?.sessionChain) else { return }
-            chained[id] = (ranges, transcriptBySessionID[id] ?? [])
+        let savedStates = codexStates.filter { $0.value.thread != nil && savesCodexTranscript(of: $0.key) }.map { id, state in
+            (id: id, state: state, ranges: codexRanges(beside: state, of: id), said: transcriptBySessionID[id] ?? [])
         }
         let codexSnapshots = await Task.detached(priority: .userInitiated) {
-            codexStates.filter { $0.value.thread != nil }.reduce(into: [UUID: [TranscriptEntry]]()) { snapshots, state in
-                snapshots[state.key] = ChainedConversation.snapshot(
-                    codex: CodexTranscriptSnapshotProjection.entries(from: state.value),
-                    keeping: chained[state.key]?.1 ?? [], codexRanges: chained[state.key]?.0)
-            }
+            Dictionary(uniqueKeysWithValues: savedStates.map { saved in
+                (saved.id, ChainedConversation.snapshot(codex: CodexTranscriptSnapshotProjection.entries(from: saved.state),
+                                                        keeping: saved.said, codexRanges: saved.ranges))
+            })
         }.value
         for (id, entries) in codexSnapshots {
             if entries.isEmpty { transcriptSnapshots.remove(for: id) } else { transcriptSnapshots.saveSoon(entries, for: id) }
@@ -8784,11 +8786,13 @@ final class AppModel {
 
     private func persistCodexTranscriptSnapshot(_ state: CodexTaskState, for sessionID: UUID) {
         guard state.thread != nil, !store.isTemporary(sessionID) else { return }
-        let ranges = ChainedConversation.codexRanges(in: store.session(sessionID)?.sessionChain)
-        let transcript = ranges == nil ? [] : transcriptBySessionID[sessionID] ?? []
-        transcriptSnapshots.saveSoon(for: sessionID) {
-            ChainedConversation.snapshot(codex: CodexTranscriptSnapshotProjection.entries(from: state), keeping: transcript,
-                                         codexRanges: ranges)
+        if savesCodexTranscript(of: sessionID) {
+            let ranges = codexRanges(beside: state, of: sessionID)
+            let said = ranges == nil ? [] : transcriptBySessionID[sessionID] ?? []
+            transcriptSnapshots.saveSoon(for: sessionID) {
+                ChainedConversation.snapshot(codex: CodexTranscriptSnapshotProjection.entries(from: state), keeping: said,
+                                             codexRanges: ranges)
+            }
         }
         syncCodexStateToArchive(state, for: sessionID)
     }

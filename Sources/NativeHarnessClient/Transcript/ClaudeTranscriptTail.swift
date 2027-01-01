@@ -4,6 +4,7 @@ struct ClaudeTranscriptTail: Equatable, Sendable {
     static let initialBytes = 1 << 20
     static let stepBytes = 8 << 20
     static let placeBytes = 8 << 20
+    static let leavingBytes = 16 << 20
 
     let providerSessionID: String
     var window: ClaudeTranscriptWindow?

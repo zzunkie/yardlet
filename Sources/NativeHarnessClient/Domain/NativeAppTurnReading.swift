@@ -29,7 +29,7 @@ enum NativeAppTurnReading: String, Equatable, Sendable {
     static func addedTurns(native: [TranscriptEntry], shown: [TranscriptEntry], archivedRequests: Int = 0,
                            nativeIsComplete: Bool = true) -> [TranscriptEntry] {
         guard nativeIsComplete else { return afterLastShownRequest(native: native, shown: shown) }
-        let known = max(SwitchDeliveryCheck.requestCount(shown), archivedRequests)
+        let known = max(SwitchDeliveryCheck.requestCount(shown), archivedRequests, requestsKnown(native: native, shown: shown))
         var requests = 0
         guard let start = native.firstIndex(where: { entry in
             guard case .user = entry.content else { return false }
@@ -37,6 +37,14 @@ enum NativeAppTurnReading: String, Equatable, Sendable {
             return requests > known
         }) else { return [] }
         return Array(native[start...])
+    }
+
+    private static func requestsKnown(native: [TranscriptEntry], shown: [TranscriptEntry]) -> Int {
+        let ids = Set(shown.map(\.id))
+        guard let last = native.lastIndex(where: { ids.contains($0.id) }),
+              let place = shown.lastIndex(where: { $0.id == native[last].id }) else { return 0 }
+        return SwitchDeliveryCheck.requestCount(Array(native[...last]))
+            + SwitchDeliveryCheck.requestCount(Array(shown[(place + 1)...]))
     }
 
     private static func afterLastShownRequest(native: [TranscriptEntry], shown: [TranscriptEntry]) -> [TranscriptEntry] {

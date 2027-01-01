@@ -3,31 +3,50 @@ import Foundation
 enum ChainedConversation {
     private static let archiveNamespace = UUID(uuidString: "6F1D2C8E-3B4A-4E59-9C71-2A8B5D0E7F13")!
 
-    static func codexRanges(in chain: TaskSessionChain?) -> [TaskHandoffRange]? { ranges(of: .codex, in: chain) }
-
-    static func ranges(of harness: HarnessKind, in chain: TaskSessionChain?) -> [TaskHandoffRange]? {
-        guard let chain, chain.spansHarnesses else { return nil }
-        let ranges = chain.entries.filter { $0.harness == harness }.flatMap(\.ranges)
-        return ranges.isEmpty ? nil : ranges
+    static func codexRanges(in chain: TaskSessionChain?, thread: String? = nil) -> [TaskHandoffRange]? {
+        ranges(of: .codex, session: thread, in: chain)
     }
 
-    static func archivedRanges(in chain: TaskSessionChain?,
-                               otherThan harness: HarnessKind?) -> [(range: TaskHandoffRange, isCodex: Bool)] {
+    static func ranges(of harness: HarnessKind, session: String? = nil, in chain: TaskSessionChain?) -> [TaskHandoffRange]? {
+        guard let chain, chain.spansHarnesses, let shown = shownEntry(of: harness, session: session, in: chain),
+              !shown.ranges.isEmpty else { return nil }
+        return shown.ownRanges
+    }
+
+    static func archivedRanges(in chain: TaskSessionChain?, otherThan harness: HarnessKind?,
+                               session: String? = nil) -> [(range: TaskHandoffRange, isCodex: Bool)] {
         guard let chain, chain.spansHarnesses else { return [] }
-        return chain.entries.filter { $0.harness != harness }.flatMap { entry in
+        let shown = harness.flatMap { shownEntry(of: $0, session: session, in: chain)?.id }
+        return chain.entries.filter { $0.id != shown }.flatMap { entry in
             entry.ranges.map { (range: $0, isCodex: entry.harness == .codex) }
         }
+    }
+
+    private static func shownEntry(of harness: HarnessKind, session: String?, in chain: TaskSessionChain) -> TaskSessionEntry? {
+        let entries = chain.entries.filter { $0.harness == harness }
+        if let session, let named = entries.last(where: { $0.providerSessionID == session }) { return named }
+        if let inUse = chain.entryInUse, case harness = inUse.harness { return inUse }
+        return entries.max { $0.lastUsedAt < $1.lastUsedAt }
     }
 
     static func otherHarness(in chain: TaskSessionChain?) -> HarnessKind? {
         chain?.entries.filter { $0.harness != .codex }.max { $0.lastUsedAt < $1.lastUsedAt }?.harness
     }
 
+    static func isCodexTime(_ date: Date, in ranges: [TaskHandoffRange]) -> Bool {
+        let seconds = date.timeIntervalSince1970
+        let isWholeSecond = seconds == seconds.rounded(.down)
+        return ranges.contains { range in
+            let start = range.startedAt.timeIntervalSince1970
+            return seconds >= (isWholeSecond ? start.rounded(.down) : start) && range.endedAt.map { date <= $0 } ?? true
+        }
+    }
+
     static func otherHarnessEntries(_ entries: [TranscriptEntry], codexRanges: [TaskHandoffRange],
                                     codexIDs: Set<UUID>) -> [TranscriptEntry] {
-        entries.filter { entry in
-            !codexIDs.contains(entry.id) && !codexRanges.contains { $0.contains(entry.createdAt) }
-        }
+        zip(entries, placedTimes(entries))
+            .filter { !codexIDs.contains($0.id) && !isCodexTime($1, in: codexRanges) }
+            .map(\.0)
     }
 
     static func codexTime(_ date: Date, startingAt starts: [Date]) -> Date {
@@ -65,6 +84,14 @@ enum ChainedConversation {
         return (added + kept)
             .sorted { ($0.place.anchor, $0.place.offset, $0.list, $0.order) < ($1.place.anchor, $1.place.offset, $1.list, $1.order) }
             .map(\.entry)
+    }
+
+    static func placedTimes(_ entries: [TranscriptEntry]) -> [Date] {
+        var last = entries.first { $0.createdAt != TranscriptEntry.unrecordedTime }?.createdAt ?? TranscriptEntry.unrecordedTime
+        return entries.map { entry in
+            if entry.createdAt != TranscriptEntry.unrecordedTime { last = entry.createdAt }
+            return last
+        }
     }
 
     private static func places(_ entries: [TranscriptEntry],
@@ -107,8 +134,8 @@ enum ChainedConversation {
         switch item.kind {
         case .userMessage:
             let images = (item.payload.attachments ?? []).compactMap { attachment -> TranscriptImageAttachment? in
-                guard let location = attachment.location, location.hasPrefix("/") else { return nil }
-                return TranscriptImageAttachment(url: URL(filePath: location), name: attachment.name)
+                guard let location = attachment.programLocation, PathRules.current.isAbsolute(location) else { return nil }
+                return TranscriptImageAttachment(url: URL(filePath: location, directoryHint: .notDirectory), name: attachment.name)
             }
             let metadata = item.payload.metadata
             return TranscriptEntry(id: id, createdAt: item.timestamp, content: .user(text: text, images: images.isEmpty ? nil : images),

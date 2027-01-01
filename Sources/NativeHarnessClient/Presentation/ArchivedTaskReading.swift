@@ -36,7 +36,8 @@ final class ArchivedTaskReading {
     func keep(_ saved: [TranscriptEntry], archived: [TranscriptEntry] = []) {
         let said = ChainedConversation.merged(archived, saved)
         guard !said.isEmpty, session.sessionChain?.spansHarnesses == true else { return }
-        let ranges = ChainedConversation.ranges(of: session.harness, in: session.sessionChain) ?? []
+        let ranges = ChainedConversation.ranges(of: session.harness, session: session.providerSessionID,
+                                                in: session.sessionChain) ?? []
         let others = ChainedConversation.otherHarnessEntries(saved, codexRanges: ranges, codexIDs: [])
         self.others = ChainedConversation.merged(archived, others)
         transcript = TranscriptTurns(said)
@@ -46,7 +47,9 @@ final class ArchivedTaskReading {
         self.entries = entries
         guard others.isEmpty || !entries.contains(where: { $0.createdAt == TranscriptEntry.unrecordedTime }) else { return }
         let oldest = hasEarlierHistory ? entries.first?.createdAt : nil
-        let shown = ChainedConversation.merged(others.filter { $0.createdAt >= oldest ?? .distantPast }, entries)
+        let times = ChainedConversation.placedTimes(others)
+        let placed = zip(others, times).filter { $1 >= oldest ?? .distantPast }.map(\.0)
+        let shown = ChainedConversation.merged(placed, entries)
         transcript = transcript.entries.isEmpty ? TranscriptTurns(shown) : transcript.updated(to: shown, change: .unknown)
     }
 

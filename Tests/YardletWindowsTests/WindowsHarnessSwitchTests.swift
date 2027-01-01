@@ -42,16 +42,21 @@ final class WindowsHarnessSwitchTests: XCTestCase {
     private var taken: Date { start + 100 }
 
     private func chain(_ first: HarnessKind, then second: HarnessKind) -> TaskSessionChain {
-        func entry(_ harness: HarnessKind, _ order: Int, from begin: Date, to end: Date?) -> TaskSessionEntry {
-            let storage = TaskStorageLocation(scope: .native, connection: nil, runtimeExecutableURL: URL(filePath: "C:/bin/agent.exe"),
-                                              workspaceURL: URL(filePath: "C:/work", directoryHint: .isDirectory))
-            return TaskSessionEntry(id: UUID(), harness: harness, device: TaskSessionChain.thisDevice, providerSessionID: "s",
-                                    storage: storage, order: order, providerOptions: [:],
-                                    ranges: [TaskHandoffRange(start: .start, end: nil, startedAt: begin, endedAt: end)],
-                                    createdAt: begin, lastUsedAt: end ?? begin)
+        chain([(first, "s", start), (second, "s", taken)])
+    }
+
+    private func chain(_ parts: [(harness: HarnessKind, session: String, from: Date)]) -> TaskSessionChain {
+        let storage = TaskStorageLocation(scope: .native, connection: nil,
+                                          runtimeExecutableURL: URL(filePath: "C:/bin/agent.exe"),
+                                          workspaceURL: URL(filePath: "C:/work", directoryHint: .isDirectory))
+        let entries = parts.enumerated().map { order, part in
+            let end = order + 1 < parts.count ? parts[order + 1].from : nil
+            return TaskSessionEntry(id: UUID(), harness: part.harness, device: TaskSessionChain.thisDevice,
+                                    providerSessionID: part.session, storage: storage, order: order, providerOptions: [:],
+                                    ranges: [TaskHandoffRange(start: .start, end: nil, startedAt: part.from, endedAt: end)],
+                                    createdAt: part.from, lastUsedAt: end ?? part.from)
         }
-        let entries = [entry(first, 0, from: start, to: taken), entry(second, 1, from: taken, to: nil)]
-        return TaskSessionChain(entries: entries, activeEntryID: entries[1].id, pending: nil)
+        return TaskSessionChain(entries: entries, activeEntryID: entries[entries.count - 1].id, pending: nil)
     }
 
     private func asked(_ text: String, at date: Date) -> TranscriptEntry {
@@ -72,6 +77,21 @@ final class WindowsHarnessSwitchTests: XCTestCase {
         XCTAssertEqual(merged, [claude[0], claude[1], codex[0], codex[1], claude[2], codex[2]].map(\.id))
         XCTAssertEqual(ChainedConversation.mergedTurns([], into: codex).map(\.id), codex.map(\.id))
         XCTAssertEqual(ChainedConversation.mergedTurns(claude, into: []).map(\.id), claude.map(\.id))
+    }
+
+    func testATurnCodexDatesToTheSecondStaysBehindTheAIItTookOverFrom() {
+        let claude = turns([start + 1, start + 60.2], of: .claudeCode), codex = turns([start + 60, start + 90], of: .codex)
+        let whole = [claude[0], claude[1], codex[0], codex[1]].map(\.id)
+        XCTAssertEqual(ChainedConversation.mergedTurns(claude, into: codex, codexStarts: [start + 60.4]).map(\.id), whole)
+        let mark = HarnessSwitchMark(id: "a", harness: .codex, isReturn: false, startedAt: start + 60.4, handoff: nil)
+        for before in [60, 60.2] {
+            let placed = HarnessSwitchMark.placements([mark], turns: [("claude", start + before, false), ("codex", start + 60, true)])
+            XCTAssertEqual(placed.keys.sorted(), ["codex"])
+        }
+        let range = TaskHandoffRange(start: .start, end: nil, startedAt: start + 60.4, endedAt: nil)
+        let said = ChainedConversation.snapshot(codex: [asked("Codex", at: start + 60)],
+                                                keeping: [asked("Claude", at: start + 60.2)], codexRanges: [range])
+        XCTAssertEqual(said.map(\.createdAt), [start + 60.2, start + 60.4])
     }
 
     func testOlderWordsOfAnotherAIWaitForTheOlderTurnsOfTheirTime() {
@@ -141,6 +161,121 @@ final class WindowsHarnessSwitchTests: XCTestCase {
         XCTAssertTrue(plain.transcript.entries.isEmpty, "only a task that changed its AI needs the saved words")
         plain.finishReading()
         XCTAssertEqual(plain.outcome, .unavailable)
+    }
+
+    func testWordsOfAnEarlierSessionOfTheSameAIAreKept() throws {
+        let first = asked("First", at: start + 1), codex = asked("Codex", at: taken + 1)
+        let again = asked("Again", at: taken + 101)
+        let twice = chain([(.claudeCode, "gone", start), (.codex, "s", taken), (.claudeCode, "s", taken + 100)])
+        let reading = archived(.claudeCode, chain: twice)
+        reading.keep([first, codex, again])
+        reading.show([again])
+        XCTAssertEqual(reading.transcript.entries, [first, codex, again])
+
+        let threads = chain([(.codex, "old", start), (.claudeCode, "c", taken), (.codex, "new", taken + 100)])
+        let words = TranscriptTurns([first, codex, again])
+        func others(beside thread: String?) throws -> [TranscriptEntry] {
+            let codex = thread.map { CodexTaskState(thread: CodexTaskDecoder().thread(from: .object(["id": .string($0)]))) }
+            return try XCTUnwrap(ChainedConversationTurns.others(of: words, chain: threads, codex: codex)).turns.entries
+        }
+        XCTAssertEqual(try others(beside: "new"), [first, codex])
+        XCTAssertEqual(try others(beside: nil), [first, codex])
+        XCTAssertEqual(try others(beside: "old"), [codex, again], "the thread that is shown brings its own words")
+    }
+
+    func testOlderWordsComeFromTheArchiveOfEverySessionThatIsNotShown() {
+        var twice = chain([(.claudeCode, "gone", start), (.codex, "s", taken), (.claudeCode, "s", taken + 100)])
+        for (index, ends) in [Int64(2), 4].enumerated() {
+            twice.entries[index].ranges[0].end = TaskArchiveBoundary(sequence: ends, itemKey: nil)
+            twice.entries[index + 1].ranges[0].start = TaskArchiveBoundary(sequence: ends, itemKey: nil)
+        }
+        let said = (0..<6).map { asked("Said \($0)", at: $0 < 4 ? start + Double($0) * 60 : taken + 100 + Double($0)) }
+        let task = UUID()
+        let items = said.enumerated().map { index, entry in
+            ConversationArchiveItem(sequence: Int64(index + 1), taskID: task, itemKey: entry.id.uuidString, version: 1,
+                                    orderKey: Double(index), position: index, kind: .userMessage, timestamp: entry.createdAt,
+                                    isFinal: true, payload: ConversationArchivePayload(text: "Said \(index)"))
+        }
+        let others = ChainedConversation.archivedRanges(in: twice, otherThan: .claudeCode, session: "s")
+        let archived = ChainedConversation.archivedEntries(items, in: others)
+        XCTAssertEqual(archived.map(\.id), said[..<4].map(\.id), "also the words of the first session that is gone")
+        let reading = self.archived(.claudeCode, chain: twice)
+        reading.keep(Array(said[3...]), archived: archived)
+        XCTAssertEqual(reading.transcript.entries.map(\.id), said.map(\.id))
+        reading.show(Array(said[4...]))
+        XCTAssertEqual(reading.transcript.entries.map(\.id), said.map(\.id))
+    }
+
+    func testAPictureFromTheArchiveKeepsItsPlaceOnThisPC() throws {
+        func image(_ location: String) -> URL? {
+            let item = ConversationArchiveItem(
+                sequence: 1, taskID: UUID(), itemKey: "k", version: 1, orderKey: 1, position: 1, kind: .userMessage,
+                timestamp: start, isFinal: true,
+                payload: ConversationArchivePayload(text: "Look", attachments: [ConversationArchiveAttachment(location: location)]))
+            guard case let .user(_, images)? = ChainedConversation.entry(from: item)?.content else { return nil }
+            return images?.first?.url
+        }
+        XCTAssertEqual(image("/C:/work/shot.png")?.nativePath, "C:\\work\\shot.png")
+        XCTAssertEqual(image("C:\\work\\shot.png")?.nativePath, "C:\\work\\shot.png")
+        XCTAssertNil(image("https://example.com/shot.png"))
+    }
+
+    func testWordsFromBeforeAnImportBelongToTheAITheyCameFrom() {
+        let before = asked("Before", at: start - 9_000), codex = asked("Codex", at: taken + 1)
+        var back = chain(.claudeCode, then: .codex)
+        back.entries[0].ranges.append(TaskHandoffRange(start: .start, end: nil, startedAt: taken + 100, endedAt: nil))
+        back.activeEntryID = back.entries[0].id
+        let reading = archived(.claudeCode, chain: back)
+        reading.keep([before, codex])
+        reading.show([before])
+        XCTAssertEqual(reading.transcript.entries, [before, codex])
+    }
+
+    func testAnswersWithoutATimeStayBehindTheirQuestion() {
+        func answer(_ text: String, at date: Date) -> TranscriptEntry {
+            TranscriptEntry(createdAt: date, content: .assistant(text: text, isStreaming: false))
+        }
+        let unrecorded = TranscriptEntry.unrecordedTime
+        let codex = [asked("Codex", at: start + 1), answer("Working", at: unrecorded), answer("Done", at: start + 9)]
+        let claude = asked("Claude", at: taken + 1)
+        let reading = archived(.claudeCode, chain: chain(.codex, then: .claudeCode))
+        reading.keep(codex + [claude])
+        reading.show([claude])
+        XCTAssertEqual(reading.transcript.entries, codex + [claude])
+        XCTAssertEqual(ChainedConversation.merged([claude], codex), codex + [claude])
+        XCTAssertEqual(ChainedConversation.placedTimes([codex[1], codex[0]]), [start + 1, start + 1])
+    }
+
+    func testAnAnswerThatEndsInTheSecondOfTheChangeIsKept() {
+        let last = asked("Last of Codex", at: taken + 0.2), claude = asked("Claude", at: taken + 2)
+        let reading = archived(.claudeCode, chain: chain([(.codex, "s", start), (.claudeCode, "s", taken + 0.6)]))
+        reading.keep([last, claude])
+        reading.show([claude])
+        XCTAssertEqual(reading.transcript.entries, [last, claude])
+        let ranges = [TaskHandoffRange(start: .start, end: nil, startedAt: taken + 0.6, endedAt: nil)]
+        XCTAssertTrue(ChainedConversation.isCodexTime(taken, in: ranges), "Codex tells its turns by whole seconds")
+        XCTAssertFalse(ChainedConversation.isCodexTime(taken + 0.2, in: ranges))
+    }
+
+    func testTurnsOlderThanTheLoadedPartAreNotAddedAtTheEnd() {
+        let file = (0..<6).map { asked("Asked \($0)", at: start + Double($0)) }
+        let own = asked("Asked 5", at: start + 5)
+        XCTAssertEqual(NativeAppTurnReading.addedTurns(native: file, shown: [file[3], file[4], own], archivedRequests: 3), [])
+        XCTAssertEqual(NativeAppTurnReading.addedTurns(native: file, shown: [file[3], file[4]], archivedRequests: 2), [file[5]])
+        XCTAssertEqual(NativeAppTurnReading.addedTurns(native: file, shown: [own], archivedRequests: 5), [file[5]])
+    }
+
+    func testATaskThatComesBackIsReadAgain() {
+        let table = TranscriptBuilderTable(), id = UUID(), shown = UUID()
+        table[shown] = TranscriptBuilder(entries: [asked("Shown", at: start)])
+        table.expectAgain(id)
+        table.expectAgain(shown)
+        XCTAssertTrue(table.isUnread(id))
+        XCTAssertFalse(table.isUnread(shown))
+        table.fill(id, with: TranscriptBuilder(entries: [asked("Saved", at: start)]))
+        XCTAssertEqual(table[id]?.entries.count, 1)
+        table.expectAgain(id)
+        XCTAssertFalse(table.isUnread(id))
     }
 
     func testTheWordsOfBothAIsStandInTheOrderTheyWereSaid() throws {

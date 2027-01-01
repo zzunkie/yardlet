@@ -204,18 +204,17 @@ its own: "Continue with another AI" on the limit banner and limit card only open
   what was sent then (`HarnessSwitchMark`), also in the home reply drawer, the side panel and archived tasks. With the
   new design off, none of this is shown.
 - **Codex in a chain:** Codex draws its own thread, so a chained task shows the other harnesses' turns beside it, by
-  time (`ChainedConversation`). An entry belongs to Codex when its id is one of the Codex thread's entries or its exact
-  time falls in a Codex range. Codex's saved transcript keeps those turns, and leaving Codex adds its turns to
-  the transcript the next harness shows. The saved transcript holds only its latest entries, so when a chained task's
-  conversation is read again (`AppModel.restoreChainedHistory`), and when an archived chained task is opened, the
-  messages it left out are read back from the conversation archive by their ranges (`TaskHandoffRange.start`, `end`;
-  `ChainedConversation.archivedEntries`): on Codex, the other harnesses' ranges, also before Codex's thread has been
-  read; on any other harness, every range. Quitting saves Codex's transcript the same way
-  (`ChainedConversation.snapshot`).
-  An archived task whose harness has no history of its own to read, such as Pi, is read from the archive alone. Only
-  the person's messages and the agents' replies come back this way, not tool calls. Beside Codex's thread those turns
-  offer no edit, retry or fork. A turn without a recorded time keeps its place in its own harness's order, and turns
-  older than the loaded part of Codex's thread wait until its earlier turns are loaded.
+  time (`ChainedConversation`). An entry belongs to Codex when its id is one of the Codex thread's entries or its time
+  falls in a Codex range. Codex's saved transcript keeps those turns, also when the app quits, and leaving Codex adds
+  its turns to the transcript the next harness shows. The saved transcript holds only its latest entries, so when a
+  chained task's conversation is read again (`AppModel.restoreChainedHistory`), and when an archived chained task is
+  opened, the messages it left out are read back from the conversation archive by their ranges
+  (`TaskHandoffRange.start`, `end`; `ChainedConversation.archivedEntries`): on Codex, the other harnesses' ranges, also
+  before Codex's thread has been read; on any other harness, every range. An archived task whose harness has no history
+  of its own to read, such as Pi, is read from the saved transcript and the archive. Only the person's messages and the
+  agents' replies come back this way, not tool calls. Beside Codex's thread those turns offer no edit, retry or fork. An
+  entry or a turn without a recorded time keeps its place in its own harness's order, and turns older than the loaded
+  part of Codex's thread wait until its earlier turns are loaded.
 - **Dividers and the merged order:** Codex dates its turns to the whole second, so a Codex turn that seems to start
   up to a second before its range is taken to start with the range (`ChainedConversation.codexTime`): for the Codex
   divider, only for turns of the Codex thread; in the merged order; and for Codex entries kept in a transcript or
@@ -226,11 +225,18 @@ its own: "Continue with another AI" on the limit banner and limit card only open
   divider places are kept for the last few inputs they were worked out for, keyed by every turn's id and start and, for
   the dividers, whether each turn is Codex's, so two windows on different tasks do not make each other work them out
   again.
+- **Whose words are whose:** only the ranges of the session that is shown count, so the words of an earlier session of
+  the same harness that is gone stay. Everything from before a task's first switch belongs to its first harness, also what
+  was said before an import (`TaskSessionEntry.ownRanges`). Codex dates its turns to the second, so a time without a
+  fraction counts from the second in which the range begins.
+- **A long conversation that is left:** Codex's thread and a Claude Code conversation are loaded from their newest turns
+  on. Before the first switch away Yardlet loads earlier ones too, until the saved transcript's limit of 500 entries is
+  reached (`AppModel.keepCodexTurnsInTranscript`, `readEarlierClaudeTurns`).
 - **In the archive:** archiving a chained task keeps its saved transcript (`TranscriptSnapshotWriter.keepSaved`), because
   a harness's own history holds only what was said with that harness. An archived task joins the saved transcript, the
   older messages of the conversation archive and the harness's own history (`ArchivedTaskReading.keep`), and shows the
-  first two alone when the harness's history cannot be read or has no times. Deleting the task removes the saved
-  transcript.
+  first two alone when the harness's history cannot be read or has no times. Bringing the task back reads the saved
+  transcript again, and deleting the task removes it.
 - **On Windows:** the picker's column and note (`WinUI/DesignModelPicker.swift`, `DesignPickerNote.swift`), the bar and
   the delivery card (`TaskHarnessSwitch.swift`, `DesignSwitchHeader.swift`), the view of the record
   (`DesignHandoffDialog.swift`) and the divider (`DesignSwitchDivider.swift`) follow the Mac's; no released Windows app
@@ -255,8 +261,9 @@ Before a switch, Yardlet reads turns the person added to the session outside Yar
 
 A turn is added once: Yardlet compares the saved requests with those already shown or archived in the harness's
 range, and when the provider's read is only the recent part, with the last request shown. Turns saved without a time,
-as ACP replays them, and turns dated while another harness had the task are dated when Yardlet reads them, so that
-they fall in the current range and are archived once.
+as ACP replays them, and turns dated before the harness took the task up last (while another one had it, or in an
+earlier use whose turns Yardlet had not read then) are dated when Yardlet reads them, so that they fall in the current
+range and are archived once.
 
 `NativeAppTurnReading.readsNativeAppTurns` is false for a harness with no source, so the switch can say that turns
 made in that harness's own app are not included.

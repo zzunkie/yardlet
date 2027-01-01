@@ -83,6 +83,14 @@ final class HarnessSwitchArchiveTests: XCTestCase {
     }
 
     func testTurnsMadeInTheOtherAppBetweenUsesAreAddedOnceAndArchived() async throws {
+        try await addOnceAndArchive(madeAt: -250)
+    }
+
+    func testATurnMissedInAnEarlierUseIsAddedOnceAndArchived() async throws {
+        try await addOnceAndArchive(madeAt: -420)
+    }
+
+    private func addOnceAndArchive(madeAt made: TimeInterval) async throws {
         let claude = turn("Start in Claude", at: -590)
         let pi = turn("Pi one", at: -450)
         let back = turn("Back in Claude", at: -350)
@@ -96,7 +104,7 @@ final class HarnessSwitchArchiveTests: XCTestCase {
         try move(&record, to: .pi, providerID: nil, at: -100,
                  after: TaskArchiveBoundary(sequence: 6, itemKey: back[1].id.uuidString))
         XCTAssertEqual(record.providerSessionID, piFile.path)
-        try piSession([("Pi one", -450), ("Made in the Pi app", -250)]).write(to: piFile)
+        try piSession([("Pi one", -450), ("Made in the Pi app", made)]).write(to: piFile)
         let model = try makeModel(record)
         try await model.conversationArchive.store.enrollTask(ConversationArchiveTaskIdentity(
             taskID: record.id, harness: HarnessKind.pi.rawValue, providerSessionID: piFile.path, enrolledReason: .started))
@@ -279,8 +287,42 @@ final class HarnessSwitchArchiveTests: XCTestCase {
         XCTAssertEqual(reading.outcome, .shown)
         XCTAssertEqual(reading.transcript.entries.map(\.id), (claude + codex).map(\.id))
         await model.unarchive(archived)
+        XCTAssertEqual(model.transcript(for: record.id).entries.map(\.id), (claude + codex).map(\.id))
         await model.delete(try XCTUnwrap(model.store.session(record.id)), providerCopy: .kept)
         XCTAssertTrue(model.transcriptSnapshots.load(for: record.id).isEmpty)
+    }
+
+    func testQuittingKeepsTheWordsOfEveryAI() async throws {
+        let asked = Date().addingTimeInterval(-400).timeIntervalSince1970.rounded()
+        let state = CodexTaskState(thread: CodexTaskDecoder().thread(from: .object([
+            "id": .string("thread-1"), "status": .object(["type": .string("idle")]),
+            "turns": .array([.object([
+                "id": .string("turn-1"), "status": .string("completed"), "startedAt": .integer(Int64(asked)),
+                "items": .array([.object([
+                    "id": .string("asked"), "type": .string("userMessage"),
+                    "content": .array([.object(["type": .string("text"), "text": .string("Asked Codex")])])
+                ])])
+            ])])
+        ])))
+        for returns in [false, true] {
+            let claude = turn("Start in Claude", at: -590), last = turn("Back in Claude", at: -190)
+            var record = SessionRecord(harness: .claudeCode, workspaceURL: root, runtimeExecutableURL: runtime, title: "Switch",
+                                       createdAt: Date().addingTimeInterval(-600), providerSessionID: "claude-origin")
+            try move(&record, to: .codex, providerID: "thread-1", at: -500,
+                     after: TaskArchiveBoundary(sequence: 2, itemKey: claude[1].id.uuidString))
+            if returns {
+                try move(&record, to: .claudeCode, providerID: nil, at: -200, after: TaskArchiveBoundary(sequence: 3, itemKey: nil))
+            }
+            let model = try makeModel(record)
+            let codex = CodexTranscriptSnapshotProjection.entries(from: state)
+            XCTAssertEqual(codex.count, 1)
+            let said = returns ? claude + codex + last : claude
+            model.mutateTranscript(for: record.id, publishImmediately: true) { $0 = TranscriptBuilder(entries: said) }
+            model.codexPresentations[record.id] = state
+            await model.shutdown()
+            XCTAssertEqual(model.transcriptSnapshots.load(for: record.id).map(\.id),
+                           (returns ? said : claude + codex).map(\.id), "\(returns)")
+        }
     }
 
     private func contextText(_ items: [ConversationArchiveItem]) -> String {
