@@ -584,13 +584,16 @@ final class AppearanceSettings {
             setting.id: group.append(SettingsGroup.row(title: setting.title, control: size.view).row)
         ]
         places.merge(colors.places) { first, _ in first }
+        if let swatches = colors.swatchGrid { places[YardletSetting.accent.id] = swatches.view }
         let code = CodeFontSettings()
         self.code = code
         places[YardletSetting.codeFontSize.id] = code.place
         self.places = places
         let page = StackPanel()
         page.spacing = SettingsStyle.groupSpacing
-        for card in [group.view, colors.view, code.view] as [UIElement] { page.children.append(card) }
+        for card in [colors.swatchGrid?.view, group.view, colors.view, code.view] as [UIElement?] {
+            if let card { page.children.append(card) }
+        }
         view = page
         changes = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification, object: UserDefaults.yardlet, queue: nil

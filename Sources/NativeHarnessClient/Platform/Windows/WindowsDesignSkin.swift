@@ -92,3 +92,12 @@ struct WindowsDesignSkins: Equatable {
 extension ThemeTone {
     init(_ color: DesignColor) { self = ThemeTone(color.rgb).with(alpha: color.alpha) }
 }
+
+extension YardletAccentPreference {
+    func windowsSwatchPalette(in mode: ThemeMode, system: WindowsThemeAccent) -> DesignPalette {
+        var palette = swatchPalette(in: mode), theme = ColorTheme()
+        theme.usePreset(self)
+        if let accent = WindowsDesignSkin.systemAccent(for: theme, system[mode].rgb) { palette.accent = accent }
+        return palette
+    }
+}

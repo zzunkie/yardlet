@@ -7,6 +7,7 @@ import WinUI
 @MainActor
 final class ColorThemeEditor {
     var view: Border { group.view }
+    private(set) var swatchGrid: ThemeSwatchGrid?
     private(set) var places: [String: FrameworkElement] = [:]
 
     private let model = AppearanceThemeDraft()
@@ -72,14 +73,26 @@ final class ColorThemeEditor {
         if let changes { NotificationCenter.default.removeObserver(changes) }
     }
 
+    private func pick(_ preset: YardletAccentPreference) {
+        model.select(preset)
+        log.write("colors: preset \(preset.rawValue)")
+        saved()
+        guard !model.failures.isEmpty else { return }
+        Task { @MainActor in try? self.foot.startBringIntoView() }
+    }
+
     private func saved() {
         model.save()
         log.write(model.failures.isEmpty ? "colors: saved" : "colors: \(model.failures.count) pairs are too close")
     }
 
     private func build(_ preset: FrameworkElement) {
-        places[YardletSetting.accent.id] = group.append(
-            SettingsGroup.row(title: YardletSetting.accent.title, control: preset).row)
+        if SettingsStyle.look.isDesign {
+            swatchGrid = ThemeSwatchGrid { [weak self] in self?.pick($0) }
+        } else {
+            places[YardletSetting.accent.id] = group.append(
+                SettingsGroup.row(title: YardletSetting.accent.title, control: preset).row)
+        }
         let interfaceFont = PlatformAppearanceSettings.font
         places[interfaceFont.id] = group.append(SettingsGroup.row(title: interfaceFont.title, control: font).row)
         for field in ThemeField.allCases {
@@ -191,7 +204,10 @@ final class ColorThemeEditor {
 
     private func draw() {
         let draft = model.draft, saved = model.saved
-        if choice.flyout == nil || draft.selectedPreset != listedPreset {
+        if let swatchGrid {
+            swatchGrid.show(draft.selectedPreset, in: WindowsTheme.isDark ? .dark : .light,
+                            system: PlatformAppearanceSettings.systemAccent)
+        } else if choice.flyout == nil || draft.selectedPreset != listedPreset {
             listedPreset = draft.selectedPreset
             choiceTitle.text = draft.selectedPreset?.title ?? L10n.string("Custom")
             ComposerParts.showValue(choiceTitle.text, of: choice)
