@@ -4,6 +4,7 @@ import Observation
 extension AppModel {
     func startMailbox(defaults: UserDefaults = .yardlet) {
         guard mailboxPreferenceObserver == nil else { return }
+        Task.detached(priority: .background) { MailAttachmentFiles.removeLeft() }
         nonisolated(unsafe) let preferences = defaults
         mailbox.announce = { [weak self] threads in
             Task { await self?.postMailNotifications(threads, defaults: preferences) }

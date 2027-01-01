@@ -5687,3 +5687,15 @@
 "Notes in the file were not imported." = "Notes in the file were not imported.";
 "Reset This Site's Permissions" = "Reset This Site's Permissions";
 "This site asks again when it needs a permission. What it uses now stops when you reload the page." = "This site asks again when it needs a permission. What it uses now stops when you reload the page.";
+"This file can't be opened here." = "This file can't be opened here.";
+"%lld of %lld files were saved." = "%lld of %lld files were saved.";
+"Save All…" = "Save All…";
+"Choose a folder for %lld files." = "Choose a folder for %lld files.";
+"Open in Another App" = "Open in Another App";
+"Previous file" = "Previous file";
+"Next file" = "Next file";
+"This kind of file can't be shown here." = "This kind of file can't be shown here.";
+"This file is %@. It is downloaded only when you ask." = "This file is %@. It is downloaded only when you ask.";
+"Downloading" = "Downloading";
+"This file could not be downloaded" = "This file could not be downloaded";
+"This file is %@, larger than Yardlet opens. Open the message on the service's website to get it." = "This file is %@, larger than Yardlet opens. Open the message on the service's website to get it.";

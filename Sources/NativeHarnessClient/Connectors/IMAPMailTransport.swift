@@ -23,6 +23,11 @@ struct IMAPMailTransport: MailAccountTransport {
     }
     func changeCursor() async throws -> String { try await session.changeCursor() }
     func changes(since cursor: String) async throws -> MailChanges { try await session.changes(since: cursor) }
+    var readsAttachments: Bool { true }
+    func attachment(_ file: MailAttachment, of messageID: String,
+                    progress: @escaping @Sendable (Double) -> Void) async throws -> Data {
+        try await session.attachment(file.id, in: messageID, limit: MailAttachmentDownload.largestBytes, progress: progress).data
+    }
 }
 
 struct IMAPMessageRef: Hashable, Sendable {
@@ -305,7 +310,8 @@ actor IMAPMailSession {
         return MIMEMessage.parse(raw)
     }
 
-    func attachment(_ attachmentID: String, in messageID: String) async throws -> (data: Data, filename: String, mimeType: String) {
+    func attachment(_ attachmentID: String, in messageID: String, limit: Int = MailAttachmentDownload.maximumBytes,
+                    progress: (@Sendable (Double) -> Void)? = nil) async throws -> (data: Data, filename: String, mimeType: String) {
         let ref = try IMAPMessageRef.parse(messageID)
         let missing = MailFailure(kind: .unavailable, message: L10n.string("No attachment with that ID on this message."))
         return try await run { client in
@@ -315,17 +321,20 @@ actor IMAPMailSession {
                 let files = try await self.wholeMessage(client, ref).attachments
                 guard files.indices.contains(index) else { throw missing }
                 let file = files[index]
+                progress?(1)
                 return (file.body, file.filename ?? L10n.string("Attachment"), file.contentType)
             }
 
             guard let file = Self.files(head.bodyStructure).first(where: { $0.section == attachmentID }),
                   let size = file.size else { throw missing }
-            let limit = MailAttachmentDownload.maximumBytes
             let tooLarge = MailFailure(kind: .unavailable, message: L10n.string("Attachment exceeds the download size limit."))
             let wireLimit = Self.attachmentWireLimit(encoding: file.encoding, decodedLimit: limit)
             guard size <= wireLimit else { throw tooLarge }
+            let reading: (@Sendable (Int) -> Void)? = progress.map { report in
+                { @Sendable bytes in report(min(1, Double(bytes) / Double(max(1, size)))) }
+            }
             let fetched = try await client.fetch(uids: [ref.uid], items: "BODY.PEEK[\(file.section)]",
-                                                 maximumResponseBytes: wireLimit + 65536)
+                                                 maximumResponseBytes: wireLimit + 65536, progress: reading)
             guard let encoded = fetched.first?.sections[file.section] else { throw missing }
             guard encoded.count <= wireLimit else { throw tooLarge }
             let bytes = MIMETransfer.decode(Array(encoded)[...], encoding: file.encoding, prefixLimit: limit + 1)
@@ -378,6 +387,7 @@ actor IMAPMailSession {
             MailAddressList.parse(part.header(name) ?? "").map { MailAddress(name: $0.name.map(MIMEWords.decode), address: $0.address) }
         }
         let text = part.bodyText
+        let placed = MailPictures.placing(part.pictures, in: part.html)
         return MailMessage(
             id: id,
             from: addresses("From").first ?? MailAddress(address: ""),
@@ -388,10 +398,11 @@ actor IMAPMailSession {
             subject: MIMEWords.decode(part.header("Subject") ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
             snippet: snippet(text),
             text: text,
-            html: MailPictures.placed(part.pictures, in: part.html),
-            attachments: part.attachments.enumerated().map { index, file in
-                MailAttachment(id: "\(index)", name: file.filename ?? L10n.string("Attachment"), size: file.body.count,
-                               mimeType: file.contentType)
+            html: placed.html,
+            attachments: part.attachments.enumerated().compactMap { index, file in
+                if let id = file.header("Content-ID"), placed.names.contains(MailPictures.name(id)) { return nil }
+                return MailAttachment(id: "\(index)", name: file.filename ?? L10n.string("Attachment"), size: file.body.count,
+                                      mimeType: file.contentType)
             },
             isDraft: flags.contains("\\draft"),
             isUnread: !flags.contains("\\seen"),

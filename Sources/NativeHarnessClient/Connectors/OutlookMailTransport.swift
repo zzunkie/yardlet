@@ -188,6 +188,17 @@ struct OutlookMailTransport: MailAccountTransport {
                                                taskID: taskID)
     }
 
+    var readsAttachments: Bool { true }
+
+    func attachment(_ file: MailAttachment, of messageID: String,
+                    progress: @escaping @Sendable (Double) -> Void) async throws -> Data {
+        let limit = MailAttachmentDownload.largestBytes
+        guard file.size <= limit else { throw GraphAPI.Failure.tooLarge(bytes: file.size, limit: limit) }
+        let path = ["me", "messages", try GraphAPI.segment(messageID), "attachments", try GraphAPI.segment(file.id), "$value"]
+        let size = Double(max(1, file.size))
+        return try await api.bytes(path, maximumBytes: limit, progress: { progress(min(1, Double($0) / size)) })
+    }
+
     private func files(of messageID: String) async throws -> [ToolJSON] {
         try await listing(of: messageID, fields: "id,name,size,contentType,isInline")
     }

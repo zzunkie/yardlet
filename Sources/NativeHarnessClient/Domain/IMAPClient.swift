@@ -32,6 +32,7 @@ actor IMAPClient {
     private var buffer = MailReadBuffer()
     private var nextTag = 1
     private var remainingResponseBytes: Int?
+    private var reading: (@Sendable (Int) -> Void)?
     private var busy = false
     private var waiting: [CheckedContinuation<Void, Never>] = []
 
@@ -116,11 +117,13 @@ actor IMAPClient {
     }
 
     func fetch(sequence: [UInt32]? = nil, uids: [UInt32]? = nil, items: String,
-               maximumResponseBytes: Int? = nil) async throws -> [IMAPFetch] {
+               maximumResponseBytes: Int? = nil, progress: (@Sendable (Int) -> Void)? = nil) async throws -> [IMAPFetch] {
         await acquire()
         remainingResponseBytes = maximumResponseBytes
+        reading = progress
         defer {
             remainingResponseBytes = nil
+            reading = nil
             release()
         }
         let command: String
@@ -547,7 +550,14 @@ actor IMAPClient {
 
     private func read(_ count: Int) async throws -> [UInt8] {
         while true {
-            if let bytes = buffer.take(count) { return bytes }
+            if let bytes = buffer.take(count) {
+                reading?(bytes.count)
+                return bytes
+            }
+            if let reading {
+                try Task.checkCancellation()
+                reading(buffer.count)
+            }
             try await fill()
         }
     }

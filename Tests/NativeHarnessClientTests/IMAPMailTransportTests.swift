@@ -142,9 +142,40 @@ final class IMAPMailTransportTests: XCTestCase {
             let result = try await read(message, attachmentID: .string(attachment))
             XCTAssertTrue(result.isError && result.text.contains(detail), result.text)
         }
+        let transport = try XCTUnwrap(center.mailAccounts().first?.1)
+        XCTAssertTrue(transport.readsAttachments)
+        let shares = MailProgressLog()
+        let wanted = MailAttachment(id: "2", name: filename, size: encoded.utf8.count - 1, mimeType: "application/pdf")
+        let large = try await transport.attachment(wanted, of: "7:12:INBOX", progress: { shares.add($0) })
+        XCTAssertEqual(large, pdf, "A file past the agents' limit is read whole for the mailbox")
+        XCTAssertEqual(shares.values, shares.values.sorted())
+        XCTAssertGreaterThan(shares.values.count, 0)
+        let small = try await transport.attachment(MailAttachment(id: "0", name: filename, size: pdf.count, mimeType: "application/pdf"),
+                                                   of: "7:11:INBOX", progress: { _ in })
+        XCTAssertEqual(small, pdf)
+        do {
+            _ = try await transport.attachment(MailAttachment(id: "1", name: "large.zip", size: 1_000_000_000, mimeType: "application/zip"),
+                                               of: "7:12:INBOX", progress: { _ in })
+            XCTFail("A file larger than the mailbox opens is not read")
+        } catch {}
+
         let commands = opener.imapServers.flatMap(\.commands)
         XCTAssertFalse(commands.contains("UID FETCH 12 (BODY.PEEK[1])"))
         XCTAssertFalse(commands.contains { $0.contains("../2") || $0.contains("STORE") })
+    }
+
+    func testAPictureTheBodyShowsIsNotListedAsAFile() {
+        let png = FakeGmailPNG.base64
+        let raw = "Content-Type: multipart/mixed; boundary=\"m\"\r\n\r\n--m\r\nContent-Type: multipart/related; boundary=\"r\"\r\n\r\n"
+            + "--r\r\nContent-Type: text/html\r\n\r\n<p>Logo <img src=\"cid:logo@example\"></p>\r\n"
+            + "--r\r\nContent-Type: image/png; name=\"logo.png\"\r\nContent-ID: <logo@example>\r\n"
+            + "Content-Disposition: inline; filename=\"logo.png\"\r\nContent-Transfer-Encoding: base64\r\n\r\n\(png)\r\n--r--\r\n"
+            + "--m\r\nContent-Type: text/plain; name=\"notes.txt\"\r\nContent-Disposition: attachment; filename=\"notes.txt\"\r\n\r\n"
+            + "notes\r\n--m--\r\n"
+        let message = IMAPMailSession.message(MIMEMessage.parse(Data(raw.utf8)), id: "7:1:INBOX", flags: [], date: Date())
+        XCTAssertEqual(message.attachments.map(\.name), ["notes.txt"])
+        XCTAssertEqual(message.attachments.map(\.id), ["1"], "A file keeps its place among the message's parts")
+        XCTAssertTrue(message.html?.contains("data:image/png;base64,") == true)
     }
 
     func testGmailThreadReferenceUsesTheAPIIdentifier() async throws {

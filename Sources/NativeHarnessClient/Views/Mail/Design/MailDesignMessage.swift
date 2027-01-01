@@ -7,6 +7,7 @@ struct MailDesignMessage: View {
     let actions: MailActions
     var fold: (() -> Void)?
     @Environment(\.yardletInterfaceScale) private var scale
+    @Environment(\.mailAttachmentViewer) private var attachments
     @Environment(\.colorScheme) private var colorScheme
     @State private var htmlHeight: CGFloat = 40
     @State private var showsRemoteContent = false
@@ -15,12 +16,8 @@ struct MailDesignMessage: View {
         let content = VStack(alignment: .leading, spacing: 14) {
             header
             messageBody
-            if !message.attachments.isEmpty {
-                SentAttachmentFlow(spacing: 8, alignsTrailing: false) {
-                    ForEach(message.attachments) { attachment in
-                        MailDesignAttachmentChip(name: attachment.name, size: Int64(attachment.size))
-                    }
-                }
+            if !message.attachments.isEmpty, let attachments {
+                MailAttachmentList(message: message, viewer: attachments)
             }
             if message.isDraft {
                 HStack(spacing: 8) {

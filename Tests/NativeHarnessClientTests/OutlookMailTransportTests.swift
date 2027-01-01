@@ -39,6 +39,10 @@ final class OutlookMailTransportTests: XCTestCase {
         let read = try XCTUnwrap(graph.requests.first { $0.query["$filter"] == ["conversationId eq 'conv-quote'"] })
         XCTAssertEqual(read.headers["Prefer"], "outlook.body-content-type=\"html\"")
         XCTAssertFalse(graph.requests.contains { $0.method != "GET" }, "Reading changes nothing")
+        let quoteFile = try await transport.attachment(try XCTUnwrap(thread.messages[1].attachments.first), of: "m2",
+                                                       progress: { _ in })
+        XCTAssertEqual(quoteFile, Data("%PDF-quote".utf8))
+        XCTAssertEqual(graph.requests.last?.path, "/v1.0/me/messages/m2/attachments/att-1/$value")
 
         try await transport.change("conv-quote", .read(true))
         try await transport.change("conv-quote", .archived)
@@ -133,6 +137,8 @@ private final class FakeGraphMail: ConnectorHTTPTransport, @unchecked Sendable {
             answer = .object(["value": .array([.object(["id": .string("att-1"), "name": .string("quote-v3.pdf"),
                                                         "size": .integer(186_400), "contentType": .string("application/pdf"),
                                                         "isInline": .bool(false)])])])
+        case ("GET", "/v1.0/me/messages/m2/attachments/att-1/$value"):
+            return (Data("%PDF-quote".utf8), HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
         case ("GET", let path) where path.hasSuffix("/attachments"):
             answer = .object(["value": .array([])])
         case ("GET", "/v1.0/me/mailFolders/inbox/messages/delta"):

@@ -27,18 +27,25 @@ enum MailPictures {
     static func isShown(_ data: Data) -> Bool { data.count <= pictureLimit && ImageFileKind(head: data)?.sentType != nil }
 
     static func placed(_ pictures: [String: Data], in html: String?) -> String? {
-        guard let html, !pictures.isEmpty else { return html }
+        placing(pictures, in: html).html
+    }
+
+    static func placing(_ pictures: [String: Data], in html: String?) -> (html: String?, names: Set<String>) {
+        guard let html, !pictures.isEmpty else { return (html, []) }
         let source = html as NSString
         var output = "", last = 0, left = messageLimit
+        var names: Set<String> = []
         for place in places(in: html) {
-            guard let data = pictures[name(source.substring(with: place.range(at: 2)))], data.count <= left, isShown(data),
+            let found = name(source.substring(with: place.range(at: 2)))
+            guard let data = pictures[found], data.count <= left, isShown(data),
                   let type = ImageFileKind(head: data)?.sentType else { continue }
             left -= data.count
+            names.insert(found)
             output += source.substring(with: NSRange(location: last, length: place.range.location - last))
             output += source.substring(with: place.range(at: 1)) + "data:\(type);base64," + data.base64EncodedString()
             last = place.range.location + place.range.length
         }
-        return output + source.substring(from: last)
+        return (output + source.substring(from: last), names)
     }
 
     static func load<Content: Sendable, Picture: Sendable>(

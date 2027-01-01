@@ -14,8 +14,13 @@ struct ConnectorResponseLimit: LocalizedError {
 
 extension URLSessionConnectorTransport {
     func send(_ request: URLRequest, maximumBytes: Int) async throws -> (Data, HTTPURLResponse) {
+        try await send(request, maximumBytes: maximumBytes, progress: { _ in })
+    }
+
+    func send(_ request: URLRequest, maximumBytes: Int,
+              progress: @escaping @Sendable (Int) -> Void) async throws -> (Data, HTTPURLResponse) {
         let (results, completion) = AsyncThrowingStream<(Data, HTTPURLResponse), Error>.makeStream()
-        let receiver = BoundedConnectorResponse(maximumBytes: maximumBytes, completion: completion)
+        let receiver = BoundedConnectorResponse(maximumBytes: maximumBytes, completion: completion, progress: progress)
         let limited = URLSession(configuration: session.configuration, delegate: receiver, delegateQueue: nil)
         defer { limited.invalidateAndCancel() }
         limited.dataTask(with: request).resume()
@@ -30,11 +35,14 @@ extension URLSessionConnectorTransport {
 private final class BoundedConnectorResponse: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     let maximumBytes: Int
     let completion: AsyncThrowingStream<(Data, HTTPURLResponse), Error>.Continuation
+    let progress: @Sendable (Int) -> Void
     private var body = Data()
 
-    init(maximumBytes: Int, completion: AsyncThrowingStream<(Data, HTTPURLResponse), Error>.Continuation) {
+    init(maximumBytes: Int, completion: AsyncThrowingStream<(Data, HTTPURLResponse), Error>.Continuation,
+         progress: @escaping @Sendable (Int) -> Void) {
         self.maximumBytes = maximumBytes
         self.completion = completion
+        self.progress = progress
     }
 
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
@@ -54,6 +62,7 @@ private final class BoundedConnectorResponse: NSObject, URLSessionDataDelegate, 
             return
         }
         body.append(data)
+        progress(body.count)
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,

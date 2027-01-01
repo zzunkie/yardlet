@@ -41,6 +41,16 @@ final class GmailMailTransportTests: XCTestCase {
         XCTAssertEqual(thread.messages[1].attachments.map(\.size), [186_400])
         XCTAssertEqual(thread.webURL?.absoluteString, "https://mail.google.com/mail/?authuser=dana@example.com#all/t-quote")
         XCTAssertTrue(gmail.requests.allSatisfy { $0.method == "GET" }, "Reading changes nothing")
+        XCTAssertTrue(transport.readsAttachments)
+        let shares = MailProgressLog()
+        let file = try await transport.attachment(try XCTUnwrap(thread.messages[2].attachments.first), of: "q3",
+                                                  progress: { shares.add($0) })
+        XCTAssertEqual(file, Data("%PDF-1.4".utf8))
+        XCTAssertEqual(shares.values.last, 1)
+
+        let pictured = try await transport.thread("t-inline")
+        XCTAssertEqual(pictured.messages.first?.attachments.map(\.name), ["notes.txt"], "A picture the body shows is no file")
+        XCTAssertTrue(pictured.messages.first?.html?.contains("data:image/png;base64,") == true)
 
         for change in [MailThreadChange.read(true), .read(false), .starred(true), .archived] {
             try await transport.change("t-quote", change)
@@ -248,6 +258,8 @@ private final class FakeGmailThreads: ConnectorHTTPTransport, @unchecked Sendabl
             answer = .object(["id": .string("t-ci"), "messages": .array([
                 Self.message("c1", from: "GitHub <ci@example.com>", subject: "CI passed", labels: ["INBOX"],
                              date: 1_762_050_000, snippet: "All checks passed")])])
+        case ("GET", "/gmail/v1/users/me/threads/t-inline"):
+            answer = .object(["id": .string("t-inline"), "messages": .array([Self.pictured])])
         case ("POST", "/gmail/v1/users/me/drafts"):
             answer = .object(["id": .string("d1")])
         case ("GET", "/gmail/v1/users/me/drafts"):
@@ -297,6 +309,25 @@ private final class FakeGmailThreads: ConnectorHTTPTransport, @unchecked Sendabl
 
     static let longAttachmentID = String(repeating: "ANGjdJ8x", count: 50)
 
+    private static var pictured: ToolJSON {
+        func part(_ type: String, _ name: String, _ data: Data, contentID: String? = nil) -> ToolJSON {
+            var headers: [ToolJSON] = []
+            if let contentID { headers.append(.object(["name": .string("Content-ID"), "value": .string("<\(contentID)>")])) }
+            return .object(["mimeType": .string(type), "filename": .string(name), "headers": .array(headers),
+                            "body": .object(["size": .integer(Int64(data.count)), "data": .string(ConnectorOAuth.base64URL(data))])])
+        }
+        let html = part("text/html", "", Data(#"<p>Our logo <img src="cid:logo@example"></p>"#.utf8))
+        let logo = part("image/png", "logo.png", Data(base64Encoded: FakeGmailPNG.base64)!, contentID: "logo@example")
+        let notes = part("text/plain", "notes.txt", Data("notes".utf8))
+        return .object(["id": .string("p1"), "threadId": .string("t-inline"), "labelIds": .array([.string("INBOX")]),
+                        "internalDate": .string("1762000000000"), "snippet": .string("Our logo"),
+                        "payload": .object(["mimeType": .string("multipart/mixed"), "headers": .array([
+                            .object(["name": .string("From"), "value": .string("Ana <ana@example.com>")]),
+                            .object(["name": .string("Subject"), "value": .string("Logo")])]),
+                            "parts": .array([.object(["mimeType": .string("multipart/related"), "parts": .array([html, logo])]),
+                                             notes])])])
+    }
+
     private static func quote(full: Bool) -> [ToolJSON] {
         [message("q1", from: "김하늘 <haneul@example.com>", subject: "견적서 회신 부탁드립니다", labels: ["INBOX"],
                  date: 1_762_000_000, snippet: "견적서를 보내 드립니다", body: full ? "안녕하세요. 견적서를 보내 드립니다." : nil),
@@ -334,3 +365,14 @@ private final class FakeGmailThreads: ConnectorHTTPTransport, @unchecked Sendabl
     }
 }
 
+
+final class MailProgressLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var seen: [Double] = []
+    var values: [Double] { lock.withLock { seen } }
+    func add(_ value: Double) { lock.withLock { seen.append(value) } }
+}
+
+enum FakeGmailPNG {
+    static let base64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+}

@@ -207,6 +207,7 @@ final class AppQuit {
             }
             log.write("quit: \(finished ? "finished" : "did not finish in time")")
             model.finishSavesBeforeQuit()
+            MailAttachmentFiles.removeAll()
             stage = .ended
             onEnd()
         }
