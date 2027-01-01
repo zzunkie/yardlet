@@ -710,6 +710,8 @@ final class AppModelRemoteBridge: RemoteBridge {
             guard !item.isNotFromPerson, let policy = FollowUpPolicy(harness: session.harness),
                   let index = queue.firstIndex(where: { $0.id == id }) else { return RemoteError(.notAllowed) }
             let chip = ComposerQueueChip.make(policy: policy, queue: queue, at: index, canSend: true)
+            if action != .remove, model.sendRefusal(for: session) != nil,
+               let refusal = Self.composerRefusal(of: session, in: model) { return refusal }
             switch action {
             case .sendNow:
                 guard chip.send != nil else { return RemoteError(.notAllowed) }

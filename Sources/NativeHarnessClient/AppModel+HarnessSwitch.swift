@@ -54,11 +54,12 @@ extension AppModel {
         let archive = ((try? await conversationArchive.loadItems(for: record.id)) ?? [])
             .filter { $0.sequence <= pending.boundary.sequence }
         let now = Date()
+        let preparedAt = pending.preparedAt
         chain.markSessionGone(entry.id)
         chain.cancelPrepared(at: now)
         let target = HarnessSwitchTarget(harness: entry.harness, connection: entry.storage.connection,
                                          scope: entry.storage.scope, runtimeExecutableURL: entry.storage.runtimeExecutableURL)
-        guard (try? await prepare(&chain, of: record, to: target, archive: archive, at: now)) != nil,
+        guard (try? await prepare(&chain, of: record, to: target, archive: archive, at: preparedAt)) != nil,
               chain.pending?.isReturn == false, matchingSession(session) != nil,
               (try? await adopt(chain, in: record)) != nil else { return false }
         return true

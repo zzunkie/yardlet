@@ -12,13 +12,13 @@ final class HarnessSwitchSendTests: XCTestCase {
         addTeardownBlock { [root] in try? FileManager.default.removeItem(at: root!) }
     }
 
-    private func fixture(target: HarnessKind, phase: PendingHarnessSwitch.Phase? = nil, returnsTo providerID: String? = nil,
+    private func fixture(origin: HarnessKind = .claudeCode, target: HarnessKind, phase: PendingHarnessSwitch.Phase? = nil, returnsTo providerID: String? = nil,
                          switching: Bool = true, returnBoundary: TaskArchiveBoundary = .start,
                          adapter: SwitchScriptedAdapter) throws -> (AppModel, SessionRecord) {
         let runtime = root.appending(path: "runtime")
         try Data("#!/bin/sh\nexit 0\n".utf8).write(to: runtime)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: runtime.path)
-        var record = SessionRecord(harness: .claudeCode, workspaceURL: root, runtimeExecutableURL: runtime, title: "Switch",
+        var record = SessionRecord(harness: origin, workspaceURL: root, runtimeExecutableURL: runtime, title: "Switch",
                                    createdAt: Date().addingTimeInterval(-600), providerSessionID: "claude-origin")
         var chain = TaskSessionChain.starting(from: record, device: TaskSessionChain.thisDevice,
                                               at: Date().addingTimeInterval(-600))
@@ -31,7 +31,7 @@ final class HarnessSwitchSendTests: XCTestCase {
             chain.confirm(at: Date().addingTimeInterval(-500))
             record.sessionChain = chain
             if let entry = chain.activeEntry { record.use(entry) }
-            let back = HarnessSwitchTarget(harness: .claudeCode, runtimeExecutableURL: runtime)
+            let back = HarnessSwitchTarget(harness: origin, runtimeExecutableURL: runtime)
             _ = try chain.prepareSwitch(to: back, workspaceURL: root, options: nil, boundary: .start, context: "",
                                         device: TaskSessionChain.thisDevice, originContext: nil,
                                         at: Date().addingTimeInterval(-400))
@@ -73,7 +73,7 @@ final class HarnessSwitchSendTests: XCTestCase {
             restoresIndexOnLaunch: false)
         addTeardownBlock { await model.shutdown() }
         model.runtimeSelections.select(runtime, for: target)
-        model.runtimeSelections.select(runtime, for: .claudeCode)
+        model.runtimeSelections.select(runtime, for: origin)
         model.antigravityConversationStore = AntigravityConversationStore(root: root.appending(path: "agy"))
         return (model, record)
     }
@@ -172,6 +172,25 @@ final class HarnessSwitchSendTests: XCTestCase {
             XCTAssertEqual(creates, 0, "\(phase)")
             XCTAssertEqual(model.followUps.item(item.id, in: record.id)?.state, .pending)
             XCTAssertEqual(model.store.session(record.id)?.sessionChain?.pending?.phase, phase)
+            let queued = await model.submitFollowUp(HarnessUserInput(text: "Queue this"), action: .queue, to: record)
+            XCTAssertFalse(queued)
+            XCTAssertEqual(model.followUps.queue(for: record.id).count, 1)
+            let remote = await AppModelRemoteBridge(model: model).perform(.actOnQueued(
+                taskID: record.id.uuidString, itemID: "queued:\(item.id.uuidString)", action: .sendNow))
+            XCTAssertEqual(remote?.code, .busy)
+
+            let codex = SwitchScriptedAdapter(kind: .codex)
+            let (codexModel, codexTask) = try fixture(target: .codex, phase: phase, adapter: codex)
+            let codexQueued = await codexModel.submitFollowUp(HarnessUserInput(text: "Queue this"), action: .queue, to: codexTask)
+            XCTAssertFalse(codexQueued)
+            XCTAssertTrue(codexModel.followUps.queue(for: codexTask.id).isEmpty)
+
+            let claude = SwitchScriptedAdapter(kind: .claudeCode)
+            let (shellModel, shellTask) = try fixture(origin: .grokBuild, target: .claudeCode, phase: phase, adapter: claude)
+            shellModel.runShellCommand("echo refused", in: shellTask)
+            XCTAssertNil(shellModel.runningShellCommandBySessionID[shellTask.id])
+            XCTAssertEqual(shellModel.composerDrafts.tasks.draft(for: shellTask.id).notice,
+                           shellModel.sendRefusal(for: shellTask)?.message)
         }
 
         let adapter = SwitchScriptedAdapter(kind: .grokBuild)
@@ -191,6 +210,34 @@ final class HarnessSwitchSendTests: XCTestCase {
         XCTAssertEqual(sends.first?.clientMessageID, pending.send?.clientMessageUUID)
     }
 
+    func testANotDeliveredSwitchGivesTheMessageBackBeforeTheQueueMoves() async throws {
+        let adapter = SwitchScriptedAdapter(kind: .grokBuild)
+        let (model, record) = try fixture(target: .grokBuild, phase: .sent, adapter: adapter)
+        let later = QueuedFollowUp(draft: CodexComposerDraft("Then plan B"))
+        model.followUps.append(later, to: record.id)
+        await model.settleHarnessSwitch(record.id, as: .notDelivered, restoring: "Use plan A")
+        try await Task.sleep(for: .milliseconds(300))
+        XCTAssertEqual(model.composerDrafts.tasks.draft(for: record.id).text, "Use plan A")
+        XCTAssertEqual(model.store.session(record.id)?.harness, .claudeCode)
+        let sends = await adapter.sends
+        XCTAssertTrue(sends.isEmpty)
+        XCTAssertEqual(model.followUps.item(later.id, in: record.id)?.state, .pending)
+    }
+
+    func testAShellCommandThatIsTheFirstMessageAfterASwitchIsJournaled() async throws {
+        let adapter = SwitchScriptedAdapter(kind: .claudeCode)
+        let (model, record) = try fixture(origin: .grokBuild, target: .claudeCode, adapter: adapter)
+        model.runShellCommand("echo shell-output", in: record)
+        try await waitUntil { await !adapter.sends.isEmpty }
+        let sends = await adapter.sends
+        XCTAssertEqual(sends.count, 1)
+        XCTAssertEqual(sends.first?.text.components(separatedBy: "<yardlet-context").count, 2)
+        let pending = try XCTUnwrap(model.store.session(record.id)?.sessionChain?.pending)
+        XCTAssertEqual(pending.phase, .sent)
+        XCTAssertNotNil(pending.send?.clientMessageUUID)
+        XCTAssertEqual(sends.first?.clientMessageID, pending.send?.clientMessageUUID)
+    }
+
     func testStartingOverAfterAGoneSessionLeavesTheMessageInFlightOutOfTheContext() async throws {
         let earlier = TranscriptEntry(createdAt: Date().addingTimeInterval(-300), content: .user(text: "Earlier plan"))
         let inFlight = TranscriptEntry(createdAt: Date(), content: .user(text: "Message in flight"))
@@ -206,9 +253,15 @@ final class HarnessSwitchSendTests: XCTestCase {
         let stored = try await model.conversationArchive.loadItems(for: record.id)
         XCTAssertEqual(stored.map(\.sequence), [1, 2])
 
+        try await Task.sleep(for: .milliseconds(20))
+        let sentAt = Date()
+        try await Task.sleep(for: .milliseconds(20))
         try await model.attach(record, resumesExistingSession: true)
-        let pending = try XCTUnwrap(model.store.session(record.id)?.sessionChain?.pending)
+        let chain = try XCTUnwrap(model.store.session(record.id)?.sessionChain)
+        let pending = try XCTUnwrap(chain.pending)
         XCTAssertEqual(pending.isReturn, false)
+        XCTAssertEqual(chain.entry(pending.targetEntryID)?.ranges.first?.contains(sentAt), true)
+        XCTAssertEqual(chain.entry(pending.originEntryID)?.ranges.last?.contains(sentAt), false)
         XCTAssertEqual(pending.boundary, boundary)
         XCTAssertTrue(pending.context.contains("Earlier plan"), pending.context)
         XCTAssertFalse(pending.context.contains("Message in flight"), pending.context)

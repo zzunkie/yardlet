@@ -75,6 +75,11 @@ final class HarnessSwitchArchiveTests: XCTestCase {
         let items = try await model.conversationArchive.loadItems(for: record.id)
         XCTAssertEqual(items.compactMap(\.payload.revision), [])
         XCTAssertEqual(items.map(\.itemKey), (origin + codex).map(\.id.uuidString))
+
+        model.mutateTranscript(for: record.id, publishImmediately: true) { $0.appendUser("Typed before the thread loads") }
+        await model.flushConversationArchive()
+        let after = try await model.conversationArchive.loadItems(for: record.id)
+        XCTAssertEqual(after.map(\.itemKey), (origin + codex).map(\.id.uuidString))
     }
 
     func testTurnsMadeInTheOtherAppBetweenUsesAreAddedOnceAndArchived() async throws {

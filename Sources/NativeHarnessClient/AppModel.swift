@@ -1642,7 +1642,7 @@ final class AppModel {
         guard session.harness == .codex,
               !draft.isEmpty,
               store.sessions.contains(where: { $0.id == session.id }) else { return false }
-        if action != .queue, let refusal = sendRefusal(for: session) {
+        if let refusal = sendRefusal(for: session, queueing: action == .queue) {
             keepUnsent(draft, for: session.id, place: place, reason: refusal.message)
             return false
         }
@@ -1808,6 +1808,10 @@ final class AppModel {
         var input = input
         input.text = input.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !input.isEmpty else { return false }
+        if let refusal = sendRefusal(for: session, queueing: action == .queue) {
+            keepUnsent(Self.codexDraft(from: input), for: session.id, place: place, reason: refusal.message)
+            return false
+        }
         if action != .automatic, composerDrafts.tasks.draft(for: session.id).editState != nil {
             guard place == .composer else { return waitForEdit(Self.codexDraft(from: input), from: place, in: session.id) }
             composerDrafts.tasks.draft(for: session.id).notice = L10n.string("Edited messages cannot be queued or steered.")
@@ -2070,7 +2074,7 @@ final class AppModel {
         in sessionID: UUID,
         allowing approval: PlanLimit? = nil
     ) async {
-        guard let task = store.sessions.first(where: { $0.id == sessionID }), harnessSwitchUnsettled(sessionID) == nil else { return }
+        guard let task = store.sessions.first(where: { $0.id == sessionID }), sendRefusal(for: task) == nil else { return }
         if let limit = planLimit(for: task), limit != approval {
             markFollowUpFailed(itemID, message: limit.message, in: sessionID)
             return
@@ -2135,7 +2139,8 @@ final class AppModel {
             await settlePendingTurnReportBeforePersonTurn(for: session.id)
         }
         guard var item = followUps.item(itemID, in: session.id), item.state != .sent,
-              firstBlocker(of: session, among: TaskBlocker.holdingOffSends) == nil, harnessSwitchUnsettled(session.id) == nil,
+              firstBlocker(of: session, among: TaskBlocker.holdingOffSends) == nil,
+              let current = store.session(session.id), sendRefusal(for: current) == nil,
               attaching || handlesBySessionID[session.id] != nil,
               !Task.isCancelled, followUps.claim(itemID) else { return }
         defer { followUps.finish(itemID) }
@@ -2492,6 +2497,10 @@ final class AppModel {
               !isHeld(session, by: TaskBlocker.holdingOffActions) else { return }
         let command = command.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !command.isEmpty else { return }
+        if let refusal = sendRefusal(for: session) {
+            composerDrafts.tasks.draft(for: session.id).notice = refusal.message
+            return
+        }
         guard runningShellCommandBySessionID[session.id] == nil else {
             composerDrafts.tasks.draft(for: session.id).notice = L10n.string("A shell command is already running")
             return
@@ -2576,12 +2585,13 @@ final class AppModel {
     private func deliverShellCommand(for sessionID: UUID) async {
         guard let session = store.sessions.first(where: { $0.id == sessionID }), session.harness == .claudeCode,
               !Self.isWorking(session), firstBlocker(of: session, among: TaskBlocker.holdingOffSends) == nil,
-              continuations.accountSwitchesAfterTurn[sessionID] == nil,
+              sendRefusal(for: session) == nil, continuations.accountSwitchesAfterTurn[sessionID] == nil,
               !continuations.awaitsRestartContinuation(sessionID), !followUps.isStopping,
               !followUps.queue(for: sessionID).contains(where: { $0.state != .failed }),
               let delivery = pendingShellDeliveries[sessionID]?.first else { return }
         continuations.startingShellOutput.insert(sessionID)
         defer { continuations.startingShellOutput.remove(sessionID) }
+        var journaled = false
         do {
             if handlesBySessionID[sessionID] == nil {
                 try await attach(session, resumesExistingSession: session.providerSessionID != nil)
@@ -2604,12 +2614,20 @@ final class AppModel {
                 return
             }
             continuations.startingShellOutput.remove(sessionID)
-            try await adapter.send(HarnessUserInput(text: submission.text), to: handle)
+            var input = HarnessUserInput(text: submission.text)
+            input.clientMessageID = try await harnessSwitchWillSend(sessionID, sending: submission.text, person: delivery.text)
+            journaled = input.clientMessageID != nil
+            try await adapter.send(input, to: handle)
+            journaled = false
             try await contextWasDelivered(to: sessionID)
         } catch {
             guard !followUps.isStopping else { return }
             takeShellDelivery(delivery, for: sessionID)
             guard store.sessions.contains(where: { $0.id == sessionID }) else { return }
+            if journaled, await !harnessSwitchSendWasReturned(sessionID) {
+                await turnEnded(sessionID, as: .failed, cause: .notStarted, notificationDetail: error.localizedDescription)
+                return
+            }
             await turnEnded(sessionID, as: .failed, cause: .notStarted, notificationDetail: error.localizedDescription)
             errorBySessionID[sessionID] = error.localizedDescription
             recordLocalError(error.localizedDescription, for: sessionID)

@@ -38,7 +38,8 @@ extension AppModel {
     }
 
     func syncTranscriptToArchive(_ entries: [TranscriptEntry], change: TranscriptChange?, for sessionID: UUID) {
-        guard !isVisualFixture, !store.isTemporary(sessionID), !entries.isEmpty else { return }
+        guard !isVisualFixture, !store.isTemporary(sessionID), !entries.isEmpty,
+              store.session(sessionID)?.harness != .codex else { return }
         conversationArchive.syncTranscript(
             entries,
             change: change,

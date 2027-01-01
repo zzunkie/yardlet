@@ -31,6 +31,13 @@ extension AppModel {
         return send.clientMessageUUID
     }
 
+    func sendRefusal(for session: SessionRecord, queueing: Bool) -> TaskSendRefusal? {
+        let refusal = sendRefusal(for: session)
+        guard queueing else { return refusal }
+        if case .switchUnsettled? = refusal { return refusal }
+        return nil
+    }
+
     func harnessSwitchSendWasReturned(_ id: UUID) async -> Bool {
         await harnessSwitchSendFailed(id, restoresDraft: false) == .notDelivered
     }
@@ -51,6 +58,7 @@ extension AppModel {
         if status == .completed {
             _ = try? await store.changeSessionChain(id: id) { $0.sessionChain?.confirm(at: Date()) }
             scheduleFollowUpDrain(for: id)
+            scheduleShellDelivery(for: id)
         } else if status == .failed {
             await harnessSwitchSendFailed(id)
         }
@@ -94,8 +102,11 @@ extension AppModel {
             record.sessionChain = chain
             if verdict == .notDelivered, let entry { record.use(entry) }
         }
-        defer { scheduleFollowUpDrain(for: id) }
-        guard verdict == .notDelivered, let updated else { return }
+        guard verdict == .notDelivered, let updated else {
+            scheduleFollowUpDrain(for: id)
+            scheduleShellDelivery(for: id)
+            return
+        }
         forgetRuntimeState(of: id)
         followArchiveSegment(of: updated)
         let draft = composerDrafts.tasks.draft(for: id)

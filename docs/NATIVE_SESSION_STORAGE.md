@@ -56,7 +56,8 @@ sessions belong to the task and in what order (`Domain/TaskSessionChain.swift`).
   starts a new session and sends the whole conversation (`source="handoff"`). When the earlier session is gone (the Claude
   Code transcript, the Antigravity conversation or the Pi session file no longer exists), the entry is marked
   `sessionGone` and a new session of that harness gets the whole conversation from the local archive, up to where the
-  switch began, so the message being sent is not also part of the context. Before a return, Codex is asked for the
+  switch began, so the message being sent is not also part of the context, and its range starts when the switch was
+  prepared, so that message falls inside it. Before a return, Codex is asked for the
   thread; and when resuming the earlier session fails because it is gone or the harness cannot
   load sessions (`HarnessSwitchResume`), Yardlet marks it gone and starts the new session with the whole conversation
   instead.
@@ -94,8 +95,10 @@ turn's end. If Yardlet quits or the provider process ends before that, the next 
 | Others | Not checked: the switch waits for the person to say whether it arrived |
 
 While a send is being checked, or its outcome is uncertain, the task refuses every send, including scheduled and
-task messages (`TaskSendRefusal.switchUnsettled`); queued messages wait and go out once the switch settles. A queued
-message that is the first after a switch goes through the same journal as one sent from the composer. When the
+task messages, queueing and Claude Code shell commands (`TaskSendRefusal.switchUnsettled`). Messages already queued
+wait and go out once the switch is confirmed; when the first message did not arrive, it returns to the composer ahead
+of them. A queued message or shell output that is the first after a switch goes through the same journal as one sent
+from the composer. When the
 provider fails the send itself, Yardlet checks first and gives the message back only when it did not arrive.
 
 - **Not delivered:** the task goes back to the harness it came from, and the message returns to the empty composer.
