@@ -312,12 +312,13 @@ final class TaskSidebar {
             view.rowDefinitions.append(row)
         }
 
+        let sign = NewDesign.shows(.sidebarRows) ? WindowsTheme.accent : WindowsTheme.secondaryText
         let home = SidebarList.actionRow(glyph: "\u{E80F}", title: L10n.string("Home"),
                                          height: SidebarStyle.homeRowHeight, weight: 500, glyphSize: 12,
-                                         glyphColor: WindowsTheme.secondaryText, chosenGlyph: "\u{EA8A}")
+                                         glyphColor: sign, chosenGlyph: "\u{EA8A}")
         let schedules = SidebarList.actionRow(glyph: "\u{E823}", title: L10n.string("Scheduled tasks"),
                                               height: SidebarStyle.homeRowHeight, glyphSize: 12,
-                                              glyphColor: WindowsTheme.secondaryText)
+                                              glyphColor: sign)
         let calendar = SidebarList.actionRow(glyph: CalendarParts.Glyph.calendar, title: L10n.string("Calendar"),
                                              height: SidebarStyle.homeRowHeight, glyphSize: 12,
                                              glyphColor: WindowsTheme.secondaryText)
@@ -788,7 +789,8 @@ final class TaskSidebar {
                     title: session.title, subtitle: place, mark: .harness(session.harness),
                     isUnread: session.hasUnreadUpdate,
                     status: SidebarTaskIndicatorProjection.status(of: session, detail: detail, isShellBusy: false),
-                    idleStatus: session.status.displayName),
+                    idleStatus: session.status.displayName,
+                    endMark: SidebarEndMark.mark(of: session, detail: detail, isShellBusy: false)),
                     actions: hosts.actions(host.id))
             }
         }
@@ -1096,6 +1098,7 @@ final class SidebarTaskBody {
         var summary: String?
         var folders: [URL] = []
         var foldedTasks: [UUID] = []
+        var endMark: SidebarRowMark?
     }
 
     struct Group {
@@ -1318,7 +1321,9 @@ final class SidebarTaskBody {
                 title: title, subtitle: subtitle, mark: .harness(session.harness), isUnread: session.hasUnreadUpdate,
                 status: status(session), idleStatus: session.status.displayName, place: row.familyPlace,
                 isFamilyFolded: row.hasFamily ? folds?.isCollapsed(SidebarProjection.familyKey(for: session.id)) : nil,
-                worktree: SidebarWorktreeProjection.detail(for: session)))
+                worktree: SidebarWorktreeProjection.detail(for: session),
+                endMark: SidebarEndMark.mark(of: session, detail: details[session.id],
+                                             isShellBusy: shellBusy.contains(session.id))))
         case let .split(split, members):
             return .split(split.id, SidebarTaskRow.State(
                 title: title, mark: .split(isVertical: split.isVertical), isUnread: members.contains(where: \.hasUnreadUpdate),
@@ -1327,7 +1332,7 @@ final class SidebarTaskBody {
                 members: members.map { member in
                     let words = [member.title, member.harness.displayName, status(member)?.accessibilityName]
                     return .init(id: member.id, title: member.title, help: words.compactMap { $0 }.joined(separator: " · "))
-                }))
+                }, endMark: SidebarEndMark.mark(of: members, details: details, shellBusy: shellBusy)))
         }
     }
 
@@ -1400,7 +1405,9 @@ final class SidebarTaskBody {
                     of: section.allRows.flatMap(\.familySessions), details: details, shellBusy: shellBusy) : nil,
                 summary: complete.map { ProjectSidebarPresentation.taskSummary(of: $0.sessions, shellBusy: shellBusy) },
                 folders: complete?.roots ?? [],
-                foldedTasks: section.isCollapsed ? section.allRows.flatMap(\.familySessions).map(\.id) : [])
+                foldedTasks: section.isCollapsed ? section.allRows.flatMap(\.familySessions).map(\.id) : [],
+                endMark: section.isCollapsed ? SidebarEndMark.mark(
+                    of: section.allRows.flatMap(\.familySessions), details: details, shellBusy: shellBusy) : nil)
         }
         return drawing
     }
@@ -1441,7 +1448,7 @@ final class SidebarTaskBody {
             keptKeys.insert(project.key)
             section.show(.init(name: project.group.displayName, summary: project.summary, folders: project.folders,
                                isCollapsed: project.isCollapsed, showsMore: project.hiddenRowCount > 0,
-                               showsEmptyState: project.showsEmptyState, status: project.status),
+                               showsEmptyState: project.showsEmptyState, status: project.status, endMark: project.endMark),
                          foldedTasks: project.foldedTasks)
             plans.append((section.list, items(project.rows)))
             sections.append(section)
@@ -1548,6 +1555,7 @@ final class SidebarProjectSection {
         var showsMore = false
         var showsEmptyState = false
         var status: SidebarTaskStatus?
+        var endMark: SidebarRowMark?
 
         func help(_ facts: SidebarRowFacts) -> String {
             let folders = folders.map { folder in
@@ -1560,7 +1568,8 @@ final class SidebarProjectSection {
         }
 
         func spoken(_ facts: SidebarRowFacts) -> String {
-            ([L10n.string(isCollapsed ? "Collapsed" : "Expanded"), summary, status?.accessibilityName].compactMap(\.self)
+            ([L10n.string(isCollapsed ? "Collapsed" : "Expanded"), summary, status?.accessibilityName,
+              endMark == .blocked ? SidebarRowMark.blocked.title : nil].compactMap(\.self)
                 + facts.spoken(worktree: nil)).joined(separator: ", ")
         }
     }
@@ -1677,7 +1686,7 @@ final class SidebarProjectSection {
         view.padding = Thickness(left: 0, top: 0, right: 0, bottom: state.isCollapsed || isUnderHost ? 0 : 8)
         more.visibility = state.showsMore ? .visible : .collapsed
         empty.visibility = state.showsEmptyState ? .visible : .collapsed
-        end.show(status: state.status)
+        end.show(status: state.status, mark: state.endMark)
         try? AutomationProperties.setName(header, L10n.format("Project %@", state.name))
         describe()
     }

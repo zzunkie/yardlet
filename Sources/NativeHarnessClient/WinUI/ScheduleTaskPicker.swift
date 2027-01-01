@@ -153,7 +153,7 @@ final class ScheduleTaskPicker {
         button.horizontalAlignment = .stretch
         button.horizontalContentAlignment = .stretch
         button.padding = Thickness(left: 8, top: 0, right: 8, bottom: 0)
-        SidebarStyle.least(SidebarStyle.rowHeight, of: button)
+        SidebarStyle.least(SidebarStyle.choiceHeight, of: button)
         button.content = line
         try? AutomationProperties.setName(button, item.line)
         if item.id == chosen { try? AutomationProperties.setItemStatus(button, L10n.string("Selected")) }

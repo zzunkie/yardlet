@@ -48,6 +48,9 @@ final class SidebarRowEnd {
     private var drawn: [SidebarRowTrailingItem] = []
     private var percentLabel: TextBlock?
     private var drewRing = false
+    private let showsOneMark = NewDesign.shows(.sidebarRows)
+    private var mark: SidebarRowMark?
+    private var drawnMark: SidebarRowMark?
     private var buttons: StackPanel?
     private var menu: FlyoutBase?
     private var startNested: (@MainActor () -> Void)?
@@ -60,7 +63,7 @@ final class SidebarRowEnd {
     init(read: @escaping @MainActor () -> SidebarRowFacts) {
         followed = UnseenFacts(SidebarRowFacts(), read: read)
         marks.orientation = .horizontal
-        marks.minWidth = Self.cell
+        marks.minWidth = showsOneMark ? 0 : Self.cell
         marks.horizontalAlignment = .right
         marks.verticalAlignment = .center
         view.margin = Thickness(left: 3, top: 0, right: 0, bottom: 0)
@@ -79,8 +82,9 @@ final class SidebarRowEnd {
         ring?.isActive = !paused
     }
 
-    func show(status: SidebarTaskStatus?, isWorktree: Bool = false) {
+    func show(status: SidebarTaskStatus?, isWorktree: Bool = false, mark: SidebarRowMark? = nil) {
         self.status = status
+        self.mark = mark
         self.isWorktree = isWorktree
         if followed.reads == 0 { follow() } else { draw() }
     }
@@ -181,6 +185,28 @@ final class SidebarRowEnd {
     }
 
     private func draw() {
+        if showsOneMark { drawMark() } else { drawItems() }
+        showButtons()
+    }
+
+    private func drawMark() {
+        let next = SidebarEndMark.mark(mark, with: facts.pullRequest)
+        guard facts.showsRing != drewRing || next != drawnMark else { return }
+        drawnMark = next
+        drewRing = facts.showsRing
+        marks.children.clear()
+        ring = nil
+        if facts.showsRing { addRing() } else if let next { marks.children.append(SidebarEndMark.view(next)) }
+    }
+
+    private func addRing() {
+        let ring = ProgressRing()
+        ring.isActive = !isPaused
+        self.ring = ring
+        marks.children.append(Self.place(ring: ring, title: L10n.string(facts.isRenaming ? "Renaming…" : "In progress")))
+    }
+
+    private func drawItems() {
         let items = SidebarTaskIndicatorProjection.trailingItems(
             isScheduledRun: facts.isScheduledRun, isWorktree: isWorktree, pullRequest: facts.pullRequest,
             cpuPercent: facts.cpuPercent, status: status)
@@ -194,15 +220,11 @@ final class SidebarRowEnd {
             marks.children.clear()
             ring = nil
             if facts.showsRing {
-                let ring = ProgressRing()
-                ring.isActive = !isPaused
-                self.ring = ring
-                marks.children.append(Self.place(ring: ring, title: L10n.string(facts.isRenaming ? "Renaming…" : "In progress")))
+                addRing()
             } else {
-                for item in items { marks.children.append(mark(item)) }
+                for item in items { marks.children.append(view(of: item)) }
             }
         }
-        showButtons()
     }
 
     private static func place(ring: ProgressRing, title: String) -> FrameworkElement {
@@ -220,7 +242,7 @@ final class SidebarRowEnd {
         items.count == drawn.count && zip(items, drawn).allSatisfy { $0 == $1 || (percent($0) != nil && percent($1) != nil) }
     }
 
-    private func mark(_ item: SidebarRowTrailingItem) -> FrameworkElement {
+    private func view(of item: SidebarRowTrailingItem) -> FrameworkElement {
         switch item {
         case .scheduled: return Self.place(ComposerParts.glyph(ConversationStyle.Glyph.clock, size: 10))
         case .worktree: return Self.place(ComposerParts.glyph(ConversationStyle.Glyph.branch, size: 10))

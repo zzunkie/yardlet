@@ -6,8 +6,9 @@ import WinUI
 
 @MainActor
 enum SidebarStyle {
-    static let rowHeight: Double = 30
-    static let twoLineRowHeight: Double = 42
+    static var rowHeight: Double { NewDesign.shows(.sidebarRows) ? Double(DesignMetrics.line) : choiceHeight }
+    static var twoLineRowHeight: Double { NewDesign.shows(.sidebarRows) ? Double(DesignMetrics.twoLine) : 42 }
+    static let choiceHeight: Double = 30
     static let homeRowHeight: Double = 28
     static let rowCornerRadius: Double = 10
     static let sectionGap: Double = 16
@@ -24,7 +25,7 @@ enum SidebarStyle {
     static let titleFontSize: Double = 13
     static let labelLeading: Double = 13
     static let labelFontSize: Double = 12
-    static let sectionFontSize: Double = 10
+    static var sectionFontSize: Double { NewDesign.shows(.sidebarRows) ? Double(DesignTypeMetrics.caption) : 10 }
     static let headerHeight: Double = 28
     static let outlineThickness: Double = 0.5
     static let statusDotSize: Double = 6
@@ -374,7 +375,7 @@ final class SidebarRowPlate {
         view.isHitTestVisible = false
         view.margin = Thickness(left: 0, top: 0, right: -SidebarStyle.rowTrailingPadding, bottom: 0)
         view.cornerRadius = ConversationStyle.corners(cornerRadius)
-        let thickness = isOutlined ? SidebarStyle.outlineThickness : 0
+        let thickness = isOutlined && !NewDesign.shows(.sidebarRows) ? SidebarStyle.outlineThickness : 0
         view.borderThickness = Thickness(left: thickness, top: thickness, right: thickness, bottom: thickness)
         draw()
     }
@@ -416,6 +417,7 @@ final class SidebarTaskRow {
         var isOffline = false
         var worktree: String?
         var members: [Member] = []
+        var endMark: SidebarRowMark?
 
         struct Member: Equatable {
             var id: UUID
@@ -432,9 +434,16 @@ final class SidebarTaskRow {
 
         func spokenStatus(_ facts: SidebarRowFacts) -> String {
             ([status?.accessibilityName ?? idleStatus,
+              SidebarEndMark.mark(endMark, with: facts.pullRequest) == .blocked ? SidebarRowMark.blocked.title : nil,
               isUnread && status != .unread ? SidebarTaskStatus.unread.accessibilityName : nil,
               subtitle, place == nil ? nil : L10n.string("Nested session")].compactMap(\.self)
                 + facts.spoken(worktree: worktree)).joined(separator: ", ")
+        }
+
+        func titleWeight(isChosen: Bool) -> UInt16 {
+            if isUnread { return 600 }
+            guard NewDesign.shows(.sidebarRows), members.isEmpty else { return 400 }
+            return endMark == .needsAnswer ? 600 : isChosen ? 500 : 400
         }
     }
 
@@ -491,6 +500,7 @@ final class SidebarTaskRow {
         try? Grid.setColumn(end.view, 2)
         grid.children.append(end.view)
         end.onFacts = { [weak self] in self?.describe() }
+        if NewDesign.shows(.sidebarRows) { entry.plate.onChosen = { [weak self] _ in self?.weigh() } }
         item.content = grid
         grid.background = SidebarStyle.clear
         item.pointerEntered.addHandler { [weak self] _, args in
@@ -645,15 +655,19 @@ final class SidebarTaskRow {
             title.text = state.title
             try? AutomationProperties.setName(entry.view, state.spokenName)
         }
-        if before?.isUnread != state.isUnread {
-            title.fontWeight = UWP.FontWeight(weight: state.isUnread ? 600 : 400)
-        }
-        if before == nil || before?.status != state.status || before?.worktree != state.worktree {
-            end.show(status: state.status, isWorktree: state.worktree != nil)
+        if before?.isUnread != state.isUnread || before?.endMark != state.endMark { weigh() }
+        if before == nil || before?.status != state.status || before?.worktree != state.worktree
+            || before?.endMark != state.endMark {
+            end.show(status: state.status, isWorktree: state.worktree != nil, mark: state.endMark)
         }
         if let before, before.members.map(\.id) != state.members.map(\.id) { end.follow() }
         if before?.isOffline != state.isOffline { grid.opacity = state.isOffline ? 0.55 : 1 }
         describe()
+    }
+
+    private func weigh() {
+        guard let drawn else { return }
+        title.fontWeight = UWP.FontWeight(weight: drawn.titleWeight(isChosen: entry.plate.isChosen))
     }
 
     private func reachNextRow(_ reaches: Bool, height: Double) {

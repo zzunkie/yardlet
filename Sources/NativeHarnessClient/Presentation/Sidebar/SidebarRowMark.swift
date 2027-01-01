@@ -44,6 +44,10 @@ enum SidebarRowMarkProjection {
             .min { rank($0) < rank($1) }
     }
 
+    static func mark(_ own: SidebarRowMark?, with pullRequest: TaskPullRequestRowMark?) -> SidebarRowMark? {
+        own != .needsAnswer && blocks(pullRequest) ? .blocked : own
+    }
+
     static func blocks(_ pullRequest: TaskPullRequestRowMark?) -> Bool {
         pullRequest?.glyph == .checksFailing || pullRequest?.glyph == .changesRequested
     }
