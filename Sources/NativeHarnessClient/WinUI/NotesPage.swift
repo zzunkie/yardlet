@@ -256,7 +256,7 @@ final class NotesPage {
         ConnectorSetupParts.show(writing, when: isOpen)
         ConnectorSetupParts.show(empty, when: !isOpen && next.hasListed)
         WholeWords.show(L10n.string(next.hasNotes ? "No note open" : "No notes yet"), in: emptyTitle)
-        if shownID != next.loadID { load(next, takesKeyboard: last != nil) }
+        if shownID != next.loadID { load(next, takesKeyboard: last != nil) } else { shownNote = next.selection }
         showStatus()
         showConflict(next.conflict, last: last?.conflict)
         if last?.revision != nil, next.revision == nil { KeptKeyboard.handOn(from: card.view, to: editor.box) }

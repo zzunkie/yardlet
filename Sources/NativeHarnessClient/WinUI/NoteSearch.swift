@@ -83,6 +83,7 @@ final class NoteSearch: SearchedText {
         note.onPainted = { [weak self] in self?.drawSoon() }
         note.box.loaded.addHandler { [weak self] _, _ in self?.drawSoon() }
         note.box.sizeChanged.addHandler { [weak self] _, _ in self?.drawSoon() }
+        TextScale.shared.follow(self) { [weak self] in self?.drawSoon() }
     }
 
     var words: String { note.words }

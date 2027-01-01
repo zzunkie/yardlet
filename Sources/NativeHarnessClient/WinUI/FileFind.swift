@@ -174,7 +174,10 @@ final class FileFind {
     }
 
     func textChanged() {
-        if isOpen { look(after: .milliseconds(200), moves: false) }
+        guard isOpen else { return }
+        let asked = waiting
+        look(after: .milliseconds(200), moves: false)
+        if isLooking, case .step? = asked { waiting = asked }
     }
 
     private func replace(all: Bool) {
