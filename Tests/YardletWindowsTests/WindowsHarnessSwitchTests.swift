@@ -38,8 +38,10 @@ final class WindowsHarnessSwitchTests: XCTestCase {
         XCTAssertNil(Piece(handoff(.deliveredWithoutReply)), "a message that arrived has no way back")
     }
 
-    func testTheWordsOfBothAIsStandInTheOrderTheyWereSaid() throws {
-        let start = Date(timeIntervalSince1970: 1_800_000_000), taken = start + 100
+    private let start = Date(timeIntervalSince1970: 1_800_000_000)
+    private var taken: Date { start + 100 }
+
+    private func chain(_ first: HarnessKind, then second: HarnessKind) -> TaskSessionChain {
         func entry(_ harness: HarnessKind, _ order: Int, from begin: Date, to end: Date?) -> TaskSessionEntry {
             let storage = TaskStorageLocation(scope: .native, connection: nil, runtimeExecutableURL: URL(filePath: "C:/bin/agent.exe"),
                                               workspaceURL: URL(filePath: "C:/work", directoryHint: .isDirectory))
@@ -48,9 +50,102 @@ final class WindowsHarnessSwitchTests: XCTestCase {
                                     ranges: [TaskHandoffRange(start: .start, end: nil, startedAt: begin, endedAt: end)],
                                     createdAt: begin, lastUsedAt: end ?? begin)
         }
-        let claude = entry(.claudeCode, 0, from: start, to: taken), codex = entry(.codex, 1, from: taken, to: nil)
-        let chain = TaskSessionChain(entries: [claude, codex], activeEntryID: codex.id, pending: nil)
-        let entries = [start + 1, taken + 2].map { TranscriptEntry(createdAt: $0, content: .user(text: "Asked", images: [])) }
+        let entries = [entry(first, 0, from: start, to: taken), entry(second, 1, from: taken, to: nil)]
+        return TaskSessionChain(entries: entries, activeEntryID: entries[1].id, pending: nil)
+    }
+
+    private func asked(_ text: String, at date: Date) -> TranscriptEntry {
+        TranscriptEntry(createdAt: date, content: .user(text: text, images: []))
+    }
+
+    private func turns(_ dates: [Date?], of harness: HarnessKind) -> [ConversationTurn] {
+        let entries = dates.indices.map { asked("\(harness.rawValue) \($0)", at: start + Double($0)) }
+        var turns = ConversationProjectionCache().transcript(TranscriptTurns(entries), harness: harness, status: .ready,
+                                                             latestTurnIsComplete: true).turns
+        for (index, date) in dates.enumerated() { turns[index].timing.startedAt = date }
+        return turns
+    }
+
+    func testATurnWithoutATimeKeepsItsPlaceInItsOwnConversation() {
+        let claude = turns([start + 1, nil, start + 30], of: .claudeCode), codex = turns([nil, start + 20, nil], of: .codex)
+        let merged = ChainedConversation.mergedTurns(claude, into: codex).map(\.id)
+        XCTAssertEqual(merged, [claude[0], claude[1], codex[0], codex[1], claude[2], codex[2]].map(\.id))
+        XCTAssertEqual(ChainedConversation.mergedTurns([], into: codex).map(\.id), codex.map(\.id))
+        XCTAssertEqual(ChainedConversation.mergedTurns(claude, into: []).map(\.id), claude.map(\.id))
+    }
+
+    func testOlderWordsOfAnotherAIWaitForTheOlderTurnsOfTheirTime() {
+        let claude = turns([start + 1, start + 30], of: .claudeCode), codex = turns([start + 20, start + 40], of: .codex)
+        XCTAssertEqual(ChainedConversation.mergedTurns(claude, into: codex, hasEarlier: true).map(\.id),
+                       [codex[0], claude[1], codex[1]].map(\.id))
+        XCTAssertEqual(ChainedConversation.mergedTurns(claude, into: codex, hasEarlier: false).count, 4)
+    }
+
+    func testTheLimitCardLeavesWithTheTurnItBelongsTo() throws {
+        func others(_ entry: TranscriptEntry, in chain: TaskSessionChain) throws -> ChainedConversationTurns {
+            try XCTUnwrap(ChainedConversationTurns.others(of: TranscriptTurns([entry]), chain: chain))
+        }
+        let later = try others(asked("Later", at: taken + 5), in: chain(.codex, then: .claudeCode))
+        let earlier = try others(asked("Earlier", at: start + 5), in: chain(.claudeCode, then: .codex))
+        for (others, codex, keepsCard) in [(later, start + 1, false), (earlier, taken + 1, true)] {
+            var shown = ConversationProjectionCache().transcript(TranscriptTurns([asked("Codex", at: codex)]), harness: .codex,
+                                                                 status: .ready, latestTurnIsComplete: true)
+            let card = UUID()
+            shown.limitCardEntryID = card
+            shown.join(others, by: ConversationProjectionCache())
+            XCTAssertEqual(shown.turns.count, 2)
+            XCTAssertEqual(shown.limitCardEntryID, keepsCard ? card : nil)
+        }
+    }
+
+    private func archived(_ harness: HarnessKind, chain: TaskSessionChain?) -> ArchivedTaskReading {
+        var session = SessionRecord(harness: harness, workspaceURL: URL(filePath: "C:/work", directoryHint: .isDirectory),
+                                    runtimeExecutableURL: URL(filePath: "C:/bin/agent.exe"), title: "Task", providerSessionID: "s")
+        session.sessionChain = chain
+        return ArchivedTaskReading(record: ArchivedSessionRecord(session: session, archivedAt: nil, isProviderArchived: false))
+    }
+
+    func testAnArchivedTaskShowsTheWordsOfEveryAI() {
+        let codex = asked("Codex", at: start + 1), claude = asked("Claude", at: taken + 1), newer = asked("Newer", at: taken + 9)
+        let reading = archived(.claudeCode, chain: chain(.codex, then: .claudeCode))
+        reading.keep([codex, claude])
+        XCTAssertEqual(reading.transcript.entries, [codex, claude])
+        reading.show([claude, newer])
+        XCTAssertEqual(reading.transcript.entries, [codex, claude, newer])
+        reading.finishReading()
+        XCTAssertEqual(reading.outcome, .shown)
+
+        let undated = archived(.pi, chain: chain(.codex, then: .pi))
+        undated.keep([codex, claude])
+        undated.show([asked("Replayed", at: TranscriptEntry.unrecordedTime)])
+        XCTAssertEqual(undated.transcript.entries, [codex, claude], "a history without times has no place among the others")
+    }
+
+    func testAnArchivedTaskWhoseLastAIKeptNothingStillShowsWhatWasSaid() {
+        let codex = asked("Codex", at: start + 1)
+        let reading = archived(.openCode, chain: chain(.codex, then: .openCode))
+        XCTAssertEqual(reading.outcome, .reading)
+        reading.keep([codex])
+        reading.finishReading()
+        XCTAssertEqual(reading.outcome, .shown)
+        XCTAssertEqual(reading.transcript.entries, [codex])
+
+        var unused = chain(.codex, then: .openCode)
+        unused.entries[1].ranges = []
+        let left = asked("Left out of the saved words", at: start + 0.5), moved = archived(.openCode, chain: unused)
+        moved.keep([codex], archived: [left])
+        XCTAssertEqual(moved.transcript.entries, [left, codex], "an AI that never answered hides nobody's words")
+
+        let plain = archived(.claudeCode, chain: nil)
+        plain.keep([codex])
+        XCTAssertTrue(plain.transcript.entries.isEmpty, "only a task that changed its AI needs the saved words")
+        plain.finishReading()
+        XCTAssertEqual(plain.outcome, .unavailable)
+    }
+
+    func testTheWordsOfBothAIsStandInTheOrderTheyWereSaid() throws {
+        let chain = chain(.claudeCode, then: .codex)
+        let entries = [start + 1, taken + 2].map { asked("Asked", at: $0) }
         let others = try XCTUnwrap(ChainedConversationTurns.others(of: TranscriptTurns(entries), chain: chain))
         XCTAssertEqual(others.harness, .claudeCode)
         let cache = ConversationProjectionCache()
@@ -126,7 +221,6 @@ final class WindowsHarnessSwitchTests: XCTestCase {
     }
 
     func testEveryAIThatTookOverIsMarkedBeforeItsFirstTurn() {
-        let start = Date(timeIntervalSince1970: 1_800_000_000)
         let marks = [HarnessSwitchMark(id: "a", harness: .codex, isReturn: false, startedAt: start + 60, handoff: "x"),
                      HarnessSwitchMark(id: "b", harness: .claudeCode, isReturn: true, startedAt: start + 120, handoff: nil)]
         let turns: [(id: String, startedAt: Date?, isCodex: Bool)] = [

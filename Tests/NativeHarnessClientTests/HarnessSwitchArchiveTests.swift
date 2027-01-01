@@ -262,6 +262,27 @@ final class HarnessSwitchArchiveTests: XCTestCase {
         }
     }
 
+    func testAnArchivedTaskKeepsTheWordsOfEveryAI() async throws {
+        let claude = turn("Start in Claude", at: -590), codex = turn("First Codex request", at: -450)
+        var record = SessionRecord(harness: .claudeCode, workspaceURL: root, runtimeExecutableURL: runtime, title: "Switch",
+                                   createdAt: Date().addingTimeInterval(-600), providerSessionID: "claude-origin")
+        try move(&record, to: .codex, providerID: "thread-1", at: -500,
+                 after: TaskArchiveBoundary(sequence: 2, itemKey: claude[1].id.uuidString))
+        let model = try makeModel(record, keepsRows: true)
+        model.transcriptSnapshots.scheduleSave(claude + codex, for: record.id)
+        await model.archive(record)
+        await model.loadArchivedTasks()
+        let archived = try XCTUnwrap(model.store.archivedSessions?.first { $0.session.id == record.id })
+        XCTAssertEqual(model.transcriptSnapshots.load(for: record.id).map(\.id), (claude + codex).map(\.id))
+        let reading = ArchivedTaskReading(record: archived)
+        await model.readArchivedConversation(reading)
+        XCTAssertEqual(reading.outcome, .shown)
+        XCTAssertEqual(reading.transcript.entries.map(\.id), (claude + codex).map(\.id))
+        await model.unarchive(archived)
+        await model.delete(try XCTUnwrap(model.store.session(record.id)), providerCopy: .kept)
+        XCTAssertTrue(model.transcriptSnapshots.load(for: record.id).isEmpty)
+    }
+
     private func contextText(_ items: [ConversationArchiveItem]) -> String {
         HarnessSwitchContext.envelope(HarnessSwitchContext.bundle(archive: items, nativeTurns: [], returningAfter: nil,
                                                                   changedFiles: []), isReturn: false, from: .codex).text

@@ -150,6 +150,11 @@ final class TranscriptSnapshotWriter {
         queue.async { repository.base.remove(for: sessionID) }
     }
 
+    func keepSaved(_ sessionID: UUID) {
+        if pending[sessionID] != nil { writePending(for: sessionID) }
+        heldSources.remove(sessionID)
+    }
+
     func flush() {
         for id in Array(pending.keys) { writePending(for: id) }
         queue.sync {}

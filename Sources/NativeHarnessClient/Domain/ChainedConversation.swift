@@ -3,9 +3,11 @@ import Foundation
 enum ChainedConversation {
     private static let archiveNamespace = UUID(uuidString: "6F1D2C8E-3B4A-4E59-9C71-2A8B5D0E7F13")!
 
-    static func codexRanges(in chain: TaskSessionChain?) -> [TaskHandoffRange]? {
+    static func codexRanges(in chain: TaskSessionChain?) -> [TaskHandoffRange]? { ranges(of: .codex, in: chain) }
+
+    static func ranges(of harness: HarnessKind, in chain: TaskSessionChain?) -> [TaskHandoffRange]? {
         guard let chain, chain.spansHarnesses else { return nil }
-        let ranges = chain.entries.filter { $0.harness == .codex }.flatMap(\.ranges)
+        let ranges = chain.entries.filter { $0.harness == harness }.flatMap(\.ranges)
         return ranges.isEmpty ? nil : ranges
     }
 

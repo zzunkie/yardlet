@@ -214,7 +214,8 @@ its own: "Continue with another AI" on the limit banner and limit card only open
   (`ChainedConversation.snapshot`).
   An archived task whose harness has no history of its own to read, such as Pi, is read from the archive alone. Only
   the person's messages and the agents' replies come back this way, not tool calls. Beside Codex's thread those turns
-  offer no edit, retry or fork.
+  offer no edit, retry or fork. A turn without a recorded time keeps its place in its own harness's order, and turns
+  older than the loaded part of Codex's thread wait until its earlier turns are loaded.
 - **Dividers and the merged order:** Codex dates its turns to the whole second, so a Codex turn that seems to start
   up to a second before its range is taken to start with the range (`ChainedConversation.codexTime`): for the Codex
   divider, only for turns of the Codex thread; in the merged order; and for Codex entries kept in a transcript or
@@ -225,6 +226,11 @@ its own: "Continue with another AI" on the limit banner and limit card only open
   divider places are kept for the last few inputs they were worked out for, keyed by every turn's id and start and, for
   the dividers, whether each turn is Codex's, so two windows on different tasks do not make each other work them out
   again.
+- **In the archive:** archiving a chained task keeps its saved transcript (`TranscriptSnapshotWriter.keepSaved`), because
+  a harness's own history holds only what was said with that harness. An archived task joins the saved transcript, the
+  older messages of the conversation archive and the harness's own history (`ArchivedTaskReading.keep`), and shows the
+  first two alone when the harness's history cannot be read or has no times. Deleting the task removes the saved
+  transcript.
 - **On Windows:** the picker's column and note (`WinUI/DesignModelPicker.swift`, `DesignPickerNote.swift`), the bar and
   the delivery card (`TaskHarnessSwitch.swift`, `DesignSwitchHeader.swift`), the view of the record
   (`DesignHandoffDialog.swift`) and the divider (`DesignSwitchDivider.swift`) follow the Mac's; no released Windows app

@@ -4090,7 +4090,11 @@ final class AppModel {
                 sessionTools.forget(session.id)
                 connectorCenter?.appCalls.forget(task: session.id)
             }
-            transcriptSnapshots.remove(for: session.id)
+            if case .archive = removal, session.sessionChain?.spansHarnesses == true {
+                transcriptSnapshots.keepSaved(session.id)
+            } else {
+                transcriptSnapshots.remove(for: session.id)
+            }
             providerCapabilitiesBySessionID.removeValue(forKey: session.id)
             harnessSwitchesBySessionID.removeValue(forKey: session.id)
             providerUsageBySessionID.removeValue(forKey: session.id)

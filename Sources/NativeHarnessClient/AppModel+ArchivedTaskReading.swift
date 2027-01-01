@@ -4,24 +4,9 @@ extension AppModel {
     func readArchivedConversation(_ reading: ArchivedTaskReading) async {
         defer { reading.finishReading() }
         guard reading.outcome == .reading, !isVisualFixture else { return }
-        let readsOwn = Self.readsSavedConversation(of: reading.session.harness)
-        if readsOwn, let providerID = reading.session.providerSessionID {
-            await readArchivedProviderConversation(reading, providerID: providerID)
-        }
-        await showChainedHistory(in: reading, readsOwn: readsOwn)
-    }
-
-    private func showChainedHistory(in reading: ArchivedTaskReading, readsOwn: Bool) async {
         let session = reading.session
-        let ranges = ChainedConversation.archivedRanges(in: session.sessionChain, otherThan: readsOwn ? session.harness : nil)
-        guard !ranges.isEmpty, let items = try? await archivedConversationItems(for: session.id) else { return }
-        let archived = ChainedConversation.archivedEntries(items, in: ranges)
-        guard !archived.isEmpty else { return }
-        reading.show(session.harness == .codex ? archived : ChainedConversation.merged(archived, reading.transcript.entries))
-    }
-
-    private func readArchivedProviderConversation(_ reading: ArchivedTaskReading, providerID: String) async {
-        let session = reading.session
+        if session.sessionChain?.spansHarnesses == true { await keepEveryHarnessesWords(in: reading) }
+        guard let providerID = session.providerSessionID else { return }
         switch session.harness {
         case .claudeCode:
             let reader = claudeSessionReader(for: session)
@@ -55,6 +40,15 @@ extension AppModel {
         }
     }
 
+    private func keepEveryHarnessesWords(in reading: ArchivedTaskReading) async {
+        let session = reading.session
+        let saved: [UUID: [TranscriptEntry]] = await transcriptSnapshots.restore([session.id]) { _, saved in (saved, nil) }
+        let readsOwn = Self.readsSavedConversation(of: session.harness) && session.providerSessionID != nil
+        let ranges = ChainedConversation.archivedRanges(in: session.sessionChain, otherThan: readsOwn ? session.harness : nil)
+        let items = ranges.isEmpty ? [] : (try? await archivedConversationItems(for: session.id)) ?? []
+        reading.keep(saved[session.id] ?? [], archived: ChainedConversation.archivedEntries(items, in: ranges))
+    }
+
     func readEarlierArchivedHistory(_ reading: ArchivedTaskReading) async {
         guard reading.outcome == .shown, reading.hasEarlierHistory, !reading.isReadingEarlier,
               let providerID = reading.session.providerSessionID else { return }
@@ -74,8 +68,8 @@ extension AppModel {
             guard let read = try? await Task.detached(priority: .utility, operation: {
                 try reader.readEarlierTurns(window)
             }).value, reading.claudeWindow == window else { return }
-            reading.show(read.applied(to: reading.transcript.entries))
             reading.claudeWindow = read.window
+            reading.show(read.applied(to: reading.entries))
         }
     }
 }
