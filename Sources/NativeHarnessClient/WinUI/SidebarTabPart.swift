@@ -14,6 +14,7 @@ final class SidebarTabPart {
     private let dot = Border()
     private let words: TextBlock
     private var shown: SidebarTabItem?
+    private var side = Double(Metrics.tabSide)
 
     init(_ tab: SidebarTab) {
         self.tab = tab
@@ -86,10 +87,14 @@ final class SidebarTabPart {
         let color = (item.isSelected ? WindowsTheme.text : WindowsTheme.secondaryText).brush
         icon.foreground = color
         words.foreground = color
-        button.padding = DesignParts.sides(item.isSelected ? Double(Metrics.tabSide) : 0)
+        button.padding = DesignParts.sides(item.isSelected ? side : 0)
         let state = [item.isSelected ? "Selected" : nil, item.isMarked ? "Unread" : nil].compactMap { $0 }
         try? AutomationProperties.setItemStatus(button, state.map { L10n.string($0) }.joined(separator: ", "))
     }
 
-    func hold(words width: Double) { words.maxWidth = width }
+    func hold(words width: Double, side: Double) {
+        words.maxWidth = width
+        self.side = side
+        button.padding = DesignParts.sides(shown?.isSelected == true ? side : 0)
+    }
 }

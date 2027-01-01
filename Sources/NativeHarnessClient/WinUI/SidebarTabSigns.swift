@@ -24,6 +24,13 @@ enum SidebarTabSigns {
 }
 
 enum SidebarTabRoom {
+    private static let comfortable = 72.0
+    private static let leastSide = 6.0
+
+    static func side(besideWords room: Double, wanted: Double) -> Double {
+        max(min(leastSide, wanted), wanted - max(0, comfortable - room) / 2)
+    }
+
     static func words(in track: Double, others: Int, least: Double, icon: Double, side: Double) -> Double {
         max(0, track - Double(max(0, others)) * least - icon - 2 * side)
     }

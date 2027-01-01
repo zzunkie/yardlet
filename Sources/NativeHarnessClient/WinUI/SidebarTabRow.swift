@@ -114,10 +114,11 @@ final class SidebarTabRow {
     private func fitWords() {
         guard let count = choices?.items.count, view.actualWidth > 0 else { return }
         let scale = TextScale.shared.value, icon = scale.size(Double(Metrics.tabIcon))
-        let room = SidebarTabRoom.words(
+        let wanted = Double(Metrics.tabSide), room = SidebarTabRoom.words(
             in: view.actualWidth - 2 * Double(Metrics.stripPadding), others: count - 1,
-            least: max(Double(Metrics.tabHeight), icon + 12), icon: icon + 6, side: Double(Metrics.tabSide))
-        for part in parts.values { part.hold(words: room) }
+            least: max(Double(Metrics.tabHeight), icon + 12), icon: icon + 6, side: wanted)
+        let side = SidebarTabRoom.side(besideWords: room, wanted: wanted)
+        for part in parts.values { part.hold(words: room + 2 * (wanted - side), side: side) }
     }
 
     private func keepOneStop() {
