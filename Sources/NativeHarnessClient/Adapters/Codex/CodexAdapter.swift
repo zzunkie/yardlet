@@ -1,6 +1,6 @@
 import Foundation
 
-actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationProviding, CodexThreadReading, CodexComposerProviding, CodexConversationEditing, CodexTurnRecovering, CodexPendingServerRequestValidating, HarnessWorkspaceRootsConfiguring, HarnessInstructionSourceReporting, HarnessAgentToolConfiguring, HarnessYardletInstructionsConfiguring, HarnessBotSessionConfiguring, HarnessMCPServerStatusReading, HarnessInterruptedTurnContinuing, HarnessHistoryFreeSessionConfiguring, HarnessLaunchOptionConfiguring, CodexBackgroundTerminalControlling, HarnessTaskSightReceiving, HarnessSkillSwitching {
+actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationProviding, CodexThreadReading, CodexProgramEnding, CodexComposerProviding, CodexConversationEditing, CodexTurnRecovering, CodexPendingServerRequestValidating, HarnessWorkspaceRootsConfiguring, HarnessInstructionSourceReporting, HarnessAgentToolConfiguring, HarnessYardletInstructionsConfiguring, HarnessBotSessionConfiguring, HarnessMCPServerStatusReading, HarnessInterruptedTurnContinuing, HarnessHistoryFreeSessionConfiguring, HarnessLaunchOptionConfiguring, CodexBackgroundTerminalControlling, HarnessTaskSightReceiving, HarnessSkillSwitching {
     private struct ApprovalContext: Sendable {
         let localSessionID: UUID
         let rpcID: CodexRPCID
@@ -1775,6 +1775,8 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         predictionBySessionID.removeAll()
         for threadID in predictionTurns.keys { finishPredictionTurn(threadID, result: nil) }
     }
+
+    var programHasEnded: Bool { transportEnded }
 
     private func ensureInitialized() async throws {
         guard !transportEnded else {

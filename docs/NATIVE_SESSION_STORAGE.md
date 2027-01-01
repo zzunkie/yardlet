@@ -90,8 +90,10 @@ Before the first message goes to the new harness, Yardlet writes a journal entry
 the whole prompt as sent (with its `<yardlet-context>` block and file mentions), the start time, and whether a reply
 has arrived. A check matches only turns the provider dated after the start, so a turn from before the switch with the
 same words is never taken for it. The switch is confirmed by the first reply event (assistant or reasoning text, or a started activity) or by the
-turn's end. If Yardlet quits or the provider process ends before that, the next launch asks the provider what it saved
-(`SwitchDeliveryProbe`):
+end of a turn the harness completed, also when its whole answer came at once. A turn that was stopped or failed before
+any of these, and a provider process that ended, make Yardlet ask the provider right away what it saved
+(`SwitchDeliveryProbe`); after Yardlet itself quit, the next launch asks. A Codex program that has ended is not asked:
+Yardlet starts another one for the question (`CodexProgramEnding`).
 
 | Harness | How delivery is checked |
 | --- | --- |

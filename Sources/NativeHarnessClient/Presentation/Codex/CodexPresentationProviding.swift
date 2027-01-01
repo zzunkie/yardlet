@@ -29,6 +29,10 @@ protocol CodexThreadReading: Actor {
     func readThreadTurns(threadID: String, cursor: String?, limit: Int64) async throws -> CodexTurnPage
 }
 
+protocol CodexProgramEnding: Actor {
+    var programHasEnded: Bool { get async }
+}
+
 enum CodexThreadPaging {
     static let newestTurns: Int64 = 5
     static let earlierTurns: Int64 = 10

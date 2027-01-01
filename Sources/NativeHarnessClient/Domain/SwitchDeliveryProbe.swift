@@ -24,10 +24,8 @@ struct SwitchDeliveryProbe: Sendable {
             do {
                 let state = try await reader.readThreadPresentation(threadID: sessionID, newestTurns: 5)
                 return SwitchDeliveryCheck.codex(state, since: send.startedAt, fingerprint: send.promptFingerprint)
-            } catch let failure as CodexRPCRequestFailure where failure.isUnsavedThread {
-                return .notDelivered
             } catch {
-                return .uncertain
+                return CodexUnsavedThread.explains(error) ? .notDelivered : .uncertain
             }
         case .antigravityCLI:
             let conversations = antigravity

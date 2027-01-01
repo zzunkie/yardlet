@@ -122,7 +122,7 @@ extension AppModel {
                 _ = try await reader.readThreadPresentation(threadID: providerID, newestTurns: 1)
                 return false
             } catch {
-                return (error as? CodexRPCRequestFailure)?.isUnsavedThread == true
+                return CodexUnsavedThread.explains(error)
             }
         default:
             return false

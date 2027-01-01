@@ -4988,6 +4988,11 @@ final class AppModel {
               session.connection.map({ (try? $0.validate(for: .codex)) != nil }) ?? true,
               session.connection?.homePath.map({ FileManager.default.fileExists(atPath: $0) }) ?? true
         else { return nil }
+        let adapter = await registry.adapter(for: key)
+        guard let program = adapter as? any CodexProgramEnding, await program.programHasEnded else {
+            return adapter as? any CodexThreadReading
+        }
+        await registry.invalidate(adapter)
         return await registry.adapter(for: key) as? any CodexThreadReading
     }
 
@@ -8032,7 +8037,7 @@ final class AppModel {
 
     func turnEnded(_ id: UUID, as status: SessionStatus, cause: TurnEndCause, at timestamp: Date = Date(),
                    notificationDetail: String? = nil, isMessageUnsent: Bool = false) async {
-        if status == .completed || status == .failed { await harnessSwitchTurnEnded(id, as: status, cause: cause) }
+        await harnessSwitchTurnEnded(id, as: status, cause: cause)
         let follows = cause.followUps
         if status != .running, status != .waitingForApproval {
             if [.notStarted, .continuationEnded].contains(cause) {

@@ -141,15 +141,26 @@ struct CodexRPCRequestFailure: LocalizedError, Equatable, Sendable {
     }
 
     var isNoOpenThread: Bool {
-        payload["message"]?.stringValue?.hasPrefix("no rollout found for thread id") == true
-    }
-
-    var isUnsavedThread: Bool {
-        isNoOpenThread || payload["message"]?.stringValue?.hasPrefix("thread not loaded") == true
+        payload["message"]?.stringValue?.hasPrefix(CodexUnsavedThread.missing) == true
     }
 
     var isNoArchivedThread: Bool {
         payload["message"]?.stringValue?.hasPrefix("no archived rollout found for thread id") == true
+    }
+}
+
+enum CodexUnsavedThread {
+    static let missing = "no rollout found for thread id"
+
+    static func explains(_ error: any Error) -> Bool {
+        let message: String? = if let failure = error as? CodexRPCRequestFailure {
+            failure.payload["message"]?.stringValue
+        } else if case let HarnessAdapterError.invalidProviderEvent(message) = error {
+            message
+        } else {
+            nil
+        }
+        return message.map { $0.hasPrefix(missing) || $0.hasPrefix("thread not loaded") } ?? false
     }
 }
 

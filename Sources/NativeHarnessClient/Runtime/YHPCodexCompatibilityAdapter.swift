@@ -10,6 +10,7 @@ actor YHPCodexCompatibilityAdapter:
     HarnessInterruptedTurnContinuing,
     CodexPendingServerRequestValidating,
     CodexThreadReading,
+    CodexProgramEnding,
     WrappedAdapterLaunchForwarding,
     HarnessMCPServerStatusReading,
     HarnessSkillSwitching
@@ -324,6 +325,8 @@ actor YHPCodexCompatibilityAdapter:
             )
         }
     }
+
+    var programHasEnded: Bool { get async { await codexAdapter?.programHasEnded ?? false } }
 
     func readThreadPresentation(threadID: String, newestTurns: Int64?) async throws -> CodexTaskState {
         let result: HarnessProtocolCodexThreadReadResult = try await core.perform(

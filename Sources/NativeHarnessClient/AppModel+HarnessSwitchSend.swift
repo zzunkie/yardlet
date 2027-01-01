@@ -93,14 +93,14 @@ extension AppModel {
             _ = try? await cancelHarnessSwitch(of: id)
             return
         }
-        guard pending.phase == .sent else { return }
-        if status == .completed {
-            _ = try? await store.changeSessionChain(id: id) { $0.sessionChain?.confirm(at: Date()) }
-            scheduleFollowUpDrain(for: id)
-            scheduleShellDelivery(for: id)
-        } else if status == .failed {
+        guard pending.phase == .sent, status != .running, status != .waitingForApproval else { return }
+        guard status == .completed || status == .ready && store.session(id)?.completionState == .completed else {
             await harnessSwitchSendFailed(id)
+            return
         }
+        _ = try? await store.changeSessionChain(id: id) { $0.sessionChain?.confirm(at: Date()) }
+        scheduleFollowUpDrain(for: id)
+        scheduleShellDelivery(for: id)
     }
 
     @discardableResult
