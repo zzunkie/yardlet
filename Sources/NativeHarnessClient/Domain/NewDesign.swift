@@ -10,7 +10,7 @@ enum NewDesign {
 #if os(macOS)
     static let builtParts = Set(Part.allCases)
 #elseif os(Windows)
-    static let builtParts: Set<Part> = [.colors]
+    static let builtParts: Set<Part> = [.colors, .deleteChoice, .sidebarRows]
 #else
     static let builtParts: Set<Part> = []
 #endif

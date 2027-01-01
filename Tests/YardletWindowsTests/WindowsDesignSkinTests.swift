@@ -122,7 +122,7 @@ final class WindowsDesignSkinTests: XCTestCase {
         XCTAssertTrue(PlatformAppearanceSettings.failures(for: theme).contains { $0.pair == L10n.string("Text / background") })
     }
 
-    func testThisAppShowsTheNewColorsAndNothingElseOfTheNewDesign() {
-        XCTAssertEqual(NewDesign.builtParts, [.colors])
+    func testThisAppShowsOnlyThePartsOfTheNewDesignThatAreWholeHere() {
+        XCTAssertEqual(NewDesign.builtParts, [.colors, .deleteChoice, .sidebarRows])
     }
 }
