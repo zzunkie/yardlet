@@ -37,6 +37,11 @@ final class TaskDeleteQuestion {
         _ = dialog.resources?.insert("ContentDialogMaxWidth", width)
         dialog.title = title
         dialog.defaultButton = .none
+        for (state, look) in [("", WindowsDesignPart.State.rest), ("PointerOver", .hovered), ("Pressed", .pressed)] {
+            _ = dialog.resources?.insert("ButtonBackground" + state, DesignPartColors.fill(.plain, look).brush)
+            _ = dialog.resources?.insert("ButtonForeground" + state, DesignPartColors.words(.plain, look).brush)
+            _ = dialog.resources?.insert("ButtonBorderBrush" + state, DesignPartColors.outline.brush)
+        }
         self.dialog = dialog
         content.keyDown.addHandler { [weak self] _, args in
             guard let args, args.key == .enter, !args.handled else { return }
@@ -59,6 +64,10 @@ final class TaskDeleteQuestion {
             DesignParts.shape(button, .regular)
             button.fontWeight = UWP.FontWeight(weight: 600)
         }
+        let title = dialog.primaryButtonText, words = DesignParts.words(title)
+        words.foreground = DesignPartColors.words(.destructive, .rest).brush
+        delete.content = words
+        try? AutomationProperties.setName(delete, title)
     }
 
     private func choice() -> CheckBox {
