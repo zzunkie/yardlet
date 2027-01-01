@@ -265,6 +265,18 @@ final class MailMessageBlock {
         return row
     }
 
+    private func saveAll() -> FrameworkElement {
+        let title = L10n.string("Save All…"), save: @MainActor () -> Void = { [doors] in doors.saveFiles() }
+        guard look.isDesign else { return ConnectorSetupParts.link(title, action: save) }
+        let button = ConnectorSetupParts.wordButton(title, action: save)
+        button.content = ComposerParts.label(title, size: 12, color: WindowsTheme.accentText, weight: 500)
+        try? AutomationProperties.setName(button, title)
+        button.margin = Thickness(left: -6, top: 0, right: 0, bottom: 0)
+        button.horizontalAlignment = .left
+        DesignParts.ring(around: button)
+        return button
+    }
+
     private func fill(_ state: State) {
         let message = state.message
         draftButtons = []
@@ -277,7 +289,7 @@ final class MailMessageBlock {
             let files = WrappingRow(spacing: 8, fileButtons)
             var rows: [FrameworkElement] = [files.view]
             if message.attachments.count > 1 {
-                rows.append(ConnectorSetupParts.link(L10n.string("Save All…")) { [doors] in doors.saveFiles() })
+                rows.append(saveAll())
             }
             parts.append(ConnectorSetupParts.column(spacing: 6, rows))
         } else if !message.attachments.isEmpty {

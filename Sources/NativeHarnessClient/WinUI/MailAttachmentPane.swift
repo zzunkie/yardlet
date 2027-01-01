@@ -40,11 +40,11 @@ final class MailAttachmentPane {
     init(viewer: MailAttachmentViewer, windowHandle: @escaping @MainActor () -> UInt64) {
         self.viewer = viewer
         self.windowHandle = windowHandle
-        previous = MailParts.iconButton(ConversationStyle.Glyph.chevronLeft, name: L10n.string("Previous file")) { viewer.showPrevious() }
-        next = MailParts.iconButton(ConversationStyle.Glyph.chevronRight, name: L10n.string("Next file")) { viewer.showNext() }
-        close = MailParts.iconButton(ConversationStyle.Glyph.cancel, name: L10n.string("Close")) { viewer.close() }
-        openElsewhere = ConversationStyle.grayButton(L10n.string("Open in Another App")) {}
-        save = ConversationStyle.prominentButton(L10n.string("Save…")) {}
+        previous = Self.tool(ConversationStyle.Glyph.chevronLeft, L10n.string("Previous file")) { viewer.showPrevious() }
+        next = Self.tool(ConversationStyle.Glyph.chevronRight, L10n.string("Next file")) { viewer.showNext() }
+        close = Self.tool(ConversationStyle.Glyph.cancel, L10n.string("Close")) { viewer.close() }
+        openElsewhere = Self.button(L10n.string("Open in Another App")) {}
+        save = Self.button(L10n.string("Save…"), isMain: true) {}
         actions = ConnectorSetupParts.line(spacing: MailFileHeader.spacing, [openElsewhere, save])
         layOut()
         listen()
@@ -91,7 +91,11 @@ final class MailAttachmentPane {
         ConnectorSetupParts.show(openElsewhere, when: ready != nil)
         if let ready {
             let title = MailAttachmentSaving.openTitle(ready)
-            openElsewhere.content = title
+            if MailLook.current.isDesign {
+                openElsewhere.content = DesignParts.words(title)
+            } else {
+                openElsewhere.content = title
+            }
             try? AutomationProperties.setName(openElsewhere, title)
         }
         ConnectorSetupParts.show(save, when: !MailAttachmentFiles.isTooLarge(state.item.file))
@@ -273,6 +277,17 @@ final class MailAttachmentPane {
         share.map { "\(Int($0 * 100))% · \(words)" } ?? words
     }
 
+    private static func tool(_ glyph: String, _ name: String, action: @escaping @MainActor () -> Void) -> Button {
+        MailLook.current.isDesign ? DesignParts.iconButton(glyph, name: name, action: action)
+            : MailParts.iconButton(glyph, name: name, action: action)
+    }
+
+    private static func button(_ title: String, isMain: Bool = false, action: @escaping @MainActor () -> Void) -> Button {
+        guard !MailLook.current.isDesign else { return DesignParts.button(title, as: isMain ? .primary : .plain, action: action) }
+        return isMain ? ConversationStyle.prominentButton(title, action: action)
+            : ConversationStyle.grayButton(title, action: action)
+    }
+
     private static func ring() -> ProgressRing {
         let ring = ConversationStyle.spinner(size: 16)
         ring.horizontalAlignment = .center
@@ -281,7 +296,7 @@ final class MailAttachmentPane {
     }
 
     private func reading(_ item: MailAttachmentViewer.Item, _ amount: TextBlock) -> StackPanel {
-        let cancel = ConversationStyle.grayButton(L10n.string("Cancel")) { [viewer] in viewer.cancel(item) }
+        let cancel = Self.button(L10n.string("Cancel")) { [viewer] in viewer.cancel(item) }
         let parts: [FrameworkElement] = [ComposerParts.glyph(MailParts.Glyph.attachment, size: 34), Self.ring(), amount, cancel]
         for part in parts { part.horizontalAlignment = .center }
         let column = ConnectorSetupParts.column(spacing: 12, parts)
@@ -292,7 +307,7 @@ final class MailAttachmentPane {
 
     private func notice(_ title: String, _ detail: String, action: (String, @MainActor () -> Void)?) -> UIElement {
         MailParts.emptyPage(glyph: MailParts.Glyph.attachment, title: title, detail: detail,
-                            action: action.map { ConversationStyle.prominentButton($0.0, action: $0.1) })
+                            action: action.map { Self.button($0.0, isMain: true, action: $0.1) })
     }
 
     private func openOutside() {
