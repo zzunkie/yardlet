@@ -1,0 +1,34 @@
+import WinUI
+
+@MainActor
+struct DesignModelPickerAccount {
+    var key: String
+    var title: String
+    var name: String
+    var press: (@MainActor () -> Void)?
+    var attach: (@MainActor (Button) -> AnyObject?)?
+
+    var isInteractive: Bool { press != nil || attach != nil }
+}
+
+@MainActor
+struct DesignModelPickerSource {
+    var isNewTask = false
+    var harnesses: @MainActor () -> [HarnessKind] = { [] }
+    var usage: @MainActor (HarnessKind) -> [AccountUsageMetric] = { _ in [] }
+    var modelName: @MainActor (HarnessKind, String) -> String? = { _, _ in nil }
+    var recents: @MainActor () -> [ModelPickerCombination] = { [] }
+    var chooseHarness: @MainActor (HarnessKind) -> Bool = { _ in false }
+    var applyRecent: @MainActor (ModelPickerCombination, ComposerModelSlot) -> Bool = { _, _ in false }
+    var manageHarnesses: (@MainActor () -> Void)?
+    var account: @MainActor (_ leave: @escaping @MainActor () -> Void) -> DesignModelPickerAccount? = { _ in nil }
+
+    func layout(of slot: ComposerModelSlot, harness: HarnessKind, isLoading: Bool,
+                recents: [ModelPickerCombination]) -> ModelPickerLayout {
+        let harnesses = isNewTask ? harnesses() : []
+        var usage: [HarnessKind: [AccountUsageMetric]] = [:]
+        for harness in harnesses { usage[harness] = self.usage(harness) }
+        return ModelPickerLayout.make(harness: harness, isNewTask: isNewTask, menu: slot.menu, isLoading: isLoading,
+                                      harnesses: harnesses, usage: usage, recents: recents, modelName: modelName)
+    }
+}

@@ -148,14 +148,17 @@ enum DesignMenus {
 
     private static func round(around item: DependencyObject) {
         let padding = Double(DesignMenuPanelMetrics.padding)
+        dress(above: item, in: scrollerName, corners: Double(DesignMenuPanelMetrics.radius),
+              padding: DesignParts.sides(padding - itemMargin.side, padding - itemMargin.above))
+    }
+
+    static func dress(above item: DependencyObject, in scroller: String = "ScrollViewer", corners: Double, padding: Thickness) {
         var above = try? VisualTreeHelper.getParent(item)
         while let part = above {
             above = try? VisualTreeHelper.getParent(part)
-            guard (part as? ScrollViewer)?.name == scrollerName, let frame = above,
+            guard (part as? ScrollViewer)?.name == scroller, let frame = above,
                   let presenter = try? VisualTreeHelper.getParent(frame) else { continue }
-            try? XamlSetters.set(corners: ConversationStyle.corners(Double(DesignMenuPanelMetrics.radius)),
-                                 padding: DesignParts.sides(padding - itemMargin.side, padding - itemMargin.above),
-                                 onControl: presenter)
+            try? XamlSetters.set(corners: ConversationStyle.corners(corners), padding: padding, onControl: presenter)
             return
         }
     }
