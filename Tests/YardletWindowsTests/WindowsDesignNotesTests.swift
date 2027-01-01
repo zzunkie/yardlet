@@ -70,6 +70,24 @@ final class WindowsDesignNotesTests: XCTestCase {
         XCTAssertNil(NoteBoxText.continuation(of: "- one", at: NSRange(location: 2, length: 2)))
     }
 
+    func testALineTypedWhileAWordWasComposedGoesOnWithTheList() {
+        func next(_ text: String, at caret: Int? = nil) -> String? {
+            NoteBoxText.continuation(typedIn: text, caret: caret ?? text.utf16.count)
+                .map { (text as NSString).replacingCharacters(in: $0.range, with: $0.replacement) }
+        }
+        XCTAssertEqual(next("- 사과\n"), "- 사과\n- ")
+        XCTAssertEqual(next("1. 사과\n"), "1. 사과\n2. ")
+        XCTAssertEqual(next("- [x] 사과\n"), "- [x] 사과\n- [ ] ")
+        XCTAssertEqual(next("> 사과\n"), "> 사과\n> ")
+        XCTAssertEqual(next("- 사\n과", at: 4), "- 사\n- 과")
+        XCTAssertEqual(next("- 사과\n- \n"), "- 사과\n")
+        XCTAssertNil(next("- 사과"))
+        XCTAssertNil(next("사과\n"))
+        XCTAssertNil(next("- 사\n과", at: 5))
+        XCTAssertNil(next("```\n- 사과\n"))
+        XCTAssertNil(next("", at: 0))
+    }
+
     func testACheckBoxIsTurnedOverOnlyInAList() throws {
         let text = "- [ ] one\n- [x] two\nthree"
         let open = try XCTUnwrap(NoteBoxText.task(at: 3, in: text)), done = try XCTUnwrap(NoteBoxText.task(at: 19, in: text))

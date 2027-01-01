@@ -73,6 +73,15 @@ enum NoteBoxText {
         return next
     }
 
+    static func continuation(typedIn text: String, caret: Int) -> (range: NSRange, replacement: String)? {
+        let string = text as NSString
+        guard caret > 0, caret <= string.length, string.character(at: caret - 1) == breakMark else { return nil }
+        let before = string.replacingCharacters(in: NSRange(location: caret - 1, length: 1), with: "")
+        guard var next = continuation(of: before, at: NSRange(location: caret - 1, length: 0)) else { return nil }
+        next.range.length += 1
+        return next
+    }
+
     static func task(at place: Int, in text: String) -> (box: NSRange, replacement: String)? {
         guard let line = line(at: place, in: text), case let .task(isDone) = line.kind, let box = line.box,
               !isCode(before: line.range.location, in: text) else { return nil }

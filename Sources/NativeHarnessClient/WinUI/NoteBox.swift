@@ -25,6 +25,7 @@ final class NoteBox {
     private var isTaking = false
     private var hasNewWords = false
     private var isCheckDue = false
+    private var continuesTypedLine = false
     private var filling: Task<Void, Never>?
     private var reading: Task<Void, Never>?
     private let typing = DraftTyping()
@@ -139,6 +140,7 @@ final class NoteBox {
         isFilling = true
         isFaithful = true
         isComposing = false
+        continuesTypedLine = false
         hasNewWords = false
         box.document.undoLimit = 0
         box.isReadOnly = false
@@ -200,14 +202,14 @@ final class NoteBox {
     private func changed() {
         guard !isTaking else { return }
         guard count > NoteBoxText.quickLetters else {
-            guard !hasNewWords else { return sync() }
+            guard !hasNewWords else { return takeTyped() }
             return checkSoon()
         }
         guard hasNewWords else { return }
         reading?.cancel()
         reading = Task { [weak self] in
             try? await Task.sleep(for: Self.pause)
-            if !Task.isCancelled { self?.sync() }
+            if !Task.isCancelled { self?.takeTyped() }
         }
     }
 
@@ -216,7 +218,7 @@ final class NoteBox {
         isCheckDue = true
         Task { [weak self] in
             self?.isCheckDue = false
-            self?.sync()
+            self?.takeTyped()
         }
     }
 
@@ -232,11 +234,26 @@ final class NoteBox {
         paint.settle()
     }
 
+    private func takeTyped() {
+        sync()
+        guard continuesTypedLine, canEdit, !isComposing, !isTaking else { return }
+        let caret = selection
+        guard caret.length == 0, caret.location > 0,
+              (current as NSString).character(at: caret.location - 1) == 10 else { return }
+        continuesTypedLine = false
+        if let next = NoteBoxText.continuation(typedIn: current, caret: caret.location) { goOn(next) }
+    }
+
+    private func goOn(_ next: (range: NSRange, replacement: String)) {
+        let end = next.range.location + next.replacement.utf16.count
+        replace(next.range, with: next.replacement, selecting: NSRange(location: end, length: 0))
+    }
+
     private func composed() {
         isComposing = false
         Task { [weak self] in
             guard let self, !self.isComposing else { return }
-            self.sync()
+            self.takeTyped()
             self.paint.settle()
             self.onSettled()
         }
@@ -318,6 +335,7 @@ final class NoteBox {
     private func pressed(_ args: KeyRoutedEventArgs) {
         guard let press = TaskKeys.terminalPress(args.key.rawValue) else { return }
         let chord = WindowsKeyChord(press)
+        continuesTypedLine = isComposing && chord == WindowsKeyChord(VK_RETURN)
         guard !NoteBoxText.formats(chord) else { return args.handled = true }
         guard !isComposing else { return }
         switch (chord.key, chord.control, chord.shift, chord.alt) {
@@ -335,8 +353,7 @@ final class NoteBox {
             sync()
             guard canEdit, let next = NoteBoxText.continuation(of: current, at: selection) else { return }
             args.handled = true
-            let end = next.range.location + next.replacement.utf16.count
-            replace(next.range, with: next.replacement, selecting: NSRange(location: end, length: 0))
+            goOn(next)
         default: return
         }
     }
