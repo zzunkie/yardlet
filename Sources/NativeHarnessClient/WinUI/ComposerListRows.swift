@@ -37,9 +37,15 @@ final class ComposerListRows {
         var inset: Double
         var headingWeight: UInt16
         var headingGap: Double
+        var firstHeadingGap: Double = 2
+        var headingBelow: Double = 2
+        var gap: Double = 2
+        var radius: Double = 7
 
         static let composer = Look(inset: 9, headingWeight: 600, headingGap: 8)
         static let palette = Look(inset: 12, headingWeight: 500, headingGap: 10)
+        static let designPalette = Look(inset: 11, headingWeight: 500, headingGap: 9, firstHeadingGap: 9, headingBelow: 4, gap: 1,
+                                        radius: Double(DesignCommandPaletteMetrics.rowRadius))
     }
 
     private static let wordsMargin = Thickness(left: 8, top: 8, right: 8, bottom: 8)
@@ -48,7 +54,7 @@ final class ComposerListRows {
     let view = Border()
     private let scroller = ScrollViewer()
     private let rows = StackPanel()
-    private var choices: [(name: String, button: Button, fill: Border)] = []
+    private var choices: [(name: String, button: Button, fill: Border, mark: (@MainActor (Bool) -> Void)?)] = []
     private var waiting: [@MainActor () -> Void] = []
     private var said: String?
     private var highlighted: Int?
@@ -56,7 +62,7 @@ final class ComposerListRows {
 
     init(name: String, height: Double? = 240, look: Look = .composer) {
         self.look = look
-        rows.spacing = 2
+        rows.spacing = look.gap
         if let height { scroller.maxHeight = height }
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = .disabled
@@ -102,13 +108,13 @@ final class ComposerListRows {
     }
 
     func add(_ content: @autoclosure @escaping @MainActor () -> UIElement, name: String, detail: String, inset: Double = 7,
-             choose: @escaping @MainActor () -> Void) {
+             mark: (@MainActor (Bool) -> Void)? = nil, choose: @escaping @MainActor () -> Void) {
         guard isBuilding else {
             return waiting.append { [weak self] in
-                self?.append(content(), name: name, detail: detail, inset: inset, choose: choose)
+                self?.append(content(), name: name, detail: detail, inset: inset, mark: mark, choose: choose)
             }
         }
-        append(content(), name: name, detail: detail, inset: inset, choose: choose)
+        append(content(), name: name, detail: detail, inset: inset, mark: mark, choose: choose)
     }
 
     private var isBuilding: Bool { waiting.isEmpty && choices.count < Self.step }
@@ -127,20 +133,21 @@ final class ComposerListRows {
     private func appendHeading(_ value: String) {
         let heading = SettingsGroup.text(value)
         heading.fontWeight = UWP.FontWeight(weight: look.headingWeight)
-        heading.margin = Thickness(left: look.inset, top: choices.isEmpty ? 2 : look.headingGap, right: look.inset, bottom: 2)
+        heading.margin = Thickness(left: look.inset, top: choices.isEmpty ? look.firstHeadingGap : look.headingGap,
+                                   right: look.inset, bottom: look.headingBelow)
         try? AutomationProperties.setHeadingLevel(heading, .level3)
         rows.children.append(heading)
     }
 
     private func append(_ content: UIElement, name: String, detail: String, inset: Double,
-                        choose: @escaping @MainActor () -> Void) {
+                        mark: (@MainActor (Bool) -> Void)?, choose: @escaping @MainActor () -> Void) {
         let fill = Border()
-        fill.cornerRadius = ComposerParts.corners(7)
+        fill.cornerRadius = ComposerParts.corners(look.radius)
         fill.padding = Thickness(left: look.inset, top: inset, right: look.inset, bottom: inset)
         fill.background = ComposerParts.clear
         fill.child = content
         let button = Button()
-        ComposerParts.styleFlat(button, radius: 7)
+        ComposerParts.styleFlat(button, radius: look.radius)
         button.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         button.horizontalAlignment = .stretch
         button.horizontalContentAlignment = .stretch
@@ -150,19 +157,21 @@ final class ComposerListRows {
         try? AutomationProperties.setName(button, name)
         try? AutomationProperties.setHelpText(button, detail)
         button.click.addHandler { _, _ in choose() }
-        choices.append((name, button, fill))
+        choices.append((name, button, fill, mark))
         rows.children.append(button)
     }
 
     func highlight(_ index: Int, bringsIntoView: Bool = false) {
         if let highlighted, choices.indices.contains(highlighted) {
             choices[highlighted].fill.background = ComposerParts.clear
+            if highlighted != index { choices[highlighted].mark?(false) }
         }
         let moves = highlighted != nil && highlighted != index
         highlighted = index
         if index >= choices.count, build(upTo: index + Self.step) { try? rows.updateLayout() }
         guard choices.indices.contains(index) else { return }
         choices[index].fill.background = WindowsTheme.selectedFill.brush
+        choices[index].mark?(true)
         if bringsIntoView { try? choices[index].button.startBringIntoView() }
         guard moves || said != choices[index].name else { return }
         said = choices[index].name

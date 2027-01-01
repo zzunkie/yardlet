@@ -2,7 +2,7 @@ import Foundation
 
 enum NewDesign {
     enum Part: CaseIterable, Sendable {
-        case calendar, colors, deleteChoice, fileRewind, sidebarRows, sidebarTabs, windowRoom
+        case calendar, colors, deleteChoice, fileRewind, palette, sidebarRows, sidebarTabs, windowRoom
     }
 
     static let key = "YardletNewDesign"

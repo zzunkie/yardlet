@@ -130,6 +130,7 @@ struct CommandPaletteCommands {
         return placed.filter { $0.0.id != shown?.id }.map { session, place in
             (session.updatedAt, CommandPaletteItem(id: "task-\(session.id)", title: session.title, subtitle: place,
                                                    systemName: "text.bubble", isTask: true,
+                                                   harness: session.harness, date: session.updatedAt,
                                                    action: { showTask(session.id) }))
         }
     }

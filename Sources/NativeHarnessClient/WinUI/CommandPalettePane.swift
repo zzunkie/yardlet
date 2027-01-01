@@ -11,15 +11,13 @@ final class CommandPalettePane {
         var settings: @MainActor (String) -> [CommandPaletteItem] = { _ in [] }
     }
 
-    private static let width: Double = 520
-    private static let height: Double = 420
-    private static let rowHeight: Double = 36
+    private let look = CommandPaletteLook(isDesign: NewDesign.shows(.palette))
     private let log: QAEventLog
     private let view = Grid()
     private let card = Grid()
     private let field = TextBox()
     private let nothing = StackPanel()
-    private let rows = ComposerListRows(name: L10n.string("Command palette"), height: nil, look: .palette)
+    private let rows: ComposerListRows
     private weak var root: Grid?
     private var offer = Offer(commands: [], tasks: [])
     private var shown: [CommandPaletteItem] = []
@@ -33,7 +31,9 @@ final class CommandPalettePane {
 
     init(log: QAEventLog) {
         self.log = log
-        view.background = ThemeColor(light: .rgba(0, 0, 0, 0.18), dark: .rgba(0, 0, 0, 0.42)).brush
+        rows = ComposerListRows(name: L10n.string("Command palette"), height: look.listMaximumHeight, look: look.rows)
+        view.background = (look.isDesign ? ThemeColor(light: .rgba(0, 0, 0, 0.1), dark: .rgba(0, 0, 0, 0.28))
+            : ThemeColor(light: .rgba(0, 0, 0, 0.18), dark: .rgba(0, 0, 0, 0.42))).brush
         view.tapped.addHandler { [weak self] _, _ in self?.close() }
         view.previewKeyDown.addHandler { [weak self] _, args in
             guard let self, let args, let key = ComposerListKey.pressed(args.key, in: .palette), self.take(key) else { return }
@@ -41,11 +41,11 @@ final class CommandPalettePane {
         }
 
         let search = Grid()
-        search.columnSpacing = 8
-        search.padding = Thickness(left: 14, top: 0, right: 14, bottom: 0)
-        search.minHeight = 52
+        search.columnSpacing = look.searchGap
+        search.padding = Thickness(left: look.searchSide, top: 0, right: look.searchSide, bottom: 0)
+        search.minHeight = look.search
         SidebarStyle.columns(search, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
-        let glass = ConversationStyle.icon("\u{E721}", size: 14)
+        let glass = ConversationStyle.icon("\u{E721}", size: look.searchIcon)
         glass.verticalAlignment = .center
         search.children.append(glass)
         SidebarStyle.styleSearch(field, cornerRadius: 6, fill: WindowsTheme.elevated)
@@ -54,7 +54,7 @@ final class CommandPalettePane {
             _ = field.resources?.insert("TextControlBorderBrush\(state)", ComposerParts.clear)
         }
         field.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 0)
-        field.fontSize = 15
+        field.fontSize = look.searchText
         field.padding = Thickness(left: 0, top: 5, right: 6, bottom: 6)
         field.placeholderText = L10n.string("Search tasks and commands")
         field.verticalAlignment = .center
@@ -62,19 +62,25 @@ final class CommandPalettePane {
         field.textChanged.addHandler { [weak self] _, _ in self?.typed() }
         try? Grid.setColumn(field, 1)
         search.children.append(field)
-        let cancel = ConversationStyle.grayButton(L10n.string("Cancel")) { [weak self] in self?.close() }
-        cancel.verticalAlignment = .center
-        try? Grid.setColumn(cancel, 2)
-        search.children.append(cancel)
+        let end: FrameworkElement = look.isDesign ? Self.escapeKey()
+            : ConversationStyle.grayButton(L10n.string("Cancel")) { [weak self] in self?.close() }
+        end.verticalAlignment = .center
+        try? Grid.setColumn(end, 2)
+        search.children.append(end)
 
-        let icon = ConversationStyle.icon("\u{E721}", size: 24)
-        icon.horizontalAlignment = .center
-        let words = ConversationStyle.prose(L10n.string("No matching tasks or commands"), selectable: false)
+        let words = look.isDesign
+            ? ConversationStyle.prose(L10n.string("No matching tasks or commands"), size: Double(DesignTypeMetrics.control),
+                                      tone: .secondary, selectable: false)
+            : ConversationStyle.prose(L10n.string("No matching tasks or commands"), selectable: false)
         words.horizontalAlignment = .center
         nothing.spacing = 8
         nothing.verticalAlignment = .center
         nothing.visibility = .collapsed
-        nothing.children.append(icon)
+        if !look.isDesign {
+            let icon = ConversationStyle.icon("\u{E721}", size: 24)
+            icon.horizontalAlignment = .center
+            nothing.children.append(icon)
+        }
         nothing.children.append(words)
 
         for height in [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star] {
@@ -82,8 +88,7 @@ final class CommandPalettePane {
             row.height = height
             card.rowDefinitions.append(row)
         }
-        let shadow = CardShadow(cornerRadius: 12, fill: WindowsTheme.elevated)
-        shadow.isRaised = true
+        let shadow = CardShadow(cornerRadius: look.radius, fill: WindowsTheme.elevated, look: look.shadow)
         try? Grid.setRowSpan(shadow.view, 3)
         card.children.append(shadow.view)
         self.shadow = shadow
@@ -91,7 +96,7 @@ final class CommandPalettePane {
         outline.background = WindowsTheme.elevated.brush
         outline.borderBrush = WindowsTheme.strongSeparator.brush
         outline.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-        outline.cornerRadius = ConversationStyle.corners(12)
+        outline.cornerRadius = ConversationStyle.corners(look.radius)
         try? Grid.setRowSpan(outline, 3)
         card.children.append(outline)
         card.children.append(search)
@@ -100,14 +105,16 @@ final class CommandPalettePane {
         line.background = WindowsTheme.separator.brush
         try? Grid.setRow(line, 1)
         card.children.append(line)
-        rows.view.margin = Thickness(left: 8, top: 8, right: 8, bottom: 8)
+        rows.view.margin = Thickness(left: look.listInset, top: look.listInset, right: look.listInset, bottom: look.listInset)
+        nothing.margin = Thickness(left: 0, top: look.nothing, right: 0, bottom: look.nothing)
         for content in [rows.view, nothing] as [FrameworkElement] {
             try? Grid.setRow(content, 2)
             card.children.append(content)
         }
-        card.maxWidth = Self.width
-        card.maxHeight = Self.height
-        card.margin = Thickness(left: 12, top: 12, right: 12, bottom: 12)
+        card.maxWidth = look.width
+        card.maxHeight = look.maximumHeight
+        card.margin = Thickness(left: look.side, top: look.above, right: look.side, bottom: 12)
+        if look.isDesign { card.verticalAlignment = .top }
         card.tabFocusNavigation = .cycle
         card.tapped.addHandler { _, args in args?.handled = true }
         try? AutomationProperties.setName(card, L10n.string("Command palette"))
@@ -195,8 +202,12 @@ final class CommandPalettePane {
         rows.clear(isShown: !shown.isEmpty)
         nothing.visibility = shown.isEmpty ? .visible : .collapsed
         for (index, item) in shown.enumerated() {
-            if let heading = item.heading(after: index == 0 ? nil : shown[index - 1]) { rows.addHeading(heading) }
-            rows.add(Self.row(item), name: item.spokenName, detail: item.subtitle, inset: 0) { [weak self] in
+            if let heading = look.heading(of: item, after: index == 0 ? nil : shown[index - 1]) { rows.addHeading(heading) }
+            let words = RowWords()
+            let mark: @MainActor (Bool) -> Void = { isSelected in words.show(isSelected: isSelected) }
+            let look = look
+            rows.add(Self.row(item, words, look), name: item.spokenName, detail: item.subtitle, inset: 0,
+                     mark: look.isDesign ? mark : nil) { [weak self] in
                 self?.run(index)
             }
         }
@@ -204,24 +215,50 @@ final class CommandPalettePane {
         if let selected { rows.highlight(selected, bringsIntoView: true) }
     }
 
-    private static func row(_ item: CommandPaletteItem) -> UIElement {
+    private static func escapeKey() -> TextBlock {
+        let key = ConversationStyle.text("Esc", size: ConversationStyle.captionSize, tone: .secondary, selectable: false, wraps: false)
+        try? AutomationProperties.setAccessibilityView(key, .raw)
+        return key
+    }
+
+    @MainActor
+    private final class RowWords {
+        var title: TextBlock?
+        var detail: MiddleLabel?
+
+        func show(isSelected: Bool) {
+            title?.fontWeight = UWP.FontWeight(weight: isSelected ? 500 : 400)
+            detail?.foreground = (isSelected ? WindowsTheme.text : WindowsTheme.secondaryText).brush
+        }
+    }
+
+    private static func icon(_ item: CommandPaletteItem, _ look: CommandPaletteLook) -> FrameworkElement {
+        if look.isDesign, !item.isMessage, let logo = item.harness.flatMap({ HarnessIcon.element(for: $0, size: 16) }) { return logo }
+        return ConversationStyle.icon(CommandPaletteGlyphs.glyph(item.systemName), size: 13)
+    }
+
+    private static func row(_ item: CommandPaletteItem, _ words: RowWords, _ look: CommandPaletteLook) -> UIElement {
         let row = Grid()
-        SidebarStyle.least(rowHeight, of: row)
+        SidebarStyle.least(look.row, of: row)
         row.columnSpacing = 10
-        SidebarStyle.columns(row, [SidebarStyle.sign(22, size: 13), SidebarStyle.star, SidebarStyle.auto])
-        let icon = ConversationStyle.icon(CommandPaletteGlyphs.glyph(item.systemName), size: 13)
+        SidebarStyle.columns(row, [SidebarStyle.sign(look.rowIcon, size: 13), SidebarStyle.star, SidebarStyle.auto])
+        let icon = icon(item, look)
         icon.horizontalAlignment = .center
         icon.verticalAlignment = .center
         row.children.append(icon)
         let title = ConversationStyle.text(item.title, size: 13, selectable: false, wraps: false)
-        title.fontWeight = UWP.FontWeight(weight: 500)
+        title.fontWeight = UWP.FontWeight(weight: look.isDesign ? 400 : 500)
+        words.title = title
         title.textTrimming = .characterEllipsis
         title.verticalAlignment = .center
         try? ToolTipService.setToolTip(title, item.title)
         try? Grid.setColumn(title, 1)
         row.children.append(title)
-        if let words = item.isTask || item.isSetting ? item.subtitle : item.keys {
-            let detail = MiddleLabel(words, weight: 400, ending: item.isTask || item.isSetting ? .automatic : .words).view
+        if let shown = look.detail(of: item) {
+            let size: Double = look.isDesign ? ConversationStyle.captionSize : 13
+            let label = MiddleLabel(shown, size: size, weight: 400, ending: item.isTask || item.isSetting ? .automatic : .words)
+            words.detail = label
+            let detail = label.view
             detail.maxWidth = 220
             try? Grid.setColumn(detail, 2)
             row.children.append(detail)

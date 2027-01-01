@@ -1153,7 +1153,7 @@ final class MainWindow {
                 (session.updatedAt, CommandPaletteItem(
                     id: "remote-task-\(host.id)-\(session.id)", title: session.title,
                     subtitle: L10n.format("%@ · %@", host.name, host.sidebar.place(of: session)),
-                    systemName: "desktopcomputer", isTask: true,
+                    systemName: "desktopcomputer", isTask: true, harness: session.harness, date: session.updatedAt,
                     action: { [weak self] in self?.show(.remoteTask(host.id, session.id)) }))
             }
         }
