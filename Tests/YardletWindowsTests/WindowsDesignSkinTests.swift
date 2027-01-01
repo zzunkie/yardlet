@@ -126,6 +126,6 @@ final class WindowsDesignSkinTests: XCTestCase {
         XCTAssertEqual(NewDesign.builtParts, [.calendar, .changes, .colors, .composer, .conversation, .deleteChoice,
                                               .fileRewind, .home, .mail, .messageMarks, .modelPicker, .palette,
                                               .planCard, .rail, .requestCards, .settingsLook, .sidebarRows,
-                                              .titleBar, .windowPlaces, .windowRoom])
+                                              .sidebarTabs, .titleBar, .windowPlaces, .windowRoom])
     }
 }
