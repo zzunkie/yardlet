@@ -25,8 +25,8 @@ final class SplitPaneFrame {
     private let heading = Border()
     private let slot = Border()
     private let wash = Border()
-    private let maximize = ComposerParts.iconButton("\u{E740}", name: SplitPaneFrame.maximizeTitle(false), size: 12,
-                                                    foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
+    private let maximizeTool: DesignTool?
+    private let maximize: Button
     private let close = ComposerParts.iconButton("\u{E711}", name: L10n.string("Close pane"), size: 9,
                                                  foreground: WindowsTheme.secondaryText, fill: nil,
                                                  radius: SplitPaneFrame.closeSize / 2, side: SplitPaneFrame.closeSize)
@@ -52,6 +52,10 @@ final class SplitPaneFrame {
     init(id: UUID, header: TaskHeader) {
         self.id = id
         self.header = header
+        let title = Self.maximizeTitle(false)
+        maximizeTool = NewDesign.shows(.titleBar) ? DesignTool(.round, "\u{E740}", name: title, action: {}) : nil
+        maximize = maximizeTool?.button ?? ComposerParts.iconButton(
+            "\u{E740}", name: title, size: 12, foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
         header.isBelowTabs = true
         header.isCompact = true
         header.view.padding = Thickness(left: 0, top: 0, right: Self.inset, bottom: 0)
@@ -103,7 +107,13 @@ final class SplitPaneFrame {
         empty.visibility = next.content == .empty ? .visible : .collapsed
         if before?.isMaximized != next.isMaximized {
             let title = Self.maximizeTitle(next.isMaximized)
-            maximize.content = ComposerParts.glyph(next.isMaximized ? "\u{E73F}" : "\u{E740}", size: 12)
+            let glyph = next.isMaximized ? "\u{E73F}" : "\u{E740}"
+            if let maximizeTool {
+                (maximize.content as? FontIcon)?.glyph = glyph
+                maximizeTool.isOn = next.isMaximized
+            } else {
+                maximize.content = ComposerParts.glyph(glyph, size: 12)
+            }
             try? AutomationProperties.setName(maximize, title)
             describeKeys()
         }
@@ -165,7 +175,7 @@ final class SplitPaneFrame {
         }
         maximize.click.addHandler { [weak self] _, _ in self?.onToggleMaximized() }
         close.click.addHandler { [weak self] _, _ in self?.onClose() }
-        buttons.children.append(maximize)
+        buttons.children.append(maximizeTool?.view ?? maximize)
         buttons.children.append(close)
         try? Grid.setColumn(buttons, 1)
         bar.children.append(buttons)

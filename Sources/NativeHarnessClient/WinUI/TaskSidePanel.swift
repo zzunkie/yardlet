@@ -804,6 +804,7 @@ final class TaskSidePanel {
         findRepository { [weak self] in
             guard let self, self.addMenu.isOpen, let review = self.choices.first(where: { $0.id == "diff" }) else { return }
             self.addMenu.items.append(self.addItem(review))
+            DesignMenus.dress(self.addMenu, of: .titleBar)
         }
     }
 
@@ -956,6 +957,7 @@ final class TaskSidePanel {
     }
 
     private func fillAddMenu() {
+        defer { DesignMenus.dress(addMenu, of: .titleBar) }
         addMenu.items.clear()
         for choice in choices { addMenu.items.append(addItem(choice)) }
         let tasks = taskChoices(limit: SidePanelLauncherList.menuCount)
