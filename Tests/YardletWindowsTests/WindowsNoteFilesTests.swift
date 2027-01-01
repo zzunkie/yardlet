@@ -92,6 +92,33 @@ final class WindowsNoteFilesTests: XCTestCase {
         XCTAssertEqual(try words(of: "Plan.md"), "Plan\ntwo")
     }
 
+    func testEditsThatAreNotToBeSavedDoNotComeBack() throws {
+        try write("Plan\none", to: "Plan.md")
+        try write("Other", to: "Other.md")
+        let book = try makeBook()
+        book.refresh()
+        book.open("Plan.md")
+        let plan = try hold("Plan.md", sharing: FILE_SHARE_READ), other = try hold("Other.md", sharing: FILE_SHARE_READ)
+        book.edit("Plan\ntwo")
+        book.open("Other.md")
+        book.edit("Other\ntwo")
+        book.flush()
+        XCTAssertEqual(book.unsavedTitles, ["Other", "Plan"])
+        book.dropUnsaved()
+        XCTAssertFalse(book.hasUnsavedEdits)
+        book.close()
+        CloseHandle(plan)
+        CloseHandle(other)
+        book.retryDelay = .zero
+        book.check()
+        var written: Set<String> = []
+        XCTAssertEqual(book.rescue(skipping: &written), 0)
+        XCTAssertEqual(try words(of: "Plan.md"), "Plan\none")
+        XCTAssertEqual(try words(of: "Other.md"), "Other")
+        book.open("Plan.md")
+        XCTAssertEqual(book.text, "Plan\none")
+    }
+
     func testANoteNobodyElseMayReadIsNotMissing() throws {
         try write("Plan\none", to: "Plan.md")
         let book = try makeBook()

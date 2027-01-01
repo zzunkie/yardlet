@@ -219,6 +219,15 @@ final class NoteBook {
         refresh()
     }
 
+    func dropUnsaved() {
+        saveTask?.cancel()
+        saveTask = nil
+        unresolved = [:]
+        forgetAttempts()
+        isDirty = false
+        refresh()
+    }
+
     func follow(_ move: NoteMove) {
         let from = NoteKey(move.from), isShown = selection.map { NoteKey($0) } == from
         guard let name = move.to else {

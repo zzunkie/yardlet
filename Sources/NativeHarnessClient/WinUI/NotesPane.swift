@@ -73,7 +73,9 @@ final class NotesPane {
         dialog.defaultButton = .close
         dialog.place(over: root)
         log.write("notes: asked about edits that are not saved")
-        return (try? await dialog.showAsync()?.get()) == .primary
+        guard (try? await dialog.showAsync()?.get()) == .primary else { return false }
+        book.dropUnsaved()
+        return true
     }
 }
 
