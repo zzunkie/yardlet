@@ -8,10 +8,12 @@ final class WindowsDesignRoomTests: XCTestCase {
 
     override func setUp() async throws {
         NewDesign.isOn = true
+        NewDesign.parts = Set(NewDesign.Part.allCases)
     }
 
     override func tearDown() async throws {
         NewDesign.isOn = false
+        NewDesign.parts = NewDesign.builtParts
     }
 
     private func layout(_ width: CGFloat, info: Bool, panel: TaskWorkspacePreferences?,

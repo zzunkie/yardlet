@@ -320,14 +320,14 @@ extension YardletSetting {
         id: "mailbox", section: .general, generalGroup: .app, symbol: "envelope", title: L10n.string("Mailbox"),
         detail: L10n.string("Shows the inboxes of mail accounts connected in Connectors beside your tasks."),
         values: .onOff, storage: .flag(key: MailboxPreference.key, defaultValue: false),
-        offered: { _ in !NewDesign.isOn },
+        offered: { _ in !NewDesign.shows(.sidebarTabs) },
         keywords: "email, mail, inbox, Gmail, Outlook")
 
     static let calendar = YardletSetting(
         id: "calendar", section: .general, generalGroup: .app, symbol: "calendar", title: L10n.string("Calendar"),
         detail: L10n.string("Shows the calendars of accounts connected in Connectors beside your tasks."),
         values: .onOff, storage: .flag(key: CalendarPreference.key, defaultValue: false),
-        offered: { _ in !NewDesign.isOn },
+        offered: { _ in !NewDesign.shows(.sidebarTabs) },
         keywords: "events, schedule, meetings")
 
     static let simulator = YardletSetting(
@@ -586,7 +586,7 @@ extension YardletSetting {
         detail: L10n.string("Only Gmail's Primary tab and Outlook's Focused inbox notify."),
         values: .onOff, storage: .flag(key: MailboxPreference.notificationsKey, defaultValue: true),
         shownWhileOn: mailbox.id,
-        offered: { !NewDesign.isOn || MailboxPreference.isOn(in: $0.defaults) },
+        offered: { !NewDesign.shows(.sidebarTabs) || MailboxPreference.isOn(in: $0.defaults) },
         keywords: "email notification, inbox")
 
     static let turnCompletionNotifications = YardletSetting(

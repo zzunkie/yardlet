@@ -1,13 +1,30 @@
 import Foundation
 
 enum NewDesign {
+    enum Part: CaseIterable, Sendable {
+        case colors, fileRewind, sidebarTabs, windowRoom
+    }
+
     static let key = "YardletNewDesign"
 
+#if os(macOS)
+    static let builtParts = Set(Part.allCases)
+#else
+    static let builtParts: Set<Part> = []
+#endif
+
     nonisolated(unsafe) static var isOn = isRequested(in: .yardlet)
+    nonisolated(unsafe) static var parts = builtParts
+
+    static func shows(_ part: Part) -> Bool {
+        isOn && parts.contains(part)
+    }
 
     static func isRequested(in defaults: UserDefaults) -> Bool {
 #if os(macOS)
         defaults.bool(forKey: key)
+#elseif os(Windows) && DEBUG
+        ProcessInfo.processInfo.environment["YARDLET_NEW_DESIGN"] == "1"
 #else
         false
 #endif

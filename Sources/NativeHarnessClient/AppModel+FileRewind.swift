@@ -6,7 +6,7 @@ extension AppModel {
     }
 
     func fileRewindTurnStarted(_ id: UUID, replacesStaleTurn: Bool) {
-        guard NewDesign.isOn, let rewind = fileRewind, let session = store.sessions.first(where: { $0.id == id }) else { return }
+        guard NewDesign.shows(.fileRewind), let rewind = fileRewind, let session = store.sessions.first(where: { $0.id == id }) else { return }
         if replacesStaleTurn { rewind.cancelTurn(taskID: id) }
         let finished = codexPresentationBySessionID[id]?.thread?.turns.last(where: { $0.status.isTerminal })?.id
         rewind.turnStarted(taskID: id, workspace: session.workspaceURL, after: finished)
@@ -56,7 +56,7 @@ extension AppModel {
     }
 
     func taskFileRewindActions(for session: SessionRecord) -> TaskFileRewindActions? {
-        guard NewDesign.isOn, let rewind = fileRewind else { return nil }
+        guard NewDesign.shows(.fileRewind), let rewind = fileRewind else { return nil }
         return TaskFileRewindActions(
             taskID: session.id, center: rewind,
             isIdle: idleSession(session.id) != nil,

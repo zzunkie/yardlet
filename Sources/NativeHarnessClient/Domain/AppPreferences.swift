@@ -21,14 +21,14 @@ enum YardletAccentPreference: String, CaseIterable, Identifiable, Sendable, Coda
 
     static let newDesignCases: [Self] = [.moss, .slate, .plum, .abyss, .blackPlum]
     static var allCases: [Self] {
-        [.system] + (NewDesign.isOn ? newDesignCases : []) + [.ink, .grove, .iris, .nord, .catppuccin, .ember, .tidepool]
+        [.system] + (NewDesign.shows(.colors) ? newDesignCases : []) + [.ink, .grove, .iris, .nord, .catppuccin, .ember, .tidepool]
     }
 
     var id: Self { self }
 
     var title: String {
         switch self {
-        case .system: NewDesign.isOn ? L10n.string("Porcelain and Ink") : L10n.string("System")
+        case .system: NewDesign.shows(.colors) ? L10n.string("Porcelain and Ink") : L10n.string("System")
         case .moss: L10n.string("Moss")
         case .slate: L10n.string("Slate")
         case .plum: L10n.string("Plum")

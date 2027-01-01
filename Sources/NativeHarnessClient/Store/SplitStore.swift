@@ -260,7 +260,7 @@ final class SplitStore {
     static let relaunchWindow: TimeInterval = 5 * 60
 
     init(repository: any SplitRepository = InMemorySplitRepository(), now: @escaping () -> Date = Date.init,
-         crossesTabs: Bool = NewDesign.isOn) {
+         crossesTabs: Bool = NewDesign.shows(.sidebarTabs)) {
         self.repository = repository
         self.now = now
         self.crossesTabs = crossesTabs

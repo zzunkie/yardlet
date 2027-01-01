@@ -19,7 +19,7 @@ enum SidePanelWidth {
     }
 
     static func standard(areaWidth: CGFloat, windowHeight: CGFloat, keepsRail: Bool) -> CGFloat {
-        var width = NewDesign.isOn ? DesignMetrics.panel
+        var width = NewDesign.shows(.windowRoom) ? DesignMetrics.panel
             : max(minimum, min(windowHeight * 1.6, areaWidth - 500), min(640, areaWidth - 352))
         if keepsRail {
             let besideRail = areaWidth - divider - SessionRailPlacement.minimumBesidePanelWidth

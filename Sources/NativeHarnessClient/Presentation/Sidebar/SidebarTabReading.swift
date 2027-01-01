@@ -25,7 +25,7 @@ enum SidebarTabReading {
     }
 
     static func isOn(_ tab: SidebarTab, legacyKey: String, in defaults: UserDefaults,
-                     newDesign: Bool = NewDesign.isOn) -> Bool {
+                     newDesign: Bool = NewDesign.shows(.sidebarTabs)) -> Bool {
         newDesign ? reads(tab, in: defaults) : defaults.object(forKey: legacyKey) as? Bool ?? false
     }
 }

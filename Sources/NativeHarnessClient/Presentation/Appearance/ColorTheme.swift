@@ -61,7 +61,7 @@ extension YardletAccentPreference {
     }
 
     func colors(in mode: ThemeMode) -> ThemeColors {
-        if NewDesign.isOn, Self.newDesignCases.contains(self) {
+        if NewDesign.shows(.colors), Self.newDesignCases.contains(self) {
             let named = designPalette(in: mode), palette = named ?? .standard(in: mode)
             return ThemeColors(accent: named?.accent, background: palette.main, text: palette.ink)
         }
@@ -95,7 +95,8 @@ struct ColorTheme: Hashable, Codable {
 
     subscript(mode: ThemeMode) -> ThemeColors {
         var colors = self[overrides: mode]
-        let base = preset.colors(in: mode), standard = NewDesign.isOn ? DesignPalette.standard(in: mode) : nil
+        let base = preset.colors(in: mode)
+        let standard = NewDesign.shows(.colors) ? DesignPalette.standard(in: mode) : nil
         colors.background = colors.background ?? base.background ?? standard?.main
         colors.text = colors.text ?? base.text ?? standard?.ink
         return colors
