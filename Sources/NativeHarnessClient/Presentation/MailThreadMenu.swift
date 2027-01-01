@@ -31,8 +31,8 @@ struct MailThreadMenu: Equatable {
         case .archived: role == .inbox
         case .notSpam: role == .spam
         case .untrash: role == .trash
-        case .trashed: role != .trash
-        case .spam: role.map { ![.spam, .trash, .sent, .drafts].contains($0) } ?? true
+        case .trashed: role.map { $0 != .trash } ?? false
+        case .spam: role.map { ![.spam, .trash, .sent, .drafts].contains($0) } ?? false
         default: true
         }
     }

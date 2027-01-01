@@ -74,11 +74,12 @@ extension MailboxCenter {
     @discardableResult
     func reread(_ id: UUID, arrived: [String]) async -> Bool {
         guard let transport = transports[id] else { return false }
-        let generation = generation
+        let generation = generation, asked = changeLog.beginReading()
+        defer { changeLog.endReading(asked) }
         guard let reading = try? await MailInboxReading.read(inboxPart(for: id), isSplit: splitInboxes.contains(id),
                                                              through: transport) else { return false }
         guard generation == self.generation else { return true }
-        guard take(reading, for: id) else { return false }
+        guard take(reading, for: id, asked: asked) else { return false }
         let page = reading.page
         failures[id] = nil
         merge()

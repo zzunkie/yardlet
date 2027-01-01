@@ -37,9 +37,9 @@ enum MailDrag {
 
     static func take<Item>(_ hold: MailDragHold<Item>, from provider: NSItemProvider?, as type: UTType,
                            _ perform: @escaping @MainActor (Item) -> Void) -> Bool {
-        guard let provider, let held = hold.claim() else { return false }
+        guard let provider, hold.held != nil else { return false }
         Task {
-            if await token(from: provider, as: type) == held.id { perform(held.item) }
+            if let id = await token(from: provider, as: type), let item = hold.claim(id) { perform(item) }
         }
         return true
     }

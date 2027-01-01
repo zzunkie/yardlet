@@ -449,6 +449,16 @@ actor FixtureMailTransport: MailAccountTransport {
         held = []
     }
 
+    private var isHoldingInbox = false
+    private var heldInbox: CheckedContinuation<Void, Never>?
+    var isInboxWaiting: Bool { heldInbox != nil }
+
+    func holdInbox() { isHoldingInbox = true }
+    func releaseInbox() {
+        heldInbox?.resume()
+        heldInbox = nil
+    }
+
     func failNextFoldersRead() { failsNextFoldersRead = true }
 
     func folders() async throws -> [MailFolder] {
@@ -590,6 +600,10 @@ actor FixtureMailTransport: MailAccountTransport {
         }
         if failsPromotions, part == .promotions { throw MailFailure(kind: .unavailable, message: "Promotions are out") }
         let page = try await inbox(pageToken: pageToken)
+        if isHoldingInbox, part == .primary {
+            isHoldingInbox = false
+            await withCheckedContinuation { heldInbox = $0 }
+        }
         return MailPage(threads: page.threads.filter { promoted.contains($0.id.threadID) == (part == .promotions) },
                         nextPageToken: page.nextPageToken)
     }
@@ -620,10 +634,15 @@ actor FixtureMailTransport: MailAccountTransport {
         if isHolding { await withCheckedContinuation { held.append($0) } }
         var result = MailChangeResult()
         for id in threadIDs where result.done[id] == nil && result.failed[id] == nil {
+            let before = places[id]
             do {
                 try await self.change(id, change)
             } catch {
                 result.failed[id] = MailBatch.failure(error)
+                continue
+            }
+            guard !change.movesThread || places[id] != before else {
+                result.done[id] = MailChangeResult.Done(threadID: id, undo: nil, isUnchanged: true)
                 continue
             }
             var now = id

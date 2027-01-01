@@ -84,15 +84,16 @@ enum MailFolderPanelLine: Identifiable, Equatable {
         var lines: [MailFolderPanelLine] = [.account(account, unread: isOpen ? nil : unread, isOpen: isOpen)]
         guard isOpen else { return lines }
         lines += folders.filter { $0.role != .label && !tucked.contains($0.role) }
-            .map { .folder($0, account, level: 1, parent: nil, isOpen: nil) }
+            .flatMap { tree(MailFolderPath.holding($0, in: folders), of: account, folds: folds, chosen: window.mailbox) }
         let away = folders.filter { tucked.contains($0.role) }
         if !away.isEmpty {
-            let holdsChosen = away.contains { window.mailbox == .folder(accountID: account.id, folderID: $0.id) }
+            let held = away.map { MailFolderPath.holding($0, in: folders) }
+            let holdsChosen = held.joined().contains { window.mailbox == .folder(accountID: account.id, folderID: $0.id) }
             let isOut = holdsChosen || folds.openStrips.contains(account.id)
             lines.append(.strip(account, title: away.map { shortName(of: $0.role) }.joined(separator: ", "), isOpen: isOut))
-            if isOut { lines += away.map { .folder($0, account, level: 2, parent: nil, isOpen: nil) } }
+            if isOut { lines += held.flatMap { tree($0, of: account, folds: folds, chosen: window.mailbox, level: 2) } }
         }
-        lines += tree(folders.filter { $0.role == .label }, of: account, folds: folds, chosen: window.mailbox)
+        lines += tree(folders.filter { $0.role == .label && $0.within == nil }, of: account, folds: folds, chosen: window.mailbox)
         if folders.isEmpty || account.needsSignIn == true, let failure = center.failures[account.id] {
             lines.append(.failure(account, failure.message))
         }
@@ -109,7 +110,7 @@ enum MailFolderPanelLine: Identifiable, Equatable {
     }
 
     static func tree(_ labels: [MailFolder], of account: MailAccount, folds: MailFolderFolds,
-                     chosen: MailboxSelection) -> [MailFolderPanelLine] {
+                     chosen: MailboxSelection, level: Int = 1) -> [MailFolderPanelLine] {
         func place(_ folder: MailFolder) -> MailboxSelection { .folder(accountID: account.id, folderID: folder.id) }
         var above: Set<String> = []
         if let index = labels.firstIndex(where: { place($0) == chosen }) {
@@ -127,7 +128,7 @@ enum MailFolderPanelLine: Identifiable, Equatable {
             let hasChildren = labels.indices.contains(index + 1) && labels[index + 1].depth > label.depth
             let isOpen = above.contains(label.id) || folds.openFolders.contains(place(label))
             if hasChildren, !isOpen { closedAt = label.depth }
-            lines.append(.folder(label, account, level: 1 + label.depth, parent: nil, isOpen: hasChildren ? isOpen : nil))
+            lines.append(.folder(label, account, level: level + label.depth, parent: nil, isOpen: hasChildren ? isOpen : nil))
         }
         return lines
     }
@@ -148,11 +149,16 @@ enum MailFolderPanelLine: Identifiable, Equatable {
 }
 
 enum MailFolderPath {
+    static func holding(_ folder: MailFolder, in folders: [MailFolder]) -> [MailFolder] {
+        [folder] + folders.filter { $0.within == folder.id }
+    }
+
     static func parents(of folder: MailFolder, in folders: [MailFolder]) -> [String] {
         guard folder.depth > 0, let index = folders.firstIndex(where: { $0.id == folder.id }) else { return [] }
         var names: [String] = []
         var depth = folder.depth
-        for other in folders[..<index].reversed() where other.role == .label && other.depth < depth {
+        for other in folders[..<index].reversed()
+            where other.depth < depth && (other.id == folder.within || other.role == .label && other.within == folder.within) {
             names.append(other.name)
             depth = other.depth
         }

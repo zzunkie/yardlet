@@ -179,7 +179,7 @@ struct GmailMailTransport: MailAccountTransport {
             }
             let plan = GmailMovePlan(change, labels: try await self.labels(of: id))
             if let sent = plan.sent { try await self.change(id, sent) }
-            return MailChangeResult.Done(threadID: id, undo: plan.undo)
+            return MailChangeResult.Done(threadID: id, undo: plan.undo, isUnchanged: plan.sent == nil)
         }
     }
 

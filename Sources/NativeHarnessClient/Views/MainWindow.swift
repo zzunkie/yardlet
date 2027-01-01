@@ -2585,6 +2585,7 @@ struct MainWindow: View {
                                           googleAccountsMissingFromMail: model.connectorCenter?.googleAccountsMissingFromMailbox
                                               .compactMap(\.address) ?? [],
                                           onAddGoogleAccountsToMail: presentGoogleConnector)
+                                .environment(\.openWindowItemInNewTab, WindowItemNewTabAction(open: openInNewTab))
                                 .environment(\.taskAreaHeader, TaskAreaHeader(height: showsWindowTabBar ? ParityTheme.areaHeaderHeight
                                                                                     : ParityTheme.titleBarHeight,
                                                                               isTitleBar: !showsWindowTabBar,

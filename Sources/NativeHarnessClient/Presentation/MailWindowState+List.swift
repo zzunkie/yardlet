@@ -51,9 +51,7 @@ extension MailWindowState {
         searching = Task { [weak self] in
             let found = await center.mail(with: address)
             guard let self, !Task.isCancelled, self.person?.address == address else { return }
-            self.searchResults = found.threads.filter { center.account($0.id.accountID) != nil }
-            self.searchFailures = found.failures.filter { center.account($0.key) != nil }
-            self.isSearching = false
+            self.show(found.threads, found.failures, in: center)
         }
     }
 

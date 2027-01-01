@@ -37,10 +37,11 @@ final class MailActionSafetyTests: XCTestCase {
         XCTAssertTrue(take(other, first))
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertTrue(dropped.isEmpty, "The other window's own drag is not what was dropped")
-        XCTAssertNil(other.dragging.held)
-        XCTAssertFalse(take(other, second), "A drag is dropped once")
+        XCTAssertNotNil(other.dragging.held, "A drop of something else leaves the drag under way as it is")
+        XCTAssertTrue(take(other, second))
         XCTAssertTrue(take(window, first))
-        try await waitUntil { dropped == [["t0"]] }
+        try await waitUntil { Set(dropped) == [["t0"], ["t1"]] }
+        XCTAssertFalse(take(other, second), "A drag is dropped once")
 
         let cancelled = begin(2, in: window)
         XCTAssertNotNil(window.dragging.held)
@@ -56,15 +57,34 @@ final class MailActionSafetyTests: XCTestCase {
         window.show(.allInboxes, in: center)
         XCTAssertFalse(window.drop(carried, on: place("L1"), in: center))
 
-        let chip = MailDrag.begin(window.draggingFavorite, ana.id, as: .yardletMailFavorite) { isPressed }
-        _ = MailDrag.begin(other.draggingFavorite, lee.id, as: .yardletMailFavorite) { isPressed }
+        let pair = window.carry(Array(window.rows(in: center).prefix(2)), in: center)
+        await center.change([key("t0")], .trashed)
+        XCTAssertTrue(window.drop(pair, on: place("L1"), in: center))
+        try await waitUntil { center.undo.steps.count == 2 }
+        XCTAssertEqual(center.undo.steps.last?.actions.flatMap(\.threadIDs), ["t1"], "Only what is still listed is moved")
+        XCTAssertFalse(window.drop(pair, on: place("L2"), in: center), "Nothing of it is listed any more")
+        let places = await [transport.place(of: "t0"), transport.place(of: "t1")]
+        XCTAssertEqual(places, ["TRASH", "L1"])
+        let sent = await transport.changes.count
+
+        try await center.addFavorite(ana)
+        try await center.addFavorite(lee)
+        let chip = MailDrag.begin(window.draggingFavorite, MailCarriedFavorite(ana, in: center), as: .yardletMailFavorite) { isPressed }
+        _ = MailDrag.begin(other.draggingFavorite, MailCarriedFavorite(lee, in: center), as: .yardletMailFavorite) { isPressed }
         var placed: [String] = []
-        XCTAssertTrue(MailDrag.take(other.draggingFavorite, from: chip, as: .yardletMailFavorite) { placed.append($0) })
-        XCTAssertTrue(MailDrag.take(window.draggingFavorite, from: chip, as: .yardletMailFavorite) { placed.append($0) })
+        XCTAssertTrue(MailDrag.take(other.draggingFavorite, from: chip, as: .yardletMailFavorite) { placed.append($0.id) })
+        XCTAssertTrue(MailDrag.take(window.draggingFavorite, from: chip, as: .yardletMailFavorite) { placed.append($0.id) })
         try await waitUntil { !placed.isEmpty }
         XCTAssertEqual(placed, [ana.id])
-        let changes = await transport.changes
-        XCTAssertTrue(changes.isEmpty)
+        let moving = MailCarriedFavorite(ana, in: center)
+        XCTAssertTrue(moving.fits(lee, in: center))
+        XCTAssertFalse(moving.fits(ana, in: center))
+        try await center.addFavorite(MailFavorite.person("s2@acme.example", named: "Kim"))
+        XCTAssertFalse(moving.fits(lee, in: center), "The favorites changed since the drag began")
+        try await center.removeFavorite(lee)
+        XCTAssertFalse(MailCarriedFavorite(ana, in: center).fits(lee, in: center), "The place it was dropped on is gone")
+        let after = await transport.changes.count
+        XCTAssertEqual(after, sent)
         isPressed = false
     }
 
@@ -230,6 +250,10 @@ final class MailActionSafetyTests: XCTestCase {
             switch call.path {
             case "/v1.0/me/mailFolders/inbox": return (200, folder("F-inbox", "Inbox", children: 1))
             case "/v1.0/me/mailFolders/F-inbox/childFolders": return page([folder("F-team", "Team")])
+            case "/v1.0/me/mailFolders/drafts": return (200, folder("F-drafts", "Drafts", children: 1))
+            case "/v1.0/me/mailFolders/F-drafts/childFolders": return page([folder("F-waiting", "Waiting")])
+            case "/v1.0/me/mailFolders/deleteditems": return (200, folder("F-trash", "Deleted", children: 1))
+            case "/v1.0/me/mailFolders/F-trash/childFolders": return page([folder("F-kept", "Kept")])
             case "/v1.0/me/mailFolders":
                 return isNext ? page([folder("F-clients", "Clients", children: 2)])
                     : page([folder("F-inbox", "Inbox", children: 1), folder("F-trips", "Trips")], next: "")
@@ -244,10 +268,60 @@ final class MailActionSafetyTests: XCTestCase {
         let transport = OutlookMailTransport(api: GraphAPI(base: URL(string: "https://graph.microsoft.com/v1.0/")!,
                                                            session: await http.session(account.id)), account: account)
         let folders = try await transport.folders()
-        XCTAssertEqual(folders.map(\.name), ["Inbox", "Clients", "Quotes", "Receipts", "Older", "Team", "Trips"])
-        XCTAssertEqual(folders.map(\.depth), [0, 0, 1, 1, 2, 0, 0])
-        guard folders.count == 7 else { return }
-        XCTAssertEqual(MailFolderPath.parents(of: folders[4], in: folders), ["Clients", "Receipts"])
+        XCTAssertEqual(folders.map(\.name), ["Inbox", "Team", "Drafts", "Waiting", "Deleted", "Kept", "Clients", "Quotes", "Receipts", "Older", "Trips"])
+        XCTAssertEqual(folders.map(\.depth), [0, 1, 0, 1, 0, 1, 0, 1, 1, 2, 0])
+        func path(_ id: String) -> [String] {
+            folders.first { $0.id == id }.map { MailFolderPath.parents(of: $0, in: folders) } ?? []
+        }
+        XCTAssertEqual(["F-team", "F-waiting", "F-kept", "F-old", "F-trips"].map(path),
+                       [["Inbox"], ["Drafts"], ["Deleted"], ["Clients", "Receipts"], []])
+
+        let center = try await center([(account, transport)])
+        let window = MailWindowState()
+        func lines() -> [String] {
+            MailFolderPanelLine.lines(in: center, window: window).compactMap { line in
+                guard case let .folder(folder, _, level, _, isOpen) = line else { return nil }
+                return "\(level) \(folder.name)" + (isOpen.map { $0 ? " -" : " +" } ?? "")
+            }
+        }
+        XCTAssertEqual(lines(), ["1 Inbox +", "1 Drafts +", "1 Clients +", "1 Trips"])
+        window.mailbox = .folder(accountID: account.id, folderID: "F-kept")
+        window.folds.openFolders = [.folder(accountID: account.id, folderID: "F-inbox")]
+        XCTAssertEqual(lines(), ["1 Inbox -", "2 Team", "1 Drafts +", "2 Deleted -", "3 Kept", "1 Clients +", "1 Trips"])
+        window.toggledAccounts = []
+        XCTAssertEqual(MailFolderLine.lines(in: center, window: window).compactMap { line -> String? in
+            guard case let .folder(folder, _, depth) = line else { return nil }
+            return "\(depth) \(folder.name)"
+        }, ["1 Inbox", "2 Team", "1 Drafts", "2 Waiting", "1 Deleted", "2 Kept", "2 Clients", "3 Quotes", "3 Receipts", "4 Older", "2 Trips"])
+    }
+
+    func testOutlookStopsReadingFoldersAtALimit() async throws {
+        let http = RoutedMailHTTP { _, call in
+            let parts = call.path.split(separator: "/").map(String.init)
+            func folder(_ depth: Int) -> ToolJSON {
+                .object(["id": .string("D\(depth)"), "displayName": .string("Level \(depth)"), "childFolderCount": .integer(1)])
+            }
+            if parts.last == "mailFolders" { return (200, .object(["value": .array([folder(0)])])) }
+            guard parts.last == "childFolders", let depth = Int(parts[3].dropFirst()) else { return (404, .object([:])) }
+            return (200, .object(["value": .array([folder(depth + 1)])]))
+        }
+        let account = MailAccount(id: UUID(), address: "dana@contoso.example", provider: .outlook)
+        let folders = try await OutlookMailTransport(api: GraphAPI(base: URL(string: "https://graph.microsoft.com/v1.0/")!,
+                                                                   session: await http.session(account.id)), account: account).folders()
+        XCTAssertEqual(folders.map(\.depth), Array(0...OutlookMailTransport.deepest))
+    }
+
+    func testTheWindowOpensMailInATabFromTheListAndFromTheMessage() throws {
+        let file = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appending(path: "Sources/NativeHarnessClient/Views/MainWindow.swift")
+        let source = try String(contentsOf: file, encoding: .utf8)
+        let wiring = ".environment(\\.openWindowItemInNewTab, WindowItemNewTabAction(open: openInNewTab))"
+        for (start, end) in [("if NewDesign.isOn, sidebarSection != .tasks {\n", "} else {"),
+                             ("MailWorkspace(center: model.mailbox", "} else if sidebarSection == .calendar")] {
+            let from = try XCTUnwrap(source.range(of: start), start)
+            let to = try XCTUnwrap(source.range(of: end, range: from.upperBound..<source.endIndex), end)
+            XCTAssertTrue(source[from.upperBound..<to.lowerBound].contains(wiring), start)
+        }
     }
 
     func testRightClickAndMoreOfferTheSameForOneConversation() async throws {

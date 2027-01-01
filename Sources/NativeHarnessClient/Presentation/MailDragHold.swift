@@ -15,9 +15,10 @@ final class MailDragHold<Item> {
         return id
     }
 
-    func claim() -> Held? {
-        defer { held = nil }
-        return held
+    func claim(_ id: UUID) -> Item? {
+        guard let held, held.id == id else { return nil }
+        self.held = nil
+        return held.item
     }
 
     func end(_ id: UUID) {
@@ -28,4 +29,20 @@ final class MailDragHold<Item> {
 struct MailCarriedThreads: Equatable, Sendable {
     let origins: MailOrigins
     let listing: Int
+}
+
+struct MailCarriedFavorite: Equatable, Sendable {
+    let id: MailFavorite.ID
+    let order: [MailFavorite.ID]
+
+    @MainActor
+    init(_ favorite: MailFavorite, in center: MailboxCenter) {
+        id = favorite.id
+        order = center.favorites.map(\.id)
+    }
+
+    @MainActor
+    func fits(_ target: MailFavorite, in center: MailboxCenter) -> Bool {
+        id != target.id && order.contains(target.id) && center.favorites.map(\.id) == order
+    }
 }

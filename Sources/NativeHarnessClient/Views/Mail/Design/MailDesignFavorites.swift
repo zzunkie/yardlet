@@ -48,7 +48,7 @@ struct MailDesignFavorites: View {
             }
         }
         .onDrag {
-            MailDrag.begin(window.draggingFavorite, favorite.id, as: .yardletMailFavorite)
+            MailDrag.begin(window.draggingFavorite, MailCarriedFavorite(favorite, in: center), as: .yardletMailFavorite)
         } preview: {
             MailFavoriteChip(title: MailFavoriteStrip.name(of: favorite, in: center), isOn: false) {}
         }
@@ -108,7 +108,7 @@ private struct MailFavoriteDropTarget: ViewModifier {
 
         private func admits(_ info: DropInfo) -> Bool {
             if info.hasItemsConforming(to: [.yardletMailFavorite]) {
-                return target.window.draggingFavorite.held.map { $0.item != target.favorite.id } ?? false
+                return target.window.draggingFavorite.held?.item.fits(target.favorite, in: target.center) == true
             }
             guard let place = target.favorite.selection else { return false }
             return target.window.takes(target.window.dragging.held?.item, on: place, in: target.center)
@@ -123,10 +123,11 @@ private struct MailFavoriteDropTarget: ViewModifier {
             guard admits(info) else { return false }
             let center = target.center, window = target.window
             if info.hasItemsConforming(to: [.yardletMailFavorite]) {
-                let place = target.favorite.id
+                let favorite = target.favorite
                 return MailDrag.take(window.draggingFavorite, from: info.itemProviders(for: [.yardletMailFavorite]).first,
                                      as: .yardletMailFavorite) { carried in
-                    MailFolderDialogs.attempt { try await center.placeFavorite(carried, at: place) }
+                    guard carried.fits(favorite, in: center) else { return }
+                    MailFolderDialogs.attempt { try await center.placeFavorite(carried.id, at: favorite.id) }
                 }
             }
             guard let place = target.favorite.selection else { return false }

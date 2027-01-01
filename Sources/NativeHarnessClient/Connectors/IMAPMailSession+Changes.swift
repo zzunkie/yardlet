@@ -49,7 +49,7 @@ extension IMAPMailSession {
         }
         let destination = try await self.destination(of: change, client)
         guard destination != first.folder else {
-            for (id, _) in refs { result.done[id] = .init(threadID: id, undo: nil) }
+            for (id, _) in refs { result.done[id] = .init(threadID: id, undo: nil, isUnchanged: true) }
             return result
         }
         let moved = try await client.uidMove(uids, to: destination)

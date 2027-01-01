@@ -63,6 +63,7 @@ final class MailboxCenter {
     @ObservationIgnored var openedOrder: [MailThreadKey] = []
     @ObservationIgnored var generation = 0
     @ObservationIgnored var regroupings = 0
+    @ObservationIgnored let changeLog = MailChangeLog()
     @ObservationIgnored var fileReads: [UUID: MailFileRead] = [:]
     @ObservationIgnored var fileGeneration = 0
     @ObservationIgnored var fileReadsEnded: (@MainActor () -> Void)?

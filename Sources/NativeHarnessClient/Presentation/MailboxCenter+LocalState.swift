@@ -13,27 +13,22 @@ extension MailboxCenter {
         ListSnapshot(inboxes: inboxes, promotions: promotions, folderLists: folderLists, folders: folders, opened: opened)
     }
 
-    func update(_ keys: Set<MailThreadKey>, with change: MailThreadChange) {
-        guard !keys.isEmpty else { return }
-        let accounts = Set(keys.map(\.accountID))
+    func update(_ changes: [MailThreadKey: MailThreadChange]) {
+        guard !changes.isEmpty else { return }
+        let accounts = Set(changes.keys.map(\.accountID))
         var counts = folders
-        func changed(_ list: [MailThreadSummary], leaves: Bool) -> [MailThreadSummary] {
-            guard list.contains(where: { keys.contains($0.id) }) else { return list }
-            if leaves { return list.filter { !keys.contains($0.id) } }
-            return list.map { summary in
-                guard keys.contains(summary.id) else { return summary }
-                var summary = summary
-                switch change {
-                case let .read(read): summary.isUnread = !read
-                case let .starred(starred): summary.isStarred = starred
-                default: break
-                }
-                return summary
+        func edited(_ list: [MailThreadSummary], _ role: MailFolderRole?, _ folderID: String?) -> (threads: [MailThreadSummary], unread: Int)? {
+            var unread = 0, isTouched = false
+            let threads = list.compactMap { thread -> MailThreadSummary? in
+                guard let change = changes[thread.id] else { return thread }
+                let now = change.leaves(role, folderID) ? nil : change.marking(thread)
+                if now != thread { isTouched = true }
+                unread += (now?.isUnread == true ? 1 : 0) - (thread.isUnread ? 1 : 0)
+                return now
             }
+            return isTouched ? (threads, unread) : nil
         }
-        func count(_ old: [MailThreadSummary], _ new: [MailThreadSummary], in account: UUID, _ isFolder: (MailFolder) -> Bool) {
-            func unread(_ list: [MailThreadSummary]) -> Int { list.filter { keys.contains($0.id) && $0.isUnread }.count }
-            let delta = unread(new) - unread(old)
+        func count(_ delta: Int, in account: UUID, _ isFolder: (MailFolder) -> Bool) {
             guard delta != 0, let index = counts[account]?.firstIndex(where: { $0.role != .drafts && isFolder($0) }),
                   let unread = counts[account]?[index].unreadCount else { return }
             counts[account]?[index].unreadCount = max(0, unread + delta)
@@ -41,32 +36,28 @@ extension MailboxCenter {
         var nextInboxes = inboxes, nextPromotions = promotions, nextLists = folderLists
         for account in accounts {
             let inboxID = folder(of: account, role: .inbox)?.id
-            let leaves = Self.leaves(change, role: .inbox, folderID: inboxID)
-            if let inbox = inboxes[account] {
-                let updated = changed(inbox, leaves: leaves)
-                nextInboxes[account] = updated
-                count(inbox, updated, in: account) { $0.role == .inbox }
+            if let inbox = inboxes[account], let now = edited(inbox, .inbox, inboxID) {
+                nextInboxes[account] = now.threads
+                count(now.unread, in: account) { $0.role == .inbox }
             }
-            if let promoted = promotions[account] {
-                let updated = changed(promoted, leaves: leaves)
-                nextPromotions[account] = updated
-                count(promoted, updated, in: account) { $0.role == .inbox }
+            if let promoted = promotions[account], let now = edited(promoted, .inbox, inboxID) {
+                nextPromotions[account] = now.threads
+                count(now.unread, in: account) { $0.role == .inbox }
             }
         }
         for (selection, list) in folderLists {
             guard let account = selection.accountID, accounts.contains(account) else { continue }
             let folder = folder(selection)
-            let updated = changed(list, leaves: Self.leaves(change, role: folder?.role, folderID: folder?.id))
-            guard updated != list else { continue }
-            nextLists[selection] = updated
-            count(list, updated, in: account) { selection == .folder(accountID: account, folderID: $0.id) && $0.role != .inbox }
+            guard let now = edited(list, folder?.role, folder?.id) else { continue }
+            nextLists[selection] = now.threads
+            count(now.unread, in: account) { selection == .folder(accountID: account, folderID: $0.id) && $0.role != .inbox }
         }
         if nextInboxes != inboxes { inboxes = nextInboxes }
         if nextPromotions != promotions { promotions = nextPromotions }
         if nextLists != folderLists { folderLists = nextLists }
         if counts != folders { folders = counts }
-        for key in keys {
-            guard var thread = opened[key] else { continue }
+        for (key, var thread) in opened {
+            guard let change = changes[key] else { continue }
             switch change {
             case let .read(read):
                 thread.summary.isUnread = !read
@@ -77,19 +68,6 @@ extension MailboxCenter {
             opened[key] = thread
         }
         merge()
-    }
-
-    static func leaves(_ change: MailThreadChange, role: MailFolderRole?, folderID: String?) -> Bool {
-        switch change {
-        case .read: false
-        case let .starred(starred): !starred && role == .starred
-        case .archived: role == .inbox
-        case .notSpam: role == .spam
-        case .untrash: role == .trash
-        case .trashed: role != .trash
-        case .spam: role != .spam
-        case let .moved(from, _): folderID == from
-        }
     }
 
     func restore(_ before: ListSnapshot, _ failed: Set<MailThreadKey>) {

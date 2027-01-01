@@ -3218,7 +3218,7 @@ Phones and older clients may ignore the flags and the event.
 | `inbox`, `list`, `search` | `{accountID, pageToken?}` with `part?` for `inbox`, `folder` for `list` and `query` for `search` | a page of threads and the next page's token |
 | `thread` | `{accountID, threadID}` | the thread with its messages |
 | `change` | `{accountID, threadID, change}` | `{}` once read, starred, archived, not spam or out of the Trash on the service |
-| `changeMany` | `{accountID, threadIDs, change}` | `{done: [{asked, threadID, undo?}], failed: [{threadID, message, gone?, signIn?}]}` |
+| `changeMany` | `{accountID, threadIDs, change, undoes?, messages?}` | `{done: [{asked, threadID, undo?, messages?, unchanged?}], failed: [{threadID, message, gone?, signIn?}]}` |
 | `find` | `{accountID, search, pageToken?}` | a page of threads found with the search's conditions |
 | `createFolder` | `{accountID, name, parentID?}` | `{value}`: the new mailbox's ID |
 | `renameFolder`, `deleteFolder` | `{accountID, folderID}` with `name` to rename | `{}` |
@@ -3248,10 +3248,14 @@ Phones and older clients may ignore the flags and the event.
   ignores the new fields and actions; the phone's `mailCalendarV2` requests are unchanged.
 - In `changeMany`'s answer, `asked` is the thread as the call named it and `threadID` the thread as it is now: a move
   on an IMAP account gives a thread another ID, which the client uses from then on, and to undo the move. A client
-  takes a thread the answer leaves out as failed.
+  takes a thread the answer leaves out as failed. `unchanged` is true for a thread that was already where it would go.
+  `messages` (`[{ids, origin}]`) names the messages an Outlook move took and the folder each came from. To undo, the
+  client sends `undo` as the `change` with `undoes: true` and, by thread, those `messages`, and only they move back.
+  Each side ignores the fields it doesn't know: an older one undoes the conversation as a whole.
 - The host checks each call as its own window would, against the account's folders read then: `change` and
   `changeMany` (which takes 1 to 1,000 threads) a change the account can make, and a move only to one of the account's own mailboxes other than
-  Sent and Drafts (another is refused as another account's); `renameFolder` and `deleteFolder` only a mailbox the
+  Sent and Drafts (another is refused as another account's), which only an undo or a move out of the Trash or Spam
+  reaches; `messages` only with `undoes`, for the call's own threads and the account's own folders; `renameFolder` and `deleteFolder` only a mailbox the
   person made; `emptyFolder` only the Trash or Spam of an account that empties them (Gmail's has no call for it, so a
   client offers its `folderWebURL`, which is `https` only); `find`, `createFolder` and their `folderID` or `parentID`
   only that account's. A mailbox name is checked as the host's window checks one. A call for a file of a size below

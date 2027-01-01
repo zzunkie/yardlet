@@ -26,10 +26,17 @@ struct MailAbilities: Codable, Hashable, Sendable {
     }
 }
 
+struct MailMovedMessages: Codable, Hashable, Sendable {
+    var ids: [String]
+    var origin: String
+}
+
 struct MailChangeResult: Equatable, Sendable {
     struct Done: Equatable, Sendable {
         var threadID: String
         var undo: MailThreadChange?
+        var messages: [MailMovedMessages]? = nil
+        var isUnchanged = false
     }
 
     var done: [String: Done] = [:]
@@ -119,6 +126,10 @@ extension MailAccountTransport {
             try await self.change(id, change)
             return MailChangeResult.Done(threadID: id, undo: change.needsMovingAbility ? change.plainUndo : nil)
         }
+    }
+
+    func undo(_ threadIDs: [String], _ change: MailThreadChange, messages: [String: [MailMovedMessages]]) async -> MailChangeResult {
+        await self.change(threadIDs, change)
     }
 
     func find(_ query: MailSearchQuery, pageToken: String?) async throws -> MailPage {

@@ -27,7 +27,7 @@ final class MailWindowState {
     var person: MailFavorite?
     var folds = MailFolderFolds()
     @ObservationIgnored let dragging = MailDragHold<MailCarriedThreads>()
-    @ObservationIgnored let draggingFavorite = MailDragHold<MailFavorite.ID>()
+    @ObservationIgnored let draggingFavorite = MailDragHold<MailCarriedFavorite>()
     @ObservationIgnored private(set) var listing = 0
     @ObservationIgnored private var searched: String?
 
@@ -248,9 +248,18 @@ final class MailWindowState {
         searching = Task { [weak self] in
             let found = await center.search(query, accountID: account)
             guard let self, !Task.isCancelled, self.searchText.trimmingCharacters(in: .whitespacesAndNewlines) == query else { return }
-            self.searchResults = found.threads.filter { center.account($0.id.accountID) != nil }
-            self.searchFailures = found.failures.filter { center.account($0.key) != nil }
-            self.isSearching = false
+            self.show(found.threads, found.failures, in: center)
+        }
+    }
+
+    func show(_ found: [MailThreadSummary], _ failures: [UUID: MailFailure], in center: MailboxCenter) {
+        listing += 1
+        searchResults = found.filter { center.account($0.id.accountID) != nil }
+        searchFailures = failures.filter { center.account($0.key) != nil }
+        isSearching = false
+        if !picks.keys.isEmpty {
+            let shown = Set(found.map(\.id))
+            picks.drop(picks.keys.filter { !shown.contains($0) })
         }
     }
 

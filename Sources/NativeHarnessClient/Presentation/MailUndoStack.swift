@@ -5,6 +5,7 @@ struct MailUndoAction: Equatable, Sendable {
     var accountID: UUID
     var change: MailThreadChange
     var threadIDs: [String]
+    var messages: [String: [MailMovedMessages]] = [:]
 }
 
 struct MailUndoStep: Identifiable, Equatable {

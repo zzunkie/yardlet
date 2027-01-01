@@ -25,8 +25,8 @@ enum MailFolderLine: Identifiable, Equatable {
             var lines: [MailFolderLine] = [.account(account, folded: folded)]
             if !folded {
                 let folders = center.folders[account.id] ?? []
-                lines += folders.filter { $0.role != .label }.map { .folder($0, account, depth: 1) }
-                let labels = folders.filter { $0.role == .label }
+                lines += folders.filter { $0.role != .label || $0.within != nil }.map { .folder($0, account, depth: 1 + $0.depth) }
+                let labels = folders.filter { $0.role == .label && $0.within == nil }
                 if !labels.isEmpty {
                     let labelsFolded = window.foldedLabels.contains(account.id)
                     lines.append(.labels(account, folded: labelsFolded))

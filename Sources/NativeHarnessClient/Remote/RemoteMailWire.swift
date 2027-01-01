@@ -51,6 +51,8 @@ enum RemoteMailWire {
             var asked: String?
             var threadID: String
             var undo: MailThreadChange?
+            var messages: [MailMovedMessages]? = nil
+            var unchanged: Bool? = nil
         }
 
         struct Failed: Codable, Equatable {
@@ -64,7 +66,10 @@ enum RemoteMailWire {
         var failed: [Failed]
 
         init(_ result: MailChangeResult) {
-            done = result.done.map { asked, done in Done(asked: asked, threadID: done.threadID, undo: done.undo) }
+            done = result.done.map { asked, done in
+                Done(asked: asked, threadID: done.threadID, undo: done.undo, messages: done.messages,
+                     unchanged: done.isUnchanged ? true : nil)
+            }
                 .sorted { ($0.asked ?? $0.threadID) < ($1.asked ?? $1.threadID) }
             failed = result.failed.map { id, failure in
                 Failed(threadID: id, gone: failure.kind == .gone ? true : nil,
@@ -74,10 +79,12 @@ enum RemoteMailWire {
 
         func result(asked: [String]) -> MailChangeResult {
             var result = MailChangeResult()
-            for item in done where asked.contains(item.asked ?? item.threadID) {
-                result.done[item.asked ?? item.threadID] = MailChangeResult.Done(threadID: item.threadID, undo: item.undo)
+            let wanted = Set(asked)
+            for item in done where wanted.contains(item.asked ?? item.threadID) {
+                result.done[item.asked ?? item.threadID] = MailChangeResult.Done(
+                    threadID: item.threadID, undo: item.undo, messages: item.messages, isUnchanged: item.unchanged == true)
             }
-            for item in failed where asked.contains(item.threadID) {
+            for item in failed where wanted.contains(item.threadID) {
                 let kind: MailFailure.Kind = item.signIn == true ? .signInRequired : item.gone == true ? .gone : .unavailable
                 result.failed[item.threadID] = MailFailure(kind: kind, message: item.message)
             }
@@ -166,6 +173,8 @@ enum RemoteMailWire {
         var cursor: String? = nil
         var composition: Composition? = nil
         var threadIDs: [String]? = nil
+        var undoes: Bool? = nil
+        var messages: [String: [MailMovedMessages]]? = nil
         var part: MailInboxPart? = nil
         var search: MailSearchQuery? = nil
         var name: String? = nil

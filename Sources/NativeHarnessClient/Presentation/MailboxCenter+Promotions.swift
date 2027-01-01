@@ -37,8 +37,9 @@ extension MailboxCenter {
     }
 
     @discardableResult
-    func take(_ reading: MailInboxReading, for id: UUID) -> Bool {
+    func take(_ reading: MailInboxReading, for id: UUID, asked: Int) -> Bool {
         guard reading.wanted == inboxPart(for: id) else { return false }
+        guard changeLog.takes(asked, for: .inbox(id)) else { return true }
         let isSplit = reading.part == .primary
         let isRegrouped = isSplit != splitInboxes.contains(id)
         if isRegrouped {
@@ -48,12 +49,20 @@ extension MailboxCenter {
         moreInboxFailures[id] = nil
         for selection in moreFailures.keys where selection.accountID == id { moreFailures[selection] = nil }
         let list = Self.joined(reading.page, to: isRegrouped ? [] : inboxes[id] ?? [], next: inboxNextPages[id])
-        inboxes[id] = list.threads
+        let sorted = reading.promotions.map { Self.joined($0, to: promotions[id] ?? [], next: promotionNextPages[id]) }
+        let inboxID = folder(of: id, role: .inbox)?.id
+        var inbox = MailListReplay(list.threads, role: .inbox, folderID: inboxID)
+        var promoted = sorted.map { MailListReplay($0.threads, role: .inbox, folderID: inboxID) }
+        for run in changeLog.runs(in: id, since: asked) {
+            if run.finishedAt == nil { run.rebase(id, inbox: inbox.threads, promotions: promoted?.threads, isSplit: isSplit) }
+            inbox.apply(run.changes, besides: run.failed)
+            promoted?.apply(run.changes, besides: run.failed)
+        }
+        inboxes[id] = inbox.threads
         inboxNextPages[id] = list.next
-        if let page = reading.promotions {
-            let list = Self.joined(page, to: promotions[id] ?? [], next: promotionNextPages[id])
-            promotions[id] = list.threads
-            promotionNextPages[id] = list.next
+        if let promoted {
+            promotions[id] = promoted.threads
+            promotionNextPages[id] = sorted?.next
         } else if !isSplit, promotions[id] != nil {
             promotions[id] = nil
             promotionNextPages[id] = nil

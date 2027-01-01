@@ -62,7 +62,7 @@ final class MailServiceChangesTests: XCTestCase {
         http.labels = ["Label_7"]
         for change in [MailThreadChange.archived, .notSpam, .untrash, .moved(from: "INBOX", to: "Label_7")] {
             let result = await transport.change(["t1"], change)
-            XCTAssertEqual(result.done["t1"], MailChangeResult.Done(threadID: "t1", undo: nil), "\(change) has nothing to do")
+            XCTAssertEqual(result.done["t1"], MailChangeResult.Done(threadID: "t1", undo: nil, isUnchanged: true), "\(change) has nothing to do")
         }
         XCTAssertFalse(http.calls.contains { $0.method == "POST" }, "Mail already archived is left as it is")
         let deleted = await transport.change(["t1"], .trashed)
@@ -183,7 +183,7 @@ final class MailServiceChangesTests: XCTestCase {
         let archived = await transport.change(["c1"], .archived)
         XCTAssertEqual(archived.done["c1"]?.undo, .moved(from: "F-archive", to: "F-inbox"))
         let again = await transport.change(["c2"], .archived)
-        XCTAssertEqual(again.done["c2"], MailChangeResult.Done(threadID: "c2", undo: nil), "Nothing in the inbox, nothing to undo")
+        XCTAssertEqual(again.done["c2"], MailChangeResult.Done(threadID: "c2", undo: nil, isUnchanged: true), "Nothing in the inbox, nothing to undo")
         XCTAssertEqual(moved.done["c2"]?.undo, .moved(from: "F-clients", to: "F-custom"))
         XCTAssertEqual(http.calls.filter { $0.method == "POST" }.compactMap { $0.body?["destinationId"]?.stringValue },
                        ["junkemail", "F-clients", "archive"])

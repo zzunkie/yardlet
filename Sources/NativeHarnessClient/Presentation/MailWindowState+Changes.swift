@@ -45,10 +45,13 @@ extension MailWindowState {
     @discardableResult
     func drop(_ carried: MailCarriedThreads, on destination: MailboxSelection, in center: MailboxCenter) -> Bool {
         guard takes(carried, on: destination, in: center) else { return false }
+        let wanted = Set(carried.origins.keys)
+        let origins = origins(of: rows(in: center).filter { wanted.contains($0.id) }, in: center)
+        guard MailDrop.admits(origins, into: destination, in: center) else { return false }
         switch center.folder(destination)?.role {
-        case .trash?: apply(.trashed, to: carried.origins.keys, in: center)
-        case .spam?: apply(.spam, to: carried.origins.keys, in: center)
-        default: move(carried.origins, to: destination, in: center)
+        case .trash?: apply(.trashed, to: origins.keys, in: center)
+        case .spam?: apply(.spam, to: origins.keys, in: center)
+        default: move(origins, to: destination, in: center)
         }
         return true
     }
@@ -83,10 +86,11 @@ extension MailWindowState {
         Task {
             let outcome = await work()
             note(outcome)
-            if change?.movesThread != false { picks.drop(outcome.done.keys) }
             let isSameList = !NewDesign.isOn || listing == started
-            if isSameList, let results, let shown = searchResults, !outcome.failed.isEmpty {
-                searchResults = MailboxCenter.restoring(shown, results, Set(outcome.failed.keys))
+            if isSameList, change?.movesThread != false { picks.drop(outcome.done.keys) }
+            let staying = outcome.unchanged.union(outcome.failed.keys)
+            if isSameList, let results, let shown = searchResults, !staying.isEmpty {
+                searchResults = MailboxCenter.restoring(shown, results, staying)
             }
             guard let chosen, selection == chosen, acted.contains(chosen) else { return }
             if let failure = outcome.failed[chosen] {
