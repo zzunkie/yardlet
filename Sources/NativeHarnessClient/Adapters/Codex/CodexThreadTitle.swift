@@ -104,7 +104,7 @@ enum CodexThreadTitle {
         }
         .joined(separator: "\n")
         .trimmingCharacters(in: .whitespacesAndNewlines)
-        return text.isEmpty ? nil : TaskMessage.parse(text)?.body ?? text
+        return text.isEmpty || HarnessSwitchContext.begins(text) ? nil : TaskMessage.parse(text)?.body ?? text
     }
 
     static func title(fromFinalMessage message: String?) -> String? {

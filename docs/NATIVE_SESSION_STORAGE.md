@@ -874,6 +874,10 @@ such a session by its first prompt.
   task's row is next written. A provider's title, the person's name and a name from **Rename from Recent Conversation**
   are never changed.
 
+A task that moved to another harness keeps its name: the titles its new harness gives are left alone unless the task has
+only a provisional one, and a new Codex thread gets the task's name without a naming turn, so the handed record is never
+sent a second time to find a name for it (`AppModel.harnessSwitchTitle`, `CodexThreadTitle`).
+
 A provider title is given once, from the first request (Claude Code writes its `ai-title` in the first turn; Yardlet
 names a new Codex thread the way the Codex app does, `CodexThreadTitle`), so a long task's name stops saying what it is
 about. **Rename from Recent Conversation**, in the row's menu and the task title's menu beside Rename, names it again

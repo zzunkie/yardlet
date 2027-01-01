@@ -83,6 +83,7 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
 
     private let namesNewThreads: Bool
     private var unnamedNewThreadSessionIDs = Set<UUID>()
+    private var givenThreadTitles: [UUID: String] = [:]
     private var threadNamingTasks: [UUID: Task<Void, Never>] = [:]
     private var titleTurns: [String: TitleTurn] = [:]
 
@@ -342,6 +343,7 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         emit(.sessionStatusChanged(.ready), for: request.localSessionID)
         if namesNewThreads, !historyFreeSessionIDs.contains(request.localSessionID) {
             unnamedNewThreadSessionIDs.insert(request.localSessionID)
+            if let title = request.title { giveThreadTitle(title, for: request.localSessionID) }
         }
 
         if let prompt = request.initialPrompt, !prompt.isEmpty {
@@ -472,10 +474,13 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
                 throw HarnessAdapterError.invalidProviderEvent("turn/start response is missing turn.id")
             }
             activeTurnIDByLocalSessionID[session.localSessionID] = turnID
-            if unnamedNewThreadSessionIDs.remove(session.localSessionID) != nil,
-               let request = CodexThreadTitle.request(from: draft.inputs) {
-                threadNamingTasks[session.localSessionID] = Task { [weak self] in
-                    await self?.nameThread(from: request, for: session)
+            let given = givenThreadTitles.removeValue(forKey: session.localSessionID)
+            if unnamedNewThreadSessionIDs.remove(session.localSessionID) != nil {
+                let request = CodexThreadTitle.request(from: draft.inputs)
+                if given != nil || request != nil {
+                    threadNamingTasks[session.localSessionID] = Task { [weak self] in
+                        await self?.nameThread(given, from: request ?? "", for: session)
+                    }
                 }
             }
         case let .steer(expectedTurnID):
@@ -1098,6 +1103,7 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
             )
         }
         unnamedNewThreadSessionIDs.remove(session.localSessionID)
+        givenThreadTitles.removeValue(forKey: session.localSessionID)
         threadNamingTasks.removeValue(forKey: session.localSessionID)?.cancel()
         try await ensureInitialized()
         _ = try await transport.request(
@@ -1109,10 +1115,15 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         )
     }
 
-    private func nameThread(from request: String, for session: HarnessSessionHandle) async {
+    func giveThreadTitle(_ title: String?, for localSessionID: UUID) {
+        givenThreadTitles[localSessionID] = title
+    }
+
+    private func nameThread(_ given: String?, from request: String, for session: HarnessSessionHandle) async {
         defer { threadNamingTasks.removeValue(forKey: session.localSessionID) }
-        guard let title = await generateThreadTitle(from: request, workspaceURL: session.workspaceURL),
-              !Task.isCancelled, handles[session.localSessionID] == session,
+        var title = given
+        if title == nil { title = await generateThreadTitle(from: request, workspaceURL: session.workspaceURL) }
+        guard let title, !Task.isCancelled, handles[session.localSessionID] == session,
               (presentationStateByLocalSessionID[session.localSessionID]?.thread?.name ?? "").isEmpty else { return }
         let rename = CodexProtocol.setThreadName(id: takeRequestID(), threadID: session.providerSessionID, name: title)
         guard (try? await transport.request(rename)) != nil else { return }
@@ -1694,6 +1705,7 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
         modelProviderByLocalSessionID.removeValue(forKey: session.localSessionID)
         cancelPrediction(for: session.localSessionID)
         unnamedNewThreadSessionIDs.remove(session.localSessionID)
+        givenThreadTitles.removeValue(forKey: session.localSessionID)
         threadNamingTasks.removeValue(forKey: session.localSessionID)?.cancel()
         handles.removeValue(forKey: session.localSessionID)
         if localSessionIDByThreadID[session.providerSessionID] == session.localSessionID {

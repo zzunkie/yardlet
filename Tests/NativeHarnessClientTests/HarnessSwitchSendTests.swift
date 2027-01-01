@@ -987,6 +987,21 @@ final class HarnessSwitchSendTests: XCTestCase {
         XCTAssertEqual(asked.1, 1)
     }
 
+    func testATaskThatMovedKeepsItsNameOnceItHasOne() async throws {
+        for (origin, expected) in [(SessionTitleOrigin.automatic, "Switch"), (.provider, "Switch"), (.provisional, "Handed over")] {
+            let (model, record) = try fixture(target: .grokBuild, phase: .sent, adapter: SwitchScriptedAdapter(kind: .grokBuild))
+            try await model.store.renameSession(id: record.id, title: "Switch", titleOrigin: origin)
+            await model.adoptProviderTitle("Handed over", for: record.id)
+            XCTAssertEqual(model.store.session(record.id)?.title, expected)
+            XCTAssertEqual(model.harnessSwitchTitle(of: record.id), expected)
+        }
+        let (plain, task) = try fixture(target: .grokBuild, switching: false, adapter: SwitchScriptedAdapter(kind: .grokBuild))
+        try await plain.store.renameSession(id: task.id, title: "Switch", titleOrigin: .automatic)
+        await plain.adoptProviderTitle("Handed over", for: task.id)
+        XCTAssertEqual(plain.store.session(task.id)?.title, "Handed over")
+        XCTAssertNil(plain.harnessSwitchTitle(of: task.id))
+    }
+
     func testTheSameMessageIsNotSentAgainAfterItArrivedWithoutAReply() async throws {
         let adapter = SwitchScriptedAdapter(kind: .grokBuild)
         let (model, record) = try fixture(target: .grokBuild, phase: .deliveredWithoutReply, adapter: adapter)

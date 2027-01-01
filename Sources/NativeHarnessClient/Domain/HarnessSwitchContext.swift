@@ -4,6 +4,10 @@ enum HarnessSwitchContext {
     static let source = "handoff"
     static let deltaSource = "handoff-delta"
 
+    static func begins(_ text: String) -> Bool {
+        YardletContextEnvelope.parse(text).map { [source, deltaSource].contains($0.envelope.source) } ?? false
+    }
+
     static func bundle(
         archive: [ConversationArchiveItem], nativeTurns: [TranscriptEntry], returningAfter boundary: TaskArchiveBoundary?,
         changedFiles: [String], configuration: ContextBundleConfiguration = .default

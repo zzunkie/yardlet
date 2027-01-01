@@ -184,6 +184,10 @@ extension AppModel {
         keepCodexTurnsInTranscript(of: current, adding: archived)
     }
 
+    func harnessSwitchTitle(of id: UUID) -> String? {
+        store.session(id).flatMap { isChainedAcrossHarnesses($0) ? $0.title : nil }
+    }
+
     func isChainedAcrossHarnesses(_ record: SessionRecord) -> Bool {
         guard let chain = record.sessionChain else { return false }
         return chain.spansHarnesses || chain.pending != nil

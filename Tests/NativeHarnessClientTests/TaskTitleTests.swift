@@ -40,6 +40,26 @@ final class TaskTitleTests: XCTestCase {
             "The side turn never reaches the task's own timeline")
     }
 
+    func testAThreadThatTakesATaskOverGetsTheTasksNameWithoutAskingForOne() async throws {
+        let handed = YardletContextEnvelope(source: HarnessSwitchContext.source, sections: [
+            .init(id: "handoff", title: "Earlier", body: "Fixed calc.py")]).text
+        for title in ["Calculator", nil] {
+            let transport = scriptedTransport(nameResponses: 1)
+            let adapter = YHPCodexCompatibilityAdapter(
+                adapter: CodexAdapter(executableURL: URL(filePath: "/tmp/fake-codex"), transport: transport, namesNewThreads: true),
+                manifest: HarnessProtocolCompatibilityManifest.codex())
+            let handle = try await adapter.createSession(CreateHarnessSessionRequest(
+                localSessionID: UUID(), workspaceURL: URL(filePath: "/tmp/workspace"), initialPrompt: nil, title: title))
+            try await adapter.submit(CodexComposerDraft(inputs: [.text(handed), .text("Go on")]), submission: .start, to: handle)
+            if title != nil { try await waitUntil { await transport.requestMethods.contains("thread/name/set") } }
+            try await Task.sleep(for: .milliseconds(50))
+
+            let requests = await transport.requests
+            XCTAssertEqual(requests.filter { $0.method == "thread/name/set" }.map { $0.params["name"]?.stringValue }, title.map { [$0] } ?? [])
+            XCTAssertEqual(requests.filter { $0.method == "turn/start" }.count, 1)
+        }
+    }
+
     func testANameThePersonSetsMeanwhileIsKept() async throws {
         let transport = scriptedTransport(nameResponses: 1)
         let adapter = CodexAdapter(executableURL: URL(filePath: "/tmp/fake-codex"), transport: transport,

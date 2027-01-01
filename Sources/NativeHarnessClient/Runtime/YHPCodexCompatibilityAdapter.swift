@@ -82,6 +82,7 @@ actor YHPCodexCompatibilityAdapter:
     }
 
     func createSession(_ request: CreateHarnessSessionRequest) async throws -> HarnessSessionHandle {
+        await codexAdapter?.giveThreadTitle(request.title, for: request.localSessionID)
         let handle = try await core.createSession(request)
         _ = try await readPresentation(for: handle, refresh: false, startingLivePatches: true)
         return handle

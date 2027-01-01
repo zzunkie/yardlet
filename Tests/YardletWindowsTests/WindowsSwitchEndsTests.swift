@@ -3,10 +3,37 @@ import XCTest
 @testable import NativeHarnessClient
 
 final class WindowsSwitchEndsTests: XCTestCase {
+    private let handed = YardletContextEnvelope(source: HarnessSwitchContext.source, sections: [
+        .init(id: "handoff", title: "Earlier", body: "Fixed calc.py")]).text
+
     private func routed(_ server: ScriptedCodex) -> YHPCodexCompatibilityAdapter {
         YHPCodexCompatibilityAdapter(
             adapter: CodexAdapter(executableURL: URL(filePath: #"C:\none\codex.exe"#), transport: server, namesNewThreads: true),
             manifest: HarnessProtocolCompatibilityManifest.codex())
+    }
+
+    func testAThreadThatTakesATaskOverGetsTheTasksNameWithoutAskingForOne() async throws {
+        for title in ["계산기", nil] {
+            let server = ScriptedCodex()
+            let adapter = routed(server)
+            let handle = try await adapter.createSession(CreateHarnessSessionRequest(
+                localSessionID: UUID(), workspaceURL: URL(filePath: #"C:\work"#), initialPrompt: nil, title: title))
+            try await adapter.submit(CodexComposerDraft(inputs: [.text(handed), .text("이어서 해 주세요")]), submission: .start, to: handle)
+            if title != nil { try await waitUntil { await server.asked("thread/name/set").count == 1 } }
+            try await Task.sleep(for: .milliseconds(50))
+            let names = await server.asked("thread/name/set").map { $0.params["name"]?.stringValue }
+            XCTAssertEqual(names, title.map { [$0] } ?? [])
+            let turns = await server.asked("turn/start").count
+            XCTAssertEqual(turns, 1)
+        }
+    }
+
+    func testOnlyAHandedRecordIsLeftOutOfTheQuestionForAName() {
+        XCTAssertNil(CodexThreadTitle.request(from: [.text(handed), .text("Go on")]))
+        let back = YardletContextEnvelope(source: HarnessSwitchContext.deltaSource, sections: [
+            .init(id: "handoff", title: "Meanwhile", body: "Nothing")]).text
+        XCTAssertNil(CodexThreadTitle.request(from: [.text(back + "\n\nGo on")]))
+        XCTAssertEqual(CodexThreadTitle.request(from: [.text("Go on")]), "Go on")
     }
 
     func testAThreadThatWasNeverSavedCountsAsNotDelivered() async {

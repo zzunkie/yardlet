@@ -5658,7 +5658,7 @@ final class AppModel {
             _ = try? await store.moveLastActivity(id: id, forwardTo: date)
         }
         for (id, title) in plan.titles.sorted(by: { $0.key.uuidString < $1.key.uuidString }) {
-            guard store.sessions.first(where: { $0.id == id })?.titleOrigin == .provider else { continue }
+            guard let task = store.session(id), task.titleOrigin == .provider, !isChainedAcrossHarnesses(task) else { continue }
             try? await store.renameSession(id: id, title: title, titleOrigin: .provider, updatesRecency: false)
         }
         for (id, sourceActivity) in plan.archives.sorted(by: { $0.key.uuidString < $1.key.uuidString }) {
@@ -7525,7 +7525,7 @@ final class AppModel {
                     }
                     handle = try await adapter.createSession(
                         CreateHarnessSessionRequest(localSessionID: session.id, workspaceURL: session.workspaceURL,
-                                                    initialPrompt: nil))
+                                                    initialPrompt: nil, title: harnessSwitchTitle(of: session.id)))
                 }
             } else {
                 if session.harness == .claudeCode, let configurable = adapter as? any HarnessNewSessionConfiguring {
@@ -7535,7 +7535,8 @@ final class AppModel {
                     CreateHarnessSessionRequest(
                         localSessionID: session.id,
                         workspaceURL: session.workspaceURL,
-                        initialPrompt: nil
+                        initialPrompt: nil,
+                        title: harnessSwitchTitle(of: session.id)
                     )
                 )
             }
@@ -8717,7 +8718,7 @@ final class AppModel {
         )
     }
 
-    private func adoptProviderTitle(_ candidate: String?, for sessionID: UUID) async {
+    func adoptProviderTitle(_ candidate: String?, for sessionID: UUID) async {
         guard let title = SessionTitleProjection.normalizedProviderTitle(candidate),
               let current = store.session(sessionID) else { return }
         switch current.titleOrigin {
@@ -8728,7 +8729,9 @@ final class AppModel {
                   current.title == SessionTitleProjection.provisionalTitle(from: firstUserMessage) else {
                 return
             }
-        case .provisional, .automatic, .provider:
+        case .automatic, .provider:
+            guard !isChainedAcrossHarnesses(current) else { return }
+        case .provisional:
             break
         }
         try? await store.renameSession(

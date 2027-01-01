@@ -11,6 +11,7 @@ struct CreateHarnessSessionRequest: Codable, Equatable, Sendable {
     let localSessionID: UUID
     let workspaceURL: URL
     let initialPrompt: String?
+    var title: String?
 }
 
 struct PermissionRequestAction: Codable, Equatable, Sendable {
