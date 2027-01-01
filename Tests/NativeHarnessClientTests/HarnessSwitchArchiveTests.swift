@@ -293,17 +293,7 @@ final class HarnessSwitchArchiveTests: XCTestCase {
     }
 
     func testQuittingKeepsTheWordsOfEveryAI() async throws {
-        let asked = Date().addingTimeInterval(-400).timeIntervalSince1970.rounded()
-        let state = CodexTaskState(thread: CodexTaskDecoder().thread(from: .object([
-            "id": .string("thread-1"), "status": .object(["type": .string("idle")]),
-            "turns": .array([.object([
-                "id": .string("turn-1"), "status": .string("completed"), "startedAt": .integer(Int64(asked)),
-                "items": .array([.object([
-                    "id": .string("asked"), "type": .string("userMessage"),
-                    "content": .array([.object(["type": .string("text"), "text": .string("Asked Codex")])])
-                ])])
-            ])])
-        ])))
+        let state = codexState()
         for returns in [false, true] {
             let claude = turn("Start in Claude", at: -590), last = turn("Back in Claude", at: -190)
             var record = SessionRecord(harness: .claudeCode, workspaceURL: root, runtimeExecutableURL: runtime, title: "Switch",
@@ -345,17 +335,7 @@ final class HarnessSwitchArchiveTests: XCTestCase {
         let moved = bridge.presentation(of: record, in: model)
         XCTAssertNil(AppModelRemoteBridge.lastTurnLimit(moved, of: record, in: model), "the limit is Claude's, not Codex's")
 
-        model.codexPresentations[record.id] = CodexTaskState(thread: CodexTaskDecoder().thread(from: .object([
-            "id": .string("thread-1"), "status": .object(["type": .string("idle")]),
-            "turns": .array([.object([
-                "id": .string("turn-1"), "status": .string("completed"),
-                "startedAt": .integer(Int64(Date().addingTimeInterval(-400).timeIntervalSince1970)),
-                "items": .array([.object([
-                    "id": .string("asked"), "type": .string("userMessage"),
-                    "content": .array([.object(["type": .string("text"), "text": .string("Asked Codex")])])
-                ])])
-            ])])
-        ])))
+        model.codexPresentations[record.id] = codexState()
         let expected = [claude[0].id.uuidString, "turn-1"]
         XCTAssertEqual(bridge.presentation(of: record, in: model).turns.map(\.id), expected)
         XCTAssertEqual(model.sessionToolPresentation(of: record).turns.map(\.id), expected)
@@ -367,6 +347,38 @@ final class HarnessSwitchArchiveTests: XCTestCase {
         XCTAssertTrue(read.text.contains("Start in Claude") && read.text.contains("Asked Codex"))
         let tasks = await model.tasks(touching: notes)
         XCTAssertEqual(tasks.edited.map(\.callID), ["claude-edit"])
+    }
+
+    func testGoingOnInAnotherFolderTakesTheWordsOfEveryAI() async throws {
+        let claude = turn("Start in Claude", at: -590)
+        var record = SessionRecord(harness: .claudeCode, workspaceURL: root.appending(path: "gone"), runtimeExecutableURL: runtime,
+                                   title: "Switch", createdAt: Date().addingTimeInterval(-600), providerSessionID: "claude-origin")
+        try move(&record, to: .codex, providerID: "thread-1", at: -500,
+                 after: TaskArchiveBoundary(sequence: 2, itemKey: claude[1].id.uuidString))
+        let model = try makeModel(record, keepsRows: true, looksForFolders: true)
+        model.mutateTranscript(for: record.id, publishImmediately: true) { $0 = TranscriptBuilder(entries: claude) }
+        model.codexPresentations[record.id] = codexState()
+        model.taskWorkspaces.state(for: record.id).sideChatSessionID = UUID()
+
+        let next = await model.continueInAnotherFolder(record.id, to: root)
+        let child = try XCTUnwrap(next)
+        XCTAssertNotEqual(child.id, record.id)
+        XCTAssertEqual(child.inheritedContext?.messages.map(\.text),
+                       ["Start in Claude", "Answer to Start in Claude", "Asked Codex"])
+    }
+
+    private func codexState() -> CodexTaskState {
+        CodexTaskState(thread: CodexTaskDecoder().thread(from: .object([
+            "id": .string("thread-1"), "status": .object(["type": .string("idle")]),
+            "turns": .array([.object([
+                "id": .string("turn-1"), "status": .string("completed"),
+                "startedAt": .integer(Int64(Date().addingTimeInterval(-400).timeIntervalSince1970.rounded())),
+                "items": .array([.object([
+                    "id": .string("asked"), "type": .string("userMessage"),
+                    "content": .array([.object(["type": .string("text"), "text": .string("Asked Codex")])])
+                ])])
+            ])])
+        ])))
     }
 
     private func contextText(_ items: [ConversationArchiveItem]) -> String {
@@ -414,13 +426,15 @@ final class HarnessSwitchArchiveTests: XCTestCase {
         return Data(lines.joined(separator: "\n").utf8)
     }
 
-    private func makeModel(_ record: SessionRecord, keepsRows: Bool = false, files: FileTaskIndex? = nil) throws -> AppModel {
+    private func makeModel(_ record: SessionRecord, keepsRows: Bool = false, files: FileTaskIndex? = nil,
+                           looksForFolders: Bool = false) throws -> AppModel {
         let suite = testDefaultsSuite("NativeHarnessClientTests.HarnessSwitchArchive")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         let model = AppModel(store: SessionStore(sessions: [record],
                                                  repository: InMemorySessionRepository(sessions: keepsRows ? [record] : [])),
             runtimeSelections: RuntimeSelectionStore(defaults: defaults, discoversRuntimes: false),
-            registry: HarnessRegistry { kind, _ in SwitchScriptedAdapter(kind: kind) },
+            registry: HarnessRegistry(factory: { kind, _ in SwitchScriptedAdapter(kind: kind) },
+                                      startsHarnessesInTaskFolders: looksForFolders),
             modelCatalogs: HarnessModelCatalogStore(locations: HarnessModelSettingsLocations(
                 claudeConfigDirectory: root.appending(path: "claude"), codexHome: root.appending(path: "codex-home"),
                 codexYardletHome: root.appending(path: "codex-yardlet")), environment: [:]),

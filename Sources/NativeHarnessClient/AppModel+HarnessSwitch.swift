@@ -159,6 +159,12 @@ extension AppModel {
         ChainedConversation.codexRanges(in: store.session(id)?.sessionChain, thread: state.thread?.id)
     }
 
+    func codexTranscript(_ state: CodexTaskState, of id: UUID) -> [TranscriptEntry] {
+        let ranges = codexRanges(beside: state, of: id)
+        return ChainedConversation.snapshot(codex: CodexTranscriptSnapshotProjection.entries(from: state),
+                                            keeping: ranges == nil ? [] : transcriptBySessionID[id] ?? [], codexRanges: ranges)
+    }
+
     private func readEarlierClaudeTurns(beforeLeaving record: SessionRecord) async {
         guard record.sessionChain?.spansHarnesses != true else { return }
         while hasEarlierClaudeHistory(record), let tail = claudeTranscriptTailBySessionID[record.id],

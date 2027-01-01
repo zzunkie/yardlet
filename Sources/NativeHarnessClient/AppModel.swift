@@ -3605,7 +3605,7 @@ final class AppModel {
             flushTranscriptDeltas(for: id)
             var entries = transcriptBuilders[id]?.entries ?? []
             if let state = codexPresentationBySessionID[id], state.thread?.turns.isEmpty == false {
-                entries = CodexTranscriptSnapshotProjection.entries(from: state)
+                entries = codexTranscript(state, of: id)
             }
             let context = SideChatContext(source: current, entries: entries)
             let project = current.isMovedToChats ? nil : await projectForNewTask(workspaceURL: folder, projectID: nil)
