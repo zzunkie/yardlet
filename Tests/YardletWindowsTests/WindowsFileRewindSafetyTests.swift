@@ -51,6 +51,19 @@ final class WindowsFileRewindSafetyTests: XCTestCase {
         XCTAssertEqual(place.store.reapplyRecords(of: place.task), [])
     }
 
+    func testFilesAreNotPutBackAgainWithoutTheirRecord() async throws {
+        let engine = place.engine()
+        let record = try await changedTurn(engine)
+        let rewind = try await engine.previewRewind(taskID: place.task, from: record.id)
+        let outcome = try await engine.apply(rewind, selecting: rewind.defaultSelection)
+        let kept = try XCTUnwrap(outcome.reapplyRecordID)
+        let preview = try await engine.previewReapply(taskID: place.task, recordID: kept)
+        place.store.removeReapplyRecord(kept, of: place.task)
+        let error = await refusal(engine, preview)
+        XCTAssertEqual(error, .unavailable)
+        XCTAssertEqual(contents(), ["a0", "b0", "c0"])
+    }
+
     func testAFileThatCannotBePutBackIsNamedAndCanBeReapplied() async throws {
         let place = place!
         let engine = place.engine { path in

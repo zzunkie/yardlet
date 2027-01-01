@@ -168,15 +168,15 @@ extension TurnSnapshotEngine {
     private func reapply(_ entries: [RewindReapplyEntry], _ recordID: UUID, of preview: TurnRewindPreview,
                          in fileSystem: RewindFileSystem) throws -> FileRewindOutcome {
         let paths = entries.map(\.path)
-        let record = store.reapplyRecord(recordID, of: preview.taskID)
+        guard let record = store.reapplyRecord(recordID, of: preview.taskID) else { throw FileRewindError.unavailable }
         do {
             try write(entries, in: fileSystem)
         } catch let FileRewindError.writeFailed(path, left) {
-            putBack((record?.turnChanges ?? []).filter { left.contains($0.change.path) }, in: preview.taskID)
+            putBack(record.turnChanges.filter { left.contains($0.change.path) }, in: preview.taskID)
             throw FileRewindError.writeFailed(path, stillChanged: left)
         }
-        let listed = Set(record?.entries.map(\.path) ?? [])
-        let returning = (record?.turnChanges ?? []).filter { paths.contains($0.change.path) || !listed.contains($0.change.path) }
+        let listed = Set(record.entries.map(\.path))
+        let returning = record.turnChanges.filter { paths.contains($0.change.path) || !listed.contains($0.change.path) }
         if putBack(returning, in: preview.taskID) { store.removeReapplyRecord(recordID, of: preview.taskID) }
         return FileRewindOutcome(reapplyRecordID: nil, paths: paths, notice: FileRewindNotice(kind: .reapplied, paths: paths))
     }
