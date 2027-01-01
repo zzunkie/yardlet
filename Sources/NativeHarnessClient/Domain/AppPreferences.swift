@@ -17,11 +17,17 @@ enum YardletAppearancePreference: String, CaseIterable, Identifiable {
 }
 
 enum YardletAccentPreference: String, CaseIterable, Identifiable, Sendable, Codable {
-    case system, moss, slate, plum, abyss, blackPlum, ink, grove, iris, nord, catppuccin, ember, tidepool
+    case system, moss, slate, plum, abyss, blackPlum, ink, grove, iris, nord, catppuccin, ember, tidepool, windowsAccent
 
     static let newDesignCases: [Self] = [.moss, .slate, .plum, .abyss, .blackPlum]
+#if os(Windows)
+    private static let hostCases: [Self] = [.windowsAccent]
+#else
+    private static let hostCases: [Self] = []
+#endif
     static var allCases: [Self] {
-        [.system] + (NewDesign.shows(.colors) ? newDesignCases : []) + [.ink, .grove, .iris, .nord, .catppuccin, .ember, .tidepool]
+        [.system] + (NewDesign.shows(.colors) ? newDesignCases + hostCases : [])
+            + [.ink, .grove, .iris, .nord, .catppuccin, .ember, .tidepool]
     }
 
     var id: Self { self }
@@ -41,6 +47,7 @@ enum YardletAccentPreference: String, CaseIterable, Identifiable, Sendable, Coda
         case .catppuccin: L10n.string("Catppuccin")
         case .ember: L10n.string("Ember")
         case .tidepool: L10n.string("Tidepool")
+        case .windowsAccent: L10n.string("Windows accent")
         }
     }
 
