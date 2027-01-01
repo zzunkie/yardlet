@@ -48,9 +48,17 @@ final class MailUndoStack {
     var canUndo: Bool { !steps.isEmpty }
 
     func push(_ step: MailUndoStep) {
+        keep(step)
+        show(step)
+    }
+
+    func putBack(_ step: MailUndoStep) {
+        keep(step)
+    }
+
+    private func keep(_ step: MailUndoStep) {
         steps.append(step)
         if steps.count > Self.longest { steps.removeFirst(steps.count - Self.longest) }
-        show(step)
     }
 
     func takeLast() -> MailUndoStep? {
@@ -68,12 +76,19 @@ final class MailUndoStack {
     func forgetAccounts(keeping kept: Set<UUID>) {
         let remaining = steps.compactMap { step -> MailUndoStep? in
             var step = step
+            let before = step.actions.count
             step.actions.removeAll { !kept.contains($0.accountID) }
+            if step.actions.count != before { step.count = step.actions.reduce(0) { $0 + $1.threadIDs.count } }
             return step.actions.isEmpty ? nil : step
         }
-        guard remaining.map(\.actions) != steps.map(\.actions) else { return }
+        guard remaining != steps else { return }
         steps = remaining
-        if let toast, !steps.contains(where: { $0.id == toast.id }) { dismissToast() }
+        guard let toast else { return }
+        if let shown = steps.first(where: { $0.id == toast.id }) {
+            if shown != toast { self.toast = shown }
+        } else {
+            dismissToast()
+        }
     }
 
     private func show(_ step: MailUndoStep) {

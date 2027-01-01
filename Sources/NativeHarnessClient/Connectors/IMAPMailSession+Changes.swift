@@ -53,8 +53,7 @@ extension IMAPMailSession {
             return result
         }
         let moved = try await client.uidMove(uids, to: destination)
-        let placed = moved.map { Dictionary(zip($0.sources.isEmpty && uids.count == 1 ? uids : $0.sources, $0.uids),
-                                            uniquingKeysWith: { first, _ in first }) } ?? [:]
+        let placed = moved.map { Dictionary(zip($0.sources, $0.uids), uniquingKeysWith: { first, _ in first }) } ?? [:]
         for (id, ref) in refs {
             if let moved, let uid = placed[ref.uid] {
                 let now = IMAPMessageRef(validity: moved.validity, uid: uid, folder: destination).id
@@ -138,7 +137,7 @@ extension IMAPMailSession {
                 threads += try await client.fetch(sequence: Array(found.sorted().suffix(Self.pageSize)), items: Self.listItems)
                     .compactMap { self.summary($0, folder: raw, validity: validity) }
             }
-            return MailPage(threads: Array(threads.filter(query.admits).sorted { $0.date > $1.date }.prefix(Self.pageSize)),
+            return MailPage(threads: Array(threads.filter { !query.wantsFiles || $0.hasAttachments }.sorted { $0.date > $1.date }.prefix(Self.pageSize)),
                             nextPageToken: nil)
         }
     }

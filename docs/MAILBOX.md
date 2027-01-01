@@ -82,7 +82,9 @@ the service does not have yet is kept on disk (see "What is kept").
   differs; Star flags the newest message and taking it away clears every flag; Archive, Not spam and Move
   out of the Trash move the conversation's messages in the inbox, Junk Email or Deleted Items. Delete and
   Report spam move its messages outside Sent Items and Drafts to Deleted Items or Junk Email (`move` with the
-  well-known name), and a move takes only those in the folder it is moved from.
+  well-known name), or all of them when it has messages only there, and a move takes only those in the folder it is
+  moved from. Undo names the folders by their Graph IDs, as the folder list does. A moved message gets a new ID, so an
+  open thread is read again.
 - A reply, reply to all or forward starts from Graph's own (`createReply`, `createReplyAll`,
   `createForward`), which threads it and carries a forward's files; what was written then replaces its
   fields, as text. Chosen files are added once each, a file from 3 MB through an upload session. A new draft
@@ -156,10 +158,12 @@ connector › **Mail (IMAP)**, as Apple Mail and Thunderbird add them.
 - **Changes.** Read and Star are the `\Seen` and `\Flagged` flags; Archive moves the message to the
   archive folder, made as "Archive" the first time on an account without one, as Mail and Thunderbird
   do; Not spam and Move out of the Trash move it to the inbox; Delete and Report spam move it to the trash
-  or spam folder. Several messages of one folder go in one command (`UID STORE`, `UID MOVE`). Without
+  or spam folder. Several messages of one folder go in one command (`UID STORE`, `UID MOVE`), 400 UIDs at most so the
+  line stays within what servers take. Without
   `MOVE` a message is copied, marked `\Deleted` and removed with `UID EXPUNGE`; a server without UIDPLUS is
   asked first which messages are marked, and the folder is expunged only when they are all ones being moved.
-  The server's `COPYUID` gives the moved messages' new IDs, so they can be moved back; without it they can't.
+  A message marked `\Deleted` and not yet expunged is not listed. The server's `COPYUID` gives the moved messages'
+  new IDs, so they can be moved back; without it they can't.
   A move goes only to a folder the server lists as selectable. There is no **Open in** button: these
   services have no web address for one message.
 - **Writing and sending.** A draft is a message saved in the account's Drafts (`APPEND`, `\Draft`), with
@@ -224,15 +228,19 @@ connector › **Mail (IMAP)**, as Apple Mail and Thunderbird add them.
   done. A thread whose ID the move changed, as IMAP's does, is listed under its new ID once the mailbox it went to
   is read again.
 - Gmail: Delete is `threads.trash`, Report spam adds `SPAM` and removes `INBOX`, and a move adds the label moved to
-  and removes the one moved from (All Mail adds and removes none). Only the `gmail.modify` scope the account
-  already has is used. Graph moves messages (`deleteditems`, `junkemail` or the folder's ID). IMAP is under
+  and removes the one moved from (All Mail adds and removes none). Out of the Trash, `threads.untrash` is followed by
+  the label moved to, or by taking `INBOX` away when it goes to All Mail. `SENT` and `DRAFT` are never added or
+  removed, and no service moves mail into Sent or Drafts. Only the `gmail.modify` scope the account already has is
+  used. Graph moves messages (`deleteditems`, `junkemail` or the folder's ID). IMAP is under
   "Mail accounts over IMAP". A move goes only to a mailbox of the same account; another account's is refused
   before anything is sent, and so is a change the account's service can't make (`MailAbilities`).
 - **Undo.** Each change the person made is a step, newest last, kept until Yardlet quits (at most 100;
   `MailUndoStack`). The newest step is offered for five seconds, then stays for the next Undo. Undo takes back only
   what was done: read and star only on the threads that changed, a move back to the very mailbox it came from, a
   delete or spam report back where it was (`threads.untrash` and the labels on Gmail, the messages' folder on
-  Graph, the IDs `COPYUID` gave on IMAP). An automatic change, such as marking an opened thread read, is not a step.
+  Graph, the IDs `COPYUID` gave on IMAP). What an undo could not take back stays as a step of its own, offered again
+  without the five seconds. Once a thread is back, the lists it left that a window has open are read again. An
+  automatic change, such as marking an opened thread read, is not a step.
 - **Mailboxes.** Labels on Gmail (`labels`, a nested one named `Parent/Name`; renaming one renames those under it),
   folders on Graph (`mailFolders`, `childFolders`) and folders on IMAP (`CREATE`, `RENAME`, `DELETE`, named in
   modified UTF-7 under the parent's delimiter) are made, renamed and deleted; the system folders are not. A name is
@@ -240,9 +248,10 @@ connector › **Mail (IMAP)**, as Apple Mail and Thunderbird add them.
   delimiter. Deleting a Gmail label keeps its mail; deleting a Graph or IMAP folder deletes what is in it
   (`MailAbilities.folderDeletion`), and its count (`messageCount(in:)`) can be shown first.
 - **Empty.** The Trash and Spam of a Graph or IMAP account can be emptied: Graph deletes each message for good
-  (`permanentDelete`, 20 to a `$batch`, page by page), IMAP marks that folder's messages `\Deleted` and expunges them.
+  (`permanentDelete`, 20 to a `$batch`, from the first page again after each batch and on to the next page when a page
+  holds only refused mail), IMAP marks that folder's messages `\Deleted` and expunges them.
   What the service refused is counted and said, never reported as deleted. Gmail has no call for it, so its
-  mailboxes offer the folder on Gmail's web app instead (`folderWebURL`). Emptying and deleting a mailbox can't be
+  mailboxes offer the folder on Gmail's web app instead (`folderWebURL`, a label by its whole name). Emptying and deleting a mailbox can't be
   undone and are not Undo steps.
 - **Promotions and social.** With `Yardlet.mailGroupsPromotions` on, an account whose service sorts mail keeps the
   sorted mail out of its inbox and in a list of its own (`MailboxSelection.promotions`): Gmail's `CATEGORY_PROMOTIONS`
@@ -251,9 +260,10 @@ connector › **Mail (IMAP)**, as Apple Mail and Thunderbird add them.
 - **Search with conditions** (`MailSearchQuery`): words, sender, recipient, subject, a file, a time span, an account and
   a mailbox, and `from:`, `to:`, `subject:` and `has:attachment` typed with the words. Gmail takes them as its own
   search (`q`), Graph as KQL (`$search`) or, without words, a `$filter`, and IMAP as `UID SEARCH` criteria
-  (`X-GM-RAW` on Gmail); IMAP's results are narrowed to those with files after they are read. A search with no
-  words or conditions asks nothing. Quotation marks, backslashes and line breaks typed in a search are escaped or
-  dropped before they reach a server.
+  (`X-GM-RAW` on Gmail). What a service found is shown as found; only IMAP's results are narrowed to those with files,
+  which its search can't ask for. A search with no words or conditions asks nothing. Quotation marks, backslashes
+  and line breaks typed in a search are escaped or dropped before they reach a server, and a word with a colon, a
+  parenthesis or, for Gmail, a dash goes in quotation marks, so it is searched as text.
 
 ## Files in a message
 
@@ -266,12 +276,15 @@ connector › **Mail (IMAP)**, as Apple Mail and Thunderbird add them.
   The arrows, or the left and right arrow keys, go to the same message's other files, and Escape closes it; on the
   Mac the keys are left to a text field being edited. Pictures, PDFs, films and sound are drawn with the same views
   as a workspace file (`WorkspaceFileMediaView`, and `FilePreviews` and `PDFPages` on Windows); on the Mac any other
-  kind Quick Look draws is shown through it, except an HTML file (`.html`, `.htm`, `.xhtml`, `.xht`, `.shtml`):
-  Quick Look fetches the pictures and styles such a file names on the web, so it is drawn as a message's HTML is,
-  with nothing fetched (`MailAttachmentPage`). On Windows texts, tables and Markdown are shown as an agent's file is
-  (`FileContentPreview`). A kind nothing here draws offers only **Open in Another App**. On Windows a file that would
-  run when opened offers **Show in File Explorer** in its place (`WindowsFileExplorer.openOrReveal`). A file's kind is
-  read from its name as text only, never by asking the file system about the sender's name.
+  kind Quick Look draws is shown through it, except an HTML file (`.html`, `.htm`, `.xhtml`, `.xht`, `.shtml`, or
+  sent as `text/html` or `application/xhtml+xml`): Quick Look fetches the pictures and styles such a file names on
+  the web, so it is drawn as a message's HTML is, with nothing fetched, and its links open in the mailbox's browser
+  panel (`MailAttachmentPage`). Web archives and saved messages (`.webarchive`, `.mht`, `.mhtml`, `.eml`) are neither
+  previewed nor drawn small by Quick Look (`MailHTMLDocument.forbidsQuickLook`). On Windows texts, tables and Markdown
+  are shown as an agent's file is (`FileContentPreview`). A kind nothing here draws offers only **Open in Another
+  App**. On Windows a file that would run when opened offers **Show in File Explorer** in its place
+  (`WindowsFileExplorer.openOrReveal`). A file's kind is read from its name as text only, never by asking the file
+  system about the sender's name.
 - On Windows the thread stays as it was behind an open file, with its scrolling place, its unfolded messages and its
   shown pictures, and closing the file gives the keyboard back to the file's button (`MailFileRules`).
 - **Save…** asks where to put one file; **Save All…**, shown with two or more, asks for a folder and gives a file

@@ -31,6 +31,14 @@ final class IMAPMailChangesTests: XCTestCase {
         let flagged = await transport.change(["7:24:INBOX", "7:25:INBOX"], .starred(true))
         XCTAssertEqual(flagged.done.count, 2)
         XCTAssertEqual(server.commands(starting: "UID STORE").last, #"UID STORE 24:25 +FLAGS.SILENT (\Flagged)"#)
+
+        server.put("Archive", Array(1000...1449))
+        let many = await transport.change((1000...1449).map { "13:\($0):Archive" }, .trashed)
+        XCTAssertEqual(many.done.count, 450)
+        XCTAssertEqual(Set(many.done.values.map(\.threadID)).count, 450, "Each message keeps its own new place")
+        XCTAssertEqual(server.commands(starting: "UID MOVE").suffix(2), [#"UID MOVE 1000:1399 "[Gmail]/Trash""#,
+                                                                      #"UID MOVE 1400:1449 "[Gmail]/Trash""#],
+                       "A long set goes in parts a server accepts")
     }
 
     func testWithoutMoveAMessageIsCopiedAndOnlyItsOwnCopyIsExpunged() async throws {
@@ -44,6 +52,8 @@ final class IMAPMailChangesTests: XCTestCase {
         XCTAssertEqual(server.commands(starting: "UID"), [#"UID COPY 21 "Junk""#, #"UID STORE 21 +FLAGS.SILENT (\Deleted)"#,
                                                           "UID SEARCH DELETED"])
         XCTAssertFalse(server.all.contains("EXPUNGE"), "Another message marked deleted in the inbox is left alone")
+        let listed = try await transport.inbox(pageToken: nil)
+        XCTAssertEqual(listed.threads, [], "A message marked deleted and not yet expunged is not listed")
 
         server.put("Clients", [5])
         _ = await transport.change(["9:5:Clients"], .trashed)
@@ -60,7 +70,7 @@ final class IMAPMailChangesTests: XCTestCase {
         let made = try await transport.createFolder("거래처 2027", under: "Clients")
         XCTAssertEqual(made, "Clients/&rHC3mMyY- 2027")
         _ = try await transport.createFolder(#"He said "hi""#, under: nil)
-        for name in ["a/b", "x\r\nDELETE INBOX", "", "%"] {
+        for name in ["a/b", "x\r\nDELETE INBOX", "", "%", "inbox"] {
             do {
                 _ = try await transport.createFolder(name, under: nil)
                 XCTFail("\(name.debugDescription) is not made")
@@ -119,6 +129,8 @@ final class IMAPMailChangesTests: XCTestCase {
         let found = try await other.find(MailSearchQuery(from: "boss", hasAttachment: true), pageToken: nil)
         XCTAssertEqual(found.threads.map(\.id.threadID), ["7:21:INBOX"], "Attachments are found among what the server found")
         XCTAssertEqual(plain.commands(starting: "SEARCH"), [#"SEARCH FROM "boss""#])
+        let served = try await other.find(MailSearchQuery(subject: "nothing like it"), pageToken: nil)
+        XCTAssertEqual(served.threads.count, 2, "What the server found is not searched again here")
     }
 
     func testALostConnectionFailsTheBatchAndTheNextChangeConnectsAgain() async throws {
@@ -223,7 +235,7 @@ final class ScriptedMailbox: @unchecked Sendable {
             let here = boxes[selected, default: []]
             let lines = IMAPClient.numbers(words[1]).compactMap { sequence -> String? in
                 guard here.indices.contains(Int(sequence) - 1) else { return nil }
-                return line(Int(sequence), here[Int(sequence) - 1].uid)
+                return line(Int(sequence), here[Int(sequence) - 1])
             }
             return (lines.joined(), "OK Fetch")
         case "UID": return uid(Array(words.dropFirst()), quoted)
@@ -268,19 +280,20 @@ final class ScriptedMailbox: @unchecked Sendable {
             return ("* SEARCH\(found.map { " \($0)" }.joined())\r\n", "OK Search")
         case "FETCH":
             let wanted = IMAPClient.numbers(words[1])
-            let lines = here.enumerated().filter { wanted.contains($0.element.uid) }.map { line($0.offset + 1, $0.element.uid) }
+            let lines = here.enumerated().filter { wanted.contains($0.element.uid) }.map { line($0.offset + 1, $0.element) }
             return (lines.joined(), "OK Fetch")
         default: return ("", "OK Done")
         }
     }
 
-    private func line(_ sequence: Int, _ uid: UInt32) -> String {
+    private func line(_ sequence: Int, _ message: (uid: UInt32, deleted: Bool)) -> String {
+        let uid = message.uid
         let plain = #"("TEXT" "PLAIN" ("CHARSET" "utf-8") NIL NIL "8BIT" 48 1 NIL NIL NIL NIL)"#
         let structure = _withFiles.contains(uid)
             ? #"(\#(plain)("APPLICATION" "PDF" ("NAME" "quote.pdf") NIL NIL "BASE64" 8000 NIL ("ATTACHMENT" ("FILENAME" "quote.pdf")) NIL NIL) "MIXED" ("BOUNDARY" "b1") NIL NIL NIL)"#
             : plain
         let minute = String(format: "%02d", Int(uid % 60))
-        return "* \(sequence) FETCH (UID \(uid) FLAGS () INTERNALDATE \"02-Nov-2026 09:\(minute):00 +0900\" RFC822.SIZE 300 "
+        return "* \(sequence) FETCH (UID \(uid) FLAGS (\(message.deleted ? "\\Deleted" : "")) INTERNALDATE \"02-Nov-2026 09:\(minute):00 +0900\" RFC822.SIZE 300 "
             + "ENVELOPE (\"Mon, 2 Nov 2026 09:00:00 +0900\" \"Message \(uid)\" ((\"Boss\" NIL \"boss\" \"example.com\")) NIL NIL "
             + "((NIL NIL \"dana\" \"example.com\")) NIL NIL NIL \"<m\(uid)@example.com>\") BODYSTRUCTURE \(structure))\r\n"
     }

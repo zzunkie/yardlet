@@ -60,11 +60,21 @@ extension OutlookMailTransport {
         guard allowed.contains(target) else { throw MailFailure.unsupported }
         var deleted: Set<String> = []
         var refused: Set<String> = []
+        var next: String?
         while true {
-            let json = try await api.get(["me", "mailFolders", try GraphAPI.segment(target), "messages"],
-                                         [URLQueryItem(name: "$select", value: "id"), URLQueryItem(name: "$top", value: "100")])
+            let json = if let next {
+                try await api.get(page: next)
+            } else {
+                try await api.get(["me", "mailFolders", try GraphAPI.segment(target), "messages"],
+                                  [URLQueryItem(name: "$select", value: "id"), URLQueryItem(name: "$top", value: "100")])
+            }
             let ids = (json["value"]?.arrayValue ?? []).compactMap { $0["id"]?.stringValue }.filter { !refused.contains($0) && !deleted.contains($0) }
-            guard !ids.isEmpty else { break }
+            guard !ids.isEmpty else {
+                guard let link = json["@odata.nextLink"]?.stringValue else { break }
+                next = link
+                continue
+            }
+            next = nil
             let requests = try ids.enumerated().map { index, id in
                 (id: String(index), method: "POST", path: ["me", "messages", try GraphAPI.segment(id), "permanentDelete"])
             }
@@ -80,7 +90,7 @@ extension OutlookMailTransport {
         return MailEmptyResult(deleted: deleted.count, failed: refused.count)
     }
 
-    func folderWebURL(_ folder: MailFolder) -> URL? { nil }
+    func folderWebURL(_ folder: MailFolder) async -> URL? { nil }
 
     private func ownFolder(_ folderID: String) async throws {
         guard !Self.wellKnownNames.contains(folderID) else { throw MailFailure.unsupported }

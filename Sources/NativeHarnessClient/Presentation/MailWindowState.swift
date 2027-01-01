@@ -222,6 +222,7 @@ final class MailWindowState {
         Task {
             guard let outcome = await center.undoLast() else { return }
             changeFailures = outcome.failed.count
+            if let failed = outcome.failed.values.first { failure = failed }
             if let key = selection { thread = center.openedThread(key) ?? thread }
         }
     }

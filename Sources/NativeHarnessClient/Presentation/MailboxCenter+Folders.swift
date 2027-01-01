@@ -45,10 +45,10 @@ extension MailboxCenter {
         return abilities(of: accountID).canEmptyFolder
     }
 
-    func emptyingElsewhere(_ selection: MailboxSelection) -> URL? {
+    func emptyingElsewhere(_ selection: MailboxSelection) async -> URL? {
         guard let accountID = selection.accountID, let folder = folder(selection), folder.role.isSetAside,
               !canEmpty(selection) else { return nil }
-        return transports[accountID]?.folderWebURL(folder)
+        return await transports[accountID]?.folderWebURL(folder)
     }
 
     func empty(_ selection: MailboxSelection) async throws -> MailEmptyResult {

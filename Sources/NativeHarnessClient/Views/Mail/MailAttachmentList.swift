@@ -133,7 +133,7 @@ struct MailAttachmentPictureTile: View {
         .onAppear { viewer.showPicture(item) }
         .task(id: url) {
             guard let url else { return }
-            picture = await MailAttachmentThumbnail.image(of: url, size: Self.size, scale: displayScale)
+            picture = await MailAttachmentThumbnail.image(of: url, mimeType: item.file.mimeType, size: Self.size, scale: displayScale)
         }
     }
 }
@@ -157,7 +157,8 @@ enum MailAttachmentThumbnail {
         return NSWorkspace.shared.icon(for: UTType(filenameExtension: kind) ?? .data)
     }
 
-    static func image(of url: URL, size: CGSize, scale: CGFloat) async -> NSImage? {
+    static func image(of url: URL, mimeType: String, size: CGSize, scale: CGFloat) async -> NSImage? {
+        guard !MailHTMLDocument.forbidsQuickLook(url, mimeType: mimeType) else { return nil }
         let request = QLThumbnailGenerator.Request(fileAt: url, size: size, scale: scale, representationTypes: .thumbnail)
         return try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).nsImage
     }

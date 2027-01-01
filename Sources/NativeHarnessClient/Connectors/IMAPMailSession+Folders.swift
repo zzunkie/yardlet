@@ -18,7 +18,7 @@ extension IMAPMailSession {
             } else {
                 raw = encoded
             }
-            guard !boxes.contains(where: { $0.rawName == raw }) else {
+            guard !boxes.contains(where: { $0.rawName.caseInsensitiveCompare(raw) == .orderedSame }) else {
                 throw MailFailure(kind: .unavailable, message: L10n.string("A mailbox with this name already exists."))
             }
             do {
@@ -78,7 +78,7 @@ extension IMAPMailSession {
             let uids = try await client.uidSearch("ALL")
             guard !uids.isEmpty else { return MailEmptyResult(deleted: 0, failed: 0) }
             try await client.uidExpunge(uids)
-            let left = try await client.uidSearch("UID \(IMAPClient.sequenceSet(uids))").filter(uids.contains).count
+            let left = Set(try await client.uidSearch("ALL")).intersection(uids).count
             return MailEmptyResult(deleted: uids.count - left, failed: left)
         }
     }

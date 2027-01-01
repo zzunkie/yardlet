@@ -254,12 +254,16 @@ final class MailAttachmentViewerTests: XCTestCase {
     }
 }
 
-private actor StoredFiles: MailAccountTransport {
+actor StoredFiles: MailAccountTransport {
     private(set) var reads: [String] = []
     private(set) var limits: [Int] = []
     private let actual: [String: Int]
+    private let contents: [String: Data]
 
-    init(actual: [String: Int] = [:]) { self.actual = actual }
+    init(actual: [String: Int] = [:], contents: [String: Data] = [:]) {
+        self.actual = actual
+        self.contents = contents
+    }
 
     nonisolated var readsAttachments: Bool { true }
 
@@ -270,7 +274,7 @@ private actor StoredFiles: MailAccountTransport {
         reads.append(file.id)
         progress(0.5)
         progress(1)
-        return Data("file-\(file.id)".utf8)
+        return contents[file.id] ?? Data("file-\(file.id)".utf8)
     }
 
     func folders() async throws -> [MailFolder] { [] }

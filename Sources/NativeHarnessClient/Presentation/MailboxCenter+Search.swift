@@ -8,8 +8,7 @@ extension MailboxCenter {
     func find(_ query: MailSearchQuery) async -> (threads: [MailThreadSummary], failures: [UUID: MailFailure]) {
         guard !query.isEmpty else { return ([], [:]) }
         noteRecentSearch(query)
-        let found = await gather(query.accountID) { transport in try await transport.find(query, pageToken: nil) }
-        return (found.threads.filter(query.admits), found.failures)
+        return await gather(query.accountID) { transport in try await transport.find(query, pageToken: nil) }
     }
 
     private func gather(_ accountID: UUID?, _ ask: @escaping @Sendable (any MailAccountTransport) async throws -> MailPage) async

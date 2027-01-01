@@ -5,6 +5,7 @@ import SwiftUI
 struct MailAttachmentPreview: View {
     let viewer: MailAttachmentViewer
     let item: MailAttachmentViewer.Item
+    var openLink: (URL) -> Void = { _ in }
     @State private var drawsPreview: Bool?
     @Environment(\.yardletInterfaceScale) private var scale
     @Environment(\.displayScale) private var displayScale
@@ -37,8 +38,12 @@ struct MailAttachmentPreview: View {
         .task(id: url) {
             drawsPreview = nil
             guard let url else { return }
-            drawsPreview = await MailAttachmentThumbnail.image(of: url, size: CGSize(width: 64, height: 64),
-                                                               scale: displayScale) != nil
+            guard WorkspaceFileMedia(url) == nil else {
+                drawsPreview = false
+                return
+            }
+            drawsPreview = await MailAttachmentThumbnail.image(of: url, mimeType: item.file.mimeType,
+                                                               size: CGSize(width: 64, height: 64), scale: displayScale) != nil
         }
     }
 
@@ -81,8 +86,8 @@ struct MailAttachmentPreview: View {
         switch fetch {
         case .ready(let url)? where WorkspaceFileMedia(url) != nil:
             if let media = WorkspaceFileMedia(url) { WorkspaceFileMediaView(media: media) }
-        case .ready(let url)? where MailHTMLDocument.isPage(url):
-            MailAttachmentPage(url: url)
+        case .ready(let url)? where MailHTMLDocument.isPage(url, mimeType: item.file.mimeType):
+            MailAttachmentPage(url: url, openLink: openLink)
                 .clipShape(RoundedRectangle(cornerRadius: ParityRadius.surface, style: .continuous))
         case .ready(let url)? where drawsPreview == true:
             MailQuickLook(url: url)

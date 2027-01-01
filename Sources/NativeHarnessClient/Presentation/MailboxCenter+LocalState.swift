@@ -6,12 +6,11 @@ extension MailboxCenter {
         var promotions: [UUID: [MailThreadSummary]]
         var folderLists: [MailboxSelection: [MailThreadSummary]]
         var folders: [UUID: [MailFolder]]
-        var opened: [MailThreadKey: MailThreadSummary]
+        var opened: [MailThreadKey: MailThread]
     }
 
     func snapshot() -> ListSnapshot {
-        ListSnapshot(inboxes: inboxes, promotions: promotions, folderLists: folderLists, folders: folders,
-                     opened: opened.mapValues(\.summary))
+        ListSnapshot(inboxes: inboxes, promotions: promotions, folderLists: folderLists, folders: folders, opened: opened)
     }
 
     func update(_ keys: Set<MailThreadKey>, with change: MailThreadChange) {
@@ -48,7 +47,11 @@ extension MailboxCenter {
                 nextInboxes[account] = updated
                 count(inbox, updated, in: account) { $0.role == .inbox }
             }
-            if let promoted = promotions[account] { nextPromotions[account] = changed(promoted, leaves: leaves) }
+            if let promoted = promotions[account] {
+                let updated = changed(promoted, leaves: leaves)
+                nextPromotions[account] = updated
+                count(promoted, updated, in: account) { $0.role == .inbox }
+            }
         }
         for (selection, list) in folderLists {
             guard let account = selection.accountID, accounts.contains(account) else { continue }
@@ -105,10 +108,17 @@ extension MailboxCenter {
         if nextInboxes != inboxes { inboxes = nextInboxes }
         if nextPromotions != promotions { promotions = nextPromotions }
         if nextLists != folderLists { folderLists = nextLists }
+        var counts = folders
+        for account in accounts { counts[account] = before.folders[account] ?? counts[account] }
+        if counts != folders { folders = counts }
         for key in failed {
-            guard let summary = before.opened[key], var thread = opened[key] else { continue }
-            thread.summary.isUnread = summary.isUnread
-            thread.summary.isStarred = summary.isStarred
+            guard let old = before.opened[key], var thread = opened[key] else { continue }
+            thread.summary.isUnread = old.summary.isUnread
+            thread.summary.isStarred = old.summary.isStarred
+            let unread = Dictionary(old.messages.map { ($0.id, $0.isUnread) }, uniquingKeysWith: { first, _ in first })
+            for index in thread.messages.indices {
+                if let was = unread[thread.messages[index].id] { thread.messages[index].isUnread = was }
+            }
             opened[key] = thread
         }
         merge()

@@ -41,7 +41,7 @@ extension GmailMailTransport {
 
     func emptyFolder(_ folderID: String) async throws -> MailEmptyResult { throw MailFailure.unsupported }
 
-    func folderWebURL(_ folder: MailFolder) -> URL? {
+    func folderWebURL(_ folder: MailFolder) async -> URL? {
         let place: String? = switch folder.role {
         case .inbox: "inbox"
         case .starred: "starred"
@@ -54,7 +54,9 @@ extension GmailMailTransport {
         }
         var components = URLComponents(string: "https://mail.google.com/mail/")
         components?.queryItems = [URLQueryItem(name: "authuser", value: account.address)]
-        components?.fragment = place ?? "label/" + folder.name
+        var label = folder.name
+        if place == nil, let name = try? await labelName(folder.id) { label = name }
+        components?.fragment = place ?? "label/" + label
         return components?.url
     }
 

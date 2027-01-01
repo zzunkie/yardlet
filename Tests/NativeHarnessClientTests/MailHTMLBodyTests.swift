@@ -21,16 +21,27 @@ final class MailHTMLBodyTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(300))
         XCTAssertEqual(server.requests, 0, "Nothing is fetched before the person shows the images")
 
-        let folder = FileManager.default.temporaryDirectory.appending(path: "MailHTMLBodyTests-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let attached = folder.appending(path: "letter.htm")
         let link = #"<link rel="stylesheet" href="http://127.0.0.1:\#(server.port)/style.css">"#
-        try Data((link + html).utf8).write(to: attached)
-        XCTAssertTrue(MailHTMLDocument.isPage(attached))
-        let page = WindowlessRender.Host(MailAttachmentPage(url: attached).frame(width: 600, height: 400),
+        let file = MailAttachment(id: "f", name: "letter", size: 200, mimeType: "text/html; charset=utf-8")
+        let account = MailAccount(id: UUID(), address: "dana@example.com", provider: .imap)
+        let center = MailboxCenter(defaults: nil)
+        center.setAccounts([(account, StoredFiles(contents: ["f": Data((link + html).utf8)]))])
+        let message = MailMessage(id: "m1", from: MailAddress(address: "ana@example.com"), to: [], cc: [], date: Date(),
+                                  subject: "Files", snippet: "", text: "", html: nil, attachments: [file], isDraft: false,
+                                  isUnread: false)
+        let summary = MailThreadSummary(id: MailThreadKey(accountID: account.id, threadID: "m1"), subject: "Files", senders: [],
+                                        snippet: "", date: Date(), messageCount: 1, isUnread: false, isStarred: false,
+                                        hasAttachments: true, hasDraft: false)
+        let viewer = MailAttachmentViewer()
+        viewer.follow(MailThread(summary: summary, messages: [message], webURL: nil), in: center)
+        let item = try XCTUnwrap(viewer.items.first)
+        viewer.show(item)
+        let page = WindowlessRender.Host(MailAttachmentPreview(viewer: viewer, item: item).frame(width: 600, height: 400),
                                          size: NSSize(width: 600, height: 400))
-        defer { page.close() }
+        defer {
+            page.close()
+            viewer.follow(nil, in: center)
+        }
         var text = ""
         try await waitUntil {
             guard let web = Self.webView(in: page.hosting), !web.isLoading,

@@ -41,6 +41,7 @@ extension MailboxCenter {
             throw MailFailure.noSuchFolder
         }
         guard keys.allSatisfy({ $0.accountID == accountID }) else { throw MailFailure.otherAccount }
+        guard target.role != .sent, target.role != .drafts else { throw MailFailure.unsupported }
         let from = source.flatMap { $0.accountID == accountID ? folder($0)?.id : nil }
             ?? folder(of: accountID, role: .inbox)?.id ?? MailFolderRole.inbox.defaultID(for: account(accountID)?.provider)
         guard from != target.id else { return MailChangeOutcome() }
@@ -100,7 +101,7 @@ extension MailboxCenter {
                 if let done = result.done[key.threadID] {
                     let now = MailThreadKey(accountID: accountID, threadID: done.threadID)
                     outcome.done[key] = now
-                    if now != key { forgetOpened(key) }
+                    if change.movesThread || now != key { forgetOpened(key) }
                 } else {
                     outcome.failed[key] = result.failed[key.threadID] ?? .unsupported
                     failed.insert(key)
@@ -122,9 +123,16 @@ extension MailboxCenter {
     func undoLast() async -> MailChangeOutcome? {
         guard let step = undo.takeLast() else { return nil }
         var outcome = MailChangeOutcome()
+        var left: [MailUndoAction] = []
         for action in step.actions {
             let keys = action.threadIDs.map { MailThreadKey(accountID: action.accountID, threadID: $0) }
-            outcome.merge(await change(keys, action.change, undoable: false))
+            let result = await change(keys, action.change, undoable: false)
+            outcome.merge(result)
+            let failed = keys.filter { result.failed[$0] != nil }.map(\.threadID)
+            if !failed.isEmpty { left.append(MailUndoAction(accountID: action.accountID, change: action.change, threadIDs: failed)) }
+        }
+        if !left.isEmpty {
+            undo.putBack(MailUndoStep(change: step.change, count: left.reduce(0) { $0 + $1.threadIDs.count }, actions: left))
         }
         return outcome
     }
@@ -159,14 +167,18 @@ extension MailboxCenter {
         case let .moved(_, to): folders[accountID]?.first { $0.id == to }?.role == .inbox ? .inbox : nil
         case .read, .starred: nil
         }
-        if destination == .inbox {
-            await reread(accountID, arrived: [])
-        } else {
-            for selection in folderLists.keys where selection.accountID == accountID {
-                let folder = folder(selection)
-                let isTarget = if case let .moved(_, to) = change { folder?.id == to } else { folder?.role == destination }
-                if isTarget { await read(selection, keepsPages: true) }
+        if destination == .inbox { await reread(accountID, arrived: []) }
+        let restores = change == .untrash || change == .notSpam
+        for selection in folderLists.keys where selection.accountID == accountID {
+            let folder = folder(selection)
+            let isTarget = if restores {
+                true
+            } else if case let .moved(_, to) = change {
+                folder?.id == to
+            } else {
+                destination != nil && folder?.role == destination
             }
+            if isTarget { await read(selection, keepsPages: true) }
         }
         await recount(accountID)
     }

@@ -20,9 +20,10 @@ struct MailSearchQuery: Codable, Hashable, Sendable {
         ([text] + [subject, from, to].compactMap { $0 }).map(Self.trimmed).filter { !$0.isEmpty }.joined(separator: " ")
     }
 
+    var wantsFiles: Bool { hasAttachment || Typed(text).hasAttachment }
+
     func admits(_ thread: MailThreadSummary) -> Bool {
-        let typed = Typed(text)
-        if (hasAttachment || typed.hasAttachment), !thread.hasAttachments { return false }
+        if wantsFiles, !thread.hasAttachments { return false }
         if let after, thread.date < after { return false }
         if let before, thread.date >= before { return false }
         if let from = Self.value(from), !thread.senders.contains(where: { Self.matches($0, from) }) { return false }
@@ -55,7 +56,6 @@ struct MailSearchQuery: Codable, Hashable, Sendable {
         if let to = Self.value(to) { terms.append("to:" + Self.kqlValue(to)) }
         if let subject = Self.value(subject) { terms.append("subject:" + Self.kqlValue(subject)) }
         terms.removeAll(where: \.isEmpty)
-        let wantsFiles = hasAttachment || typed.hasAttachment
         guard terms.isEmpty else {
             if wantsFiles { terms.append("hasAttachments:true") }
             if let after { terms.append("received>=" + Self.day(after, calendar, "-")) }
@@ -139,12 +139,12 @@ struct MailSearchQuery: Codable, Hashable, Sendable {
     }
 
     private static func gmailValue(_ value: String) -> String {
-        value.contains(where: { $0.isWhitespace || "(){}".contains($0) }) ? "\"\(value)\"" : value
+        value.contains(where: { $0.isWhitespace || "(){}:-".contains($0) }) ? "\"\(value)\"" : value
     }
 
     private static func kqlValue(_ value: String) -> String {
         let plain = value.replacingOccurrences(of: "\"", with: "").replacingOccurrences(of: "\\", with: "")
-        return plain.contains(where: \.isWhitespace) ? "\\\"\(plain)\\\"" : plain
+        return plain.contains(where: { $0.isWhitespace || ":()".contains($0) }) ? "\\\"\(plain)\\\"" : plain
     }
 
     private static func day(_ date: Date, _ calendar: Calendar, _ separator: String) -> String {

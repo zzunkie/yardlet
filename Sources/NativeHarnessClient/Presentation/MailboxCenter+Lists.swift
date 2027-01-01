@@ -20,7 +20,9 @@ extension MailboxCenter {
     func setGroupsPromotions(_ groups: Bool) async {
         guard groups != groupsPromotions else { return }
         if let defaults { defaults.set(groups, forKey: MailboxPreference.promotionsKey) }
+        generation += 1
         groupsPromotions = groups
+        moreFailures[.promotions] = nil
         inboxNextPages = [:]
         promotions = [:]
         promotionNextPages = [:]
@@ -57,7 +59,7 @@ extension MailboxCenter {
     }
 
     func hasMore(_ selection: MailboxSelection) -> Bool {
-        if selection == .promotions { return !promotionNextPages.isEmpty }
+        if selection == .promotions { return !promotionNextPages.isEmpty && moreFailures[.promotions] == nil }
         if let ids = inboxAccounts(of: selection) { return ids.contains(where: hasMoreInbox) }
         return moreFailures[selection] == nil && folderNextPages[selection] != nil
     }
@@ -87,12 +89,17 @@ extension MailboxCenter {
         let generation = generation
         if selection == .promotions {
             for (id, token) in promotionNextPages {
-                guard generation == self.generation, let transport = transports[id],
-                      let page = try? await transport.inbox(.promotions, pageToken: token),
-                      generation == self.generation else { continue }
-                let known = Set((promotions[id] ?? []).map(\.id))
-                promotions[id, default: []] += page.threads.filter { !known.contains($0.id) }
-                promotionNextPages[id] = page.nextPageToken
+                guard generation == self.generation, let transport = transports[id] else { continue }
+                do {
+                    let page = try await transport.inbox(.promotions, pageToken: token)
+                    guard generation == self.generation else { return }
+                    let known = Set((promotions[id] ?? []).map(\.id))
+                    promotions[id, default: []] += page.threads.filter { !known.contains($0.id) }
+                    promotionNextPages[id] = page.nextPageToken
+                } catch {
+                    guard generation == self.generation else { return }
+                    moreFailures[.promotions] = Self.failure(error)
+                }
             }
             merge()
             return

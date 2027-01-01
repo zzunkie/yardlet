@@ -266,8 +266,8 @@ actor IMAPMailSession {
     }
 
     nonisolated func summary(_ fetch: IMAPFetch, folder: String, validity: UInt32) -> MailThreadSummary? {
-        guard let uid = fetch.uid else { return nil }
         let flags = Set(fetch.flags.map { $0.lowercased() })
+        guard let uid = fetch.uid, !flags.contains("\\deleted") else { return nil }
         let envelope = fetch.envelope
         let structure = fetch.bodyStructure
         let snippet = fetch.sections["TEXT"].map { text in

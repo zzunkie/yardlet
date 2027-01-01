@@ -138,8 +138,8 @@ struct GmailMailTransport: MailAccountTransport {
         switch change {
         case .untrash, .moved("TRASH", _):
             _ = try await api.post(path + "/untrash", .object([:]))
-            guard case let .moved(_, to) = change, to != "INBOX", to != Self.allMail else { return }
-            labels = ([to], [])
+            guard case let .moved(_, to) = change else { return }
+            labels = to == Self.allMail ? ([], ["INBOX"]) : ([to], to == "SPAM" ? ["INBOX"] : [])
         case .trashed, .moved(_, "TRASH"):
             _ = try await api.post(path + "/trash", .object([:]))
             return
@@ -155,11 +155,16 @@ struct GmailMailTransport: MailAccountTransport {
             let removed = (from == Self.allMail || from == to ? [] : [from]) + (to == "SPAM" && from != "INBOX" ? ["INBOX"] : [])
             labels = (added, removed)
         }
+        let add = labels.add.filter { !Self.fixedLabels.contains($0) }
+        let remove = labels.remove.filter { !Self.fixedLabels.contains($0) }
+        guard !add.isEmpty || !remove.isEmpty else { return }
         _ = try await api.post(path + "/modify", .object([
-            "addLabelIds": .array(try labels.add.map { .string(try GmailAPI.segment($0)) }),
-            "removeLabelIds": .array(try labels.remove.map { .string(try GmailAPI.segment($0)) }),
+            "addLabelIds": .array(try add.map { .string(try GmailAPI.segment($0)) }),
+            "removeLabelIds": .array(try remove.map { .string(try GmailAPI.segment($0)) }),
         ]))
     }
+
+    static let fixedLabels: Set<String> = ["SENT", "DRAFT"]
 
     var abilities: MailAbilities {
         MailAbilities(movesThreads: true, managesFolders: true, canEmptyFolder: false, supportsPromotionsSplit: true,

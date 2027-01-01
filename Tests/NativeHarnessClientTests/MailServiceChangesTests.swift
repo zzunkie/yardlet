@@ -10,6 +10,8 @@ final class MailServiceChangesTests: XCTestCase {
             case ("POST", "/gmail/v1/users/me/threads/t2/trash"): return (400, .object(["error": .object(["message": .string("Backend Error")])]))
             case ("GET", "/gmail/v1/users/me/labels/Label_7"): return (200, .object(["id": .string("Label_7"), "name": .string("Clients"),
                                                                                     "threadsTotal": .integer(12)]))
+            case ("GET", "/gmail/v1/users/me/labels/Label_8"): return (200, .object(["id": .string("Label_8"),
+                                                                                    "name": .string("Clients/Receipts")]))
             case ("GET", "/gmail/v1/users/me/labels"):
                 return (200, .object(["labels": .array([
                     .object(["id": .string("INBOX"), "name": .string("INBOX"), "type": .string("system")]),
@@ -41,11 +43,17 @@ final class MailServiceChangesTests: XCTestCase {
         XCTAssertEqual(archived.done["t1"]?.undo, .moved(from: GmailMailTransport.allMail, to: "INBOX"))
         _ = await transport.change(["t1"], .moved(from: GmailMailTransport.allMail, to: "INBOX"))
         _ = await transport.change(["t1"], .moved(from: "TRASH", to: "Label_7"))
+        _ = await transport.change(["t1"], .moved(from: "TRASH", to: "INBOX"))
+        _ = await transport.change(["t1"], .moved(from: "TRASH", to: GmailMailTransport.allMail))
+        _ = await transport.change(["t1"], .moved(from: "SENT", to: "Label_7"))
         let writes = http.calls.filter { $0.method == "POST" }
         XCTAssertEqual(writes.map(\.path).map { $0.replacingOccurrences(of: "/gmail/v1/users/me/threads/t1/", with: "") },
-                       ["modify", "modify", "modify", "modify", "untrash", "modify"])
-        XCTAssertEqual(writes.map { $0.labels("addLabelIds") }, [["SPAM"], ["Label_7"], [], ["INBOX"], [], ["Label_7"]])
-        XCTAssertEqual(writes.map { $0.labels("removeLabelIds") }, [["INBOX"], ["INBOX"], ["INBOX"], [], [], []])
+                       ["modify", "modify", "modify", "modify", "untrash", "modify", "untrash", "modify", "untrash", "modify",
+                        "modify"])
+        XCTAssertEqual(writes.map { $0.labels("addLabelIds") },
+                       [["SPAM"], ["Label_7"], [], ["INBOX"], [], ["Label_7"], [], ["INBOX"], [], [], ["Label_7"]])
+        XCTAssertEqual(writes.map { $0.labels("removeLabelIds") }, [["INBOX"], ["INBOX"], ["INBOX"], [], [], [], [], [], [], ["INBOX"], []],
+                       "Out of the Trash a thread goes where it was moved, and Sent and Draft are never sent as labels")
 
         XCTAssertFalse(transport.abilities.canEmptyFolder, "Emptying needs a wider grant than gmail.modify")
         XCTAssertEqual(transport.abilities.folderDeletion, .keepsMessages)
@@ -54,7 +62,10 @@ final class MailServiceChangesTests: XCTestCase {
             XCTFail("Gmail's Trash is not emptied here")
         } catch let failure as MailFailure { XCTAssertEqual(failure, .unsupported) }
         let trash = MailFolder(id: "TRASH", name: "Trash", role: .trash)
-        XCTAssertEqual(transport.folderWebURL(trash)?.absoluteString, "https://mail.google.com/mail/?authuser=dana@example.com#trash")
+        let trashPage = await transport.folderWebURL(trash)
+        XCTAssertEqual(trashPage?.absoluteString, "https://mail.google.com/mail/?authuser=dana@example.com#trash")
+        let nestedPage = await transport.folderWebURL(MailFolder(id: "Label_8", name: "Receipts", role: .label, depth: 1))
+        XCTAssertEqual(nestedPage?.absoluteString, "https://mail.google.com/mail/?authuser=dana@example.com#label/Clients/Receipts")
 
         http.forget()
         let created = try await transport.createFolder("Receipts 2027", under: "Label_7")
@@ -109,17 +120,24 @@ final class MailServiceChangesTests: XCTestCase {
                     return (200, .object(["value": .array([Self.graphMessage("m1", "F-inbox"), Self.graphMessage("m1s", "F-sent")])]))
                 case "conversationId eq 'c2'"?: return (200, .object(["value": .array([Self.graphMessage("m2", "F-custom")])]))
                 case "conversationId eq 'c3'"?: return (400, .object(["error": .object(["message": .string("Busy")])]))
+                case "conversationId eq 'c4'"?: return (200, .object(["value": .array([Self.graphMessage("m4", "F-sent")])]))
                 default: return (200, .object(["value": .array([])]))
                 }
             case ("GET", "/v1.0/me/mailFolders/F-trash/messages"):
                 let left = http.trashLeft
-                return (200, .object(["value": .array(left.map { .object(["id": .string($0)]) })]))
+                let skip = Int(call.query["$skip"]?.first ?? "") ?? 0
+                let page = left.dropFirst(skip).prefix(100)
+                var answer: [String: ToolJSON] = ["value": .array(page.map { .object(["id": .string($0)]) })]
+                if skip + 100 < left.count {
+                    answer["@odata.nextLink"] = .string("https://graph.microsoft.com/v1.0/me/mailFolders/F-trash/messages?$skip=\(skip + 100)")
+                }
+                return (200, .object(answer))
             case ("POST", "/v1.0/$batch"):
                 let requests = call.body?["requests"]?.arrayValue ?? []
                 let responses = requests.compactMap { request -> ToolJSON? in
                     guard let id = request["id"]?.stringValue, let url = request["url"]?.stringValue else { return nil }
                     let message = url.split(separator: "/")[2]
-                    let status = message == "x7" ? 500 : 204
+                    let status = message == "x7" || message.hasPrefix("r") ? 500 : 204
                     if status == 204 { http.deleted(String(message)) }
                     return .object(["id": .string(id), "status": .integer(Int64(status))])
                 }
@@ -133,21 +151,25 @@ final class MailServiceChangesTests: XCTestCase {
         let transport = OutlookMailTransport(api: GraphAPI(base: URL(string: "https://graph.microsoft.com/v1.0/")!,
                                                            session: await http.session(account.id)), account: account)
 
-        let trashed = await transport.change(["c1", "c2", "c3"], .trashed)
-        XCTAssertEqual(trashed.done["c1"]?.undo, .moved(from: "deleteditems", to: "F-inbox"))
-        XCTAssertEqual(trashed.done["c2"]?.undo, .moved(from: "deleteditems", to: "F-custom"), "Back where it was")
+        let trashed = await transport.change(["c1", "c2", "c3", "c4"], .trashed)
+        XCTAssertEqual(trashed.done["c1"]?.undo, .moved(from: "F-trash", to: "F-inbox"))
+        XCTAssertEqual(trashed.done["c2"]?.undo, .moved(from: "F-trash", to: "F-custom"), "Back where it was, by the folder's own ID")
+        XCTAssertEqual(trashed.done["c4"]?.undo, .moved(from: "F-trash", to: "F-sent"), "A conversation only in Sent Items can go too")
         XCTAssertEqual(Array(trashed.failed.keys), ["c3"])
         let moves = http.calls.filter { $0.method == "POST" }
-        XCTAssertEqual(Set(moves.map(\.path)), ["/v1.0/me/messages/m1/move", "/v1.0/me/messages/m2/move"], "Sent copies stay")
+        XCTAssertEqual(Set(moves.map(\.path)), ["/v1.0/me/messages/m1/move", "/v1.0/me/messages/m2/move", "/v1.0/me/messages/m4/move"],
+                       "Sent copies stay when the conversation has more")
         XCTAssertEqual(Set(moves.compactMap { $0.body?["destinationId"]?.stringValue }), ["deleteditems"])
 
         http.forget()
         let spam = await transport.change(["c2"], .spam)
         let moved = await transport.change(["c2"], .moved(from: "F-custom", to: "F-clients"))
-        XCTAssertEqual(spam.done["c2"]?.undo, .moved(from: "junkemail", to: "F-custom"))
+        XCTAssertEqual(spam.done["c2"]?.undo, .moved(from: "F-junk", to: "F-custom"))
+        let archived = await transport.change(["c1"], .archived)
+        XCTAssertEqual(archived.done["c1"]?.undo, .moved(from: "F-archive", to: "F-inbox"))
         XCTAssertEqual(moved.done["c2"]?.undo, .moved(from: "F-clients", to: "F-custom"))
         XCTAssertEqual(http.calls.filter { $0.method == "POST" }.compactMap { $0.body?["destinationId"]?.stringValue },
-                       ["junkemail", "F-clients"])
+                       ["junkemail", "F-clients", "archive"])
 
         http.forget()
         _ = try await transport.inbox(.promotions, pageToken: nil)
@@ -165,6 +187,10 @@ final class MailServiceChangesTests: XCTestCase {
         let batches = http.calls.filter { $0.path == "/v1.0/$batch" }
         XCTAssertEqual(batches.map { $0.body?["requests"]?.arrayValue?.count }, [20, 5], "Graph takes 20 requests a batch")
         XCTAssertEqual(batches.first?.body?["requests"]?.arrayValue?.first?["url"]?.stringValue, "/me/messages/x1/permanentDelete")
+        http.forget()
+        http.trashLeft = (1...100).map { "r\($0)" } + (1...30).map { "y\($0)" }
+        let past = try await transport.emptyFolder("deleteditems")
+        XCTAssertEqual(past, MailEmptyResult(deleted: 30, failed: 100), "A page of refused mail doesn't hide the mail after it")
         do {
             _ = try await transport.emptyFolder("F-clients")
             XCTFail("Only the Deleted Items and Junk Email are emptied")
@@ -205,6 +231,9 @@ final class MailServiceChangesTests: XCTestCase {
         without.hasAttachments = false
         XCTAssertTrue(query.admits(withFile))
         XCTAssertFalse(query.admits(without), "IMAP has no attachment search, so found mail is filtered here")
+        XCTAssertEqual(MailSearchQuery(text: "re: 10:30 https://a.example/x").graphRequest(),
+                       .search(#""\"re:\" AND \"10:30\" AND \"https://a.example/x\"""#), "A colon in a word is not KQL's")
+        XCTAssertEqual(MailSearchQuery(from: "-boss").gmailQuery(), #"from:"-boss""#)
     }
 
     static func day(_ year: Int, _ month: Int, _ day: Int, in calendar: Calendar = seoul) -> Date {

@@ -2,14 +2,14 @@ import SwiftUI
 
 struct MailAttachmentPage: View {
     let url: URL
+    var openLink: (URL) -> Void = { _ in }
     @State private var html: String?
     @State private var height: CGFloat = 0
-    @Environment(\.openURL) private var openURL
 
     var body: some View {
         ScrollView {
             if let html {
-                MailHTMLBody(html: html, allowsRemoteContent: false, openLink: { openURL($0) }, height: $height)
+                MailHTMLBody(html: html, allowsRemoteContent: false, openLink: openLink, height: $height)
                     .frame(height: max(height, 1))
                     .padding(16)
             }

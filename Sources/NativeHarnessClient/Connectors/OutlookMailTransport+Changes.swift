@@ -25,22 +25,22 @@ extension OutlookMailTransport {
     }
 
     private func folderIDs(for change: MailThreadChange) async throws -> [String: String] {
-        let names: [String] = switch change {
-        case .read, .starred: []
-        case .archived: ["inbox"]
-        case .notSpam: ["junkemail"]
-        case .untrash: ["deleteditems"]
-        case .trashed: ["deleteditems"] + Self.keptWhereTheyAre
-        case .spam: ["junkemail"] + Self.keptWhereTheyAre
-        case let .moved(from, _): [from]
+        let (needed, optional): ([String], [String]) = switch change {
+        case .read, .starred: ([], [])
+        case .archived: (["inbox"], ["archive"])
+        case .notSpam: (["junkemail"], [])
+        case .untrash: (["deleteditems"], [])
+        case .trashed: (["deleteditems"], Self.keptWhereTheyAre)
+        case .spam: (["junkemail"], Self.keptWhereTheyAre)
+        case let .moved(from, to): ([from], [to])
         }
         var known: [String: String] = [:]
-        for name in names {
+        for name in needed + optional {
             guard Self.wellKnownNames.contains(name) else { known[name] = name; continue }
-            if Self.keptWhereTheyAre.contains(name) {
-                known[name] = try? await folderID(name)
-            } else {
+            if needed.contains(name) {
                 known[name] = try await folderID(name)
+            } else {
+                known[name] = try? await folderID(name)
             }
         }
         return known
@@ -62,13 +62,16 @@ extension OutlookMailTransport {
             return moved
         }
         func moveAll(to destination: String) async throws -> String {
-            let staying = Set(([destination] + Self.keptWhereTheyAre).compactMap { known[$0] })
-            let moving = messages.filter { !staying.contains($0["parentFolderId"]?.stringValue ?? "") }
+            let there = known[destination]
+            let staying = Set(Self.keptWhereTheyAre.compactMap { known[$0] } + [there].compactMap { $0 })
+            var moving = messages.filter { !staying.contains($0["parentFolderId"]?.stringValue ?? "") }
+            if moving.isEmpty { moving = messages.filter { $0["parentFolderId"]?.stringValue != there } }
             guard !moving.isEmpty else { throw MailFailure.gone }
             let origins = Dictionary(grouping: moving.compactMap { $0["parentFolderId"]?.stringValue }, by: { $0 })
             for message in moving { try await self.move(message, to: destination) }
-            return origins.max { $0.value.count < $1.value.count }?.key ?? "inbox"
+            return origins.max { $0.value.count < $1.value.count }?.key ?? known["inbox"] ?? "inbox"
         }
+        func id(_ name: String) -> String { known[name] ?? name }
         switch change {
         case let .read(read):
             for message in messages where message["isDraft"] != .bool(true) && message["isRead"] != .bool(read) {
@@ -87,7 +90,7 @@ extension OutlookMailTransport {
             return .starred(true)
         case .archived:
             _ = try await move(from: "inbox", to: "archive")
-            return .moved(from: "archive", to: "inbox")
+            return .moved(from: id("archive"), to: id("inbox"))
         case .notSpam:
             _ = try await move(from: "junkemail", to: "inbox")
             return .spam
@@ -95,12 +98,14 @@ extension OutlookMailTransport {
             _ = try await move(from: "deleteditems", to: "inbox")
             return .trashed
         case .trashed:
-            return .moved(from: "deleteditems", to: try await moveAll(to: "deleteditems"))
+            let origin = try await moveAll(to: "deleteditems")
+            return .moved(from: id("deleteditems"), to: origin)
         case .spam:
-            return .moved(from: "junkemail", to: try await moveAll(to: "junkemail"))
+            let origin = try await moveAll(to: "junkemail")
+            return .moved(from: id("junkemail"), to: origin)
         case let .moved(from, to):
             guard try await move(from: from, to: to) > 0 else { throw MailFailure.gone }
-            return .moved(from: to, to: from)
+            return .moved(from: id(to), to: id(from))
         }
     }
 

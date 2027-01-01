@@ -124,7 +124,7 @@ extension MailAccountTransport {
     func deleteFolder(_ folderID: String) async throws { throw MailFailure.unsupported }
     func messageCount(in folderID: String) async throws -> Int { throw MailFailure.unsupported }
     func emptyFolder(_ folderID: String) async throws -> MailEmptyResult { throw MailFailure.unsupported }
-    func folderWebURL(_ folder: MailFolder) -> URL? { nil }
+    func folderWebURL(_ folder: MailFolder) async -> URL? { nil }
 }
 
 enum MailFolderName {

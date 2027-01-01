@@ -81,6 +81,47 @@ final class MailboxCenterChangesTests: XCTestCase {
         XCTAssertNil(nothingLeft)
     }
 
+    func testAFailedUndoStaysAndTheListsTheThreadLeftShowItAgain() async throws {
+        let clock = ManualToastClock()
+        let transport = FixtureMailTransport(account: MailFixture.work, threads: try workThreads(), abilities: moving)
+        let center = try await makeCenter([transport], "MailUndoFails", timer: clock.timer)
+        let starred = MailboxSelection.folder(accountID: MailFixture.work.id, folderID: "STARRED")
+        let key = try XCTUnwrap(center.threads.first { !$0.isUnread }?.id)
+        _ = try await center.open(key)
+        await center.change([key], .starred(true))
+        await center.load(starred)
+        XCTAssertEqual(center.threads(for: starred).map(\.id), [key])
+
+        await center.change([key], .trashed)
+        XCTAssertNil(center.opened[key], "A moved thread is read anew when it is opened again")
+        XCTAssertTrue(center.threads(for: starred).isEmpty)
+        await transport.fail([key.threadID])
+        let failed = await center.undoLast()
+        XCTAssertEqual(failed?.failed.count, 1)
+        XCTAssertEqual(center.undo.steps.map(\.change), [.starred(true), .trashed], "A failed undo stays to be tried again")
+        XCTAssertEqual(center.undo.steps.last?.actions.flatMap(\.threadIDs), [key.threadID])
+        XCTAssertNil(center.undo.toast)
+        await transport.fail([])
+        await center.undoLast()
+        XCTAssertEqual(center.threads(for: starred).map(\.id), [key], "A list the thread left shows it once it is back")
+
+        let unread = try XCTUnwrap(center.threads.first { $0.isUnread }?.id)
+        let counted = center.unreadInInboxes
+        await transport.fail([unread.threadID])
+        await center.change([unread], .read(true))
+        XCTAssertEqual(center.unreadInInboxes, counted, "The count goes back with the refused change")
+
+        let stack = MailUndoStack(timer: clock.timer)
+        let kept = UUID()
+        stack.push(MailUndoStep(change: .trashed, count: 3, actions: [
+            MailUndoAction(accountID: kept, change: .untrash, threadIDs: ["1", "2"]),
+            MailUndoAction(accountID: UUID(), change: .untrash, threadIDs: ["3"]),
+        ]))
+        stack.forgetAccounts(keeping: [kept])
+        XCTAssertEqual(stack.steps.map(\.count), [2])
+        XCTAssertEqual(stack.toast?.count, 2)
+    }
+
     func testMailMovesOnlyWithinItsOwnAccountAndByWhatTheServiceCanDo() async throws {
         let transports = MailFixture().transports()
         let center = try await makeCenter(transports, "MailAccounts")
@@ -97,6 +138,12 @@ final class MailboxCenterChangesTests: XCTestCase {
             XCTFail("Mail moved to a mailbox that is not there")
         } catch let failure as MailFailure {
             XCTAssertEqual(failure, .noSuchFolder)
+        }
+        do {
+            _ = try await center.move([work], from: .allInboxes, to: .folder(accountID: MailFixture.work.id, folderID: "SENT"))
+            XCTFail("Mail moved into Sent")
+        } catch let failure as MailFailure {
+            XCTAssertEqual(failure, .unsupported)
         }
         let refused = await center.change([work], .trashed)
         XCTAssertEqual(refused.failed[work], .unsupported)

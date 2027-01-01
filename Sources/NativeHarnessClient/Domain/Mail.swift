@@ -225,7 +225,7 @@ protocol MailAccountTransport: Sendable {
     func deleteFolder(_ folderID: String) async throws
     func messageCount(in folderID: String) async throws -> Int
     func emptyFolder(_ folderID: String) async throws -> MailEmptyResult
-    func folderWebURL(_ folder: MailFolder) -> URL?
+    func folderWebURL(_ folder: MailFolder) async -> URL?
     func saveDraft(_ composition: MailComposition) async throws -> String
     func sendDraft(_ draftID: String) async throws -> MailSentDraft
     func discardDraft(_ draftID: String) async throws
