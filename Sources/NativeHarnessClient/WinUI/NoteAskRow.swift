@@ -40,6 +40,7 @@ final class NoteAskRow {
     private let agentName = ComposerParts.label("", size: Double(DesignTypeMetrics.control), color: WindowsTheme.text)
     private let failure = ConversationStyle.prose("", size: Double(DesignTypeMetrics.caption))
     private let failurePlate: DesignPanel
+    private var bar: DesignPanel?
     private let send: Button
     private let waiting = DesignProgressParts.spinner(named: L10n.string("Revising the selection…"))
     private var drawn: NoteAskState?
@@ -110,6 +111,7 @@ final class NoteAskRow {
         view.padding = DesignParts.sides(NotesLook.barSide, 8, nil, NotesLook.barSide)
         view.children.append(failurePlate.view)
         view.children.append(panel.view)
+        bar = panel
     }
 
     private func fitAgent() {
