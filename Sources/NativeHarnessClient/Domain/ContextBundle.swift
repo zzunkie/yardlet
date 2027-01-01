@@ -949,7 +949,7 @@ enum ContextBundleBuilder {
             let rawText = item.payload.text ?? ""
             let origin = item.payload.metadata?["origin"].flatMap(TranscriptRequestOrigin.init(rawValue:))
             let attachmentNames = (item.payload.attachments ?? []).compactMap { attachment -> String? in
-                let candidate = attachment.location ?? attachment.name
+                let candidate = attachment.programLocation ?? attachment.name
                 guard let candidate, !candidate.isEmpty else { return nil }
                 return CredentialText.scrub(candidate)
             }

@@ -199,19 +199,22 @@ extension AppModel {
         await flushConversationArchive()
         let archive = ((try? await conversationArchive.loadItems(for: id)) ?? [])
             .filter { $0.sequence <= pending.boundary.sequence }
-        let carried = HarnessSwitchContext.carried(
+        var carried = HarnessSwitchContext.carried(
             archive: archive, returningAfter: carry.returningAfter, changedFiles: carry.changedFiles,
             from: carry.origin, to: carry.target, mode: mode, hasYardletTools: hasYardletTools(carry.target))
+        carried.carry.imagePaths = await HarnessSwitchImages.inReach(carried.carry.imagePaths)
+        let chosen = carried
         try await store.changeSessionChain(id: id) { record in
             guard record.sessionChain?.pending?.preparedAt == pending.preparedAt else { return }
-            record.sessionChain?.noteHandoff(carried.text, carry: carried.carry)
+            record.sessionChain?.noteHandoff(chosen.text, carry: chosen.carry)
         }
     }
 
     func harnessSwitchImages(for id: UUID) -> [URL] {
         guard let pending = store.session(id)?.sessionChain?.pending, pending.phase == .prepared,
               let carry = pending.carry else { return [] }
-        return carry.reattachedImages(negotiated: providerCapabilitiesBySessionID[id]?.acceptsImageInput).filter(HarnessSwitchContext.isReadableImageFile).map { URL(filePath: $0) }
+        let takesImages = providerCapabilitiesBySessionID[id]?.acceptsImageInput
+        return HarnessSwitchImages.toAttach(carry.reattachedImages(negotiated: takesImages))
     }
 
     func hasYardletTools(_ harness: HarnessKind) -> Bool {

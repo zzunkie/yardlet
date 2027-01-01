@@ -38,6 +38,11 @@ struct ConversationArchiveAttachment: Codable, Equatable, Hashable, Sendable {
         self.byteCount = byteCount
     }
 
+    var programLocation: String? {
+        let rules = PathRules.current
+        return location.map { rules.isWindows && rules.isAbsolute($0) ? rules.nativePath($0) : $0 }
+    }
+
     static func from(_ image: TranscriptImageAttachment) -> ConversationArchiveAttachment {
         let scrubbedName = image.name.map(CredentialText.scrub)
         guard let url = image.url else {

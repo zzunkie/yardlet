@@ -211,9 +211,10 @@ extension AppModel {
         guard let origin = chain.activeEntry else { throw HarnessSwitchError.busy }
         let returning = chain.returnEntry(for: target, device: TaskSessionChain.thisDevice)
         let changed = await changedFiles(of: record.id, since: returning?.ranges.last?.endedAt ?? .distantPast)
-        let carried = HarnessSwitchContext.carried(archive: archive, returningAfter: returning?.lastBoundary,
+        var carried = HarnessSwitchContext.carried(archive: archive, returningAfter: returning?.lastBoundary,
                                                    changedFiles: changed, from: origin.harness, to: target.harness,
                                                    mode: mode, hasYardletTools: hasYardletTools(target.harness))
+        carried.carry.imagePaths = await HarnessSwitchImages.inReach(carried.carry.imagePaths)
         let leavingStage = HarnessSwitchPermissions.leavingStage(origin, harness: origin.harness,
                                                                  options: origin.providerOptions)
         let options = HarnessSwitchPermissions.options(

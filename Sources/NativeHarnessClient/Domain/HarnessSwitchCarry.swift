@@ -24,7 +24,7 @@ struct HarnessSwitchCarry: Codable, Hashable, Sendable {
     let isReturn: Bool
     let returningAfter: TaskArchiveBoundary?
     let changedFiles: [String]
-    let imagePaths: [String]
+    var imagePaths: [String]
     var userMessages = 0
     var omittedUserMessages = 0
     var omittedAgentReplies = 0
@@ -53,7 +53,7 @@ extension HarnessSwitchContext {
     static func carried(
         archive: [ConversationArchiveItem], returningAfter boundary: TaskArchiveBoundary?, changedFiles: [String],
         from origin: HarnessKind, to target: HarnessKind, mode: HarnessSwitchContextMode, hasYardletTools: Bool = false,
-        isImage: (String) -> Bool = HarnessSwitchContext.isReadableImageFile
+        isImage: (String) -> Bool = HarnessSwitchImages.mayGo
     ) -> (text: String, carry: HarnessSwitchCarry) {
         var carry = HarnessSwitchCarry(mode: mode, origin: origin, target: target, isReturn: boundary != nil,
                                        returningAfter: boundary, changedFiles: changedFiles,
@@ -70,22 +70,16 @@ extension HarnessSwitchContext {
     }
 
     static func lastMessageImages(in archive: [ConversationArchiveItem], after boundary: TaskArchiveBoundary? = nil,
-                                  isFile: (String) -> Bool = isReadableImageFile) -> [String] {
+                                  isFile: (String) -> Bool = HarnessSwitchImages.mayGo) -> [String] {
         guard let last = ContextBundleBuilder.activeArchiveItems(from: archive).last(where: {
             $0.kind == .userMessage && $0.payload.metadata?["origin"] == nil
         }), boundary.map({ last.sequence > $0.sequence }) ?? true else { return [] }
         return (last.payload.attachments ?? []).compactMap { attachment in
-            guard let location = attachment.location, location.hasPrefix("/") else { return nil }
+            guard let location = attachment.programLocation, PathRules.current.isAbsolute(location) else { return nil }
             let isImage = attachment.mimeType?.hasPrefix("image/") == true
-                || imageExtensions.contains(URL(filePath: location).pathExtension.lowercased())
+                || imageExtensions.contains(URL(filePath: location, directoryHint: .notDirectory).pathExtension.lowercased())
             return isImage && isFile(location) ? location : nil
         }
-    }
-
-    static func isReadableImageFile(_ path: String) -> Bool {
-        let url = URL(filePath: path)
-        return (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
-            && FileManager.default.isReadableFile(atPath: path)
     }
 }
 
