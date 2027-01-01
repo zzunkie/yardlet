@@ -61,6 +61,8 @@ final class SidePanelStrip {
         }
     }
     private let kind: Kind
+    private let look = SidePanelStripLook.shown
+    private let track = Border()
     private let bar = Grid()
     private let row = StackPanel()
     private let scroller = ScrollViewer()
@@ -72,7 +74,6 @@ final class SidePanelStrip {
     private var drag: (drag: TaskDrag, owner: UUID)?
     private var items: [Item] = []
     private var tabs: [SidePanelTabView] = []
-    private static let height: Double = 40
     private static let spacing: Double = 4
     private static let leastStatusWidth: Double = 44
 
@@ -81,8 +82,8 @@ final class SidePanelStrip {
         let words = kind.words
         add = Self.button("\u{E710}", name: words.add)
         end = Self.button(kind.endGlyph, name: words.end)
-        view.minHeight = Self.height
-        view.padding = Thickness(left: 8, top: 0, right: 8, bottom: 0)
+        view.minHeight = look.height
+        view.padding = Thickness(left: look.inset, top: 0, right: look.inset, bottom: 0)
         view.child = bar
         bar.columnSpacing = Self.spacing
         SidebarStyle.columns(bar, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto,
@@ -91,7 +92,19 @@ final class SidePanelStrip {
         row.spacing = Double(PanelTabMetrics.spacing)
         row.verticalAlignment = .center
         try? AutomationProperties.setName(row, words.strip)
-        scroller.content = row
+        if look.isDesign {
+            track.background = DesignPartColors.track.brush
+            track.padding = DesignParts.even(look.trackPadding)
+            track.verticalAlignment = .center
+            track.child = row
+            track.sizeChanged.addHandler { sender, change in
+                guard let change, change.newSize.height != change.previousSize.height else { return }
+                (sender as? Border)?.cornerRadius = ConversationStyle.corners(Double(change.newSize.height) / 2)
+            }
+            scroller.content = track
+        } else {
+            scroller.content = row
+        }
         scroller.horizontalScrollMode = .enabled
         scroller.horizontalScrollBarVisibility = .hidden
         scroller.verticalScrollMode = .disabled
@@ -232,7 +245,8 @@ final class SidePanelStrip {
             + trailing.actualWidth
         let room = max(0, view.actualWidth - around)
         scroller.maxWidth = room
-        let gaps = Double(PanelTabMetrics.spacing) * Double(max(0, tabs.count - 1))
+        let gaps = Double(PanelTabMetrics.spacing) * Double(max(0, tabs.count - 1)) + 2 * look.trackPadding
+        if look.isDesign { track.visibility = tabs.isEmpty ? .collapsed : .visible }
         let widths = PanelTabMetrics.widths(natural: tabs.map { CGFloat($0.naturalWidth) },
                                             shown: items.firstIndex(where: \.isShown) ?? items.count, room: CGFloat(room - gaps))
         let left = room - gaps - Double(widths.reduce(0, +))
@@ -246,13 +260,14 @@ final class SidePanelStrip {
         try? scroller.updateLayout()
         let widths = tabs.map { CGFloat($0.view.width) }
         let offset = PanelTabMetrics.offset(revealing: shown, widths: widths, from: CGFloat(scroller.horizontalOffset),
-                                            room: CGFloat(scroller.viewportWidth))
+                                            room: CGFloat(scroller.viewportWidth - 2 * look.trackPadding))
         guard abs(Double(offset) - scroller.horizontalOffset) > 0.5 else { return }
         _ = try? scroller.changeView(Double(offset), nil, nil, true)
     }
 
     private static func button(_ glyph: String, name: String) -> Button {
-        ComposerParts.iconButton(glyph, name: name, size: 12, foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
+        ComposerParts.iconButton(glyph, name: name, size: 12, foreground: WindowsTheme.secondaryText, fill: nil,
+                                 radius: SidePanelStripLook.shown.buttonRadius)
     }
 
     private func fill(_ menu: MenuFlyout, for id: String) {
@@ -284,5 +299,6 @@ final class SidePanelStrip {
         add("Close Tab", enabled: item.tab.isClosable, .close)
         add("Close Other Tabs", enabled: items.contains { $0.tab.id != id && $0.closesWithOthers }, .closeOthers)
         add("Close Tabs to the Right", enabled: items[(index + 1)...].contains(where: \.closesWithOthers), .closeToTheRight)
+        DesignMenus.dress(menu, of: .titleBar)
     }
 }

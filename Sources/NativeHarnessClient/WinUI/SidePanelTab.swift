@@ -4,8 +4,6 @@ import WinUI
 
 @MainActor
 final class SidePanelTabView {
-    private static let height: Double = 28
-
     enum Part: CaseIterable { case title, mute, close }
 
     let id: String
@@ -15,6 +13,7 @@ final class SidePanelTabView {
     var onWidth: @MainActor () -> Void = {}
     private(set) var naturalWidth: Double = 0
     private let kind: SidePanelStrip.Kind
+    private let look = SidePanelStripLook.shown
     private let button = Button()
     private let mute: Button
     private let close: Button
@@ -39,8 +38,6 @@ final class SidePanelTabView {
     private var isUnderPointer = false
     private var hasKeyboard = false
     private static let line: Double = 1
-    private static let side: Double = 8
-    private static let gap: Double = 8
     private static var iconSize: Double { TextScale.shared.value.room(16, holding: 12) }
     private static var smallButton: Double { TextScale.shared.value.room(20, holding: 11) }
     private static let end: Double = 3
@@ -52,11 +49,17 @@ final class SidePanelTabView {
         self.kind = kind
         close = Self.button("\u{E711}", L10n.string("Close tab"), size: 9)
         mute = Self.button("\u{E767}", L10n.string("Mute Tab"), size: 11)
-        view.minHeight = Self.height
-        view.cornerRadius = ComposerParts.corners(7)
+        view.minHeight = look.tabHeight
+        view.cornerRadius = ComposerParts.corners(look.tabRadius)
+        if look.isDesign {
+            view.sizeChanged.addHandler { [weak self] _, change in
+                guard let change, change.newSize.height != change.previousSize.height else { return }
+                self?.view.cornerRadius = ComposerParts.corners(Double(change.newSize.height) / 2)
+            }
+        }
         view.borderThickness = Thickness(left: Self.line, top: Self.line, right: Self.line, bottom: Self.line)
         let words = Grid()
-        words.columnSpacing = Self.gap
+        words.columnSpacing = look.tabGap
         SidebarStyle.columns(words, [SidebarStyle.auto, SidebarStyle.star])
         SidebarStyle.leastSquare(16, of: icon)
         fitSigns()
@@ -138,7 +141,7 @@ final class SidePanelTabView {
         drawn = item
         let tab = item.tab
         title.show(tab.title)
-        title.weight = item.isShown ? 500 : 400
+        title.weight = item.isShown ? look.shownWeight : 400
         title.foreground = (item.isShown ? WindowsTheme.text : WindowsTheme.secondaryText).brush
         close.isEnabled = tab.isClosable
         loading.show(tab.isLoading)
@@ -165,7 +168,8 @@ final class SidePanelTabView {
         title.view.visibility = .visible
         titleWidth = HomeRows.width(title.view).rounded(.up)
         if !item.tab.isLoading || longLoad.isShown { settledTitle = titleWidth }
-        partsWidth = 2 * Self.line + Self.side + Self.iconSize + Self.gap + trailing(offersClose: item.isShown) + Self.pixelRounding
+        partsWidth = 2 * Self.line + look.tabSide + Self.iconSize + look.tabGap + trailing(offersClose: item.isShown)
+            + Self.pixelRounding
         naturalWidth = partsWidth + max(settledTitle ?? titleWidth, min(titleWidth, Self.leastTitle))
         layOut()
     }
@@ -218,7 +222,8 @@ final class SidePanelTabView {
         let offersClose = isTitled && (item.isShown || isUnderPointer || hasKeyboard)
         view.background = item.isShown ? WindowsTheme.raisedTab.brush
             : isUnderPointer ? WindowsTheme.hoverFill.brush : SidebarStyle.clear
-        view.borderBrush = item.isShown ? WindowsTheme.separator.brush : SidebarStyle.clear
+        let rim = look.isDesign ? DesignPartColors.plateLine : WindowsTheme.separator
+        view.borderBrush = item.isShown ? rim.brush : SidebarStyle.clear
         title.view.visibility = isTitled && Self.holds(titleWidth, in: roomForTitle) ? .visible : .collapsed
         close.visibility = isTitled ? .visible : .collapsed
         close.opacity = offersClose ? 1 : 0
@@ -226,7 +231,7 @@ final class SidePanelTabView {
         mute.visibility = isTitled && canMute ? .visible : .collapsed
         mute.margin = Thickness(left: 0, top: 0, right: Self.end + (offersClose ? Self.smallButton : 0), bottom: 0)
         button.padding = isTitled
-            ? Thickness(left: Self.side, top: 0, right: trailing(offersClose: offersClose), bottom: 0)
+            ? Thickness(left: look.tabSide, top: 0, right: trailing(offersClose: offersClose), bottom: 0)
             : Thickness(left: (Double(PanelTabMetrics.markWidth) - Self.iconSize) / 2 - Self.line, top: 0, right: 0, bottom: 0)
     }
 
@@ -234,8 +239,8 @@ final class SidePanelTabView {
 
     private func trailing(offersClose: Bool) -> Double {
         let buttons = (offersClose ? Self.smallButton : 0) + (canMute ? Self.smallButton : 0)
-        guard buttons > 0 else { return Self.side }
-        return Self.end + buttons + (offersClose && drawn?.isShown == false ? 2 : Self.gap)
+        guard buttons > 0 else { return look.tabSide }
+        return Self.end + buttons + (offersClose && drawn?.isShown == false ? 2 : look.tabGap)
     }
 
     private var canMute: Bool { drawn?.tab.audio != nil && drawn?.page?.isOpen == true }
