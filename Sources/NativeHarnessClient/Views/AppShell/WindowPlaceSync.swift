@@ -75,15 +75,14 @@ struct WindowPlaceSync: ViewModifier {
     }
 
     private func showMail() {
-        guard case let .mail(thread) = own?.selection, thread != mail.selection else { return }
-        if let thread, mailbox.account(thread.accountID) == nil { return }
+        guard case let .mail(thread) = own?.selection,
+              WindowMailPlace.opens(thread, insteadOf: mail.selection, hasAccount: { mailbox.account($0) != nil }) else { return }
         mail.select(thread, in: mailbox)
     }
 
     private func follow(_ thread: MailThreadKey?) {
-        guard let own, case let .mail(shown) = own.selection, let thread, thread != shown,
-              mail.moved.map({ $0.from != shown || $0.to != thread }) ?? true else { return }
-        own.activate(.mail(thread))
+        guard let own, let item = WindowMailPlace.item(for: thread, shown: own.selection, moved: mail.moved) else { return }
+        own.activate(item)
     }
 
     private func followNote(_ name: String?) {

@@ -74,6 +74,17 @@ final class UnifiedWindowTabsTests: XCTestCase {
         XCTAssertFalse(store.canGoForward)
     }
 
+    func testTheMailTabFollowsTheChosenMailAndWaitsForItsAccount() {
+        XCTAssertEqual(WindowMailPlace.item(for: second, shown: .mail(first), moved: nil), .mail(second))
+        XCTAssertNil(WindowMailPlace.item(for: nil, shown: .mail(first), moved: nil))
+        XCTAssertNil(WindowMailPlace.item(for: second, shown: .calendar, moved: nil))
+        XCTAssertNil(WindowMailPlace.item(for: second, shown: .mail(first), moved: MailMove(from: first, to: second)))
+        XCTAssertTrue(WindowMailPlace.opens(first, insteadOf: second) { _ in true })
+        XCTAssertFalse(WindowMailPlace.opens(first, insteadOf: second) { _ in false })
+        XCTAssertTrue(WindowMailPlace.opens(nil, insteadOf: second) { _ in false })
+        XCTAssertFalse(WindowMailPlace.opens(first, insteadOf: first) { _ in true })
+    }
+
     func testASectionGoesToItsLatestTabOrOpensItsLastPlaceInTheCurrentTab() {
         let store = readyStore()
         let task = UUID(), other = UUID()

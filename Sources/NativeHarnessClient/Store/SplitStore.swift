@@ -260,7 +260,7 @@ final class SplitStore {
     static let relaunchWindow: TimeInterval = 5 * 60
 
     init(repository: any SplitRepository = InMemorySplitRepository(), now: @escaping () -> Date = Date.init,
-         crossesTabs: Bool = NewDesign.shows(.sidebarTabs)) {
+         crossesTabs: Bool = NewDesign.shows(.windowPlaces)) {
         self.repository = repository
         self.now = now
         self.crossesTabs = crossesTabs
@@ -1072,6 +1072,54 @@ final class SplitStore {
             return closeTab(slots[index].item)
         }
         activate(target)
+    }
+
+    func openInSection(_ item: WindowItem) {
+        if case let .split(id) = item, !splits.contains(where: { $0.id == id }) { return }
+        let isAway = selection == .home ? item.section != .tasks : selection.section != item.section
+        if item != .home, isAway, let recent = recentTab(in: item.section) {
+            activeSlotID = slotID(of: recent)
+        }
+        activate(item)
+    }
+
+    func keepPlaces(where isKept: (WindowItem) -> Bool) {
+        rewritePlaces { $0 == .home || $0.isTaskContent || isKept($0) ? $0 : nil }
+    }
+
+    func forgetMail(of accounts: Set<UUID>) {
+        rewritePlaces { item in
+            guard case let .mail(thread?) = item, accounts.contains(thread.accountID) else { return item }
+            return .mail(nil)
+        }
+    }
+
+    private func rewritePlaces(_ transform: (WindowItem) -> WindowItem?) {
+        let visited: [WindowItem] = (visits.back + visits.forward).map(\.item)
+        let open: [WindowItem] = tabs + closedTabs.map(\.slot.item) + Array(lastShown.values)
+        guard (open + visited).contains(where: { transform($0) != $0 }) else { return }
+        visits.rewrite(transform)
+        lastShown = lastShown.compactMapValues(transform)
+        closedTabs.removeAll { transform($0.slot.item) != $0.slot.item }
+        slots = slots.compactMap { slot in
+            guard let item = transform(slot.item) else { return nil }
+            var slot = slot
+            slot.item = item
+            return slot
+        }
+        if let shown = transform(selection) {
+            selection = shown
+        } else {
+            let recent = recentTab(in: .tasks)
+            selection = recent ?? .home
+            activeSlotID = recent.flatMap(slotID)
+        }
+        reconcileTabs()
+        visitedSelection = selection
+        visitedSlotID = activeSlotID
+        noteShown()
+        schedulePersist()
+        publishFocusedSession()
     }
 
     func replace(_ old: WindowItem, with new: WindowItem?) {
