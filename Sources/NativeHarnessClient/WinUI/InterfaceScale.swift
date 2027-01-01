@@ -44,9 +44,9 @@ final class InterfaceScale {
         read()
     }
 
-    func fit(_ host: ContentControl) {
+    func fit(_ host: ContentControl, widest: Double = ScaledLength.widestFlyout) {
         let width = host.actualWidth, height = host.actualHeight
-        let scale = ScaledLength.flyoutScale(value, width: width)
+        let scale = ScaledLength.flyoutScale(value, width: width, widest: widest)
         guard scale != 1 else {
             guard host.renderTransform != nil else { return }
             host.renderTransform = nil
@@ -153,8 +153,8 @@ enum ScaledLength {
         return max(1, min(scale, (roomWidth - 2 * dialogMargin) / width, (roomHeight - 2 * dialogMargin) / height))
     }
 
-    static func flyoutScale(_ scale: Double, width: Double) -> Double {
+    static func flyoutScale(_ scale: Double, width: Double, widest: Double = widestFlyout) -> Double {
         guard scale.isFinite, scale > 0, width.isFinite, width > 0 else { return 1 }
-        return scale < 1 ? scale : max(1, min(scale, widestFlyout / width))
+        return scale < 1 ? scale : max(1, min(scale, widest / width))
     }
 }

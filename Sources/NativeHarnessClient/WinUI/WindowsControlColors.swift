@@ -6,6 +6,8 @@ enum WindowsControlColors {
     static func install() {
         guard let resources = Application.current?.resources else { return }
         for (key, color) in colors + (NewDesign.shows(.colors) ? designColors : []) { _ = resources.insert(key, color.brush) }
+        guard NewDesign.shows(.modelPicker) else { return }
+        _ = resources.insert("FlyoutThemeMaxWidth", WindowsDesignPickerRoom.widestPresenter)
     }
 
     private static var designColors: [(String, ThemeColor)] {

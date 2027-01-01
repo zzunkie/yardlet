@@ -47,16 +47,17 @@ final class InterfaceFonts {
         }
     }
 
-    func fill(_ flyout: Flyout, with content: UIElement) {
+    func fill(_ flyout: Flyout, with content: UIElement,
+              widest: @escaping @MainActor () -> Double = { ScaledLength.widestFlyout }) {
         let host = self.host(content)
         flyout.content = host
         flyout.opening.addHandler { sender, _ in
             guard let host = (sender as? Flyout)?.content as? ContentControl else { return }
             InterfaceFonts.shared.give(to: host)
-            InterfaceScale.shared.fit(host)
+            InterfaceScale.shared.fit(host, widest: widest())
         }
         host.sizeChanged.addHandler { sender, _ in
-            if let host = sender as? ContentControl { InterfaceScale.shared.fit(host) }
+            if let host = sender as? ContentControl { InterfaceScale.shared.fit(host, widest: widest()) }
         }
         FlyoutKeys.follow(flyout, in: host)
     }
