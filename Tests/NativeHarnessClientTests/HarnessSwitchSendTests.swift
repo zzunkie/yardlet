@@ -838,7 +838,7 @@ final class HarnessSwitchSendTests: XCTestCase {
         XCTAssertEqual(reading.outcome, .reading)
         await model.readArchivedConversation(reading)
         XCTAssertEqual(reading.outcome, .shown)
-        XCTAssertEqual(reading.transcript.entries.map(\.id), current == .pi ? [asked.id, answered.id, back.id] : [asked.id, answered.id])
+        XCTAssertEqual(reading.transcript.entries.map(\.id), [asked.id, answered.id, back.id], "\(current.rawValue)")
         }
     }
 

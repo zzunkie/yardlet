@@ -33,8 +33,8 @@ final class ArchivedTaskReading {
         return claudeWindow?.hasEarlierRecords ?? false
     }
 
-    func keep(_ saved: [TranscriptEntry], archived: [TranscriptEntry] = []) {
-        let said = ChainedConversation.merged(archived, saved)
+    func keep(_ saved: [TranscriptEntry], archived: [TranscriptEntry] = [], own: [TranscriptEntry] = []) {
+        let said = ChainedConversation.merged(own, ChainedConversation.merged(archived, saved))
         guard !said.isEmpty, session.sessionChain?.spansHarnesses == true else { return }
         let ranges = ChainedConversation.ranges(of: session.harness, session: session.providerSessionID,
                                                 in: session.sessionChain) ?? []

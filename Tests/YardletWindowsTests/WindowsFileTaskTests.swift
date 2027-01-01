@@ -100,6 +100,33 @@ final class WindowsFileTaskTests: XCTestCase {
         XCTAssertEqual(matches.map(\.marks.edit?.callID), ["codex-edit"])
     }
 
+    func testWhatAnotherAIEditedStaysWhenClaudesHistoryIsReadForTheFirstTime() async throws {
+        let app = root.appending(path: "kept", directoryHint: .isDirectory), claude = root.appending(path: "claude-home")
+        let project = claude.appending(path: "projects/kept", directoryHint: .isDirectory)
+        for folder in [app, project] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+        let codex = app.appending(path: "Codex.md").nativePath, own = app.appending(path: "Own.md").nativePath
+        let session = UUID().uuidString.lowercased()
+        let call = try JSONSerialization.data(withJSONObject: [
+            "type": "assistant", "timestamp": "2026-10-26T09:00:00.000Z",
+            "message": ["content": [["type": "tool_use", "id": "own-edit", "name": "Edit", "input": ["file_path": own]]]]
+        ], options: [.sortedKeys, .withoutEscapingSlashes])
+        let result = #"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"own-edit"}]}}"#
+        try (call + Data(("\n" + result + "\n").utf8)).write(to: project.appending(path: session + ".jsonl"))
+        let reader = ClaudeSubagentTranscriptReader(configDirectory: claude)
+        for spans in [true, false] {
+            let repository = FileTouchRepository(directoryURL: root.appending(path: "kept-activity-\(spans)")), id = UUID()
+            await FileTaskIndex(repository: repository).record(
+                [FileTouch(path: codex, kind: .edit, at: Date(timeIntervalSince1970: 1_000), callID: "codex-edit")], of: id)
+            let candidate = FileTaskIndex.Candidate(id: id, folders: [app.nativePath], claude: .init(reader: reader, sessionID: session),
+                                                    liveTouches: [], spansHarnesses: spans)
+            let index = FileTaskIndex(repository: repository)
+            let another = await index.matches(for: codex, among: [candidate], knownWorktrees: [:])
+            XCTAssertEqual(another.map(\.marks.edit?.callID), spans ? ["codex-edit"] : [])
+            let mine = await index.matches(for: own, among: [candidate], knownWorktrees: [:])
+            XCTAssertEqual(mine.map(\.marks.edit?.callID), ["own-edit"])
+        }
+    }
+
     func testAClaudeWorktreeBelongsToItsRepositoryOnADriveAndOnAShare() {
         for app in ["/D:/app", "//server/share/app", "//server/share"] {
             var resolver = FileRepositoryResolver()

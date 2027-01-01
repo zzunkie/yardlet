@@ -18,7 +18,8 @@ extension AppModel {
                     FileTaskIndex.ClaudeSource(reader: claudeSessionReader(for: session), sessionID: $0)
                 } : nil,
                 liveTouches: session.harness == .claudeCode && session.sessionChain?.spansHarnesses != true
-                    ? [] : liveFileTouches(of: session)
+                    ? [] : liveFileTouches(of: session),
+                spansHarnesses: session.sessionChain?.spansHarnesses == true
             )
         }
         var knownWorktrees: [String: String] = [:]
@@ -47,29 +48,32 @@ extension AppModel {
     private func liveFileTouches(of session: SessionRecord) -> [FileTouch] {
         if let thread = codexPresentationBySessionID[session.id]?.thread {
             let others = session.sessionChain?.spansHarnesses == true ? transcriptFileTouches(of: session) : []
-            return others + thread.turns.flatMap { turn in
-                turn.items.flatMap { item -> [FileTouch] in
-                    let at = item.completedAt ?? item.startedAt ?? turn.completedAt ?? turn.startedAt ?? Date()
-                    switch item.content {
-                    case let .fileChange(change)
-                        where !["declined", "failed", "rejected"].contains(change.status.lowercased()):
-                        return change.changes.compactMap { $0["path"]?.stringValue }.map {
-                            FileTouch(path: Self.absolute($0, in: session.workspaceURL.path(percentEncoded: false)),
-                                      kind: .edit, at: at, callID: item.id)
-                        }
-                    case let .commandExecution(command):
-                        return command.actions.compactMap { action in
-                            guard action["type"]?.stringValue == "read", let path = action["path"]?.stringValue else { return nil }
-                            return FileTouch(path: Self.absolute(path, in: command.workspacePath), kind: .read,
-                                             at: at, callID: item.id)
-                        }
-                    default:
-                        return []
+            return others + Self.fileTouches(of: thread, in: session)
+        }
+        return transcriptFileTouches(of: session)
+    }
+
+    static func fileTouches(of thread: CodexThreadState, in session: SessionRecord) -> [FileTouch] {
+        thread.turns.flatMap { turn in
+            turn.items.flatMap { item -> [FileTouch] in
+                let at = item.completedAt ?? item.startedAt ?? turn.completedAt ?? turn.startedAt ?? Date()
+                switch item.content {
+                case let .fileChange(change)
+                    where !["declined", "failed", "rejected"].contains(change.status.lowercased()):
+                    return change.changes.compactMap { $0["path"]?.stringValue }.map {
+                        FileTouch(path: absolute($0, in: session.workspaceURL.path(percentEncoded: false)),
+                                  kind: .edit, at: at, callID: item.id)
                     }
+                case let .commandExecution(command):
+                    return command.actions.compactMap { action in
+                        guard action["type"]?.stringValue == "read", let path = action["path"]?.stringValue else { return nil }
+                        return FileTouch(path: absolute(path, in: command.workspacePath), kind: .read, at: at, callID: item.id)
+                    }
+                default:
+                    return []
                 }
             }
         }
-        return transcriptFileTouches(of: session)
     }
 
     private func transcriptFileTouches(of session: SessionRecord) -> [FileTouch] {
@@ -103,7 +107,7 @@ extension AppModel {
             if !isAttached(id), codexPresentationBySessionID[id]?.thread == nil {
                 await readDetachedCodexThread(for: session)
             }
-            await readEarlier(until: { self.holdsCall(callID, in: id) }) {
+            await readEarlier(until: { self.holdsCall(callID, in: id) && !self.hidesCall(callID, in: id) }) {
                 guard self.codexPresentationBySessionID[id]?.thread?.turnsNextCursor?.isEmpty == false else { return false }
                 await self.loadMoreCodexTurns(for: session)
                 return true
@@ -125,6 +129,11 @@ extension AppModel {
             guard await step() else { return }
             if Date().timeIntervalSince(before) < 0.01 { try? await Task.sleep(for: .milliseconds(50)) }
         }
+    }
+
+    private func hidesCall(_ callID: String, in id: UUID) -> Bool {
+        guard let thread = codexPresentationBySessionID[id]?.thread else { return false }
+        return ChainedConversation.isOlder(callID, in: transcriptBySessionID[id] ?? [], than: thread)
     }
 
     private func holdsCall(_ callID: String, in id: UUID) -> Bool {

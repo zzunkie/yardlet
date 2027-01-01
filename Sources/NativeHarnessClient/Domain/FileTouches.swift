@@ -48,6 +48,13 @@ struct FileTouches: Codable, Equatable, Sendable {
         files[touch.path, default: FileTouchMarks()].record(touch.kind, FileTouchMark(at: touch.at, callID: touch.callID))
     }
 
+    mutating func keep(_ former: FileTouches) {
+        for (path, marks) in former.files {
+            if let edit = marks.edit { files[path, default: FileTouchMarks()].record(.edit, edit) }
+            if let read = marks.read { files[path, default: FileTouchMarks()].record(.read, read) }
+        }
+    }
+
     mutating func open(_ touch: FileTouch) {
         openCalls[touch.callID] = touch
         guard openCalls.count > Self.openCallLimit,

@@ -6,6 +6,7 @@ actor FileTaskIndex {
         let folders: [String]
         let claude: ClaudeSource?
         let liveTouches: [FileTouch]
+        var spansHarnesses = false
     }
 
     struct ClaudeSource: Sendable {
@@ -69,12 +70,26 @@ actor FileTaskIndex {
         repository.remove(for: taskID)
     }
 
+    func record(_ made: [FileTouch], of taskID: UUID) {
+        let before = kept(of: taskID)
+        var current = before
+        for touch in made { current.record(touch) }
+        guard current != before else { return }
+        touches[taskID] = current
+        repository.save(current, for: taskID)
+    }
+
+    private func kept(of taskID: UUID) -> FileTouches {
+        touches[taskID] ?? repository.load(for: taskID) ?? FileTouches()
+    }
+
     private func updated(_ candidate: Candidate) -> FileTouches {
-        let before = touches[candidate.id] ?? repository.load(for: candidate.id) ?? FileTouches()
+        let before = kept(of: candidate.id)
         var current = before
         if let claude = candidate.claude {
             if let read = try? claude.reader.fileTouchScan(sessionID: claude.sessionID, previous: current) {
                 current = read
+                if candidate.spansHarnesses { current.keep(before) }
             }
         }
         for touch in candidate.liveTouches { current.record(touch) }

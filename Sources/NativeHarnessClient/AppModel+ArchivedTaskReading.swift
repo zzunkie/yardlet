@@ -45,10 +45,12 @@ extension AppModel {
         let saved: [UUID: [TranscriptEntry]] = await transcriptSnapshots.restore([session.id]) { _, saved in (saved, nil) }
         let providerID = session.providerSessionID
         let readsOwn = Self.readsSavedConversation(of: session.harness) && providerID != nil
-        let ranges = ChainedConversation.archivedRanges(in: session.sessionChain, otherThan: readsOwn ? session.harness : nil,
-                                                        session: providerID)
-        let items = ranges.isEmpty ? [] : (try? await archivedConversationItems(for: session.id)) ?? []
-        reading.keep(saved[session.id] ?? [], archived: ChainedConversation.archivedEntries(items, in: ranges))
+        let all = ChainedConversation.archivedRanges(in: session.sessionChain, otherThan: nil)
+        let others = readsOwn ? ChainedConversation.archivedRanges(in: session.sessionChain, otherThan: session.harness,
+                                                                   session: providerID) : all
+        let items = all.isEmpty ? [] : (try? await archivedConversationItems(for: session.id)) ?? []
+        reading.keep(saved[session.id] ?? [], archived: ChainedConversation.archivedEntries(items, in: others),
+                     own: readsOwn ? ChainedConversation.archivedEntries(items, in: all) : [])
     }
 
     func readEarlierArchivedHistory(_ reading: ArchivedTaskReading) async {

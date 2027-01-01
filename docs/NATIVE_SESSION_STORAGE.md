@@ -241,7 +241,7 @@ its own: "Continue with another AI" on the limit banner and limit card only open
 - **In the archive:** archiving a chained task keeps its saved transcript (`TranscriptSnapshotWriter.keepSaved`), because
   a harness's own history holds only what was said with that harness. An archived task joins the saved transcript, the
   older messages of the conversation archive and the harness's own history (`ArchivedTaskReading.keep`), and shows the
-  first two alone when the harness's history cannot be read or has no times. Bringing the task back reads the saved
+  first two alone, then with the harness's own older messages too, when its history cannot be read or has no times. Bringing the task back reads the saved
   transcript again, and deleting the task removes it.
 - **On Windows:** the picker's column and note (`WinUI/DesignModelPicker.swift`, `DesignPickerNote.swift`), the bar and
   the delivery card (`TaskHarnessSwitch.swift`, `DesignSwitchHeader.swift`), the view of the record
@@ -1823,7 +1823,7 @@ own folder. Provider history is only read, and the formats of harness settings a
   `FileTouches` JSON: for each file path, the last edit and the last read (time, call ID), calls whose results have not
   been read yet (up to 256), and how far the Claude Code history has been read (provider session ID, device, inode, end
   byte of the last fully read line, path under `projects`).
-- **When it is built:** only when the person looks at a file in the review view or the files pane. Only tasks that
+- **When it is built:** when the person looks at a file in the review view or the files pane. Only tasks that
   worked in that file's repository and are not archived are read.
   - Claude Code tasks follow the same rules as reading the conversation (the provider ID stored on the task, the one
     file with that ID under `projects` in that account's config folder, following only one link): the history is read
@@ -1834,7 +1834,9 @@ own folder. Provider history is only read, and the formats of harness settings a
   - For Codex and other harness tasks, Yardlet adds the conversation it holds in memory at the time (file changes and
     command reads of Codex threads, file changes of other harnesses). Codex rollouts are not read.
   - For a task that several harnesses worked in, the edits every harness left in the conversation Yardlet holds count
-    beside what is read for the harness in use.
+    beside what is read for the harness in use. What the index already held stays when Claude Code's history is read
+    from the start, and when the task leaves Codex, the files of the loaded Codex turns are added
+    (`FileTaskIndex.record`), because the conversation Yardlet keeps of them holds only messages.
 - **Size:** an index file holds paths, times and call IDs, not file contents, and grows with the number of file paths.
 - **How to remove it:** the whole folder can be deleted. The next time a file is viewed, the entries of Claude Code
   tasks are rebuilt from history, and those of other tasks are collected again from what Yardlet reads after that.
@@ -1846,7 +1848,8 @@ own folder. Provider history is only read, and the formats of harness settings a
   files, and runs no Git commands.
 - **On open:** clicking a related task reads more of the earlier part, with the same reads as scrolling up in that
   task's conversation (`readEarlierClaudeHistory`, `loadMoreCodexTurns`), until the call is included (up to 256 times),
-  then goes to the turn that contains the call. Nothing is sent, attached or resumed.
+  then goes to the turn that contains the call. A call of another harness beside Codex's thread also needs the thread's
+  turns back to its time (`ChainedConversation.isOlder`). Nothing is sent, attached or resumed.
 
 ## What stays with the provider
 

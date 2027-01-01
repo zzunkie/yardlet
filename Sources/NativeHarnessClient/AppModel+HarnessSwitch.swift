@@ -186,6 +186,7 @@ extension AppModel {
     private func keepCodexTurnsInTranscript(beforeLeaving record: SessionRecord) async {
         guard record.harness == .codex, var state = codexPresentationBySessionID[record.id], state.thread != nil else { return }
         await readEarlierCodexTurns(into: &state, beforeLeaving: record)
+        if let thread = state.thread { await fileTaskIndex?.record(Self.fileTouches(of: thread, in: record), of: record.id) }
         guard matchingSession(record) != nil, handlesBySessionID[record.id] == nil else { return }
         keepTurns(of: state, inTranscriptOf: record)
         transcriptSnapshots.scheduleSave(transcriptBySessionID[record.id] ?? [], for: record.id)

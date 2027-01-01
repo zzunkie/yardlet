@@ -49,6 +49,17 @@ enum ChainedConversation {
             .map(\.0)
     }
 
+    static func isOlder(_ callID: String, in said: [TranscriptEntry], than thread: CodexThreadState) -> Bool {
+        guard thread.turnsNextCursor?.isEmpty == false, let oldest = thread.turns.lazy.compactMap(\.startedAt).first,
+              let place = said.firstIndex(where: {
+                  if case let .activity(activity, _) = $0.content { activity.id == callID } else { false }
+              }) else { return false }
+        let request = said[...place].last {
+            if case .user = $0.content { $0.joinsRunningTurn != true } else { false }
+        }
+        return (request ?? said[place]).createdAt < oldest
+    }
+
     static func codexTime(_ date: Date, startingAt starts: [Date]) -> Date {
         starts.first { start in
             date < start && date >= Date(timeIntervalSince1970: start.timeIntervalSince1970.rounded(.down))

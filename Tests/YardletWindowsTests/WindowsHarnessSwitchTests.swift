@@ -243,6 +243,38 @@ final class WindowsHarnessSwitchTests: XCTestCase {
         XCTAssertEqual(reading.transcript.entries.map(\.id), said.map(\.id))
         reading.show(Array(said[4...]))
         XCTAssertEqual(reading.transcript.entries.map(\.id), said.map(\.id))
+
+        let all = ChainedConversation.archivedEntries(items, in: ChainedConversation.archivedRanges(in: twice, otherThan: nil))
+        let unread = self.archived(.claudeCode, chain: twice)
+        unread.keep([said[5]], archived: archived, own: all)
+        XCTAssertEqual(unread.transcript.entries.map(\.id), said.map(\.id), "its own older words, when its history is gone")
+        unread.show(Array(said[4...]))
+        XCTAssertEqual(unread.transcript.entries.map(\.id), said.map(\.id), "nothing twice once its history is read")
+    }
+
+    func testAnEditFromBeforeTheLoadedPartOfCodexsThreadWaitsForIt() throws {
+        func edited(_ id: String, at date: Date) -> TranscriptEntry {
+            TranscriptEntry(createdAt: date, content: .activity(
+                HarnessActivity(id: id, kind: "file_change", title: "Edit"), state: .completed))
+        }
+        let said = [asked("Early", at: start + 1), edited("early", at: start + 90), asked("Late", at: start + 200),
+                    edited("late", at: start + 201)]
+        func thread(_ cursor: String?, from date: Date?) throws -> CodexThreadState {
+            let first = date.map { ["startedAt": JSONValue.integer(Int64($0.timeIntervalSince1970))] } ?? [:]
+            var thread = try XCTUnwrap(CodexTaskDecoder().thread(from: .object([
+                "id": .string("t"),
+                "turns": .array([.object(["id": .string("one"), "status": .string("completed")].merging(first) { $1 })])
+            ])))
+            thread.turnsNextCursor = cursor
+            return thread
+        }
+        let part = try thread("more", from: start + 60)
+        let whole = try thread(nil, from: start + 60), undated = try thread("more", from: nil)
+        XCTAssertTrue(ChainedConversation.isOlder("early", in: said, than: part), "its turn began before the loaded part")
+        XCTAssertFalse(ChainedConversation.isOlder("late", in: said, than: part))
+        XCTAssertFalse(ChainedConversation.isOlder("codex", in: said, than: part))
+        XCTAssertFalse(ChainedConversation.isOlder("early", in: said, than: whole), "all is loaded")
+        XCTAssertFalse(ChainedConversation.isOlder("early", in: said, than: undated))
     }
 
     func testAPictureFromTheArchiveKeepsItsPlaceOnThisPC() throws {
