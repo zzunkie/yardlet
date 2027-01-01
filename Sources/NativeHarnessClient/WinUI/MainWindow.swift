@@ -1335,6 +1335,9 @@ final class MainWindow {
             self.windows.showResourceUsage(over: self.windowHandle)
         }
         commands.owner = root
+#if DEBUG
+        if NewDesign.shows(.notes) { commands.showNotes = { [weak self] in self?.showNotes() } }
+#endif
         commands.importConversation = { [weak self] in
             guard let self else { return }
             self.importPane?.present(over: self.root.xamlRoot)
@@ -1487,6 +1490,18 @@ final class MainWindow {
     func unsavedNotes() -> [String] { notes?.unsaved() ?? [] }
 
     func mayCloseNotes() async -> Bool { await notes?.mayClose(over: root.xamlRoot) ?? true }
+
+#if DEBUG
+    private func showNotes() {
+        closeArchived()
+        leaveRemote()
+        stopPicker()
+        leaveHome()
+        let pane = notes ?? makeNotes()
+        showOther(pane.view)
+        pane.focusList()
+    }
+#endif
 
     private func runCalendar() {
         guard let calendar else { return }
