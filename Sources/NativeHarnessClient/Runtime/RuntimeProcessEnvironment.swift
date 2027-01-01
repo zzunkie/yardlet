@@ -65,7 +65,7 @@ enum RuntimeProcessEnvironment {
         for (name, value) in overrides {
             lookup.set(name, to: value, in: &values)
         }
-        return accountScoped(values, lookup: lookup)
+        return forProgram(values, lookup: lookup)
     }
 
     private static func posixPreferredPaths(executableURL: URL, base: [String: String]) -> [String] {
@@ -131,6 +131,18 @@ enum RuntimeProcessEnvironment {
         directories += lookup.folders(in: path).map { URL(filePath: $0) }
         var seen = Set<String>()
         return directories.filter { seen.insert($0.standardizedFileURL.path(percentEncoded: false).lowercased()).inserted }
+    }
+
+    static func forProgram(_ environment: [String: String], lookup: ExecutableLookup = .current) -> [String: String] {
+        withPythonInUTF8(accountScoped(environment, lookup: lookup), lookup: lookup)
+    }
+
+    static func withPythonInUTF8(_ environment: [String: String], lookup: ExecutableLookup = .current) -> [String: String] {
+        guard lookup.isWindows, lookup.value(of: "PYTHONIOENCODING", in: environment) == nil,
+              lookup.value(of: "PYTHONUTF8", in: environment) == nil else { return environment }
+        var values = environment
+        lookup.set("PYTHONIOENCODING", to: "utf-8", in: &values)
+        return values
     }
 
     static func accountScoped(_ environment: [String: String], lookup: ExecutableLookup = .current) -> [String: String] {

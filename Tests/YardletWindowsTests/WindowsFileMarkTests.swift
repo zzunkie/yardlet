@@ -82,6 +82,18 @@ final class WindowsFileMarkTests: XCTestCase {
         XCTAssertEqual(WindowsLetters.printedText(Data(), onPCWith: 949), "")
     }
 
+    func testAnErrorInTwoBytesForEachLetterIsRead() {
+        func wide(_ text: String) -> Data { Data(text.utf16.flatMap { [UInt8($0 & 0xFF), UInt8($0 >> 8)] }) }
+        for text in ["There is no distribution of that name.\r\n", "이름의 배포가 없습니다.\r\n코드: 12\r\n"] {
+            XCTAssertEqual(WindowsLetters.printedText(Data([0xFF, 0xFE]) + wide(text), onPCWith: 949), text)
+            XCTAssertEqual(WindowsLetters.printedText(wide(text), onPCWith: 949), text)
+        }
+        XCTAssertEqual(WindowsLetters.printedText(Data([0xFF, 0xFE]) + wide("한글"), onPCWith: 949), "한글")
+        for text in ["one\0two\0", "one\0two", "가\0나\n"] {
+            XCTAssertEqual(WindowsLetters.printedText(Data(text.utf8), onPCWith: 949), text)
+        }
+    }
+
     func testWhyATitleOrAModelListFailedIsReadInTheLettersOfThePC() async throws {
         let printed = Data([0xB0, 0xA1, 0xB3, 0xAA]), words = WindowsLetters.printedText(printed)
         XCTAssertThrowsError(try ClaudeTitleRequest.answer(fromOutput: Data(), exitCode: 1, errorOutput: printed)) {

@@ -89,6 +89,32 @@ final class WindowsCommandTextTests: XCTestCase {
                        ["Path": "D:\\bin", "term": "dumb", "이름": "값", "COLORTERM": "truecolor", "GIT_PAGER": "cat"])
     }
 
+    func testAPythonAnAgentStartsPrintsInUTF8() {
+        let windows = ExecutableLookup.windows()
+        XCTAssertEqual(RuntimeProcessEnvironment.forProgram(["A": "1"], lookup: windows),
+                       ["A": "1", "PYTHONIOENCODING": "utf-8"])
+        for own in [["pythonioencoding": "cp949"], ["PYTHONUTF8": "0"]] {
+            XCTAssertEqual(RuntimeProcessEnvironment.forProgram(own, lookup: windows), own)
+        }
+        let terminal = ShellLaunchEnvironment(executable: "pwsh", arguments: []).windowsEnvironment(base: [:])
+        XCTAssertNil(terminal["PYTHONIOENCODING"], "The person's own terminal stays as it is")
+    }
+
+    func testADefaultAccountIsKnownByItsFolderUnlessAKeyIsSet() throws {
+        let home = FileManager.default.temporaryDirectory.appending(path: "default-accounts-\(Foundation.UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: home) }
+        let pi = home.appending(path: ".pi/agent")
+        try FileManager.default.createDirectory(at: pi, withIntermediateDirectories: true)
+        try Data(#"{"defaultProvider": "anthropic"}"#.utf8).write(to: pi.appending(path: "settings.json"))
+        for harness in [HarnessKind.pi, .hermes, .kimiCode, .grokBuild, .openCode] {
+            func account(_ environment: [String: String]) -> AccountRegistration {
+                AccountRegistration.folder(harness: harness, connection: nil, home: home, environment: environment)
+            }
+            XCTAssertNotEqual(account([:]), .unverified, harness.rawValue)
+            XCTAssertEqual(account(["OPENAI_API_KEY": "made up"]), .unverified, harness.rawValue)
+        }
+    }
+
     func testNoQuoteEndsAPowerShellText() {
         for quote in ["'", "\u{2018}", "\u{2019}", "\u{201A}", "\u{201B}"] {
             XCTAssertEqual(PowerShellText.literal("a\(quote); calc"), "'a\(quote)\(quote); calc'")

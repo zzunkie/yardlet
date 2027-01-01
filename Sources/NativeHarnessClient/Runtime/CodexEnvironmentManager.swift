@@ -204,7 +204,7 @@ actor CodexEnvironmentManager {
             ? paths.nativeHomeURL : paths.runtimeHomeURL).nativePath
         environment["YARDLET_NATIVE_CODEX_HOME"] = paths.nativeHomeURL.nativePath
         if isolatesAccountEnvironment { environment["YARDLET_ACCOUNT_ENVIRONMENT"] = "isolated" }
-        return CodexProcessEnvironment(values: RuntimeProcessEnvironment.accountScoped(environment))
+        return CodexProcessEnvironment(values: RuntimeProcessEnvironment.forProgram(environment))
     }
 
     func currentSnapshot() -> CodexEnvironmentSnapshot? {

@@ -79,6 +79,22 @@ final class WindowsTaskShellTests: XCTestCase {
         }
     }
 
+    func testAShellUnderACompanysLanguageLimitsRunsCommands() async {
+        for (name, launch) in Self.shells() {
+            let shell = shell(launch)
+            shell.opening = "$ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage'"
+            let first = await run("$word = '안녕'; 'one'", in: shell)
+            XCTAssertEqual(first.output, "one", name)
+            XCTAssertNil(first.launchError, name)
+            let second = await run("$word; \"$($ExecutionContext.SessionState.LanguageMode)\"", in: shell)
+            XCTAssertEqual(second.output, "안녕\nConstrainedLanguage", name)
+            let unreadable = await run("if (", in: shell)
+            XCTAssertFalse(unreadable.output.isEmpty, name)
+            let next = await run("'still here'", in: shell)
+            XCTAssertEqual(next.output, "still here", name)
+        }
+    }
+
     func testACommandThatChangesThePromptEnds() async {
         for (name, launch) in Self.shells() {
             let shell = shell(launch)

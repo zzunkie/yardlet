@@ -15,6 +15,7 @@ final class TaskShellProcess: NativeSurfaceResource, TaskShell {
     var settlingPeriod: Duration = .milliseconds(80)
     var settlingLimit: Duration = .seconds(1)
     var isQuick: (URL) -> Bool = { DiskLook.isQuick($0) }
+    var opening = ""
 
     private(set) var wasReset = false
     private let nonce: String
@@ -145,7 +146,13 @@ final class TaskShellProcess: NativeSurfaceResource, TaskShell {
         let file = ExecutableLookup.current.nativePath(commandFolder.appending(path: "command"))
         let chains = L10n.string("Windows PowerShell 5.1 doesn't know && and ||. Use ; instead, or install PowerShell 7.")
         return """
+        \(opening)
         Remove-Module PSReadLine -ErrorAction Ignore
+        if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {
+        function global:__yardlet {
+        Write-Host "$([char]27)[H$([char]27)[2J\(mark("S"))" -NoNewline
+        { Invoke-Expression (Get-Content -Raw -Encoding UTF8 -LiteralPath \(PowerShellText.literal(file))) } }
+        } else {
         function global:__yardlet {
         [Console]::Clear()
         [Console]::Write("\(mark("S"))")
@@ -153,7 +160,7 @@ final class TaskShellProcess: NativeSurfaceResource, TaskShell {
         catch { $e = $_.Exception; if ($e.InnerException) { $e = $e.InnerException }; Write-Host $e.Message -ForegroundColor Red
         if ($PSVersionTable.PSVersion.Major -lt 6 -and ($e.Errors | Where-Object { $_.ErrorId -eq 'InvalidEndOfLine' })) {
         Write-Host \(PowerShellText.literal(chains)) }
-        {} } }
+        {} } } }
         function global:__yardletPrompt {
         $ok = $?
         $code = if ($ok) { 0 } elseif ($global:LASTEXITCODE) { $global:LASTEXITCODE } else { 1 }

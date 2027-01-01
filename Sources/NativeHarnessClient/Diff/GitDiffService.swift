@@ -775,7 +775,7 @@ actor GitDiffService {
         let text = letters.text(data)
         let errorReader = try FileHandle(forReadingFrom: errorURL)
         defer { try? errorReader.close() }
-        let errorText = String(decoding: try errorReader.read(upToCount: 64 * 1024) ?? Data(), as: UTF8.self)
+        let errorText = PrintedErrors.text(try errorReader.read(upToCount: 64 * 1024) ?? Data())
 
         return Output(
             text: text,

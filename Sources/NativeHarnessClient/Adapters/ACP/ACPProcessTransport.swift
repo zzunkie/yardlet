@@ -87,7 +87,7 @@ actor ACPProcessTransport: ACPTransport {
         }
         var executable = executableURL
         var launch = BotFencedLaunch(executable: executableURL.nativePath, arguments: configuration.arguments,
-                                     environment: RuntimeProcessEnvironment.accountScoped(environment))
+                                     environment: RuntimeProcessEnvironment.forProgram(environment))
         if let wrap = configuration.wrap {
             launch = try wrap(BotProcessLaunch(executable: launch.executable, arguments: launch.arguments,
                                                environment: launch.environment,

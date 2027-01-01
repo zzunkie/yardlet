@@ -749,7 +749,7 @@ actor TaskWorktreeService {
         defer { try? errorReader.close() }
         return Output(
             text: String(decoding: try outputReader.read(upToCount: limit ?? outputLimit) ?? Data(), as: UTF8.self),
-            errorText: String(decoding: try errorReader.read(upToCount: 64 * 1024) ?? Data(), as: UTF8.self),
+            errorText: PrintedErrors.text(try errorReader.read(upToCount: 64 * 1024) ?? Data()),
             status: exit.status
         )
     }

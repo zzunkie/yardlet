@@ -63,11 +63,21 @@ struct WindowsLetters: Hashable, Sendable {
     }
 
     static func printedText(_ data: Data, onPCWith page: UINT = ofItsConsole) -> String {
-        if let text = String(data: data, encoding: .utf8) { return text }
+        if let text = wideText(data) ?? String(data: data, encoding: .utf8) { return text }
         return data.split(separator: 0x0A, omittingEmptySubsequences: false).map { line in
             let line = Data(line)
             return String(data: line, encoding: .utf8) ?? olderText(line, onPCWith: page) ?? String(decoding: line, as: UTF8.self)
         }.joined(separator: "\n")
+    }
+
+    private static func wideText(_ data: Data) -> String? {
+        let isMarked = data.starts(with: [0xFF, 0xFE])
+        guard isMarked || data.count % 2 == 0 && data.contains(0) else { return nil }
+        let bytes = [UInt8](data.dropFirst(isMarked ? 2 : 0))
+        let units = stride(from: 0, to: bytes.count - 1, by: 2).map { UInt16(bytes[$0]) | UInt16(bytes[$0 + 1]) << 8 }
+        let isText = units.allSatisfy { (0x09...0x7E).contains($0) } || units.contains { [0x0A, 0x20].contains($0) }
+        guard isMarked || isText && !units.contains(0) else { return nil }
+        return String(decoding: units, as: UTF16.self)
     }
 
     static func olderText(_ data: Data, onPCWith page: UINT = ofThisPC) -> String? {
