@@ -639,9 +639,11 @@ final class SettingsGroup {
     let view = Border()
     private let rows = StackPanel()
     private let isCard: Bool
+    private let leastRow: Double
 
-    init(_ contents: [UIElement] = [], isCard: Bool = true) {
+    init(_ contents: [UIElement] = [], isCard: Bool = true, leastRow: Double = 0) {
         self.isCard = isCard
+        self.leastRow = leastRow
         if isCard {
             view.background = WindowsTheme.elevated.brush
             view.borderBrush = WindowsTheme.separator.brush
@@ -657,6 +659,7 @@ final class SettingsGroup {
     func append(_ content: UIElement, padding: Double = 12, separatorInset: Double = 0) -> Border {
         let row = Border()
         row.padding = Thickness(left: 0, top: padding, right: 0, bottom: padding)
+        if leastRow > 0 { row.minHeight = leastRow }
         if rows.children.size > 0, separatorInset > 0 {
             let separator = Border()
             separator.height = 1
@@ -687,9 +690,9 @@ final class SettingsGroup {
     private static let leastWords = 120.0
 
     static func row(title: String, description: String? = nil, control: FrameworkElement? = nil, titleWeight: UInt16 = 500,
-                    wraps: Bool = true) -> (row: Grid, description: TextBlock) {
+                    wraps: Bool = true, spacing: Double = SettingsStyle.controlSpacing) -> (row: Grid, description: TextBlock) {
         let row = Grid()
-        row.columnSpacing = control == nil ? 0 : SettingsStyle.controlSpacing
+        row.columnSpacing = control == nil ? 0 : spacing
         SidebarStyle.columns(row, [SidebarStyle.star, SidebarStyle.auto])
         let words = StackPanel()
         words.verticalAlignment = .center
@@ -809,6 +812,12 @@ final class SettingsGroup {
                        pick: @escaping @MainActor (String) -> Void, onClose: (@MainActor () -> Void)? = nil) -> Button {
         let (control, title) = choiceControl(named: name, title: options.first { $0.value == selected }?.title ?? "",
                                              limit: limit)
+        offer(options, selected: selected, on: control, title: title, pick: pick, onClose: onClose)
+        return control
+    }
+
+    static func offer(_ options: [(value: String, title: String)], selected: String, on control: Button, title: TextBlock?,
+                      pick: @escaping @MainActor (String) -> Void, onClose: (@MainActor () -> Void)? = nil) {
         let menu = MenuFlyout(), group = Foundation.UUID().uuidString
         for option in options {
             let item = RadioMenuFlyoutItem()
@@ -827,7 +836,6 @@ final class SettingsGroup {
             menu.closed.addHandler { _, _ in Task { @MainActor in onClose() } }
         }
         control.flyout = menu
-        return control
     }
 
     static func explain(_ hint: String, named name: String, in choice: UIElement?) {

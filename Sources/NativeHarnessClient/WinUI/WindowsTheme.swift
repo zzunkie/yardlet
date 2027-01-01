@@ -109,7 +109,7 @@ enum WindowsTheme {
         }
     }
 
-    private static var contrast: WindowsContrastColors?
+    fileprivate static var contrast: WindowsContrastColors?
     private static var contrastReading: Task<Void, Never>?
 
     static func readContrastSoon() {
@@ -145,6 +145,7 @@ enum WindowsTheme {
         show(colors?.highlight.with(alpha: 0.25), in: [hoverFill, dropFill, historyMatchFill, composerFocusHalo, accentSoftFill])
         show(colors?.highlight.with(alpha: 0.45), in: [selectedFill, fillHover, TerminalColors.selection])
         show(colors?.highlightText, in: [onAccent, primaryActionForeground])
+        for color in Self.colors { color.follow(colors) }
         showContrastSignals()
         requestPreference()
         QAEventLog.shared.write("contrast theme: \(colors.map { $0.isDark ? "dark" : "light" } ?? "off")")
@@ -420,7 +421,10 @@ final class ThemeColor {
     private let ownDark: UWP.Color
     typealias Role = @MainActor (WindowsDesignSkin) -> DesignColor
 
+    typealias ContrastRole = @MainActor (WindowsContrastColors) -> ThemeTone
+
     private let design: Role?
+    private let contrastRole: ContrastRole?
     fileprivate private(set) var light: UWP.Color
     fileprivate private(set) var dark: UWP.Color
     var onApply: (@MainActor () -> Void)?
@@ -428,15 +432,17 @@ final class ThemeColor {
         didSet { apply(dark: WindowsTheme.isDark) }
     }
 
-    init(light: UWP.Color, dark: UWP.Color, design: Role? = nil) {
+    init(light: UWP.Color, dark: UWP.Color, design: Role? = nil, inContrast contrastRole: ContrastRole? = nil) {
         ownLight = light
         ownDark = dark
         self.design = design
+        self.contrastRole = contrastRole
         let skins = design == nil ? nil : WindowsTheme.design
         let light = skins.flatMap { skins in design.map { UWP.Color($0(skins.light)) } } ?? light
         let dark = skins.flatMap { skins in design.map { UWP.Color($0(skins.dark)) } } ?? dark
         self.light = light
         self.dark = dark
+        contrast = WindowsTheme.contrast.flatMap { colors in contrastRole.map { UWP.Color($0(colors)) } }
         WindowsTheme.colors.append(self)
     }
 
@@ -452,6 +458,11 @@ final class ThemeColor {
         let brush = SolidColorBrush(color)
         made = brush
         return brush
+    }
+
+    fileprivate func follow(_ colors: WindowsContrastColors?) {
+        guard let contrastRole else { return }
+        contrast = colors.map { UWP.Color(contrastRole($0)) }
     }
 
     fileprivate func take(_ skins: WindowsDesignSkins) {

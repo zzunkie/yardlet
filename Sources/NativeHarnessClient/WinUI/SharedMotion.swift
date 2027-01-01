@@ -97,17 +97,18 @@ final class SharedMotion {
 
 @MainActor
 enum WorkingRing {
-    private static let shareDrawn = 0.7
+    static let shareDrawn = 0.7
 
-    static func view(size: Double = 12) -> Border {
-        let ring = Ellipse(), thickness = max(1.5, size / 8)
+    static func view(size: Double = 12, thickness: Double? = nil, share: Double = shareDrawn,
+                     color: ThemeColor = WindowsTheme.accent, track: ThemeColor? = nil) -> Border {
+        let ring = Ellipse(), thickness = thickness ?? max(1.5, size / 8)
         ring.width = size
         ring.height = size
-        ring.stroke = WindowsTheme.accent.brush
+        ring.stroke = color.brush
         ring.strokeThickness = thickness
         let around = Double.pi * (size - thickness) / thickness
         let dashes = DoubleCollection()
-        dashes.append(around * shareDrawn)
+        dashes.append(around * share)
         dashes.append(around)
         ring.strokeDashArray = dashes
         ring.strokeDashCap = .round
@@ -117,7 +118,17 @@ enum WorkingRing {
         frame.width = size
         frame.height = size
         frame.verticalAlignment = .center
-        frame.child = SharedMotion.rings.moving(ring)
+        let moving = SharedMotion.rings.moving(ring)
+        guard let track else {
+            frame.child = moving
+            return frame
+        }
+        let under = Ellipse(), both = Grid()
+        under.stroke = track.brush
+        under.strokeThickness = thickness
+        both.children.append(under)
+        both.children.append(moving)
+        frame.child = both
         return frame
     }
 }

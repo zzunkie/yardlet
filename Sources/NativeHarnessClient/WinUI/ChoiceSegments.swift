@@ -5,18 +5,33 @@ import WinUI
 @MainActor
 enum ChoiceSegments {
     static let mostChoices = 3
-    static let height = partHeight + 2 * inset
-    private static let partHeight: Double = 22
-    private static let inset: Double = 2
+    static let height = Look.today.partHeight + 2 * Look.today.inset
+
+    @MainActor
+    struct Look {
+        var partHeight: Double = 22
+        var inset: Double = 2
+        var spacing: Double = 2
+        var side: Double = 10
+        var wordSize: Double = 12
+        var trackRadius: Double = 7
+        var partRadius: Double = 6
+        var track = WindowsTheme.subtleFill
+        var plate = WindowsTheme.elevated
+        var line = WindowsTheme.separator
+        var boldensChosen = false
+
+        static let today = Look()
+    }
 
     static func make(named name: String, options: [(value: String, title: String)], glyphs: [String] = [], selected: String,
-                     pick: @escaping @MainActor (String) -> Void) -> FrameworkElement {
+                     look: Look = .today, pick: @escaping @MainActor (String) -> Void) -> FrameworkElement {
         let row = StackPanel()
         row.orientation = .horizontal
-        row.spacing = 2
+        row.spacing = look.spacing
         for (index, option) in options.enumerated() {
             let glyph = glyphs.indices.contains(index) ? glyphs[index] : nil
-            row.children.append(part(option.title, glyph: glyph, of: name) { sender in
+            row.children.append(part(option.title, glyph: glyph, of: name, look: look) { sender in
                 guard let part = sender.parent as? Grid, part.children.getAt(0)?.visibility != .visible else { return }
                 if let row = part.parent as? StackPanel { show(index, in: row) }
                 pick(option.value)
@@ -24,9 +39,9 @@ enum ChoiceSegments {
         }
         show(options.firstIndex { $0.value == selected }, in: row)
         let track = Border()
-        track.background = WindowsTheme.subtleFill.brush
-        track.cornerRadius = ConversationStyle.corners(7)
-        track.padding = Thickness(left: inset, top: inset, right: inset, bottom: inset)
+        track.background = look.track.brush
+        track.cornerRadius = ConversationStyle.corners(look.trackRadius)
+        track.padding = Thickness(left: look.inset, top: look.inset, right: look.inset, bottom: look.inset)
         track.child = row
         return track
     }
@@ -40,23 +55,23 @@ enum ChoiceSegments {
         row.orientation = whole > width ? .vertical : .horizontal
     }
 
-    private static func part(_ title: String, glyph: String?, of name: String,
+    private static func part(_ title: String, glyph: String?, of name: String, look: Look,
                              press: @escaping @MainActor (Button) -> Void) -> Grid {
         let raised = Border(), button = Button()
-        raised.background = WindowsTheme.elevated.brush
-        raised.borderBrush = WindowsTheme.separator.brush
+        raised.background = look.plate.brush
+        raised.borderBrush = look.line.brush
         raised.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-        raised.cornerRadius = ConversationStyle.corners(6)
+        raised.cornerRadius = ConversationStyle.corners(look.partRadius)
         raised.isHitTestVisible = false
-        ComposerParts.styleFlat(button)
-        SidebarStyle.least(partHeight, of: button)
-        button.padding = Thickness(left: 10, top: 0, right: 10, bottom: 0)
+        ComposerParts.styleFlat(button, radius: look.partRadius)
+        SidebarStyle.least(look.partHeight, of: button)
+        button.padding = Thickness(left: look.side, top: 0, right: look.side, bottom: 0)
         button.horizontalAlignment = .stretch
         if let glyph {
             button.content = ConversationStyle.icon(glyph, size: 13)
             try? ToolTipService.setToolTip(button, title)
         } else {
-            button.content = ComposerParts.label(title, size: 12, color: WindowsTheme.secondaryText)
+            button.content = words(title, look: look)
         }
         try? AutomationProperties.setName(button, title)
         try? AutomationProperties.setHelpText(button, name)
@@ -68,6 +83,30 @@ enum ChoiceSegments {
         part.children.append(raised)
         part.children.append(button)
         return part
+    }
+
+    private static func words(_ title: String, look: Look) -> FrameworkElement {
+        guard look.boldensChosen else {
+            return ComposerParts.label(title, size: look.wordSize, color: WindowsTheme.secondaryText)
+        }
+        let widest = ComposerParts.label(title, size: look.wordSize, weight: 600)
+        widest.opacity = 0
+        try? AutomationProperties.setAccessibilityView(widest, .raw)
+        let shown = ComposerParts.label(title, size: look.wordSize, weight: 400)
+        shown.horizontalAlignment = .center
+        let both = Grid()
+        both.children.append(widest)
+        both.children.append(shown)
+        return both
+    }
+
+    static func parts(in track: Border) -> [(holder: Grid, button: Button)] {
+        guard let row = track.child as? StackPanel else { return [] }
+        return (0..<row.children.size).compactMap { index in
+            guard let holder = row.children.getAt(index) as? Grid, let button = holder.children.getAt(1) as? Button
+            else { return nil }
+            return (holder, button)
+        }
     }
 
     static func explain(_ hint: String, named name: String, in track: Border) {
@@ -93,6 +132,10 @@ enum ChoiceSegments {
             let color = (isOn ? WindowsTheme.text : WindowsTheme.secondaryText).brush
             (button.content as? TextBlock)?.foreground = color
             (button.content as? FontIcon)?.foreground = color
+            if let words = (button.content as? Grid)?.children.getAt(1) as? TextBlock {
+                words.foreground = color
+                words.fontWeight = UWP.FontWeight(weight: isOn ? 600 : 400)
+            }
             try? AutomationProperties.setItemStatus(button, isOn ? L10n.string("Selected") : "")
         }
     }

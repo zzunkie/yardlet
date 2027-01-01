@@ -13,6 +13,13 @@ enum XamlSetters {
         let abi: __ABI_Microsoft_UI_Xaml_Controls.IBorder = try inner.QueryInterface()
         try abi.put_Padding(padding)
     }
+
+    @MainActor
+    static func set(corners: CornerRadius, padding: Thickness, onControl object: DependencyObject) throws {
+        let abi: __ABI_Microsoft_UI_Xaml_Controls.IControl = try object.thisPtr.QueryInterface()
+        try abi.put_CornerRadius(corners)
+        try abi.put_Padding(padding)
+    }
 }
 
 @MainActor

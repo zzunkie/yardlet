@@ -124,18 +124,19 @@ final class RailTicks {
 
 @MainActor
 enum RailMeter {
-    static func element(_ fraction: Double, tint: ThemeColor = WindowsTheme.secondaryText) -> UIElement {
+    static func element(_ fraction: Double, tint: ThemeColor = WindowsTheme.secondaryText, height: Double = 4,
+                        least: Double = 2) -> UIElement {
         let filled = min(max(fraction, 0), 1)
         let track = Border()
-        track.height = 4
-        track.cornerRadius = ConversationStyle.corners(2)
+        track.height = height
+        track.cornerRadius = ConversationStyle.corners(height / 2)
         track.background = WindowsTheme.selectedFill.brush
         let line = Grid()
         SidebarStyle.columns(line, [GridLength(value: filled, gridUnitType: .star),
                                     GridLength(value: 1 - filled, gridUnitType: .star)])
         let bar = Border()
-        bar.minWidth = 2
-        bar.cornerRadius = ConversationStyle.corners(2)
+        bar.minWidth = least
+        bar.cornerRadius = ConversationStyle.corners(height / 2)
         bar.background = tint.brush
         line.children.append(bar)
         track.child = line
