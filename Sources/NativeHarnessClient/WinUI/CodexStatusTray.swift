@@ -88,7 +88,8 @@ final class CodexStatusTray {
     }
 
     private func projection() -> CodexStatusProjection? {
-        guard let id = sessionID, let reading = model.codexStatusBySessionID[id], let session else { return nil }
+        guard let id = sessionID, let session, CodexStatusProjection.covers(session),
+              let reading = model.codexStatusBySessionID[id] else { return nil }
         let state = model.codexPresentationBySessionID[id]
         return CodexStatusProjection(
             sessionID: state?.thread?.sessionID, threadID: session.providerSessionID,

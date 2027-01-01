@@ -59,6 +59,8 @@ struct CodexStatusReading: Equatable, Sendable {
 }
 
 struct CodexStatusProjection: Equatable {
+    static func covers(_ session: SessionRecord) -> Bool { session.harness == .codex }
+
     enum Row: Equatable {
         case identifiers(label: String, ids: [String])
         case value(label: String, text: String, metadata: String?)

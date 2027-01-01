@@ -910,6 +910,11 @@ final class ConversationTimeline {
 
     private func startReading(in presentation: ConversationPresentation) {
         guard let reading else { return }
+        if let startedReading, reading.position !== startedReading {
+            saveReading()
+            reading.position.goOn(from: startedReading)
+            self.startedReading = reading.position
+        }
         guard reading.position !== startedReading else {
             if order.isEmpty, let place = returnsTo {
                 let isRenamed = place.found(in: presentation, threadID: threadID) == nil

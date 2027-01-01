@@ -103,3 +103,10 @@ final class ConversationPlaces {
         return choices
     }
 }
+
+extension TranscriptReadingPosition {
+    func goOn(from other: TranscriptReadingPosition) {
+        bookmark = other.bookmark
+        other.bookmark = TranscriptReadingBookmark()
+    }
+}

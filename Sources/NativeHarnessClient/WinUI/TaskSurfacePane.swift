@@ -265,11 +265,11 @@ final class TaskSurfacePane {
             model.store.sessions.first { $0.id == id }.map { AppModelRemoteBridge.lastTurn(of: $0, in: model) } ?? .notOffered
         }
         sidePanel.codexChanges = { [model] id in
-            guard let session = model.store.sessions.first(where: { $0.id == id }),
-                  HarnessPresentationPolicy(harness: session.harness).usesCodexTimeline else { return nil }
             let list = CodexChangeList()
             return {
-                AppModelRemoteBridge.codexState(of: session, in: model).map {
+                guard let session = model.store.session(id),
+                      HarnessPresentationPolicy(harness: session.harness).usesCodexTimeline else { return [] }
+                return AppModelRemoteBridge.codexState(of: session, in: model).map {
                     list.changes(from: $0, workspaceURL: session.workspaceURL)
                 } ?? []
             }
