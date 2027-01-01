@@ -97,9 +97,12 @@ final class WindowsHostWatch: @unchecked Sendable {
     }
 }
 
-private final class WindowsServiceResolution: @unchecked Sendable {
+final class WindowsServiceResolution: @unchecked Sendable {
+    private enum Stage { case ready, open, ended }
     private static let waiting = Mutex<(last: UInt, open: [UInt: WindowsServiceResolution])>((0, [:]))
 
+    private let turn = NSLock()
+    private var stage = Stage.ready
     private let query: WideText
     private let cancel: UnsafeMutablePointer<DNS_SERVICE_CANCEL>
     private let done: @Sendable ([String]) -> Void
@@ -113,7 +116,27 @@ private final class WindowsServiceResolution: @unchecked Sendable {
 
     deinit { cancel.deallocate() }
 
+    static var unanswered: Int { waiting.withLock { $0.open.count } }
+    var isOpen: Bool { turn.withLock { stage == .open } }
+
     func start() {
+        let isRefused = turn.withLock { () -> Bool in
+            guard stage == .ready else { return false }
+            stage = ask() ? .open : .ended
+            return stage == .ended
+        }
+        if isRefused { done([]) }
+    }
+
+    func stop() {
+        turn.withLock {
+            let wasOpen = stage == .open
+            stage = .ended
+            if wasOpen { DnsServiceResolveCancel(cancel) }
+        }
+    }
+
+    private func ask() -> Bool {
         let key = Self.waiting.withLock { waiting in
             waiting.last += 1
             waiting.open[waiting.last] = self
@@ -125,18 +148,18 @@ private final class WindowsServiceResolution: @unchecked Sendable {
         request.pResolveCompletionCallback = { status, context, instance in
             defer { if let instance { DnsServiceFreeInstance(instance) } }
             guard let resolution = WindowsServiceResolution.take(UInt(bitPattern: context)) else { return }
+            DispatchQueue.global().async { resolution.stop() }
             resolution.done(status == DWORD(ERROR_SUCCESS) ? instance.map(WindowsServiceResolution.addresses) ?? [] : [])
         }
         request.pQueryContext = UnsafeMutableRawPointer(bitPattern: key)
-        guard DnsServiceResolve(&request, cancel) != DWORD(DNS_REQUEST_PENDING), Self.take(key) != nil else { return }
-        done([])
+        let isPending = DnsServiceResolve(&request, cancel) == DWORD(DNS_REQUEST_PENDING)
+        if !isPending { _ = Self.take(key) }
+        return isPending
     }
 
     private static func take(_ key: UInt) -> WindowsServiceResolution? {
         waiting.withLock { $0.open.removeValue(forKey: key) }
     }
-
-    func stop() { DnsServiceResolveCancel(cancel) }
 
     private static func addresses(_ instance: PDNS_SERVICE_INSTANCE) -> [String] {
         let service = instance.pointee

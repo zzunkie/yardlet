@@ -1188,7 +1188,10 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   engine's `RemoteHostDirectory` and `RemoteHostModel`; `Platform/Windows/WindowsRemoteClientKeys.swift` keeps each
   host's key in Credential Manager and the list and cache under `%LOCALAPPDATA%\Yardlet`. A host is found on the
   network with Windows' own DNS-SD (`Platform/Windows/WindowsHostDiscovery.swift`), and reached there, at the direct
-  addresses it named, over Tailscale too, and through its relay. A host's
+  addresses it named, over Tailscale too, and through its relay. The question for its address (`DnsServiceResolve`) is
+  cancelled only after its start has returned, and always once it is answered: cancelled during the start, Windows goes
+  on asking, and the next answer ends the app; not cancelled, it asks for as long as the app runs.
+  A host's
   sidebar is drawn again only when what it shows changes, not as a task's marks and times change while it streams.
   In the main window's sidebar its rows have the same card on hover as this computer's, with the host's name where a
   folder would stand, and its pull request stays in the rail while the host is away. New Task on a host that takes no
