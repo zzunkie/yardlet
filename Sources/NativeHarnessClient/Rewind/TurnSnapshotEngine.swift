@@ -236,8 +236,10 @@ extension TurnSnapshotEngine {
         let deadline = ContinuousClock.now + limits.captureBudget
         let root: URL
         let listed: [String: Bool]
+        guard DiskLook.isQuick(workspace) else { return .failure(.failed) }
         do {
             root = try await git.repositoryRoot(of: workspace)
+            guard DiskLook.isQuick(root) else { return .failure(.failed) }
             await rootResolved(root)
             listed = try await git.files(in: root)
         } catch RewindGitListing.Failure.timedOut {

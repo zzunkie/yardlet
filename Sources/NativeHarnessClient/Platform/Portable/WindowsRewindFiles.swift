@@ -3,6 +3,7 @@ import Foundation
 import WinSDK
 
 enum WindowsRewindFiles {
+    private static let onlyOnline = DWORD(FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_RECALL_ON_OPEN | FILE_ATTRIBUTE_RECALL_ON_DATA_ACCESS)
     private static let missing = [DWORD(ERROR_FILE_NOT_FOUND), DWORD(ERROR_PATH_NOT_FOUND)]
 
     static func kind(at url: URL) -> RewindFileSystem.Kind {
@@ -14,7 +15,8 @@ enum WindowsRewindFiles {
         }
         guard found.dwFileAttributes & DWORD(FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_DEVICE) == 0 else { return .other }
         let size = Int64(found.nFileSizeHigh) << 32 | Int64(found.nFileSizeLow)
-        return .file(RewindFileStamp(size: size, modified: seconds(found.ftLastWriteTime), executable: false))
+        let stamp = RewindFileStamp(size: size, modified: seconds(found.ftLastWriteTime), executable: false)
+        return found.dwFileAttributes & onlyOnline == 0 ? .file(stamp) : .unreadable(stamp)
     }
 
     static func checkMayChange(_ url: URL) throws {
