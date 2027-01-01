@@ -289,7 +289,7 @@ final class TaskKeys {
     private func followStrayKeyboard(in root: UIElement) {
         root.gettingFocus.addHandler { [weak self] sender, args in
             guard let self, let args, let root = sender as? UIElement, args.direction == .none,
-                  let next = args.newFocusedElement as? Control,
+                  let next = args.newFocusedElement as? Control, !self.isHandedOn(from: args.oldFocusedElement),
                   self.getsStrays(next, isPointer: args.focusState == .pointer) else { return }
             let before = args.oldFocusedElement
             Task { @MainActor in
@@ -320,6 +320,11 @@ final class TaskKeys {
         Task { @MainActor [weak self] in
             await self?.bringBack(from: missed.control, before: missed.before, in: missed.root)
         }
+    }
+
+    private func isHandedOn(from before: DependencyObject?) -> Bool {
+        guard NewDesign.shows(.titleBar), let before = before as? Control else { return false }
+        return titleButtons.contains { $0 == before }
     }
 
     private func getsStrays(_ control: Control, isPointer: Bool) -> Bool {
