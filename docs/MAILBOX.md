@@ -124,6 +124,18 @@ On the Mac, `NewDesign.isOn` puts `MailDesignList` in this list's place. The rel
 - **Undo** shows at the foot for the newest step's five seconds, and ⌘Z takes back step after step, unless text is being
   edited.
 
+On Windows the same switch puts `MailNextList` in the place of `MailListPane`, with the same shared rules. What differs:
+
+- The mailboxes unfold under the title, so the title stays in sight and closes them too. ↑ and ↓ walk them, ← and → fold
+  and unfold, and the star shows on the row that has the keyboard.
+- Ctrl-click and ⇧-click take ⌘-click's and ⇧-click's part. With the keyboard, Ctrl+Space adds or removes a thread, and
+  once several are being chosen Space does so and ⇧Space takes the range.
+- Archive, Delete and Star under the pointer are one set of buttons for the whole list. The keyboard has them in the
+  row's menu (the menu key or ⇧F10).
+- Drags go through the window's `TaskDrag`, not through the system's drag and drop. A mailbox that refuses the mail is
+  outlined in red, and Escape ends the drag before anything else hears it.
+- Where the list isn't in the sidebar, as in a paired computer's window, **New message** stays beside the filter.
+
 ## Outlook
 
 - A thread is an Outlook conversation (`conversationId`): a folder's newest messages
