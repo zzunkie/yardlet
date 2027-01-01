@@ -33,11 +33,13 @@ enum TaskFolderRecovery: Equatable, Sendable {
 enum TaskSendRefusal: Equatable, Sendable {
     case heldElsewhere
     case folderMissing(TaskFolderMissing)
+    case switchUnsettled(HarnessSwitchError)
 
     var message: String {
         switch self {
         case .heldElsewhere: ConversationHeldElsewhere().localizedDescription
         case let .folderMissing(missing): missing.localizedDescription
+        case let .switchUnsettled(error): error.localizedDescription
         }
     }
 }

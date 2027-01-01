@@ -44,6 +44,7 @@ enum HarnessSwitchError: Error, Equatable, LocalizedError {
     case sameHarness
     case alreadySwitching
     case deliveryUnknown
+    case alreadyDelivered
 
     var errorDescription: String? {
         switch self {
@@ -51,6 +52,7 @@ enum HarnessSwitchError: Error, Equatable, LocalizedError {
         case .sameHarness: L10n.string("This task already uses that AI.")
         case .alreadySwitching, .deliveryUnknown:
             L10n.string("Yardlet is still checking whether the last message reached the other AI.")
+        case .alreadyDelivered: L10n.string("This message already reached the other AI.")
         }
     }
 }
@@ -165,6 +167,10 @@ extension TaskSessionChain {
     }
 
     func harness(atTurnStartedAt date: Date) -> HarnessKind? {
-        entries.last { entry in entry.ranges.contains { $0.contains(date) } }?.harness
+        entry(atTurnStartedAt: date)?.harness
+    }
+
+    func entry(atTurnStartedAt date: Date) -> TaskSessionEntry? {
+        entries.last { entry in entry.ranges.contains { $0.contains(date) } }
     }
 }

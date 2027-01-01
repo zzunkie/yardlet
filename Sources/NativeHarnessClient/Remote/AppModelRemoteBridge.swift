@@ -825,6 +825,8 @@ final class AppModelRemoteBridge: RemoteBridge {
         switch model.sendRefusal(for: session) {
         case .heldElsewhere?: return RemoteError(.busy, "Another app holds this conversation", reason: .otherApp)
         case .folderMissing?: return RemoteError(.unavailable, "The task's folder no longer exists", reason: .folderMissing)
+        case .switchUnsettled?: return RemoteError(.busy, "The task's last message to another AI is being checked",
+                                                   reason: .changing)
         case nil: return nil
         }
     }

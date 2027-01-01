@@ -26,8 +26,10 @@ enum NativeAppTurnReading: String, Equatable, Sendable {
             && SwitchDeliveryCheck.requestCount(native) > SwitchDeliveryCheck.requestCount(shown)
     }
 
-    static func addedTurns(native: [TranscriptEntry], shown: [TranscriptEntry]) -> [TranscriptEntry] {
-        let known = SwitchDeliveryCheck.requestCount(shown)
+    static func addedTurns(native: [TranscriptEntry], shown: [TranscriptEntry], archivedRequests: Int = 0,
+                           nativeIsComplete: Bool = true) -> [TranscriptEntry] {
+        guard nativeIsComplete else { return afterLastShownRequest(native: native, shown: shown) }
+        let known = max(SwitchDeliveryCheck.requestCount(shown), archivedRequests)
         var requests = 0
         guard let start = native.firstIndex(where: { entry in
             guard case .user = entry.content else { return false }
@@ -35,5 +37,18 @@ enum NativeAppTurnReading: String, Equatable, Sendable {
             return requests > known
         }) else { return [] }
         return Array(native[start...])
+    }
+
+    private static func afterLastShownRequest(native: [TranscriptEntry], shown: [TranscriptEntry]) -> [TranscriptEntry] {
+        guard let last = shown.last(where: { if case .user = $0.content { true } else { false } }),
+              case let .user(text, _) = last.content else { return native }
+        let wanted = SwitchDeliveryCheck.fingerprint(YardletContextEnvelope.personText(text))
+        guard let match = native.lastIndex(where: { entry in
+            guard case let .user(text, _) = entry.content else { return false }
+            return SwitchDeliveryCheck.fingerprint(YardletContextEnvelope.personText(text)) == wanted
+        }) else { return [] }
+        let rest = native[native.index(after: match)...]
+        guard let next = rest.firstIndex(where: { if case .user = $0.content { true } else { false } }) else { return [] }
+        return Array(native[next...])
     }
 }

@@ -62,6 +62,7 @@ final class SessionStore {
 
     func restore(readsArchive: Bool = true) async throws {
         sessions = try await repository.loadSessions()
+        for index in sessions.indices where sessions[index].sessionChain != nil { sessions[index].keepSessionChainInStep() }
         if readsArchive {
             try? await loadArchivedSessions()
         } else if let outline = try? await repository.loadArchivedOutline(), archivedSessions == nil {

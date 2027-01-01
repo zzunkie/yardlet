@@ -99,7 +99,7 @@ final class HarnessSwitchTests: XCTestCase {
                                               sections: [.init(id: "handoff", title: "Earlier", body: "Long history")])
         let sent = envelope.text + "\n\nFix   the tests"
         let fingerprint = SwitchDeliveryCheck.fingerprint(sent)
-        XCTAssertEqual(fingerprint, SwitchDeliveryCheck.fingerprint("Fix the tests"))
+        XCTAssertEqual(SwitchDeliveryCheck.fingerprint("Fix   the\ntests"), SwitchDeliveryCheck.fingerprint("Fix the tests"))
         let at = start.addingTimeInterval(100)
         let asked = TranscriptEntry(createdAt: at, content: .user(text: sent))
         let next = TranscriptEntry(createdAt: at.addingTimeInterval(5), content: .user(text: "Something else"))
@@ -204,5 +204,87 @@ final class HarnessSwitchTests: XCTestCase {
         let median = durations.sorted()[durations.count / 2]
         print("harness-switch-open-10-round-trips median=\(median) all=\(durations)")
         XCTAssertLessThan(median, .seconds(1))
+    }
+
+    func testAHarnessWithoutApprovalsNeverRaisesTheNextOnesPermissions() {
+        let pi = TaskSessionEntry(id: UUID(), harness: .pi, device: "local", providerSessionID: "/tmp/p.jsonl",
+                                  storage: TaskStorageLocation(scope: .native, connection: nil,
+                                                               runtimeExecutableURL: URL(filePath: "/tmp/pi"),
+                                                               workspaceURL: workspace),
+                                  order: 1, providerOptions: [:], ranges: [], createdAt: start, lastUsedAt: start)
+        XCTAssertNil(HarnessSwitchPermissions.stage(harness: .pi, options: [:]))
+        XCTAssertNil(HarnessSwitchPermissions.stage(harness: .cursorAgent, options: [:]))
+        XCTAssertEqual(HarnessSwitchPermissions.options(leaving: pi, harness: .pi, current: [:], to: .codex, returningTo: nil),
+                       [:])
+        var carried = pi
+        carried.carriedStage = String(PermissionStage.asks.rawValue)
+        XCTAssertEqual(HarnessSwitchPermissions.options(leaving: carried, harness: .pi, current: [:], to: .codex,
+                                                        returningTo: nil),
+                       [CodexRunLocation.storageKey: "askForApproval"])
+
+    }
+
+    func testNativeTurnsAreAddedOnceAgainstWhatTheArchiveAlreadyHolds() {
+        let request = TranscriptEntry(createdAt: TranscriptEntry.unrecordedTime, content: .user(text: "First"))
+        let answer = TranscriptEntry(createdAt: TranscriptEntry.unrecordedTime, content: .assistant(text: "Done", isStreaming: false))
+        let extra = TranscriptEntry(createdAt: TranscriptEntry.unrecordedTime, content: .user(text: "From the app"))
+        XCTAssertEqual(NativeAppTurnReading.addedTurns(native: [request, answer, extra], shown: [], archivedRequests: 0).count, 3)
+        XCTAssertEqual(NativeAppTurnReading.addedTurns(native: [request, answer, extra], shown: [], archivedRequests: 2), [])
+        let shown = TranscriptEntry(content: .user(text: "First"))
+        XCTAssertEqual(NativeAppTurnReading.addedTurns(native: [request, answer, extra], shown: [shown],
+                                                       nativeIsComplete: false).map(\.content),
+                       [.user(text: "From the app")])
+        XCTAssertEqual(NativeAppTurnReading.addedTurns(native: [answer, extra], shown: [shown], nativeIsComplete: false), [])
+    }
+
+    func testDeliveryNeverMatchesATurnFromBeforeTheSwitch() {
+        let at = start.addingTimeInterval(500)
+        let envelope = YardletContextEnvelope(source: HarnessSwitchContext.deltaSource,
+                                              sections: [.init(id: "handoff", title: "Since", body: "Work")])
+        let sent = envelope.text + "\n\nUse plan A"
+        let fingerprint = SwitchDeliveryCheck.fingerprint(sent)
+        XCTAssertNotEqual(fingerprint, SwitchDeliveryCheck.fingerprint("Use plan A"))
+        let old = TranscriptEntry(createdAt: start, content: .user(text: "Use plan A"))
+        let oldReply = TranscriptEntry(createdAt: start.addingTimeInterval(1), content: .assistant(text: "Ok", isStreaming: false))
+        let unknownTime = TranscriptEntry(createdAt: TranscriptEntry.unrecordedTime, content: .user(text: sent))
+        XCTAssertEqual(SwitchDeliveryCheck.transcript([old, oldReply], since: at,
+                                                      fingerprint: SwitchDeliveryCheck.fingerprint("Use plan A")), .notDelivered)
+        XCTAssertEqual(SwitchDeliveryCheck.transcript([unknownTime, oldReply], since: at, fingerprint: fingerprint), .notDelivered)
+        let new = TranscriptEntry(createdAt: at.addingTimeInterval(1), content: .user(text: sent))
+        XCTAssertEqual(SwitchDeliveryCheck.transcript([old, oldReply, new], since: at, fingerprint: fingerprint),
+                       .deliveredWithoutReply)
+    }
+
+    func testSavedFilesAreReadOnlyWhenTheyAreWhatTheyClaim() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "switch-files-\(UUID())")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let file = root.appending(path: "s.jsonl")
+        try Data("{}\n".utf8).write(to: file)
+        let fifo = root.appending(path: "f.jsonl")
+        XCTAssertEqual(mkfifo(fifo.path(percentEncoded: false), 0o600), 0)
+        XCTAssertTrue(PiSessionFileReader.isSessionFile(file.path(percentEncoded: false)))
+        XCTAssertFalse(PiSessionFileReader.isSessionFile("relative/s.jsonl"))
+        XCTAssertFalse(PiSessionFileReader.isSessionFile(root.appending(path: "s.txt").path(percentEncoded: false)))
+        XCTAssertFalse(PiSessionFileReader.isSessionFile(fifo.path(percentEncoded: false)))
+        XCTAssertThrowsError(try PiSessionFileReader.read(sessionFile: fifo))
+        XCTAssertFalse(MuseSessionExportReader.isSessionID("--help"))
+        XCTAssertFalse(MuseSessionExportReader.isSessionID(""))
+        XCTAssertTrue(MuseSessionExportReader.isSessionID("ses_1"))
+        XCTAssertNil(MuseSessionExportReader.readExport(at: fifo))
+        XCTAssertNotNil(MuseSessionExportReader.readExport(at: file))
+    }
+
+    @MainActor
+    func testRestoringTheIndexBringsEachChainInStepWithItsRow() async throws {
+        var record = claudeTask()
+        try switched(&record, to: codexTarget(), at: start.addingTimeInterval(60), boundary: 4)
+        let repository = InMemorySessionRepository()
+        var raw = record
+        raw.providerSessionID = "codex-renamed"
+        try await repository.upsert(raw)
+        let store = SessionStore(sessions: [], repository: repository)
+        try await store.restore(readsArchive: false)
+        XCTAssertEqual(store.session(record.id)?.sessionChain?.activeEntry?.providerSessionID, "codex-renamed")
     }
 }

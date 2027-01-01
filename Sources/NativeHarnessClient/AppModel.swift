@@ -523,6 +523,7 @@ final class AppModel {
         isRestoringIndex = true
         do {
             try await store.restore(readsArchive: false)
+            prepareSessionChainsAtLaunch()
             if again { bootstrapError = nil }
             importFolderPreferencesIfNeeded(legacyFolderPreferences)
             taskWorkspaces.restoreSelection(in: store)
@@ -1509,6 +1510,7 @@ final class AppModel {
             entryID = builder.appendUser(input.promptText, images: input.transcriptImages)
         }
         var reachedAgent = false
+        var journaled = false
         let before = store.sessions.first { $0.id == session.id }
         let message = QueuedFollowUp(draft: CodexComposerDraft(input), unstartedEntryID: entryID)
         followUps.startSending(message, in: session.id)
@@ -1538,8 +1540,9 @@ final class AppModel {
                 fileRewindTurnDidNotStart(session.id)
                 return true
             }
-            outgoing.clientMessageID = try await harnessSwitchWillSend(session.id, sending: outgoing.text,
+            outgoing.clientMessageID = try await harnessSwitchWillSend(session.id, sending: outgoing.promptText,
                                                                        person: input.text)
+            journaled = outgoing.clientMessageID != nil
             try await adapter.send(outgoing, to: handle)
             reachedAgent = true
             callsWereRead(calls)
@@ -1552,6 +1555,7 @@ final class AppModel {
             followUps.doneSending(message.id, in: session.id)
             guard store.sessions.contains(where: { $0.id == session.id }) else { return false }
             noteRefusedSignIn(error, in: session)
+            if journaled, !reachedAgent { reachedAgent = await !harnessSwitchSendWasReturned(session.id) }
             let isGivenBack = !reachedAgent && place.isPersons
             if isGivenBack {
                 returnUnsent(Self.codexDraft(from: input), action: .automatic, to: place, in: session.id, because: error)
@@ -1683,6 +1687,7 @@ final class AppModel {
         var startedTurn = false
         var steersRunningTurn = false
         var reachedAgent = false
+        var journaled = false
         do {
             if !followsRunningTurn, await isSignedOut(session.harness, connection: session.connection) {
                 throw HarnessSignInRequired()
@@ -1724,7 +1729,7 @@ final class AppModel {
                         return true
                     }
                     let shaped = try contextualDraft(calls?.attached(to: draft) ?? draft, for: session.id)
-                    _ = try await harnessSwitchWillSend(session.id, sending: shaped.text, person: draft.text)
+                    journaled = try await harnessSwitchWillSend(session.id, sending: shaped.text, person: draft.text) != nil
                     try await delivery.start(draft) { _ in shaped }
                 }
             case .steer:
@@ -1753,6 +1758,7 @@ final class AppModel {
             followUps.doneSending(message.id, in: session.id)
             guard store.sessions.contains(where: { $0.id == session.id }) else { return false }
             noteRefusedSignIn(error, in: session)
+            if journaled, !reachedAgent { reachedAgent = await !harnessSwitchSendWasReturned(session.id) }
             let isGivenBack = !reachedAgent && place.isPersons
             if isGivenBack {
                 returnUnsent(draft, action: action, to: place, in: session.id, because: error, takenOut: entryID)
@@ -3521,6 +3527,7 @@ final class AppModel {
 
     func sendRefusal(for session: SessionRecord) -> TaskSendRefusal? {
         if isHeldElsewhere(session) { return .heldElsewhere }
+        if let unsettled = harnessSwitchUnsettled(session.id) { return .switchUnsettled(unsettled) }
         guard let missing = taskFolderMissing(session) else { return nil }
         if !DiskLook.isQuick(session.workspaceURL) { Task { await refreshTaskFolder(session.id) } }
         return .folderMissing(missing)
@@ -4566,6 +4573,10 @@ final class AppModel {
               session.status != .waitingForApproval, !isHeld(session, by: TaskBlocker.holdingOffConversationUse),
               runningShellCommandBySessionID[session.id] == nil, pendingShellDeliveries[session.id] == nil,
               let providerID = session.providerSessionID else { return }
+        if isChainedAcrossHarnesses(session) {
+            if unseenAt == nil { await readNativeAppTurns(of: session) }
+            return
+        }
         let stored = claudeTranscriptTails[session.id]
         let window = unseenAt != nil ? nil : stored.flatMap { $0.providerSessionID == providerID ? $0.window : nil }
         let before = transcriptBySessionID[session.id] ?? []
@@ -4632,6 +4643,7 @@ final class AppModel {
               let providerID = session.providerSessionID,
               UUID(uuidString: providerID) != session.id,
               !antigravityHistoryReads.contains(session.id) else { return }
+        if isChainedAcrossHarnesses(session) { return await readNativeAppTurns(of: session) }
         let store = antigravityConversationStore
         let stamp = store.transcriptURL(conversationID: providerID).flatMap { DetachedConversationStamp(file: $0) }
         guard let stamp else { return }
@@ -7350,6 +7362,14 @@ final class AppModel {
                             initialPrompt: nil
                         )
                     )
+                } catch {
+                    guard await harnessSwitchStartsOver(session, after: error) else { throw error }
+                    if let configurable = adapter as? any HarnessNewSessionConfiguring {
+                        try await configurable.setNewSessionID(nil, for: session.id)
+                    }
+                    handle = try await adapter.createSession(
+                        CreateHarnessSessionRequest(localSessionID: session.id, workspaceURL: session.workspaceURL,
+                                                    initialPrompt: nil))
                 }
             } else {
                 if session.harness == .claudeCode, let configurable = adapter as? any HarnessNewSessionConfiguring {

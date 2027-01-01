@@ -42,7 +42,9 @@ sessions belong to the task and in what order (`Domain/TaskSessionChain.swift`).
   path, workspace) kept together, order, the provider options last used there, created and last-used times, and the
   ranges of the task's conversation archive it covered (`TaskHandoffRange`, each from an archive sequence and item key to
   the one where the task left it). Exactly one entry is active. Rows from earlier builds have no chain, and a chain starts
-  at the first switch. Earlier builds ignore the column and their saves leave it as it is.
+  at the first switch. Earlier builds ignore the column and their saves leave it as it is. Restoring the index brings each
+  chain in step with its row, and sets the archive segment of every chained task before anything else reads or writes
+  the archive.
 - **Top-level fields follow the active session:** the task's own harness, scope, provider session ID, account binding,
   runtime path and options always describe the session in use, so an earlier build opens the task on the last active
   session. Every save goes through `SessionStore.modify`, which brings the chain in step with those fields
@@ -53,24 +55,31 @@ sessions belong to the task and in what order (`Domain/TaskSessionChain.swift`).
   (`ContextBundleBuilder.buildDelta` from the range's end, `<yardlet-context source="handoff-delta">`). A first visit
   starts a new session and sends the whole conversation (`source="handoff"`). When the earlier session is gone (the Claude
   Code transcript, the Antigravity conversation or the Pi session file no longer exists), the entry is marked
-  `sessionGone` and a new session of that harness gets the whole conversation from the local archive.
+  `sessionGone` and a new session of that harness gets the whole conversation from the local archive. Before a return,
+  Codex is asked for the thread; and when resuming the earlier session fails because it is gone or the harness cannot
+  load sessions (`HarnessSwitchResume`), Yardlet marks it gone and starts the new session with the whole conversation
+  instead.
 - **Permissions carry over by stage:** the person's permission stage (asks, edits allowed, asks when risky, never asks,
   or read-only) is mapped to the target harness's own option (`HarnessSwitchPermissions`, `PermissionStage`). Muse Code
-  maps "never asks" to its `allowAll` approval mode and every other stage to `onRequest`. A returning session keeps its
+  maps "never asks" to its `allowAll` approval mode and every other stage to `onRequest`. Pi and Cursor Agent have no
+  approvals and carry no stage of their own: passing through them keeps the stage the task brought in, and a task
+  that starts on one of them moves to the next harness in that harness's default mode. A returning session keeps its
   own options unless the person changed the stage while another harness was working.
 - **Archive, files and rewind:** the conversation archive stays one log per task. While a chained task uses a harness,
   its transcript syncs only the items inside that harness's current range, anchored at the range's start
   (`ConversationArchiveCoordinator.startSegment`), so the other harnesses' items are not marked rewound. Changed files
   sent with a switch come from Yardlet's per-turn snapshots inside the range (`TurnScopedChangedFiles`, net of reverted
-  edits). Claude Code's own file rewind is used only for turns that ran in a Claude Code range; other turns use
-  Yardlet's snapshots.
+  edits). Claude Code's own file rewind is used only for turns that ran in the same Claude Code session; other turns use
+  Yardlet's snapshots. In a chained task, reading a harness's saved conversation adds only the turns that are new in
+  its range to the conversation shown, rather than replacing the conversation, so the other harnesses' turns stay.
 
 ### Sending the first message after a switch
 
 Before the first message goes to the new harness, Yardlet writes a journal entry with the task in the same save
 (`PendingSwitchSend`): target harness, provider session ID, storage location, a client message UUID, a fingerprint of
-the person's text (the attached `<yardlet-context>` block is not part of it), the start time, and whether a reply has
-arrived. The switch is confirmed by the first reply event (assistant or reasoning text, or a started activity) or by the
+the whole prompt as sent (with its `<yardlet-context>` block and file mentions), the start time, and whether a reply
+has arrived. A check matches only turns the provider dated after the start, so a turn from before the switch with the
+same words is never taken for it. The switch is confirmed by the first reply event (assistant or reasoning text, or a started activity) or by the
 turn's end. If Yardlet quits or the provider process ends before that, the next launch asks the provider what it saved
 (`SwitchDeliveryProbe`):
 
@@ -81,8 +90,13 @@ turn's end. If Yardlet quits or the provider process ends before that, the next 
 | Antigravity CLI | The conversation's saved transcript |
 | Others | Not checked: the switch waits for the person to say whether it arrived |
 
+While a send is being checked, or its outcome is uncertain, the task refuses every send, including scheduled and
+task messages (`TaskSendRefusal.switchUnsettled`). When the provider fails the send itself, Yardlet checks first and
+gives the message back only when it did not arrive.
+
 - **Not delivered:** the task goes back to the harness it came from, and the message returns to the empty composer.
-- **Delivered without a reply:** the task stays on the new harness and Yardlet does not send the message again.
+- **Delivered without a reply:** the task stays on the new harness and Yardlet does not send the message again; the
+  same message is refused, and the next different message confirms the switch.
 - **Replied:** the switch is confirmed.
 - **Uncertain:** nothing is sent again until the person decides (`AppModel.resolveUncertainHarnessSwitch`).
 
@@ -98,11 +112,15 @@ Before a switch, Yardlet reads turns the person added to the session outside Yar
 | Harness | Source |
 | --- | --- |
 | Claude Code, Antigravity CLI | The provider's saved transcript |
-| Pi | The session JSONL file, following the current branch from its last entry (`PiSessionFileReader`) |
+| Pi | The session JSONL file (an absolute path to a regular `.jsonl` file), following the current branch from its last entry (`PiSessionFileReader`) |
 | Codex | `thread/read` |
 | OpenCode, Kimi Code, Grok Build, Hermes, Kiro CLI | ACP `session/load` replay, when the agent offers `loadSession` |
-| Muse Code | `muse export --session <id>` (`MuseSessionExportReader`) |
+| Muse Code | `muse export --session <id>` into a private temporary folder, up to 64 MiB (`MuseSessionExportReader`) |
 | Cursor Agent | None: its CLI offers no export or history read |
+
+A turn is added once: Yardlet compares the saved requests with those already shown or archived in the harness's
+range, and when the provider's read is only the recent part, with the last request shown. Turns saved without a time,
+as ACP replays them, are dated when Yardlet reads them so that they fall in the range.
 
 `NativeAppTurnReading.readsNativeAppTurns` is false for a harness with no source, so the switch can say that turns
 made in that harness's own app are not included.

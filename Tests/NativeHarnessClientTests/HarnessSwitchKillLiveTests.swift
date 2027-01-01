@@ -76,7 +76,9 @@ final class HarnessSwitchKillLiveTests: XCTestCase {
         let workspace = root.appending(path: "\(harness.rawValue)-\(moment.rawValue)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: workspace, withIntermediateDirectories: true)
         let marker = "ref-\(UUID().uuidString.prefix(8).lowercased())"
-        let text = "Reply with only the word pong. (\(marker))"
+        let context = YardletContextEnvelope(source: HarnessSwitchContext.source, sections: [
+            .init(id: "handoff", title: "The conversation so far", body: "The person asked for short answers.")])
+        let text = context.text + "\n\nReply with only the word pong. (\(marker))"
         let before = Self.descendants()
         let live = adapter(harness, executable)
         let handle = try await live.createSession(CreateHarnessSessionRequest(
@@ -109,10 +111,8 @@ final class HarnessSwitchKillLiveTests: XCTestCase {
             input.clientMessageID = send.clientMessageUUID
             try await live.send(input, to: handle)
             if moment == .onceSaved {
-                let deadline = Date().addingTimeInterval(60)
-                while try await copies(of: marker, harness: harness, sessionID: sessionID, executable: executable) == 0,
-                      Date() < deadline {
-                    try await Task.sleep(for: .milliseconds(20))
+                try await waitUntil(timeout: .seconds(60)) {
+                    try await copies(of: marker, harness: harness, sessionID: sessionID, executable: executable) > 0
                 }
             }
             if moment == .afterTurn {
@@ -123,8 +123,9 @@ final class HarnessSwitchKillLiveTests: XCTestCase {
                 }
             }
         }
-        Self.kill(Self.descendants().subtracting(before))
-        try await Task.sleep(for: .milliseconds(500))
+        let killed = Self.descendants().subtracting(before)
+        Self.kill(killed)
+        try await waitUntil { Self.descendants().isDisjoint(with: killed) }
 
         let restored = try await SQLiteSessionRepository(databaseURL: database).loadSessions()
         let journal = try XCTUnwrap(restored.first?.sessionChain?.pending?.send)

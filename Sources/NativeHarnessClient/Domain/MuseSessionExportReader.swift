@@ -3,8 +3,21 @@ import Foundation
 enum MuseSessionExportReader {
     private static let namespace = UUID(uuidString: "9A51D3F2-4C7E-4B08-8E6D-2F1B7C9A0D35")!
 
+    static let maximumExportBytes = 64 << 20
+
+    static func isSessionID(_ sessionID: String) -> Bool {
+        !sessionID.isEmpty && !sessionID.hasPrefix("-")
+    }
+
     static func arguments(sessionID: String, output: URL) -> [String] {
-        ["export", "--session", sessionID, "--out", output.path(percentEncoded: false)]
+        ["export", "--session", sessionID, "--out", output.programPath]
+    }
+
+    static func readExport(at url: URL) -> Data? {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path(percentEncoded: false)),
+              attributes[.type] as? FileAttributeType == .typeRegular,
+              let size = attributes[.size] as? NSNumber, size.intValue <= maximumExportBytes else { return nil }
+        return try? Data(contentsOf: url)
     }
 
     static func entries(exportJSON data: Data, sessionID: String) -> [TranscriptEntry] {

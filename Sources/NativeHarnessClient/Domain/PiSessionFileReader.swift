@@ -4,7 +4,14 @@ enum PiSessionFileReader {
     private static let namespace = UUID(uuidString: "3B7F0C1E-8A42-4D6B-9E15-6C2A9D4F7E80")!
     static let maximumBytes = 32 * 1024 * 1024
 
+    static func isSessionFile(_ path: String) -> Bool {
+        guard PathRules.current.isAbsolute(path), URL(filePath: path).pathExtension == "jsonl",
+              let attributes = try? FileManager.default.attributesOfItem(atPath: path) else { return false }
+        return attributes[.type] as? FileAttributeType == .typeRegular
+    }
+
     static func read(sessionFile: URL) throws -> [TranscriptEntry] {
+        guard isSessionFile(sessionFile.path(percentEncoded: false)) else { throw CocoaError(.fileReadNoSuchFile) }
         let handle = try FileHandle(forReadingFrom: sessionFile)
         defer { try? handle.close() }
         let size = try handle.seekToEnd()

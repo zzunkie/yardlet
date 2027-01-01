@@ -225,6 +225,8 @@ extension AppModelRemoteBridge {
         switch model.sendRefusal(for: session) {
         case .heldElsewhere?: return .failure(RemoteError(.busy, "Another app holds this conversation", reason: .otherApp))
         case .folderMissing?: return .failure(RemoteError(.unavailable, "The task's folder no longer exists", reason: .folderMissing))
+        case .switchUnsettled?: return .failure(RemoteError(.busy, "The task's last message to another AI is being checked",
+                                                            reason: .changing))
         case nil: break
         }
         if Self.isRunning(session), name == "compact" || name == "clear" || name == "new" {

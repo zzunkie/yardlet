@@ -1,0 +1,237 @@
+import Foundation
+import XCTest
+@testable import NativeHarnessClient
+
+@MainActor
+final class HarnessSwitchSendTests: XCTestCase {
+    private var root: URL!
+
+    override func setUpWithError() throws {
+        root = FileManager.default.temporaryDirectory.appending(path: "switch-send-\(UUID())", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        addTeardownBlock { [root] in try? FileManager.default.removeItem(at: root!) }
+    }
+
+    private func fixture(target: HarnessKind, phase: PendingHarnessSwitch.Phase? = nil, returnsTo providerID: String? = nil,
+                         switching: Bool = true, adapter: SwitchScriptedAdapter) throws -> (AppModel, SessionRecord) {
+        let runtime = root.appending(path: "runtime")
+        try Data("#!/bin/sh\nexit 0\n".utf8).write(to: runtime)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: runtime.path)
+        var record = SessionRecord(harness: .claudeCode, workspaceURL: root, runtimeExecutableURL: runtime, title: "Switch",
+                                   createdAt: Date().addingTimeInterval(-600), providerSessionID: "claude-origin")
+        var chain = TaskSessionChain.starting(from: record, device: TaskSessionChain.thisDevice,
+                                              at: Date().addingTimeInterval(-600))
+        let switchTarget = HarnessSwitchTarget(harness: target, runtimeExecutableURL: runtime)
+        if let providerID {
+            _ = try chain.prepareSwitch(to: switchTarget, workspaceURL: root, options: nil, boundary: .start, context: "",
+                                        device: TaskSessionChain.thisDevice, originContext: nil,
+                                        at: Date().addingTimeInterval(-500))
+            chain.noteTargetSession(providerID)
+            chain.confirm(at: Date().addingTimeInterval(-500))
+            record.sessionChain = chain
+            if let entry = chain.activeEntry { record.use(entry) }
+            let back = HarnessSwitchTarget(harness: .claudeCode, runtimeExecutableURL: runtime)
+            _ = try chain.prepareSwitch(to: back, workspaceURL: root, options: nil, boundary: .start, context: "",
+                                        device: TaskSessionChain.thisDevice, originContext: nil,
+                                        at: Date().addingTimeInterval(-400))
+            chain.confirm(at: Date().addingTimeInterval(-400))
+        }
+        if switching {
+            _ = try chain.prepareSwitch(to: switchTarget, workspaceURL: root, options: nil, boundary: .start,
+                                        context: "<yardlet-context source=\"handoff\">Earlier</yardlet-context>",
+                                        device: TaskSessionChain.thisDevice, originContext: nil, at: Date())
+        }
+        if let phase, phase != .prepared {
+            chain.markSent(PendingSwitchSend(
+                targetHarness: target, targetProviderSessionID: "target-1",
+                targetStorageLocation: TaskStorageLocation(scope: .native, connection: nil, runtimeExecutableURL: runtime,
+                                                           workspaceURL: root),
+                clientMessageUUID: UUID().uuidString.lowercased(), promptFingerprint: "x", startedAt: Date(),
+                receivedFirstReply: false, messageText: "Use plan A"))
+            chain.pending?.phase = phase
+        }
+        if switching || providerID != nil {
+            record.sessionChain = chain
+            if let entry = chain.entryInUse { record.use(entry) }
+        }
+        let suite = testDefaultsSuite("NativeHarnessClientTests.HarnessSwitchSend")
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let model = AppModel(store: SessionStore(sessions: [record], repository: InMemorySessionRepository()),
+            runtimeSelections: RuntimeSelectionStore(defaults: defaults, discoversRuntimes: false),
+            registry: HarnessRegistry { _, _ in adapter },
+            modelCatalogs: HarnessModelCatalogStore(locations: HarnessModelSettingsLocations(
+                claudeConfigDirectory: root.appending(path: "claude"), codexHome: root.appending(path: "codex-home"),
+                codexYardletHome: root.appending(path: "codex-yardlet")), environment: [:]),
+            codexQueueRepository: UserDefaultsCodexQueueRepository(defaults: defaults),
+            preferences: defaults,
+            codexPendingRequestRepository: UserDefaultsCodexPendingServerRequestRepository(defaults: defaults),
+            codexTimelineItemRepository: UserDefaultsCodexTimelineItemRepository(defaults: defaults),
+            codexHistorySelectionRepository: UserDefaultsCodexHistorySelectionRepository(defaults: defaults),
+            transcriptRepository: UserDefaultsTranscriptRepository(defaults: defaults),
+            sessionTitleResolver: { _ in nil },
+            restoresIndexOnLaunch: false)
+        addTeardownBlock { await model.shutdown() }
+        model.runtimeSelections.select(runtime, for: target)
+        model.runtimeSelections.select(runtime, for: .claudeCode)
+        model.antigravityConversationStore = AntigravityConversationStore(root: root.appending(path: "agy"))
+        return (model, record)
+    }
+
+    func testAnUncertainOrUnsettledSwitchRefusesEverySendWithoutReachingTheAgent() async throws {
+        for (phase, error) in [(PendingHarnessSwitch.Phase.uncertain, HarnessSwitchError.deliveryUnknown),
+                               (.sent, .alreadySwitching)] {
+            let adapter = SwitchScriptedAdapter(kind: .grokBuild)
+            let (model, record) = try fixture(target: .grokBuild, phase: phase, adapter: adapter)
+            XCTAssertEqual(model.sendRefusal(for: record), .switchUnsettled(error))
+            let sent = await model.send(HarnessUserInput(text: "Use plan A"), to: record, returning: .composer)
+            XCTAssertFalse(sent)
+            let sends = await adapter.sends
+            XCTAssertTrue(sends.isEmpty)
+            XCTAssertEqual(model.store.session(record.id)?.sessionChain?.pending?.phase, phase)
+            do {
+                _ = try await model.harnessSwitchWillSend(record.id, sending: "Use plan A", person: "Use plan A")
+                XCTFail("expected a refusal")
+            } catch {
+                XCTAssertEqual(error as? HarnessSwitchError, phase == .sent ? .alreadySwitching : .deliveryUnknown)
+            }
+        }
+    }
+
+    func testAFailedFirstSendIsCheckedBeforeTheDraftComesBack() async throws {
+        let uncertain = SwitchScriptedAdapter(kind: .grokBuild, failsSend: true)
+        let (model, record) = try fixture(target: .grokBuild, adapter: uncertain)
+        let sent = await model.send(HarnessUserInput(text: "Use plan A"), to: record, returning: .composer)
+        XCTAssertFalse(sent)
+        XCTAssertEqual(model.store.session(record.id)?.sessionChain?.pending?.phase, .uncertain)
+        XCTAssertEqual(model.composerDrafts.tasks.draft(for: record.id).text, "")
+        let again = await model.send(HarnessUserInput(text: "Use plan A"), to: record, returning: .composer)
+        XCTAssertFalse(again)
+        let sends = await uncertain.sends
+        XCTAssertEqual(sends.count, 1)
+        XCTAssertTrue(sends.first?.text.contains("source=\"handoff\"") == true)
+        XCTAssertNotNil(sends.first?.clientMessageID)
+
+        let lost = SwitchScriptedAdapter(kind: .antigravityCLI, failsSend: true)
+        let (other, task) = try fixture(target: .antigravityCLI, adapter: lost)
+        let delivered = await other.send(HarnessUserInput(text: "Use plan B"), to: task, returning: .composer)
+        XCTAssertFalse(delivered)
+        XCTAssertEqual(other.store.session(task.id)?.harness, .claudeCode)
+        XCTAssertEqual(other.store.session(task.id)?.providerSessionID, "claude-origin")
+        XCTAssertNil(other.store.session(task.id)?.sessionChain?.pending)
+        XCTAssertEqual(other.composerDrafts.tasks.draft(for: task.id).text, "Use plan B")
+    }
+
+    func testTheSameMessageIsNotSentAgainAfterItArrivedWithoutAReply() async throws {
+        let adapter = SwitchScriptedAdapter(kind: .grokBuild)
+        let (model, record) = try fixture(target: .grokBuild, phase: .deliveredWithoutReply, adapter: adapter)
+        XCTAssertNil(model.sendRefusal(for: record))
+        do {
+            _ = try await model.harnessSwitchWillSend(record.id, sending: "Use  plan A", person: "Use  plan A")
+            XCTFail("expected a refusal")
+        } catch {
+            XCTAssertEqual(error as? HarnessSwitchError, .alreadyDelivered)
+        }
+        let uuid = try await model.harnessSwitchWillSend(record.id, sending: "Now plan B", person: "Now plan B")
+        XCTAssertNil(uuid)
+        XCTAssertNil(model.store.session(record.id)?.sessionChain?.pending)
+        XCTAssertEqual(model.store.session(record.id)?.harness, .grokBuild)
+    }
+
+    func testAReturnWhoseSessionCannotBeLoadedStartsANewSessionWithTheWholeConversation() async throws {
+        let adapter = SwitchScriptedAdapter(kind: .grokBuild, failsResume: true)
+        let (model, record) = try fixture(target: .grokBuild, returnsTo: "grok-old", adapter: adapter)
+        XCTAssertEqual(record.providerSessionID, "grok-old")
+        XCTAssertEqual(record.sessionChain?.pending?.isReturn, true)
+        try await model.attach(record, resumesExistingSession: true)
+        let resumes = await adapter.resumes
+        let creates = await adapter.creates
+        XCTAssertEqual(resumes, ["grok-old"])
+        XCTAssertEqual(creates, 1)
+        let chain = try XCTUnwrap(model.store.session(record.id)?.sessionChain)
+        XCTAssertEqual(chain.entries.first { $0.providerSessionID == "grok-old" }?.sessionGone, true)
+        XCTAssertEqual(chain.pending?.isReturn, false)
+        XCTAssertEqual(chain.pending?.phase, .prepared)
+        XCTAssertEqual(model.store.session(record.id)?.harness, .grokBuild)
+        XCTAssertNotEqual(model.store.session(record.id)?.providerSessionID, "grok-old")
+    }
+
+    func testPassingThroughAHarnessWithoutApprovalsKeepsTheStageThePersonChose() async throws {
+        let adapter = SwitchScriptedAdapter(kind: .pi)
+        let (model, record) = try fixture(target: .pi, switching: false, adapter: adapter)
+        let runtime = record.runtimeExecutableURL
+        model.runtimeSelections.select(runtime, for: .codex)
+        let onPi = try await model.switchHarness(of: record, to: HarnessSwitchTarget(harness: .pi, runtimeExecutableURL: runtime))
+        XCTAssertEqual(onPi.sessionChain?.entryInUse?.carriedStage, String(PermissionStage.asks.rawValue))
+        _ = try await model.harnessSwitchWillSend(record.id, sending: "Go", person: "Go")
+        _ = try await model.store.changeSessionChain(id: record.id) { $0.sessionChain?.confirm(at: Date()) }
+        let onCodex = try await model.switchHarness(of: try XCTUnwrap(model.store.session(record.id)),
+                                                    to: HarnessSwitchTarget(harness: .codex, runtimeExecutableURL: runtime))
+        XCTAssertEqual(onCodex.harness, .codex)
+        XCTAssertEqual(onCodex.providerOptions[CodexRunLocation.storageKey], CodexRunLocation.askForApproval.rawValue)
+    }
+
+    func testClaudesOwnRewindIsUsedOnlyInTheSessionTheTurnRanIn() async throws {
+        let adapter = SwitchScriptedAdapter(kind: .grokBuild)
+        let (model, record) = try fixture(target: .grokBuild, returnsTo: "grok-old", adapter: adapter)
+        var claude = record
+        let origin = try XCTUnwrap(record.sessionChain?.entries.first { $0.harness == .claudeCode })
+        claude.use(origin)
+        let earlier = Date().addingTimeInterval(-550)
+        XCTAssertEqual(model.fileRewindRoute(for: claude, turnStartedAt: earlier),
+                       FileRewindCenter.route(harnessRewindsFiles: true))
+        claude.providerSessionID = "another-claude-session"
+        XCTAssertEqual(model.fileRewindRoute(for: claude, turnStartedAt: earlier),
+                       FileRewindCenter.route(harnessRewindsFiles: false))
+        XCTAssertEqual(model.fileRewindRoute(for: record, turnStartedAt: Date().addingTimeInterval(-450)),
+                       FileRewindCenter.route(harnessRewindsFiles: false))
+    }
+}
+
+actor SwitchScriptedAdapter: HarnessAdapter {
+    nonisolated let kind: HarnessKind
+    private let failsSend: Bool
+    private let failsResume: Bool
+    private(set) var sends: [HarnessUserInput] = []
+    private(set) var resumes: [String] = []
+    private(set) var creates = 0
+
+    init(kind: HarnessKind, failsSend: Bool = false, failsResume: Bool = false) {
+        self.kind = kind
+        self.failsSend = failsSend
+        self.failsResume = failsResume
+    }
+
+    func probeRuntime() async throws -> HarnessRuntimeDescriptor {
+        HarnessRuntimeDescriptor(harness: kind, executableURL: URL(filePath: "/tmp/stub"), version: "stub",
+                                 capabilities: .unavailable, fingerprint: "stub")
+    }
+
+    func createSession(_ request: CreateHarnessSessionRequest) async throws -> HarnessSessionHandle {
+        creates += 1
+        return HarnessSessionHandle(harness: kind, localSessionID: request.localSessionID,
+                                    providerSessionID: "new-\(creates)", workspaceURL: request.workspaceURL)
+    }
+
+    func resumeSession(providerSessionID: String, localSessionID: UUID, workspaceURL: URL) async throws -> HarnessSessionHandle {
+        resumes.append(providerSessionID)
+        if failsResume {
+            throw HarnessAdapterError.capabilityUnavailable("\(kind.displayName) does not advertise ACP session loading")
+        }
+        return HarnessSessionHandle(harness: kind, localSessionID: localSessionID, providerSessionID: providerSessionID,
+                                    workspaceURL: workspaceURL)
+    }
+
+    func send(_ prompt: String, to session: HarnessSessionHandle) async throws {
+        try await send(HarnessUserInput(text: prompt), to: session)
+    }
+
+    func send(_ input: HarnessUserInput, to session: HarnessSessionHandle) async throws {
+        sends.append(input)
+        if failsSend { throw HarnessAdapterError.invalidProviderEvent("The connection closed") }
+    }
+
+    func interrupt(_ session: HarnessSessionHandle) async throws {}
+    func respond(to permissionRequestID: String, decision: PermissionDecision, in session: HarnessSessionHandle) async throws {}
+    func events(for session: HarnessSessionHandle) async -> AsyncStream<HarnessEventEnvelope> { AsyncStream { _ in } }
+    func close(_ session: HarnessSessionHandle) async {}
+}

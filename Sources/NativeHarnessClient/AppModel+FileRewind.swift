@@ -44,8 +44,13 @@ extension AppModel {
 
 extension AppModel {
     func fileRewindRoute(for session: SessionRecord, turnStartedAt: Date? = nil) -> FileRewindRoute {
-        let ranInThisSession = turnStartedAt.flatMap { session.sessionChain?.harness(atTurnStartedAt: $0) }
-            .map { $0 == session.harness } ?? true
+        let ranInThisSession = switch (session.sessionChain, turnStartedAt) {
+        case let (chain?, date?):
+            chain.entry(atTurnStartedAt: date).map {
+                $0.harness == session.harness && $0.providerSessionID == session.providerSessionID
+            } ?? false
+        default: true
+        }
         return FileRewindCenter.route(harnessRewindsFiles: session.harness == .claudeCode && session.providerSessionID != nil
             && ranInThisSession)
     }

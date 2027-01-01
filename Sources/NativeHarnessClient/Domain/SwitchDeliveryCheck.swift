@@ -20,8 +20,7 @@ enum SwitchDeliveryCheck {
     }
 
     static func fingerprint(_ text: String) -> String {
-        let person = YardletContextEnvelope.personText(text)
-        let normalized = person.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).joined(separator: " ")
+        let normalized = text.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).joined(separator: " ")
         var hash: UInt64 = 0xcbf2_9ce4_8422_2325
         for byte in normalized.utf8 {
             hash ^= UInt64(byte)
@@ -35,11 +34,12 @@ enum SwitchDeliveryCheck {
         return hasReply ? .replied : .deliveredWithoutReply
     }
 
-    static let clockSlack: TimeInterval = 5
+    static let clockSlack: TimeInterval = 2
 
     static func codex(_ state: CodexTaskState, since date: Date, fingerprint: String) -> SwitchDeliveryVerdict {
         guard let turns = state.thread?.turns else { return .uncertain }
-        for turn in turns where (turn.startedAt ?? date) >= date.addingTimeInterval(-clockSlack) {
+        for turn in turns {
+            guard let started = turn.startedAt, isRecent(started, since: date) else { continue }
             let texts = turn.items.compactMap { item -> String? in
                 guard case let .userMessage(message) = item.content else { return nil }
                 return message.content.compactMap { $0["text"]?.stringValue }.joined(separator: "\n")
@@ -62,9 +62,7 @@ enum SwitchDeliveryCheck {
         for entry in entries {
             if case let .user(text, _) = entry.content {
                 if matched { return .deliveredWithoutReply }
-                let recent = entry.createdAt == TranscriptEntry.unrecordedTime
-                    || entry.createdAt >= date.addingTimeInterval(-clockSlack)
-                if recent, Self.fingerprint(text) == fingerprint { matched = true }
+                if isRecent(entry.createdAt, since: date), Self.fingerprint(text) == fingerprint { matched = true }
                 continue
             }
             guard matched else { continue }
@@ -78,6 +76,10 @@ enum SwitchDeliveryCheck {
             }
         }
         return matched ? .deliveredWithoutReply : .notDelivered
+    }
+
+    static func isRecent(_ date: Date, since start: Date) -> Bool {
+        date != TranscriptEntry.unrecordedTime && date >= start.addingTimeInterval(-clockSlack)
     }
 
     static func requestCount(_ entries: [TranscriptEntry]) -> Int {

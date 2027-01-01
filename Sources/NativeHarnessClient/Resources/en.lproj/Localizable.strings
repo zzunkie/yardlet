@@ -5720,3 +5720,4 @@
 "Wait for the current turn to end before choosing another AI." = "Wait for the current turn to end before choosing another AI.";
 "This task already uses that AI." = "This task already uses that AI.";
 "Yardlet is still checking whether the last message reached the other AI." = "Yardlet is still checking whether the last message reached the other AI.";
+"This message already reached the other AI." = "This message already reached the other AI.";
