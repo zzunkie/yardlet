@@ -14,7 +14,7 @@ enum NewDesign {
 #elseif os(Windows)
     static let builtParts: Set<Part> = [.calendar, .changes, .colors, .composer, .conversation, .deleteChoice,
                                         .fileRewind, .home, .mail, .messageMarks, .palette, .planCard, .rail,
-                                        .requestCards, .settingsLook, .sidebarRows, .windowRoom]
+                                        .requestCards, .settingsLook, .sidebarRows, .windowPlaces, .windowRoom]
 #else
     static let builtParts: Set<Part> = []
 #endif

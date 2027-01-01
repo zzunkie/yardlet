@@ -125,6 +125,6 @@ final class WindowsDesignSkinTests: XCTestCase {
     func testThisAppShowsOnlyThePartsOfTheNewDesignThatAreWholeHere() {
         XCTAssertEqual(NewDesign.builtParts, [.calendar, .changes, .colors, .composer, .conversation, .deleteChoice,
                                               .fileRewind, .home, .mail, .messageMarks, .palette, .planCard, .rail,
-                                              .requestCards, .settingsLook, .sidebarRows, .windowRoom])
+                                              .requestCards, .settingsLook, .sidebarRows, .windowPlaces, .windowRoom])
     }
 }
