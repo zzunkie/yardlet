@@ -146,6 +146,7 @@ final class ConversationTurnElement {
     var selectableTexts: [FindableTexts] { selectable.flatMap { $0() } }
     private var selectable: [@MainActor () -> [FindableTexts]] = []
     private var found: (query: String?, active: ConversationFindMatch?) = (nil, nil)
+    private var told: [(item: ConversationItem, sender: TaskMessageSender)] = []
 
     init(turn: ConversationTurn, part: Part, memory: ConversationTurnMemory, context: ConversationTurnContext) {
         self.turn = turn
@@ -260,6 +261,7 @@ final class ConversationTurnElement {
         if part.kind.drawsEnd { memory.end = self }
         nextChildren = []
         heldFocus = []
+        told = []
         redrawnLine = nil
         drawnFolds = []
         drawnSuggestions = []
@@ -515,6 +517,7 @@ final class ConversationTurnElement {
         case let .userMessage(text, images):
             let edit = offersEdit ? editMessage : nil, buttons = self.buttons(on: item), sender = sender(of: item)
             let from = taskSender(of: item, canOpen: sender != nil)
+            if let from { told.append((item, from)) }
             let source = SentSource(item: item, offersEdit: edit != nil, buttons: buttons, opensSender: sender != nil, sender: from)
             let links = context.links, answers = context.answers
             put(item, message: text, from: source) { texts in
@@ -597,6 +600,14 @@ final class ConversationTurnElement {
               context.suggestions?.canOpenTask(id) == true, context.links.openTask != nil else { return nil }
         let links = context.links
         return .init(link: TaskLink.url(id), links: links)
+    }
+
+    var hasSenders: Bool { !told.isEmpty }
+
+    var hasOtherSenders: Bool {
+        told.reduce(false) { changed, told in
+            taskSender(of: told.item, canOpen: self.sender(of: told.item) != nil) != told.sender || changed
+        }
     }
 
     private func taskSender(of item: ConversationItem, canOpen: Bool) -> TaskMessageSender? {

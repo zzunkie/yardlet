@@ -34,6 +34,18 @@ final class WindowsDesignConversationTests: XCTestCase {
         XCTAssertEqual([look.codeRadius, look.codeTitleLeading, look.codeRuleInset], [14, 15, 12])
     }
 
+    func testAMessageFromATaskIsSpokenWithTheNameItShows() {
+        var message = TaskMessage(senderID: UUID().uuidString, senderName: "Old title", body: "Done")
+        func label(_ title: String?) -> String {
+            let sender = TaskMessageSender.resolve(message, receiver: .init(), peer: .init(title: title), canOpen: false)
+            return TaskMessageView.label(of: message, from: sender)
+        }
+        XCTAssertEqual(label("New title"), L10n.format("Sent from %@", "New title"))
+        XCTAssertEqual(label(nil), L10n.format("Sent from %@", "Old title"))
+        message.senderName = nil
+        XCTAssertEqual(label(nil), L10n.string("Sent from another task"))
+    }
+
     func testAMessageFromATaskIsCutAfterItsFourthLineAndLosesOnlyTheSpaceAtItsEnd() {
         XCTAssertEqual(TaskMessageView.shown("  one\ntwo \n\n "), "  one\ntwo")
         XCTAssertEqual(TaskMessageView.shown(" \n"), "")

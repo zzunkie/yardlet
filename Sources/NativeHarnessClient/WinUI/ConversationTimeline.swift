@@ -27,6 +27,7 @@ final class ConversationTimeline {
             guard isPaused != oldValue else { return }
             for element in drawn.values { element.isPaused = isPaused }
             if isPaused { stopSlices() } else { drawSlices() }
+            followSenders()
         }
     }
     private var order: [String] = []
@@ -101,6 +102,7 @@ final class ConversationTimeline {
     }
     var suggestions: TaskSuggestionActions? { didSet { actionsChanged = true } }
     var senders: TaskMessageSenderLookup?
+    private var sendersGeneration = 0
     var agents: ConversationAgentActions? { didSet { actionsChanged = true } }
     var shellRun: (@MainActor (UUID) -> ClaudeShellCommandRun?)?
     var connectorViews: ConnectorViewHost?
@@ -532,6 +534,23 @@ final class ConversationTimeline {
         if !showHistoryMatch(in: rows.presentation, keepsPlace: keepsPlace) { followPlace() }
         noteDrawing()
         drawSlices()
+        followSenders()
+    }
+
+    private func followSenders() {
+        guard ConversationStyle.look.isDesign else { return }
+        sendersGeneration += 1
+        let current = sendersGeneration
+        guard !isPaused else { return }
+        let told = order.compactMap { drawn[$0] }.filter(\.hasSenders)
+        guard !told.isEmpty else { return }
+        let changed = withObservationTracking { told.filter(\.hasOtherSenders) } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.sendersGeneration == current else { return }
+                self.followSenders()
+            }
+        }
+        for element in changed { element.draw() }
     }
 
     private func clearRows() {

@@ -21,8 +21,13 @@ enum TaskMessageView {
         column.maxWidth = Double(Metrics.maximumWidth)
         area.columnDefinitions.append(column)
         area.children.append(stack)
-        try? AutomationProperties.setName(area, message.senderLabel)
+        try? AutomationProperties.setName(area, label(of: message, from: sender))
         return area
+    }
+
+    nonisolated static func label(of message: TaskMessage, from sender: TaskMessageSender) -> String {
+        guard sender.name != L10n.string("Another task") else { return message.senderLabel }
+        return L10n.format("Sent from %@", sender.name)
     }
 
     nonisolated static func shown(_ text: String) -> String {
