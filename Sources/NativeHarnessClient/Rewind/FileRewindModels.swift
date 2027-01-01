@@ -178,7 +178,8 @@ enum FileRewindError: Error, Equatable, LocalizedError {
             L10n.format("“%@” couldn't be changed. These files had already been changed and couldn't be put back: %@.", path, Self.names(left))
         case let .writeFailed(path, _) where PathRules.current.isWindows:
             L10n.format("“%@” couldn't be changed, so nothing was changed. Close the program that uses it, then try again.", path)
-        case .unavailable, .unsafePath, .writeFailed: L10n.string("File restore is unavailable.")
+        case let .writeFailed(path, _): L10n.format("“%@” couldn't be changed, so nothing was changed.", path)
+        case .unavailable, .unsafePath: L10n.string("File restore is unavailable.")
         }
     }
 

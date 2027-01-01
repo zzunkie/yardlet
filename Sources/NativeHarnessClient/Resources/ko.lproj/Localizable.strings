@@ -1589,6 +1589,7 @@
 "Stop active work before rewinding this conversation." = "대화를 되돌리려면 진행 중인 작업을 먼저 중지하세요.";
 "File restore is unavailable." = "파일을 복원할 수 없습니다.";
 "“%@” couldn't be changed. These files had already been changed and couldn't be put back: %@." = "“%@” 파일을 바꿀 수 없습니다. 다음 파일은 이미 바뀌었고 되돌리지 못했습니다: %@.";
+"“%@” couldn't be changed, so nothing was changed." = "“%@” 파일을 바꿀 수 없어 아무 파일도 바꾸지 않았습니다.";
 "“%@” couldn't be changed, so nothing was changed. Close the program that uses it, then try again." = "“%@” 파일을 바꿀 수 없어 아무 파일도 바꾸지 않았습니다. 이 파일을 사용하는 프로그램을 닫고 다시 시도하세요.";
 "Nothing was changed: Yardlet couldn't save what it needs to put the files back again." = "아무 파일도 바꾸지 않았습니다. 나중에 다시 적용하는 데 필요한 기록을 저장하지 못했습니다.";
 "The file changes have changed. Review them again." = "파일 변경 내용이 달라졌습니다. 다시 확인하세요.";
@@ -5337,7 +5338,7 @@
 "Outside the task folder" = "작업 폴더 밖";
 "Too large to keep" = "너무 커서 보관하지 않음";
 "Not a file" = "파일이 아님";
-"Earlier version not kept" = "앞의 상태를 보관하지 않음";
+"Couldn't be read" = "읽을 수 없음";
 "Changed by a command" = "명령이 바꿈";
 "Will be deleted" = "지워집니다";
 "Symbolic link" = "심볼릭 링크";

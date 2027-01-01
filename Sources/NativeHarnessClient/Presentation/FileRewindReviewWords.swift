@@ -29,7 +29,7 @@ extension RewindSkipReason {
         case .outsideWorkspace: L10n.string("Outside the task folder")
         case .tooLargeNewFile, .tooLargeFile: L10n.string("Too large to keep")
         case .notAFile: L10n.string("Not a file")
-        case .unreadable: L10n.string("Earlier version not kept")
+        case .unreadable: L10n.string("Couldn't be read")
         case .harnessUnsupported: L10n.string("Changed by a command")
         }
     }

@@ -1654,6 +1654,7 @@
 "Stop active work before rewinding this conversation." = "Stop active work before rewinding this conversation.";
 "File restore is unavailable." = "File restore is unavailable.";
 "“%@” couldn't be changed. These files had already been changed and couldn't be put back: %@." = "“%@” couldn't be changed. These files had already been changed and couldn't be put back: %@.";
+"“%@” couldn't be changed, so nothing was changed." = "“%@” couldn't be changed, so nothing was changed.";
 "“%@” couldn't be changed, so nothing was changed. Close the program that uses it, then try again." = "“%@” couldn't be changed, so nothing was changed. Close the program that uses it, then try again.";
 "Nothing was changed: Yardlet couldn't save what it needs to put the files back again." = "Nothing was changed: Yardlet couldn't save what it needs to put the files back again.";
 "The file changes have changed. Review them again." = "The file changes have changed. Review them again.";
@@ -5659,7 +5660,7 @@
 "Outside the task folder" = "Outside the task folder";
 "Too large to keep" = "Too large to keep";
 "Not a file" = "Not a file";
-"Earlier version not kept" = "Earlier version not kept";
+"Couldn't be read" = "Couldn't be read";
 "Changed by a command" = "Changed by a command";
 "Will be deleted" = "Will be deleted";
 "Symbolic link" = "Symbolic link";
