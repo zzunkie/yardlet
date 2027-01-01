@@ -14,7 +14,6 @@ struct ComposerLook: Equatable {
     var stopSide: Double { isDesign ? 30 : 28 }
     var stopGlyph: Double { isDesign ? 10.5 : 11 }
     var stopMargin: Double { (28 - stopSide) / 2 }
-    var stoppingOpacity: Double { isDesign ? DesignButtonMetrics.disabledOpacity : 0.5 }
 
     var trayTuck: Double {
         max(22, Self.spaceAbove + Self.cornerDepth(radius: radius, at: Self.trayInset).rounded(.up))

@@ -588,7 +588,7 @@ final class SignInRow {
     private let words: TextBlock
     private let start: Button
     private let cancel: Button
-    private let other = ConversationStyle.grayButton("") {}
+    private let other = ConversationMessages.cardButton("") {}
     private let steps: [(step: SignInStep, button: Button)]
     private let signIn: HarnessSignIn
     private let taskID: UUID?
@@ -609,7 +609,7 @@ final class SignInRow {
             (.showDetails, L10n.string("Show CLI details"))
         ]
         steps = offered.map { offer in
-            (offer.step, taskID == nil ? Self.button(offer.title) : ConversationStyle.grayButton(offer.title) {})
+            (offer.step, taskID == nil ? Self.button(offer.title) : ConversationMessages.cardButton(offer.title) {})
         }
         words = ConversationStyle.prose("", size: taskID == nil ? ConversationStyle.captionSize : ConversationStyle.calloutSize,
                                         tone: .secondary, selectable: false)
@@ -624,8 +624,8 @@ final class SignInRow {
             content.children.append(WrappingRow(spacing: 8, steps.map(\.button)).view)
             view = content
         } else {
-            start = ConversationStyle.prominentButton(titles.start) {}
-            cancel = ConversationStyle.grayButton(titles.cancel) {}
+            start = ConversationMessages.cardButton(titles.start, isMain: true) {}
+            cancel = ConversationMessages.cardButton(titles.cancel) {}
             let holder = Border()
             holder.child = words
             view = holder
@@ -741,7 +741,7 @@ final class SignInRow {
     private func offer(_ choice: AccountChoice?) {
         otherAccount = choice
         let title = choice.map { L10n.format("Continue with %@", $0.title) } ?? ""
-        other.content = title
+        if ConversationStyle.look.isDesign { other.content = DesignParts.words(title) } else { other.content = title }
         try? AutomationProperties.setName(other, title)
     }
 

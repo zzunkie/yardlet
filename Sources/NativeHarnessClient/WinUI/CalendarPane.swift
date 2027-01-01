@@ -66,7 +66,9 @@ final class CalendarPane {
         self.doors = doors
         self.log = log
         let window = window, look = look
-        today = ConversationStyle.grayButton(L10n.string("Today")) { window.showToday() }
+        let showToday: @MainActor () -> Void = { window.showToday() }
+        today = look.isDesign ? DesignParts.button(L10n.string("Today"), size: .small, action: showToday)
+            : ConversationStyle.grayButton(L10n.string("Today"), action: showToday)
         typealias Glyph = CalendarParts.Glyph
         previous = CalendarParts.toolButton(Glyph.previous, name: L10n.string("Previous week"),
                                             isDesign: look.isDesign) { window.move(-1) }
@@ -161,7 +163,6 @@ final class CalendarPane {
         TextScale.shared.follow(self) { [weak self] in
             guard let self else { return }
             for pane in [self.event.view, self.runs.view] { pane.width = CalendarParts.sideWidth }
-            if self.look.isDesign { CalendarParts.dress(self.today, height: DesignMetrics.small) }
             self.fitRail()
             self.drawn = nil
             self.follow()
@@ -182,7 +183,6 @@ final class CalendarPane {
     }
 
     private func designBar() -> Border {
-        CalendarParts.dress(today, height: DesignMetrics.small)
         ConversationStyle.steadyDigits(month)
         month.fontSize = Double(DesignTypeMetrics.caption)
         month.fontWeight = UWP.FontWeight(weight: 400)
@@ -292,8 +292,7 @@ final class CalendarPane {
         }
         if drawing.days != drawn?.days { dates.text = drawing.days }
         if drawing.isReading != drawn?.isReading {
-            let ring = drawing.isReading ? ConversationStyle.spinner(size: look.isDesign ? 12 : 14) : nil
-            if let ring { try? AutomationProperties.setName(ring, L10n.string("Reading the calendar…")) }
+            let ring = drawing.isReading ? readingRing() : nil
             busy.child = ring
             busy.visibility = ring == nil ? .collapsed : .visible
         }
@@ -309,10 +308,33 @@ final class CalendarPane {
         drawn = drawing
     }
 
+    private func readingRing() -> FrameworkElement {
+        let name = L10n.string("Reading the calendar…")
+        guard !look.isDesign else { return DesignProgressParts.spinner(named: name) }
+        let ring = ConversationStyle.spinner(size: 14)
+        try? AutomationProperties.setName(ring, name)
+        return ring
+    }
+
+    private static var spanOptions: [(value: String, title: String)] {
+        [(value: "day", title: L10n.string("Calendar day")), (value: "week", title: L10n.string("Calendar week"))]
+    }
+
+    private lazy var switcher = DesignSwitcher(named: L10n.string("Calendar span"), options: Self.spanOptions,
+                                               selected: "week") { [weak self] value in
+        let chosen: CalendarSpan = value == "day" ? .day : .week
+        self?.shownSpan = chosen
+        self?.window.span = chosen
+    }
+
     private func show(_ span: CalendarSpan) {
-        if span != shownSpan {
+        if look.isDesign {
+            if spans.child == nil { spans.child = switcher.view }
             shownSpan = span
-            let options = [(value: "day", title: L10n.string("Calendar day")), (value: "week", title: L10n.string("Calendar week"))]
+            switcher.choose(span == .day ? "day" : "week")
+        } else if span != shownSpan {
+            shownSpan = span
+            let options = Self.spanOptions
             spans.child = ChoiceSegments.make(named: L10n.string("Calendar span"), options: options,
                                               selected: span == .day ? "day" : "week") { [weak self] value in
                 let chosen: CalendarSpan = value == "day" ? .day : .week

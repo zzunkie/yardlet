@@ -19,7 +19,7 @@ final class ConversationRequestDock {
     var onLoseKeyboard: @MainActor () -> Void = {}
 
     init() {
-        shadow = CardShadow(cornerRadius: look.radius, fill: look.fill, look: look.shadow)
+        shadow = CardShadow(cornerRadius: look.radius, fill: look.fill, look: look.shadow, isSingle: look.isDesign)
         view.visibility = .collapsed
         WindowsTheme.conversationColumn(view, bottom: 8)
         for (index, edge) in edges.enumerated().reversed() {

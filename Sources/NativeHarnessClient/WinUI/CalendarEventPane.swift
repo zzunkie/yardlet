@@ -81,14 +81,15 @@ final class CalendarEventPane {
         if details.children.size > 0 { content.children.append(isDesign ? CalendarParts.card(details) : details) }
         if !isDesign { content.children.append(CalendarParts.rule()) }
         if let account = state.account {
-            content.children.append(regular(ConversationStyle.grayButton(L10n.string("Hand to an agent…")) { [doors] in
+            content.children.append(plainButton(L10n.string("Hand to an agent…"), size: .regular) { [doors] in
                 doors.askAgent(state.event, account)
-            }, height: DesignMetrics.button))
+            })
         }
         let open = state.account.flatMap { CalendarText.webLink(state.event, account: $0) }.map { link in
-            self.link(link.title, name: link.title, glyph: CalendarParts.Glyph.outside, to: link.url)
+            isDesign ? quietLink(link.title, to: link.url)
+                : self.link(link.title, name: link.title, glyph: CalendarParts.Glyph.outside, to: link.url)
         }
-        if isDesign { open.map { content.children.append(Self.quiet($0)) } } else { service.child = open }
+        if isDesign { open.map { content.children.append($0) } } else { service.child = open }
         try? AutomationProperties.setName(view, CalendarText.title(state.event))
         if leavesAnswers { KeyboardRest.take(in: view) } else { held?.restore(in: content) }
     }
@@ -165,26 +166,34 @@ final class CalendarEventPane {
 
     private func answer(_ response: CalendarResponse, _ title: String, isProminent: Bool) -> Button {
         let action: @MainActor () -> Void = { [weak self] in self?.send(response) }
-        let main = isDesign ? ConversationStyle.primaryButton : ConversationStyle.prominentButton
-        let button = regular(isProminent ? main(title, action) : ConversationStyle.grayButton(title, action: action),
-                             height: DesignMetrics.small)
+        let button = isProminent ? mainButton(title, action: action) : plainButton(title, size: .small, action: action)
         KeptKeyboard.name(button, "answer \(response.rawValue)")
         return button
     }
 
-    private func regular(_ button: Button, height: CGFloat) -> Button {
-        guard !isDesign else {
-            CalendarParts.dress(button, height: height)
-            return button
-        }
+    private func plainButton(_ title: String, size: WindowsDesignButtonSize, action: @escaping @MainActor () -> Void) -> Button {
+        isDesign ? DesignParts.button(title, size: size, action: action)
+            : regular(ConversationStyle.grayButton(title, action: action))
+    }
+
+    private func mainButton(_ title: String, action: @escaping @MainActor () -> Void) -> Button {
+        isDesign ? DesignParts.button(title, as: .primary, size: .small, action: action)
+            : regular(ConversationStyle.prominentButton(title, action: action))
+    }
+
+    private func regular(_ button: Button) -> Button {
         button.fontSize = 13
         button.minHeight = 28
         return button
     }
 
-    private static func quiet(_ button: Button) -> Button {
-        CalendarParts.dress(button, height: DesignMetrics.small, weight: 500)
+    private func quietLink(_ title: String, to url: URL) -> Button {
+        let button = DesignParts.button(title, as: .quiet, size: .small) { [doors] in doors.openLink(url) }
+        button.content = ConversationStyle.row([DesignParts.words(title, weight: 500),
+                                                DesignParts.sign(CalendarParts.Glyph.outside, size: 10)],
+                                               shortening: 0, spacing: 5)
         button.margin = Thickness(left: -button.padding.left, top: 0, right: 0, bottom: 0)
+        try? ToolTipService.setToolTip(button, url.absoluteString)
         return button
     }
 
@@ -207,7 +216,7 @@ final class CalendarEventPane {
     private func showAnswering() {
         let isBusy = state.map { answering.contains($0.event.id) } ?? false
         for child in answers.children { (child as? Button).map { PressUnderWay.show(isBusy, on: $0) } }
-        busy.child = isBusy ? ConversationStyle.spinner(size: 16) : nil
+        busy.child = !isBusy ? nil : isDesign ? DesignProgressParts.spinner() : ConversationStyle.spinner(size: 16)
     }
 
     private func details(_ event: CalendarEvent) -> StackPanel {

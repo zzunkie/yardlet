@@ -13,6 +13,29 @@ enum DesignProgressParts {
         return WorkingRing.view(size: size, thickness: line, share: Double(Progress.arcShare), color: color, track: track)
     }
 
+    static func working(_ isDesign: Bool, size: Double = 12, isLarge: Bool = false) -> FrameworkElement {
+        isDesign ? spinner(isLarge: isLarge) : WorkingRing.view(size: size)
+    }
+
+    static func spinner(named name: String, isLarge: Bool = false) -> Grid {
+        let whole = Grid(), spoken = unseen(name)
+        whole.verticalAlignment = .center
+        whole.children.append(spoken)
+        whole.children.append(spinner(isLarge: isLarge))
+        return whole
+    }
+
+    private static func unseen(_ words: String) -> TextBlock {
+        let block = TextBlock()
+        block.text = words
+        block.fontSize = 1
+        block.opacity = 0
+        block.isHitTestVisible = false
+        block.maxWidth = 1
+        block.textWrapping = .noWrap
+        return block
+    }
+
     static func meter(_ value: Double, name: String, warns: Bool = false) -> Grid {
         let share = WindowsDesignShare.share(value), height = Double(Progress.meter)
         let spoken = TextBlock()

@@ -44,7 +44,7 @@ enum SidebarEndMark {
     }
 
     private static func sign(_ mark: SidebarRowMark) -> FrameworkElement {
-        guard mark == .newReply else { return WorkingRing.view(size: Double(DesignProgressMetrics.spinner)) }
+        guard mark == .newReply else { return DesignProgressParts.spinner() }
         let dot = Ellipse()
         dot.width = Double(DesignSidebarMetrics.replyDot)
         dot.height = Double(DesignSidebarMetrics.replyDot)

@@ -211,16 +211,12 @@ final class DesignHomeColumn {
         let title = DesignHomeParts.title(L10n.string("New replies (home)"))
         try? AutomationProperties.setHeadingLevel(title, .level2)
         header.children.append(title)
-        let words = L10n.string("Mark all as read")
-        let button = DesignHomeParts.flat(height: 26, leading: 9, trailing: 9, radius: 13)
-        button.content = ComposerParts.label(words, size: Double(DesignTypeMetrics.control))
-        button.horizontalAlignment = .right
-        button.margin = DesignHomeParts.sides(0, 0, -9, 0)
-        try? AutomationProperties.setName(button, words)
-        button.click.addHandler { [weak self] _, _ in
+        let button = DesignHomeParts.quiet(L10n.string("Mark all as read")) { [weak self] in
             guard let self else { return }
             PressOnce.act { self.onMarkRead(self.unread) }
         }
+        button.horizontalAlignment = .right
+        button.margin = DesignHomeParts.sides(0, 0, -9, 0)
         try? Grid.setColumn(button, 1)
         header.children.append(button)
         markAll = button
@@ -273,13 +269,10 @@ final class DesignHomeColumn {
     }
 
     private func more(_ words: String, isOpen: Bool) -> Button {
-        let button = DesignHomeParts.flat(height: 26, leading: 9, trailing: 9, radius: 13)
+        let button = DesignHomeParts.quiet(words) { [weak self] in self?.onToggle(.news) }
         button.horizontalAlignment = .left
         button.margin = DesignHomeParts.sides(3, 0, 0, 0)
-        button.content = ComposerParts.label(words, size: Double(DesignTypeMetrics.control))
-        try? AutomationProperties.setName(button, words)
         HomeRows.tell([L10n.string(isOpen ? "Expanded" : "Collapsed")], of: button)
-        button.click.addHandler { [weak self] _, _ in self?.onToggle(.news) }
         return button
     }
 

@@ -95,22 +95,7 @@ enum CalendarParts {
     static func toolButton(_ glyph: String, name: String, size: Double? = nil, isDesign: Bool,
                            action: @escaping @MainActor () -> Void) -> Button {
         guard isDesign else { return MailParts.iconButton(glyph, name: name, size: size ?? 13, action: action) }
-        let side = Double(DesignIconButtonMetrics.size)
-        let button = ComposerParts.iconButton(glyph, name: name, size: size ?? 12, foreground: WindowsTheme.secondaryText,
-                                              fill: nil, radius: side / 2, side: side)
-        button.click.addHandler { _, _ in action() }
-        return button
-    }
-
-    static func dress(_ button: Button, height: CGFloat, weight: UInt16 = 600) {
-        let least = Double(height), isSmall = height < DesignMetrics.button
-        let side = Double(isSmall ? DesignButtonMetrics.smallSide : DesignButtonMetrics.side)
-        button.fontSize = Double(DesignTypeMetrics.control)
-        button.fontWeight = UWP.FontWeight(weight: weight)
-        button.minHeight = (least * TextScale.shared.value.ratio(button.fontSize)).rounded()
-        button.cornerRadius = ConversationStyle.corners(button.minHeight / 2)
-        button.padding = Thickness(left: side, top: 0, right: side, bottom: 0)
-        button.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        return DesignParts.iconButton(glyph, name: name, action: action)
     }
 
     static func card(_ content: FrameworkElement) -> Border {

@@ -49,10 +49,6 @@ enum WindowsTheme {
     static let composerFocusEdge = ThemeColor(light: .ink(0.32), dark: .paper(0.34), design: {
         DesignColor($0.text.rgb, ComposerLook.focusOpacity(over: $0.edge.alpha))
     })
-    static let sendRestFill = ThemeColor(light: .rgba(0.20, 0.20, 0.20, 0.4), dark: .rgba(0.88, 0.88, 0.88, 0.4), design: {
-        $0.accentShade(light: DesignButtonMetrics.disabledOpacity, dark: DesignButtonMetrics.disabledOpacity)
-    })
-    static let sendRestForeground = ThemeColor(light: .gray(1), dark: .gray(0.12), design: \.onAccent)
     static let accentSoftFill = accentColor(light: 0.08, dark: 0.12)
     static let accentSoftBorder = accentColor(light: 0.22, dark: 0.22)
 
@@ -144,8 +140,8 @@ enum WindowsTheme {
         show(colors?.text, in: [edge, quietEdge, focus, text, secondaryText, separator, strongSeparator, WindowChrome.layerStroke,
                                 TerminalColors.text, TerminalColors.dimText, MailBodyPage.ink,
                                 ComposerEffortTrack.railColor, ComposerEffortTrack.edgeColor])
-        show(colors?.text.with(alpha: 0.15), in: [subtleFill, userBubbleFill, sendRestFill])
-        show(colors?.disabledText, in: [tertiaryText, sendRestForeground])
+        show(colors?.text.with(alpha: 0.15), in: [subtleFill, userBubbleFill])
+        show(colors?.disabledText, in: [tertiaryText])
         show(colors?.link, in: [accentText])
         show(NewDesign.shows(.colors) ? colors?.link : colors?.highlight, in: [accentWords])
         show(colors?.highlight, in: [selection, accent, accentPointerOver, accentPressed, primaryActionFill, dropBorder,

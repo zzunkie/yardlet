@@ -74,14 +74,15 @@ enum DesignHomeParts {
 
     static func action(_ title: String, of task: String, isPrimary: Bool = false,
                        action: @escaping @MainActor () -> Void) -> Button {
-        let press: @MainActor () -> Void = { PressOnce.act(action) }
-        let button = isPrimary ? ConversationStyle.prominentButton(title, action: press)
-            : ConversationStyle.grayButton(title, action: press)
-        button.fontSize = titleSize
-        button.minHeight = Double(DesignMetrics.button)
-        button.padding = sides(13, 0, 13, 0)
-        button.verticalAlignment = .center
+        let button = DesignParts.button(title, as: isPrimary ? .primary : .plain) { PressOnce.act(action) }
         try? AutomationProperties.setName(button, "\(title), \(task)")
+        return button
+    }
+
+    static func quiet(_ title: String, action: @escaping @MainActor () -> Void) -> Button {
+        let button = DesignParts.button(title, as: .quiet, size: .mini, action: action)
+        button.minHeight = 26
+        button.padding = DesignParts.sides(8, 1)
         return button
     }
 }

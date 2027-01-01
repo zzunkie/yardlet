@@ -11,6 +11,7 @@ final class TaskDeleteQuestion {
     private let title = TextBlock()
     private let message = TextBlock()
     private var dialog: ContentDialog?
+    private var isDressed = false
 
     init(_ session: SessionRecord) {
         confirmation = TaskDeleteConfirmation(session: session)
@@ -35,10 +36,28 @@ final class TaskDeleteQuestion {
         content.width = ContentDialog.width(width - 2 * Double(DesignSidebarMetrics.deleteDialogPadding), over: root)
         _ = dialog.resources?.insert("ContentDialogMaxWidth", width)
         dialog.title = title
+        dialog.defaultButton = .none
         self.dialog = dialog
+        content.keyDown.addHandler { [weak self] _, args in
+            guard let args, args.key == .enter, !args.handled else { return }
+            args.handled = true
+            if !args.keyStatus.wasKeyDown { try? self?.dialog?.hide() }
+        }
         dialog.begins { [weak self] in
-            guard let dialog = self?.dialog else { return }
+            guard let self, let dialog = self.dialog else { return }
+            self.dressButtons(of: dialog)
             _ = try? (DialogScale.part("CloseButton", of: dialog, depth: 12) as? Button)?.focus(.programmatic)
+        }
+    }
+
+    private func dressButtons(of dialog: ContentDialog) {
+        guard !isDressed, let delete = DialogScale.part("PrimaryButton", of: dialog, depth: 12) as? Button,
+              let cancel = DialogScale.part("CloseButton", of: dialog, depth: 12) as? Button else { return }
+        isDressed = true
+        for (button, part) in [(delete, WindowsDesignPart.destructive), (cancel, .plain)] {
+            DesignParts.dress(button, as: part)
+            DesignParts.shape(button, .regular)
+            button.fontWeight = UWP.FontWeight(weight: 600)
         }
     }
 

@@ -81,7 +81,7 @@ struct RailInfoRows {
     private func mark(_ step: ConversationPlan.Step, isCurrent: Bool) -> FrameworkElement {
         if step.status == .completed { return RailInfoFace.icon(ConversationStyle.Glyph.check) }
         if isCurrent, content.isWorking {
-            return WorkingRing.view(size: TextScale.shared.value.room(Double(DesignProgressMetrics.largeSpinner), holding: 11))
+            return DesignProgressParts.spinner(isLarge: true)
         }
         return ComposerParts.glyph(ConversationStyle.Glyph.circle, size: 12)
     }
@@ -191,7 +191,7 @@ struct RailInfoRows {
 
     private func stopButton(_ name: String, key: String, isStopping: Bool,
                             _ stop: @escaping @MainActor () -> Void) -> Button {
-        let button = RailCards.iconButton(ComposerParts.Glyph.stop, name: name) { PressOnce.act(stop) }
+        let button = DesignParts.iconButton(ComposerParts.Glyph.stop, name: name, side: 22) { PressOnce.act(stop) }
         KeptKeyboard.name(button, "stop \(key)")
         button.isEnabled = !isStopping
         return button

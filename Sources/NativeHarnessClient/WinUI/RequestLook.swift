@@ -29,10 +29,7 @@ struct RequestLook: Equatable {
 
     @MainActor
     var shadow: CardShadow.Look {
-        guard isDesign else { return .request }
-        typealias Surface = DesignFloatingSurfaceMetrics
-        return CardShadow.Look(edge: .none, soft: .init(light: Surface.shadowOpacity, dark: Surface.darkShadowOpacity,
-                                                        blur: Float(2 * Surface.shadowRadius), drop: Float(Surface.shadowY)))
+        isDesign ? DesignPanel.Kind.surface.shadow : .request
     }
 
     @MainActor var fill: ThemeColor { isDesign ? WindowsTheme.raised : WindowsTheme.requestPanelFill }

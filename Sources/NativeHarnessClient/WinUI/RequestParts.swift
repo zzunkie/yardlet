@@ -56,11 +56,11 @@ enum RequestParts {
     static func button(_ title: String, key: String? = nil, isPrimary: Bool, look: RequestLook = .plain,
                        action: @escaping @MainActor () -> Void) -> Button {
         let once: @MainActor () -> Void = { PressOnce.act(action) }
+        guard !look.isDesign else { return RequestDesignParts.button(title, key: key, isPrimary: isPrimary, action: once) }
         let button = isPrimary ? ConversationStyle.primaryButton(title, action: once)
             : ConversationStyle.grayButton(title, action: once)
         if !isPrimary { size(button) }
-        button.content = look.isDesign ? label(title, key: key) : label(title, key: key, isPrimary: isPrimary)
-        if look.isDesign { RequestDesignParts.shape(button) }
+        button.content = label(title, key: key, isPrimary: isPrimary)
         try? ToolTipService.setToolTip(button, key.map { "\(title) (\($0))" } ?? title)
         return button
     }
@@ -150,7 +150,8 @@ enum RequestParts {
         let fill = look.isDesign ? WindowsTheme.well : WindowsTheme.input
         let rest = look.isDesign ? WindowsTheme.quietEdge : WindowsTheme.strongSeparator
         for state in ["", "PointerOver", "Focused", "Disabled"] {
-            let line = state == "Focused" ? WindowsTheme.composerFocusBorder : rest
+            let line = look.isDesign ? RequestDesignParts.fieldLine(state) ?? rest
+                : state == "Focused" ? WindowsTheme.composerFocusBorder : rest
             _ = resources?.insert("TextControlBackground" + state, fill.brush)
             _ = resources?.insert("TextControlBorderBrush" + state, line.brush)
             _ = resources?.insert("TextControlPlaceholderForeground" + state, WindowsTheme.tertiaryText.brush)

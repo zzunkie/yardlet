@@ -176,24 +176,33 @@ enum ComposerParts {
 
     static func sendButton(name: String) -> Button {
         let look = ComposerLook.shown
+        guard !look.isDesign else {
+            let button = mainButton(Glyph.arrowUp, name: name, size: 13, side: 2 * look.sendRadius)
+            button.isEnabled = false
+            return button
+        }
         let button = iconButton(Glyph.arrowUp, name: name, size: 13, foreground: WindowsTheme.primaryActionForeground,
                                 fill: WindowsTheme.primaryActionFill,
-                                disabledFill: look.isDesign ? WindowsTheme.sendRestFill : WindowsTheme.subtleFill,
-                                radius: look.sendRadius)
+                                disabledFill: WindowsTheme.subtleFill, radius: look.sendRadius)
         enableSend(button, false)
         return button
     }
 
     static func stopButton(name: String) -> Button {
         let look = ComposerLook.shown
-        let button = iconButton(Glyph.stop, name: name, size: look.stopGlyph,
-                                foreground: look.isDesign ? WindowsTheme.primaryActionForeground : white,
-                                fill: look.isDesign ? WindowsTheme.primaryActionFill : red,
-                                radius: look.stopSide / 2, side: look.stopSide)
-        if look.stopMargin != 0 {
-            button.margin = Thickness(left: look.stopMargin, top: look.stopMargin, right: look.stopMargin,
-                                      bottom: look.stopMargin)
+        guard !look.isDesign else {
+            let button = mainButton(Glyph.stop, name: name, size: look.stopGlyph, side: look.stopSide)
+            button.margin = DesignParts.even(look.stopMargin)
+            return button
         }
+        return iconButton(Glyph.stop, name: name, size: look.stopGlyph, foreground: white, fill: red,
+                          radius: look.stopSide / 2, side: look.stopSide)
+    }
+
+    private static func mainButton(_ code: String, name: String, size: Double, side: Double) -> Button {
+        let button = DesignParts.iconButton(code, name: name, isProminent: true, side: side) {}
+        (button.content as? FontIcon)?.fontSize = size
+        button.verticalAlignment = .center
         return button
     }
 
@@ -201,15 +210,16 @@ enum ComposerParts {
         guard button.isEnabled != enabled else { return }
         if !enabled, button.focusState != .unfocused, let field { WindowKeyboard.give(to: field) }
         button.isEnabled = enabled
-        let resting = ComposerLook.shown.isDesign ? WindowsTheme.sendRestForeground : WindowsTheme.tertiaryText
-        (button.content as? FontIcon)?.foreground = (enabled ? WindowsTheme.primaryActionForeground : resting).brush
+        guard !ComposerLook.shown.isDesign else { return }
+        (button.content as? FontIcon)?.foreground = (enabled ? WindowsTheme.primaryActionForeground
+            : WindowsTheme.tertiaryText).brush
     }
 
     static func enableStop(_ button: Button, _ enabled: Bool, beside field: TextBox) {
         guard button.isEnabled != enabled else { return }
         if !enabled, button.focusState != .unfocused { WindowKeyboard.give(to: field) }
         button.isEnabled = enabled
-        button.opacity = enabled ? 1 : ComposerLook.shown.stoppingOpacity
+        if !ComposerLook.shown.isDesign { button.opacity = enabled ? 1 : 0.5 }
     }
 
     static func name(_ button: Button, _ title: String, sending keys: SendShortcut) {

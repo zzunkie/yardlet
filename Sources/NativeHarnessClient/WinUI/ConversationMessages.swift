@@ -236,6 +236,13 @@ enum ConversationMessages {
         func record(isOpen: Bool) { choices?.record(key, isOpen: isOpen) }
     }
 
+    static func cardButton(_ title: String, isMain: Bool = false, action: @escaping @MainActor () -> Void) -> Button {
+        guard !ConversationStyle.look.isDesign else {
+            return DesignParts.button(title, as: isMain ? .primary : .plain, size: .small, action: action)
+        }
+        return isMain ? ConversationStyle.prominentButton(title, action: action) : ConversationStyle.grayButton(title, action: action)
+    }
+
     static func errorCard(_ error: ConversationTurnError, harness: HarnessKind, retry: (@MainActor () -> Void)?,
                           holdRetry: (@MainActor (WaitingButton) -> Void)? = nil,
                           editRequest: (@MainActor () -> Void)? = nil, showHarnessSettings: (@MainActor () -> Void)? = nil,
@@ -257,16 +264,16 @@ enum ConversationMessages {
         let card = StackPanel()
         card.spacing = 10
         card.children.append(ConversationStyle.marked(mark, words))
-        let settings = showHarnessSettings.map { ConversationStyle.grayButton(L10n.string("Harness settings"), action: $0) }
+        let settings = showHarnessSettings.map { cardButton(L10n.string("Harness settings"), action: $0) }
         let signInButtons = signIn?.place(in: card, insteadOf: settings) ?? []
         var buttons: [FrameworkElement] = []
         if let continueElsewhere {
-            let button = ConversationStyle.grayButton(L10n.string("Continue with another account"), action: continueElsewhere)
+            let button = cardButton(L10n.string("Continue with another account"), action: continueElsewhere)
             if let otherAccount { HoverHint.show(L10n.format("Continue with %@", otherAccount), on: button) }
             buttons.append(button)
         }
         if let unarchive {
-            let button = ConversationStyle.grayButton(L10n.string("Unarchive")) {}
+            let button = cardButton(L10n.string("Unarchive")) {}
             button.click.addHandler { sender, _ in
                 guard let button = sender as? Button, !PressUnderWay.isUnderWay(button) else { return }
                 PressUnderWay.show(true, on: button)
@@ -279,7 +286,7 @@ enum ConversationMessages {
         }
         buttons += signInButtons
         if let retry {
-            let button = ConversationStyle.grayButton(L10n.string("Retry"), action: retry)
+            let button = cardButton(L10n.string("Retry"), action: retry)
             if let holdRetry {
                 let held = WaitingButton(button)
                 holdRetry(held)
@@ -289,12 +296,12 @@ enum ConversationMessages {
             }
         }
         if let editRequest {
-            let edit = ConversationStyle.grayButton(L10n.string("Edit request"), action: editRequest)
+            let edit = cardButton(L10n.string("Edit request"), action: editRequest)
             HoverHint.show(L10n.string("Restore this request to the composer without sending"), on: edit)
             buttons.append(edit)
         }
         if let settings { buttons.append(settings) }
-        let report = ConversationStyle.grayButton(L10n.string("Send problem report")) {}
+        let report = cardButton(L10n.string("Send problem report")) {}
         report.click.addHandler { sender, _ in
             guard let button = sender as? Button else { return }
             let kind = PrivateFeedbackContext.failureKind(of: error.message, isRecoverable: error.isRecoverable, harness: harness)

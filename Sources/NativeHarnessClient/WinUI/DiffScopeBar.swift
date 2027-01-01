@@ -26,8 +26,7 @@ final class DiffScopeBar {
     private let picker: PanelPicker
     private let pickerPlace = Border()
     private let rewind: Button
-    private let more = ComposerParts.iconButton("\u{E712}", name: L10n.string("More"), foreground: WindowsTheme.secondaryText,
-                                                fill: nil, radius: Double(DesignRadiusMetrics.control))
+    private let more = DesignParts.iconButton("\u{E712}", name: L10n.string("More")) {}
     private let pick: @MainActor (GitDiffScope) -> Void
     private let offer: @MainActor () -> Offer
     private var scopes: [GitDiffScope] = []
@@ -92,7 +91,7 @@ final class DiffScopeBar {
             scopes = next
             let track = ChoiceSegments.make(
                 named: L10n.string("Review scope"), options: next.map { ($0.rawValue, $0.displayName) },
-                selected: chosen.rawValue
+                selected: chosen.rawValue, look: DesignSwitcher.look
             ) { [weak self] value in
                 if let scope = GitDiffScope(rawValue: value) { self?.pick(scope) }
             }

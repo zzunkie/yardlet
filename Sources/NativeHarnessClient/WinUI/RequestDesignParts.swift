@@ -63,25 +63,26 @@ enum RequestDesignParts {
         return well
     }
 
-    static func shape(_ button: ContentControl) {
-        let height = Double(DesignMetrics.button), side = Double(DesignButtonMetrics.side)
-        button.fontSize = ConversationStyle.calloutSize
+    static func button(_ title: String, key: String?, isPrimary: Bool, action: @escaping @MainActor () -> Void) -> Button {
+        let button = DesignParts.button(title, as: isPrimary ? .primary : .plain, action: action)
+        button.content = RequestParts.label(title, key: key)
         button.fontWeight = UWP.FontWeight(weight: 600)
-        button.minHeight = height
-        button.padding = Thickness(left: side, top: 2, right: side, bottom: 3)
-        button.cornerRadius = ConversationStyle.corners((height * TextScale.shared.value.ratio(ConversationStyle.calloutSize) / 2)
-            .rounded())
+        try? ToolTipService.setToolTip(button, key.map { "\(title) (\($0))" } ?? title)
+        return button
     }
 
     static func quietButton(_ title: String, action: @escaping @MainActor () -> Void) -> Button {
-        let words = ConversationStyle.text(title, size: ConversationStyle.calloutSize, tone: .secondary, selectable: false,
-                                           wraps: false)
-        let button = ConversationStyle.plainButton(words, name: title) { PressOnce.act(action) }
-        shape(button)
-        button.fontWeight = UWP.FontWeight(weight: 500)
-        words.fontWeight = UWP.FontWeight(weight: 500)
-        RequestCard.suppressFocusVisual(button)
+        let button = DesignParts.button(title, as: .quiet) { PressOnce.act(action) }
+        button.content = DesignParts.words(title, weight: 500)
         return button
+    }
+
+    static func fieldLine(_ state: String) -> ThemeColor? {
+        switch state {
+        case "PointerOver": DesignPartColors.fieldLine(.hovered)
+        case "Focused": DesignPartColors.fieldLine(.focused)
+        default: nil
+        }
     }
 
     struct Choice {
@@ -94,22 +95,6 @@ enum RequestDesignParts {
 
     static func splitButton(_ title: String, key: String? = nil, hint: String, isPrimary: Bool = false, choices: [Choice],
                             refreshers: inout [() -> Void], action: @escaping @MainActor () -> Void) -> SplitButton {
-        let button = SplitButton()
-        button.content = RequestParts.label(title, key: key)
-        if isPrimary {
-            let words = WindowsTheme.primaryActionForeground
-            ConversationStyle.paint(button, prefix: "SplitButton", fill: WindowsTheme.primaryActionFill,
-                                    over: WindowsTheme.accentPointerOver, pressed: WindowsTheme.accentPressed, foreground: words,
-                                    fillsBorder: true)
-            for state in ["", "Pressed"] { _ = button.resources?.insert("SplitButtonForegroundSecondary" + state, words.brush) }
-        } else {
-            ConversationStyle.paintGray(button, prefix: "SplitButton")
-        }
-        shape(button)
-        RequestCard.suppressFocusVisual(button)
-        button.click.addHandler { _, _ in PressOnce.act(action) }
-        try? AutomationProperties.setName(button, title)
-        HoverHint.show(hint, on: button)
         let menu = MenuFlyout()
         for choice in choices {
             if choice.startsGroup { menu.items.append(MenuFlyoutSeparator()) }
@@ -121,7 +106,9 @@ enum RequestDesignParts {
             refreshers.append { item.isEnabled = choice.isOffered() }
             menu.items.append(item)
         }
-        button.flyout = menu
+        let button = DesignParts.splitButton(title, isPrimary: isPrimary, menuName: hint, menu: menu) { PressOnce.act(action) }
+        button.content = RequestParts.label(title, key: key)
+        HoverHint.show(hint, on: button)
         return button
     }
 

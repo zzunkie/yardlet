@@ -89,7 +89,7 @@ final class DesignSwitcher {
     private(set) var selected: String
     private(set) var showsSegments = true
 
-    private static let look = ChoiceSegments.Look(
+    static let look = ChoiceSegments.Look(
         partHeight: Double(DesignSegmentMetrics.height), inset: Double(DesignSegmentMetrics.padding), spacing: 0,
         side: Double(DesignSegmentMetrics.side), wordSize: DesignParts.wordSize,
         trackRadius: Double(DesignSegmentMetrics.radius + DesignSegmentMetrics.padding),

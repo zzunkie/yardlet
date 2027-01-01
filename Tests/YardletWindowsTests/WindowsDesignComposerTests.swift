@@ -13,7 +13,7 @@ final class WindowsDesignComposerTests: XCTestCase {
 
     func testTodaysComposerKeepsItsNumbers() {
         XCTAssertEqual([today.radius, today.controlRadius, today.sendRadius], [14, 6, 6])
-        XCTAssertEqual([today.stopSide, today.stopGlyph, today.stopMargin, today.stoppingOpacity], [28, 11, 0, 0.5])
+        XCTAssertEqual([today.stopSide, today.stopGlyph, today.stopMargin], [28, 11, 0])
         XCTAssertEqual(today.trayTuck, 22)
         let plain = ComposerControlLook(height: 24, side: 7, radius: 6, gap: 5, chevron: 8, detailMark: "· ")
         XCTAssertEqual(ComposerControlLook.plain(today), plain)
@@ -22,7 +22,7 @@ final class WindowsDesignComposerTests: XCTestCase {
 
     func testTheDesignsComposerHasItsNumbers() {
         XCTAssertEqual([design.radius, design.controlRadius, design.sendRadius], [24, 7, 14])
-        XCTAssertEqual([design.stopSide, design.stopGlyph, design.stoppingOpacity], [30, 10.5, 0.4])
+        XCTAssertEqual([design.stopSide, design.stopGlyph], [30, 10.5])
         XCTAssertEqual(ComposerControlLook.model(design),
                        ComposerControlLook(height: 28, side: 9, radius: 14, gap: 6, chevron: 8.5, detailMark: ""))
         XCTAssertEqual(ComposerControlLook.plain(design).height, 24)
