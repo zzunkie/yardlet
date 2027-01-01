@@ -2,7 +2,7 @@ import Foundation
 
 enum NewDesign {
     enum Part: CaseIterable, Sendable {
-        case calendar, colors, conversation, deleteChoice, fileRewind, palette, sidebarRows, sidebarTabs, windowRoom
+        case calendar, colors, composer, conversation, deleteChoice, fileRewind, palette, sidebarRows, sidebarTabs, windowRoom
     }
 
     static let key = "YardletNewDesign"
@@ -10,7 +10,7 @@ enum NewDesign {
 #if os(macOS)
     static let builtParts = Set(Part.allCases)
 #elseif os(Windows)
-    static let builtParts: Set<Part> = [.calendar, .colors, .conversation, .deleteChoice, .palette, .sidebarRows]
+    static let builtParts: Set<Part> = [.calendar, .colors, .composer, .conversation, .deleteChoice, .palette, .sidebarRows]
 #else
     static let builtParts: Set<Part> = []
 #endif
