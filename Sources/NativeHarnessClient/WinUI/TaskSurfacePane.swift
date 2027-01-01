@@ -260,6 +260,7 @@ final class TaskSurfacePane {
         sidePanel.reviewChanged = { [weak self] id in
             if self?.sessionID == id { self?.railFeed.refresh() }
         }
+        sidePanel.fileRewind = { [model] in model.taskFileRewindActions(of: $0) }
         sidePanel.lastTurn = { [model] id in
             model.store.sessions.first { $0.id == id }.map { AppModelRemoteBridge.lastTurn(of: $0, in: model) } ?? .notOffered
         }

@@ -25,6 +25,7 @@ final class DiffScopeBar {
     private let segments = Border()
     private let picker: PanelPicker
     private let pickerPlace = Border()
+    private let rewind: Button
     private let more = ComposerParts.iconButton("\u{E712}", name: L10n.string("More"), foreground: WindowsTheme.secondaryText,
                                                 fill: nil, radius: Double(DesignRadiusMetrics.control))
     private let pick: @MainActor (GitDiffScope) -> Void
@@ -35,11 +36,13 @@ final class DiffScopeBar {
     private var segmentsWidth: Double = 0
     private var shownCounts: (added: Int, removed: Int)?
 
-    init(picker: PanelPicker, pick: @escaping @MainActor (GitDiffScope) -> Void, offer: @escaping @MainActor () -> Offer) {
+    init(picker: PanelPicker, pick: @escaping @MainActor (GitDiffScope) -> Void, offer: @escaping @MainActor () -> Offer,
+         askToRewind: @escaping @MainActor () -> Void) {
+        rewind = DesignParts.button(L10n.string("Rewind…"), as: .quiet, size: .small, action: askToRewind)
         self.picker = picker
         self.pick = pick
         self.offer = offer
-        let places: [FrameworkElement?] = [files, counts, nil, nil, segments, pickerPlace, more]
+        let places: [FrameworkElement?] = [files, counts, nil, rewind, segments, pickerPlace, more]
         SidebarStyle.columns(view, places.indices.map { $0 == 2 ? SidebarStyle.star : SidebarStyle.auto })
         for (column, part) in places.enumerated() {
             guard let part else { continue }
@@ -47,7 +50,8 @@ final class DiffScopeBar {
             try? Grid.setColumn(part, Int32(column))
             view.children.append(part)
         }
-        SidebarStyle.gap(Self.gap, before: [counts, segments, pickerPlace, more])
+        SidebarStyle.gap(Self.gap, before: [counts, rewind, segments, pickerPlace, more])
+        rewind.visibility = .collapsed
         pickerPlace.child = picker.button
         pickerPlace.visibility = .collapsed
         let menu = MenuFlyout()
@@ -109,9 +113,14 @@ final class DiffScopeBar {
         fit()
     }
 
+    func showRewind(_ isShown: Bool, or next: WinUI.Control) {
+        KeptKeyboard.show(rewind, when: isShown, or: next)
+        fit()
+    }
+
     private func fit() {
         guard view.actualWidth > 0 else { return }
-        let others = ([files, counts, more] as [FrameworkElement]).filter { $0.visibility == .visible }
+        let others = ([files, counts, rewind, more] as [FrameworkElement]).filter { $0.visibility == .visible }
             .reduce(0) { $0 + HomeRows.width($1) + Self.gap }
         let fits = others + segmentsWidth <= view.actualWidth
         guard fits != (segments.visibility == .visible) else { return }

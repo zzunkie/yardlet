@@ -36,7 +36,14 @@ final class FileRewindDialog {
         list.onChange = { [weak self] in self?.draw() }
     }
 
-    func show(over owner: FrameworkElement, closed: @escaping @MainActor () -> Void) {
+    static func ask(_ request: FileRewindReviewing.Request, of current: @escaping @MainActor () -> TaskFileRewindActions?,
+                    over owner: FrameworkElement, log: QAEventLog, closed: @escaping @MainActor () -> Void) {
+        guard let actions = current(), actions.isIdle else { return }
+        let reviewing = FileRewindReviewing(request, actions: actions) { current()?.isIdle == true }
+        FileRewindDialog(reviewing, log: log).show(over: owner, closed: closed)
+    }
+
+    private func show(over owner: FrameworkElement, closed: @escaping @MainActor () -> Void) {
         build(over: owner.xamlRoot)
         dialog.closing.addHandler { [weak self] _, args in
             if self?.reviewing.work == .writing { args?.cancel = true }

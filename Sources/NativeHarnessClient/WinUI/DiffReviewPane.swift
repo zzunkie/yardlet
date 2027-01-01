@@ -21,6 +21,7 @@ final class DiffReviewPane {
         var notes: DiffLinesView.Notes?
         var openPage: (@MainActor (URL) -> Void)?
         var changed: @MainActor () -> Void = {}
+        var fileRewind: (@MainActor () -> TaskFileRewindActions?)?
         var fileTasks: FileTaskServices?
         var codexChanges: (@MainActor () -> [CodexChangeHandoff])?
         var unsaved = UnsavedReviewComments()
@@ -60,7 +61,8 @@ final class DiffReviewPane {
     private lazy var commitPicker = PanelPicker(L10n.string("Commit"), limit: 320) { [weak self] in self?.commitChoices ?? [] }
     private lazy var scopeBar: DiffScopeBar? = look.isDesign ? DiffScopeBar(picker: scopePicker, pick: { [weak self] scope in
         self?.choose { $0.scope = scope }
-    }, offer: { [weak self] in self?.offer ?? .init() }) : nil
+    }, offer: { [weak self] in self?.offer ?? .init() }, askToRewind: { [weak self] in self?.askToRewind() }) : nil
+    private var rewindRevision: [Foundation.UUID]?
     private let stage = ConversationStyle.grayButton(L10n.string("Stage all")) {}
     private let discard = ConversationStyle.grayButton(L10n.string("Discard changes")) {}
     private let unstage = ConversationStyle.grayButton(L10n.string("Unstage all")) {}
@@ -136,6 +138,7 @@ final class DiffReviewPane {
         make()
         if case .remote = source { followConnection() } else { load() }
         followChoice()
+        followRewind()
     }
 
     func stop() {
@@ -447,6 +450,27 @@ final class DiffReviewPane {
         changes.visibility = offersChange && (review.scope == .unstaged || review.scope == .staged) ? .visible : .collapsed
         headerState = (isLoading && !isReadingAgain ? L10n.string("Loading") : shown == nil ? nil : snapshot.countsTitle, false)
         fitBar()
+    }
+
+    private func followRewind() {
+        guard let scopeBar, let rewind = context.fileRewind, !isStopped else { return }
+        let (offers, revision) = withObservationTracking {
+            let actions = rewind()
+            return (actions?.offersRewind == true, actions?.state.revision ?? [])
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.followRewind() }
+        }
+        scopeBar.showRewind(offers, or: refresh)
+        defer { rewindRevision = revision }
+        if let rewindRevision, rewindRevision != revision { load(again: true) }
+    }
+
+    private func askToRewind() {
+        guard let rewind = context.fileRewind else { return }
+        FileRewindDialog.ask(.rewind, of: rewind, over: view, log: log) { [weak self] in
+            guard let self, !self.isStopped else { return }
+            _ = try? self.refresh.focus(.programmatic)
+        }
     }
 
     private var offersChange: Bool {

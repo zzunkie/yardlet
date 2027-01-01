@@ -51,7 +51,7 @@ final class FileRewindCard {
     }
 
     private func currentActions() -> TaskFileRewindActions? {
-        taskID.flatMap(model.store.session).flatMap { model.taskFileRewindActions(for: $0) }
+        taskID.flatMap { model.taskFileRewindActions(of: $0) }
     }
 
     private func read() {
@@ -182,13 +182,16 @@ final class FileRewindCard {
     }
 
     private func ask(_ request: FileRewindReviewing.Request) {
-        guard let actions = currentActions(), actions.isIdle else { return }
-        let id = actions.taskID
-        let reviewing = FileRewindReviewing(request, actions: actions) { [weak model] in
-            guard let model, let session = model.store.session(id) else { return false }
-            return model.taskFileRewindActions(for: session)?.isIdle == true
+        guard let taskID else { return }
+        FileRewindDialog.ask(request, of: { [weak model] in model?.taskFileRewindActions(of: taskID) }, over: view, log: log) {
+            [weak self] in self?.onLoseKeyboard()
         }
-        FileRewindDialog(reviewing, log: log).show(over: view) { [weak self] in self?.onLoseKeyboard() }
+    }
+}
+
+extension AppModel {
+    func taskFileRewindActions(of taskID: SessionRecord.ID) -> TaskFileRewindActions? {
+        store.session(taskID).flatMap { taskFileRewindActions(for: $0) }
     }
 }
 
