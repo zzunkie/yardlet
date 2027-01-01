@@ -828,11 +828,13 @@ final class MailWindowState {
 
     func leave(_ center: MailboxCenter) {
         isAway = true
+        attachments.leave()
         if !isLeaving, let composition, unsentNote != nil || isChanged(composition) { putAside(in: center) }
     }
 
     func rest(in center: MailboxCenter) {
         isResting = true
+        attachments.leave()
         guard !isLeaving else { return }
         keepOpen(in: center)
     }

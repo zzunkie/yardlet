@@ -151,10 +151,13 @@ final class ImageViewerModel {
 
     func save(over window: NSWindow?) {
         guard case let .image(_, data) = content, let item else { return }
-        Self.save(data, name: item.name, over: window) { [weak self] in self?.canvas?.takeKeyboard() }
+        var source: URL?
+        if case let .url(url) = item.source { source = url }
+        Self.save(data, name: item.name, source: source, over: window) { [weak self] in self?.canvas?.takeKeyboard() }
     }
 
-    static func save(_ data: Data, name: String, over window: NSWindow?, then: (@MainActor () -> Void)? = nil) {
+    static func save(_ data: Data, name: String, source: URL? = nil, over window: NSWindow?,
+                     then: (@MainActor () -> Void)? = nil) {
         let type = type(of: data) ?? .png
         let panel = NSSavePanel()
         panel.allowedContentTypes = [type]
@@ -165,6 +168,7 @@ final class ImageViewerModel {
             guard response == .OK, let url = panel.url else { return }
             do {
                 try data.write(to: url, options: .atomic)
+                MailAttachmentFiles.keepMark(from: source, on: url)
             } catch {
                 if let window { NSAlert(error: error).beginSheetModal(for: window) } else { NSAlert(error: error).runModal() }
             }

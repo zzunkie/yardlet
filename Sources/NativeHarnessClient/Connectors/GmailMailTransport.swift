@@ -104,10 +104,10 @@ struct GmailMailTransport: MailAccountTransport {
 
     var readsAttachments: Bool { true }
 
-    func attachment(_ file: MailAttachment, of messageID: String,
+    func attachment(_ file: MailAttachment, of messageID: String, limit: Int,
                     progress: @escaping @Sendable (Double) -> Void) async throws -> Data {
         let wire = Double(max(1, ((file.size + 2) / 3) * 4))
-        return try await api.attachmentData(messageID: messageID, attachment: file, limit: MailAttachmentDownload.largestBytes,
+        return try await api.attachmentData(messageID: messageID, attachment: file, limit: limit,
                                             progress: { progress(min(1, Double($0) / wire)) })
     }
 

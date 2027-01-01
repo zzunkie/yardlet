@@ -24,9 +24,10 @@ struct IMAPMailTransport: MailAccountTransport {
     func changeCursor() async throws -> String { try await session.changeCursor() }
     func changes(since cursor: String) async throws -> MailChanges { try await session.changes(since: cursor) }
     var readsAttachments: Bool { true }
-    func attachment(_ file: MailAttachment, of messageID: String,
+    func attachment(_ file: MailAttachment, of messageID: String, limit: Int,
                     progress: @escaping @Sendable (Double) -> Void) async throws -> Data {
-        try await session.attachment(file.id, in: messageID, limit: MailAttachmentDownload.largestBytes, progress: progress).data
+        try await session.attachment(file.id, in: messageID, limit: limit, progress: progress,
+                                     tooLarge: ConnectorResponseLimit(maximumBytes: limit)).data
     }
 }
 
@@ -311,7 +312,8 @@ actor IMAPMailSession {
     }
 
     func attachment(_ attachmentID: String, in messageID: String, limit: Int = MailAttachmentDownload.maximumBytes,
-                    progress: (@Sendable (Double) -> Void)? = nil) async throws -> (data: Data, filename: String, mimeType: String) {
+                    progress: (@Sendable (Double) -> Void)? = nil,
+                    tooLarge: (any Error)? = nil) async throws -> (data: Data, filename: String, mimeType: String) {
         let ref = try IMAPMessageRef.parse(messageID)
         let missing = MailFailure(kind: .unavailable, message: L10n.string("No attachment with that ID on this message."))
         return try await run { client in
@@ -321,20 +323,27 @@ actor IMAPMailSession {
                 let files = try await self.wholeMessage(client, ref).attachments
                 guard files.indices.contains(index) else { throw missing }
                 let file = files[index]
+                guard file.body.count <= limit else { throw tooLarge ?? MailFailure(kind: .unavailable, message: L10n.string("Attachment exceeds the download size limit.")) }
                 progress?(1)
                 return (file.body, file.filename ?? L10n.string("Attachment"), file.contentType)
             }
 
             guard let file = Self.files(head.bodyStructure).first(where: { $0.section == attachmentID }),
                   let size = file.size else { throw missing }
-            let tooLarge = MailFailure(kind: .unavailable, message: L10n.string("Attachment exceeds the download size limit."))
+            let tooLarge = tooLarge ?? MailFailure(kind: .unavailable, message: L10n.string("Attachment exceeds the download size limit."))
             let wireLimit = Self.attachmentWireLimit(encoding: file.encoding, decodedLimit: limit)
             guard size <= wireLimit else { throw tooLarge }
             let reading: (@Sendable (Int) -> Void)? = progress.map { report in
                 { @Sendable bytes in report(min(1, Double(bytes) / Double(max(1, size)))) }
             }
-            let fetched = try await client.fetch(uids: [ref.uid], items: "BODY.PEEK[\(file.section)]",
+            let fetched: [IMAPFetch]
+            do {
+                fetched = try await client.fetch(uids: [ref.uid], items: "BODY.PEEK[\(file.section)]",
                                                  maximumResponseBytes: wireLimit + 65536, progress: reading)
+            } catch let failure as IMAPFailure where failure == .responseTooLarge {
+                self.drop()
+                throw tooLarge
+            }
             guard let encoded = fetched.first?.sections[file.section] else { throw missing }
             guard encoded.count <= wireLimit else { throw tooLarge }
             let bytes = MIMETransfer.decode(Array(encoded)[...], encoding: file.encoding, prefixLimit: limit + 1)
@@ -368,12 +377,54 @@ actor IMAPMailSession {
         message.html = text(html)
         message.text = GmailText.bodyText(plain: text(plain), html: message.html) ?? ""
         message.snippet = Self.snippet(message.text)
-        message.attachments = Self.files(structure).enumerated().map { index, part in
-            MailAttachment(id: part.section.isEmpty ? "\(index)" : part.section,
-                           name: part.filename.map(MIMEWords.decode) ?? L10n.string("Attachment"),
-                           size: part.size ?? 0, mimeType: "\(part.type)/\(part.subtype)")
+        let bodies = Set([plain, html].compactMap { $0?.section })
+        let files = Self.files(structure).filter { !bodies.contains($0.section) }
+        let placed = try await pictures(client, ref, structure, in: message.html)
+        message.html = placed.html
+        message.attachments = files.enumerated().compactMap { index, part in
+            if let id = part.contentID, placed.names.contains(MailPictures.name(id)) { return nil }
+            return MailAttachment(id: part.section.isEmpty ? "\(index)" : part.section,
+                                  name: part.filename.map(MIMEWords.decode) ?? L10n.string("Attachment"),
+                                  size: part.size ?? 0, mimeType: "\(part.type)/\(part.subtype)")
         }
         return message
+    }
+
+    private func pictures(_ client: IMAPClient, _ ref: IMAPMessageRef, _ structure: IMAPBodyStructure?,
+                          in html: String?) async throws -> (html: String?, names: Set<String>) {
+        let cited = MailPictures.names(in: html)
+        var left = Self.attachmentWireLimit(encoding: "base64", decodedLimit: MailPictures.messageLimit)
+        let wanted = Self.leaves(structure).filter { part in
+            guard part.type == "image", let id = part.contentID, cited.contains(MailPictures.name(id)), let size = part.size,
+                  size <= Self.attachmentWireLimit(encoding: part.encoding, decodedLimit: MailPictures.pictureLimit),
+                  size <= left else { return false }
+            left -= size
+            return true
+        }
+        guard !wanted.isEmpty else { return (html, []) }
+        let items = wanted.map { "BODY.PEEK[\($0.section)]" }.joined(separator: " ")
+        let budget = wanted.reduce(65536) { $0 + ($1.size ?? 0) }
+        let fetched: IMAPFetch?
+        do {
+            fetched = try await client.fetch(uids: [ref.uid], items: items, maximumResponseBytes: budget).first
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            return (html, [])
+        }
+        var found: [String: Data] = [:]
+        for part in wanted {
+            guard let id = part.contentID, let encoded = fetched?.sections[part.section] else { continue }
+            let bytes = MIMETransfer.decode([UInt8](encoded)[...], encoding: part.encoding, prefixLimit: MailPictures.pictureLimit + 1)
+            found[MailPictures.name(id)] = Data(bytes)
+        }
+        return MailPictures.placing(found, in: html)
+    }
+
+
+    private static func leaves(_ structure: IMAPBodyStructure?) -> [IMAPBodyStructure] {
+        guard let structure else { return [] }
+        return structure.isMultipart ? structure.parts.flatMap(leaves) : [structure]
     }
 
     private static func files(_ structure: IMAPBodyStructure?) -> [IMAPBodyStructure] {
@@ -782,7 +833,7 @@ actor IMAPMailSession {
             drop()
             await refused()
             return MailFailure(kind: .signInRequired, message: L10n.string("The mail server refused the app password."))
-        case is MailFailure, is GmailOutgoingMessage.Problem:
+        case is MailFailure, is GmailOutgoingMessage.Problem, is ConnectorResponseLimit:
             return error
         default:
             return MailFailure(kind: .unavailable, message: error.localizedDescription)

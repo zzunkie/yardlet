@@ -153,7 +153,7 @@ struct MailAttachmentIcon: View {
 
 enum MailAttachmentThumbnail {
     @MainActor static func icon(for name: String) -> NSImage {
-        let kind = (name as NSString).pathExtension
+        let kind = (MailAttachmentDownload.safeName(name) as NSString).pathExtension
         return NSWorkspace.shared.icon(for: UTType(filenameExtension: kind) ?? .data)
     }
 
@@ -198,7 +198,7 @@ enum MailAttachmentSaving {
     @MainActor static func dragged(_ item: MailAttachmentViewer.Item, viewer: MailAttachmentViewer) -> NSItemProvider {
         let provider = NSItemProvider()
         provider.suggestedName = MailAttachmentDownload.safeName(item.file.name)
-        let type = UTType(filenameExtension: (item.file.name as NSString).pathExtension) ?? .data
+        let type = UTType(filenameExtension: (MailAttachmentDownload.safeName(item.file.name) as NSString).pathExtension) ?? .data
         provider.registerFileRepresentation(forTypeIdentifier: type.identifier, fileOptions: [], visibility: .all) { done in
             Task { @MainActor in
                 let url = await viewer.file(for: item)

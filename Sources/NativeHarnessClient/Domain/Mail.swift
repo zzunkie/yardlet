@@ -189,14 +189,14 @@ protocol MailAccountTransport: Sendable {
     func changeCursor() async throws -> String
     func changes(since cursor: String) async throws -> MailChanges
     var readsAttachments: Bool { get }
-    func attachment(_ file: MailAttachment, of messageID: String,
+    func attachment(_ file: MailAttachment, of messageID: String, limit: Int,
                     progress: @escaping @Sendable (Double) -> Void) async throws -> Data
 }
 
 extension MailAccountTransport {
     var readsAttachments: Bool { false }
 
-    func attachment(_ file: MailAttachment, of messageID: String,
+    func attachment(_ file: MailAttachment, of messageID: String, limit: Int,
                     progress: @escaping @Sendable (Double) -> Void) async throws -> Data {
         throw MailFailure(kind: .unavailable, message: L10n.string("This file can't be opened here."))
     }

@@ -74,7 +74,7 @@ struct ImageContextMenu: View {
         Button(L10n.string("Save Image…")) {
             Task { @MainActor in
                 guard let bytes = await data() else { return NSSound.beep() }
-                ImageViewerModel.save(bytes, name: name, over: NSApp.keyWindow)
+                ImageViewerModel.save(bytes, name: name, source: file, over: NSApp.keyWindow)
             }
         }
         if let file {

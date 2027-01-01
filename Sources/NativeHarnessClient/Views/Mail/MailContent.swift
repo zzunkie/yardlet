@@ -50,6 +50,8 @@ struct MailContent: View {
         .background(ParityTheme.canvas)
         .environment(\.mailAttachmentViewer, window.attachments)
         .onChange(of: MailAttachmentKey(window.thread), initial: true) { window.attachments.follow(window.thread, in: center) }
+        .onAppear { window.attachments.follow(window.thread, in: center) }
+        .onDisappear { window.attachments.leave() }
     }
 
     @ViewBuilder

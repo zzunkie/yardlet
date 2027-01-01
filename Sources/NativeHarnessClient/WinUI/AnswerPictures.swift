@@ -365,7 +365,7 @@ final class AnswerPictures {
             menu.items.append(MenuFlyoutSeparator())
         }
         menu.items.append(TaskActions.item(L10n.string("View the image")) { open(root()) })
-        ImageActions.add(to: menu, name: picture.name, root: root) { await picture.originalData() }
+        ImageActions.add(to: menu, name: picture.name, source: picture.file, root: root) { await picture.originalData() }
         guard let file = picture.file else { return menu }
         menu.items.append(MenuFlyoutSeparator())
         for (title, action) in FilePreviews.outside(file, home) { menu.items.append(TaskActions.item(title, action: action)) }

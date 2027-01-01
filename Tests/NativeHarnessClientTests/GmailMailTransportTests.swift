@@ -43,10 +43,16 @@ final class GmailMailTransportTests: XCTestCase {
         XCTAssertTrue(gmail.requests.allSatisfy { $0.method == "GET" }, "Reading changes nothing")
         XCTAssertTrue(transport.readsAttachments)
         let shares = MailProgressLog()
-        let file = try await transport.attachment(try XCTUnwrap(thread.messages[2].attachments.first), of: "q3",
+        var listed = try XCTUnwrap(thread.messages[2].attachments.first)
+        let file = try await transport.attachment(listed, of: "q3", limit: MailAttachmentFiles.largest,
                                                   progress: { shares.add($0) })
         XCTAssertEqual(file, Data("%PDF-1.4".utf8))
         XCTAssertEqual(shares.values.last, 1)
+        listed.size = 1
+        do {
+            _ = try await transport.attachment(listed, of: "q3", limit: 4, progress: { _ in })
+            XCTFail("A file larger than its listed size stops at the asked limit")
+        } catch is ConnectorResponseLimit {}
 
         let pictured = try await transport.thread("t-inline")
         XCTAssertEqual(pictured.messages.first?.attachments.map(\.name), ["notes.txt"], "A picture the body shows is no file")

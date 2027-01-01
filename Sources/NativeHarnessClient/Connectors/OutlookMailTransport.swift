@@ -150,9 +150,10 @@ struct OutlookMailTransport: MailAccountTransport {
             let names = MailPictures.names(in: messages[index].html)
             let shown = pictures.filter { $0.file.message == index && names.contains($0.name) && MailPictures.isShown($0.data) }
             let named = Dictionary(shown.map { ($0.name, $0.data) }, uniquingKeysWith: { first, _ in first })
-            messages[index].html = MailPictures.placed(named, in: messages[index].html)
+            let placed = MailPictures.placing(named, in: messages[index].html)
+            messages[index].html = placed.html
             messages[index].attachments = Self.attachments(files[messages[index].id] ?? [], listsInline: !messages[index].isDraft,
-                                                           without: Set(shown.map(\.file.content)))
+                                                           without: Set(shown.filter { placed.names.contains($0.name) }.map(\.file.content)))
         }
         return messages
     }
@@ -190,10 +191,9 @@ struct OutlookMailTransport: MailAccountTransport {
 
     var readsAttachments: Bool { true }
 
-    func attachment(_ file: MailAttachment, of messageID: String,
+    func attachment(_ file: MailAttachment, of messageID: String, limit: Int,
                     progress: @escaping @Sendable (Double) -> Void) async throws -> Data {
-        let limit = MailAttachmentDownload.largestBytes
-        guard file.size <= limit else { throw GraphAPI.Failure.tooLarge(bytes: file.size, limit: limit) }
+        guard file.size <= limit else { throw ConnectorResponseLimit(maximumBytes: limit) }
         let path = ["me", "messages", try GraphAPI.segment(messageID), "attachments", try GraphAPI.segment(file.id), "$value"]
         let size = Double(max(1, file.size))
         return try await api.bytes(path, maximumBytes: limit, progress: { progress(min(1, Double($0) / size)) })

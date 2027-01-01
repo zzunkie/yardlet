@@ -45,12 +45,13 @@ enum ImageActions {
     }
 
     @discardableResult
-    static func save(_ data: Data, name: String, over root: XamlRoot?) async -> (any Swift.Error)? {
+    static func save(_ data: Data, name: String, source: URL? = nil, over root: XamlRoot?) async -> (any Swift.Error)? {
         let window = root?.contentIslandEnvironment?.appWindowId.value ?? 0
         guard let file = await WindowsFolderPicker.chooseSavePlace(window: window, title: saveTitle,
                                                                    name: savedName(for: name, data: data)) else { return nil }
         do {
             try await Task.detached(priority: .userInitiated) { try KeptFile.replace(file, with: data) }.value
+            MailAttachmentFiles.keepMark(from: source, on: file)
             QAEventLog.shared.write("image saved: \(data.count) bytes")
             return nil
         } catch {
@@ -66,7 +67,7 @@ enum ImageActions {
         return { place.root }
     }
 
-    static func add(to menu: MenuFlyout, name: String, root: @escaping @MainActor () -> XamlRoot?,
+    static func add(to menu: MenuFlyout, name: String, source: URL? = nil, root: @escaping @MainActor () -> XamlRoot?,
                     data: @escaping @MainActor () async -> Data?) {
         menu.items.append(TaskActions.item(L10n.string("Copy Image")) {
             Task { await copy(data()) }
@@ -75,7 +76,7 @@ enum ImageActions {
             Task {
                 let root = root()
                 guard let data = await data() else { return WindowsBeep.refuse(L10n.string("The image could not be opened.")) }
-                if let error = await save(data, name: name, over: root) { tell(error, over: root) }
+                if let error = await save(data, name: name, source: source, over: root) { tell(error, over: root) }
             }
         })
     }

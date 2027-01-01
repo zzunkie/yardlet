@@ -67,7 +67,7 @@ struct IMAPBodyStructure: Hashable, Sendable {
 
     var isAttachment: Bool {
         guard !isMultipart else { return false }
-        if let disposition { return disposition == "attachment" }
+        if disposition == "attachment" { return true }
         if type == "message" { return true }
         return filename != nil && type != "text"
     }

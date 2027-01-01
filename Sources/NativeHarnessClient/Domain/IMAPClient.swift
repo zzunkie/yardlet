@@ -6,6 +6,8 @@ enum IMAPFailure: Error, Equatable, LocalizedError {
     case missingCapability(String)
     case unexpected(String)
 
+    static var responseTooLarge: IMAPFailure { .unexpected(L10n.string("The response exceeds the size limit.")) }
+
     var errorDescription: String? {
         switch self {
         case let .refused(text): L10n.format("The mail server refused the request: %@", text)
@@ -534,7 +536,7 @@ actor IMAPClient {
                 return line
             }
             if let remainingResponseBytes, buffer.count >= remainingResponseBytes {
-                throw IMAPFailure.unexpected(L10n.string("The response exceeds the size limit."))
+                throw IMAPFailure.responseTooLarge
             }
             try await fill()
         }
@@ -543,7 +545,7 @@ actor IMAPClient {
     private func chargeResponse(_ count: Int) throws {
         guard let remainingResponseBytes else { return }
         guard count <= remainingResponseBytes else {
-            throw IMAPFailure.unexpected(L10n.string("The response exceeds the size limit."))
+            throw IMAPFailure.responseTooLarge
         }
         self.remainingResponseBytes = remainingResponseBytes - count
     }

@@ -96,6 +96,14 @@ final class IMAPMailTransportTests: XCTestCase {
                     return ("* 2 FETCH (UID 12 BODY[2] {\(encoded.utf8.count)}\r\n\(encoded))\r\n", "OK")
                 case "UID FETCH 13 (BODY.PEEK[2])":
                     return ("* 3 FETCH (UID 13 BODY[2] {1000000000}\r\n", "OK")
+                case "UID FETCH 14 (UID FLAGS INTERNALDATE RFC822.SIZE BODYSTRUCTURE)":
+                    return ("* 4 FETCH (UID 14 RFC822.SIZE 5000000 BODYSTRUCTURE (\(Self.pictured(encoded))))\r\n", "OK")
+                case "UID FETCH 14 (BODY.PEEK[HEADER] BODY.PEEK[1])":
+                    let html = Self.picturedHTML
+                    return ("* 4 FETCH (UID 14 BODY[HEADER] {0}\r\n BODY[1] {\(html.utf8.count)}\r\n\(html))\r\n", "OK")
+                case "UID FETCH 14 (BODY.PEEK[2])":
+                    let png = FakeGmailPNG.base64
+                    return ("* 4 FETCH (UID 14 BODY[2] {\(png.utf8.count)}\r\n\(png))\r\n", "OK")
                 default:
                     return state.answer(command, literal)
                 }
@@ -146,22 +154,43 @@ final class IMAPMailTransportTests: XCTestCase {
         XCTAssertTrue(transport.readsAttachments)
         let shares = MailProgressLog()
         let wanted = MailAttachment(id: "2", name: filename, size: encoded.utf8.count - 1, mimeType: "application/pdf")
-        let large = try await transport.attachment(wanted, of: "7:12:INBOX", progress: { shares.add($0) })
+        let large = try await transport.attachment(wanted, of: "7:12:INBOX", limit: MailAttachmentFiles.largest, progress: { shares.add($0) })
         XCTAssertEqual(large, pdf, "A file past the agents' limit is read whole for the mailbox")
         XCTAssertEqual(shares.values, shares.values.sorted())
         XCTAssertGreaterThan(shares.values.count, 0)
         let small = try await transport.attachment(MailAttachment(id: "0", name: filename, size: pdf.count, mimeType: "application/pdf"),
-                                                   of: "7:11:INBOX", progress: { _ in })
+                                                   of: "7:11:INBOX", limit: MailAttachmentFiles.largest, progress: { _ in })
         XCTAssertEqual(small, pdf)
         do {
             _ = try await transport.attachment(MailAttachment(id: "1", name: "large.zip", size: 1_000_000_000, mimeType: "application/zip"),
-                                               of: "7:12:INBOX", progress: { _ in })
+                                               of: "7:12:INBOX", limit: MailAttachmentFiles.largest, progress: { _ in })
             XCTFail("A file larger than the mailbox opens is not read")
         } catch {}
+
+        do {
+            _ = try await transport.attachment(wanted, of: "7:12:INBOX", limit: 16, progress: { _ in })
+            XCTFail("A file over the asked limit is not read")
+        } catch is ConnectorResponseLimit {}
+
+        let pictured = try await transport.thread("7:14:INBOX")
+        let message = try XCTUnwrap(pictured.messages.first)
+        XCTAssertEqual(message.attachments.map(\.name), ["contract.pdf"],
+                       "A large message keeps an inline file and leaves out the picture its body shows")
+        XCTAssertEqual(message.attachments.map(\.id), ["3"])
+        XCTAssertTrue(message.html?.contains("data:image/png;base64,") == true)
 
         let commands = opener.imapServers.flatMap(\.commands)
         XCTAssertFalse(commands.contains("UID FETCH 12 (BODY.PEEK[1])"))
         XCTAssertFalse(commands.contains { $0.contains("../2") || $0.contains("STORE") })
+    }
+
+    private static let picturedHTML = #"<p>Logo <img src="cid:logo@example"></p>"#
+
+    private static func pictured(_ pdf: String) -> String {
+        #"("TEXT" "HTML" ("CHARSET" "utf-8") NIL NIL "7BIT" \#(picturedHTML.utf8.count) 1 NIL NIL NIL)"#
+            + #"("IMAGE" "PNG" NIL "<logo@example>" NIL "BASE64" \#(FakeGmailPNG.base64.utf8.count) NIL ("INLINE" NIL) NIL)"#
+            + #"("APPLICATION" "PDF" NIL NIL NIL "BASE64" \#(pdf.utf8.count) NIL ("INLINE" ("FILENAME" "contract.pdf")) NIL)"#
+            + #" "MIXED""#
     }
 
     func testAPictureTheBodyShowsIsNotListedAsAFile() {

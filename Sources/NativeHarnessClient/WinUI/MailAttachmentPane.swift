@@ -60,7 +60,7 @@ final class MailAttachmentPane {
     }
 
     func takeKeyboard() {
-        _ = try? close.focus(.programmatic)
+        WindowKeyboard.give(to: close)
     }
 
     private func layOut() {
@@ -111,6 +111,7 @@ final class MailAttachmentPane {
     private func showContent(_ state: State) {
         drawnFetch = (state.item, state.fetch)
         let item = state.item, words = MailAttachmentFiles.sizeText(item.file)
+        let name = MailAttachmentDownload.safeName(item.file.name)
         switch state.fetch {
         case .ready(let url)?:
             let unavailable: @MainActor () -> UIElement = { [weak self] in
@@ -118,23 +119,21 @@ final class MailAttachmentPane {
                              action: (L10n.string("Open in Another App"), { self?.openOutside() })) ?? Border()
             }
             slot.child = switch WorkspaceFileMedia(url).map(\.kind) {
-            case .image?: FilePreviews.image(url, name: item.file.name, unavailable: unavailable)
-            case .pdf?: PDFPages.view(url, name: item.file.name, unavailable: { _ in unavailable() })
+            case .image?: FilePreviews.image(url, name: name, unavailable: unavailable)
+            case .pdf?: PDFPages.view(url, name: name, unavailable: { _ in unavailable() })
             case let kind? where kind == .movie || kind == .audio:
-                FilePreviews.film(url, name: item.file.name, isSound: kind == .audio, unavailable: unavailable)
+                FilePreviews.film(url, name: name, isSound: kind == .audio, unavailable: unavailable)
             default: unavailable()
             }
         case .asking?:
-            slot.child = notice(item.file.name, L10n.format("This file is %@. It is downloaded only when you ask.", words),
+            slot.child = notice(item.file.name, MailAttachmentFiles.askingWords(item.file),
                                 action: (L10n.string("Download"), { [viewer] in viewer.read(item, confirmed: true) }))
         case .reading(let share)?:
             var parts: [FrameworkElement] = [ComposerParts.glyph(MailParts.Glyph.attachment, size: 34),
                                              ConversationStyle.spinner(size: 16)]
             let amount = share.map { "\(Int($0 * 100))% · \(words)" } ?? words
             parts.append(ComposerParts.label(amount, size: 12.5, weight: 400))
-            if MailAttachmentFiles.isLarge(item.file) {
-                parts.append(ConversationStyle.grayButton(L10n.string("Cancel")) { [viewer] in viewer.cancel(item) })
-            }
+            parts.append(ConversationStyle.grayButton(L10n.string("Cancel")) { [viewer] in viewer.cancel(item) })
             let column = ConnectorSetupParts.column(spacing: 12)
             column.horizontalAlignment = .center
             column.verticalAlignment = .center

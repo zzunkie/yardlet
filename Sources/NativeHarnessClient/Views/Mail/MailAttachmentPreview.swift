@@ -24,6 +24,7 @@ struct MailAttachmentPreview: View {
             .padding(.bottom, 20)
         }
         .background(ParityTheme.canvas)
+        .background(MailAttachmentKeys(viewer: viewer))
         .task(id: url) {
             drawsPreview = nil
             guard let url else { return }
@@ -82,7 +83,7 @@ struct MailAttachmentPreview: View {
                    }))
         case .asking?:
             notice(title: item.file.name,
-                   detail: L10n.format("This file is %@. It is downloaded only when you ask.", MailAttachmentFiles.sizeText(item.file)),
+                   detail: MailAttachmentFiles.askingWords(item.file),
                    action: (L10n.string("Download"), { viewer.read(item, confirmed: true) }))
         case .reading(let share)?:
             VStack(spacing: 12) {
@@ -95,9 +96,7 @@ struct MailAttachmentPreview: View {
                 Text(MailAttachmentFiles.sizeText(item.file))
                     .font(.parity(.caption, scale: scale).monospacedDigit())
                     .foregroundStyle(ParityTheme.text2)
-                if MailAttachmentFiles.isLarge(item.file) {
-                    button(L10n.string("Cancel"), prominent: false) { viewer.cancel(item) }
-                }
+                button(L10n.string("Cancel"), prominent: false) { viewer.cancel(item) }
             }
         case .failed(let reason)?:
             notice(title: L10n.string("This file could not be downloaded"), detail: reason,
@@ -148,12 +147,11 @@ struct MailAttachmentPreview: View {
                             action: @escaping () -> Void) -> some View {
         Group {
             if NewDesign.isOn {
-                DesignIconButton(systemName: systemName, help: help, action: action)
+                DesignIconButton(systemName: systemName, help: help, shortcut: shortcut, action: action)
             } else {
-                ParityIconButton(systemName: systemName, help: help, action: action)
+                ParityIconButton(systemName: systemName, help: help, shortcut: shortcut, action: action)
             }
         }
-        .keyboardShortcut(shortcut)
     }
 
     @ViewBuilder private func button(_ title: String, prominent: Bool, perform: @escaping () -> Void) -> some View {
@@ -175,16 +173,62 @@ struct MailQuickLook: NSViewRepresentable {
     func makeNSView(context: Context) -> QLPreviewView {
         let view = QLPreviewView(frame: .zero, style: .normal) ?? QLPreviewView()
         view.autostarts = true
-        view.shouldCloseWithWindow = true
+        view.shouldCloseWithWindow = false
         view.previewItem = url as NSURL
         return view
     }
 
     func updateNSView(_ view: QLPreviewView, context: Context) {
-        if (view.previewItem as? NSURL) as URL? != url { view.previewItem = url as NSURL }
+        if view.previewItem?.previewItemURL != url { view.previewItem = url as NSURL }
     }
 
     static func dismantleNSView(_ view: QLPreviewView, coordinator: ()) {
+        view.previewItem = nil
         view.close()
+    }
+}
+
+struct MailAttachmentKeys: NSViewRepresentable {
+    let viewer: MailAttachmentViewer
+
+    func makeNSView(context: Context) -> KeyView { KeyView(viewer: viewer) }
+    func updateNSView(_ view: KeyView, context: Context) { view.viewer = viewer }
+
+    final class KeyView: NSView {
+        var viewer: MailAttachmentViewer
+        private var monitor: Any?
+
+        init(viewer: MailAttachmentViewer) {
+            self.viewer = viewer
+            super.init(frame: .zero)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                MainActor.assumeIsolated { self?.take(event) == true } ? nil : event
+            }
+        }
+
+        private func take(_ event: NSEvent) -> Bool {
+            guard let window, event.window === window, !(window.firstResponder is NSText), !MacShortcut.isComposingText,
+                  window.attachedSheet == nil else { return false }
+            let key = MacShortcutEvent(event)
+            switch [MacShortcut.imageClose, .imagePrevious, .imageNext].first(where: { $0.matches(key) }) {
+            case .imageClose: viewer.close()
+            case .imagePrevious: viewer.showPrevious()
+            case .imageNext: viewer.showNext()
+            default: return false
+            }
+            return true
+        }
     }
 }

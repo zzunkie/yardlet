@@ -207,28 +207,37 @@ connector › **Mail (IMAP)**, as Apple Mail and Thunderbird add them.
 ## Files in a message
 
 - A message lists its files under its text: a picture or PDF as a small preview, anything else as its kind's
-  icon with its name and size. A picture the body already shows where its `cid:` points is left out of the list
-  (Gmail and IMAP through `MailPictures.placing`, Outlook by Graph's `isInline`).
+  icon with its name and size. A picture the body shows where its `cid:` points is left out of the list once it is
+  placed in the body (`MailPictures.placing`, within the 5 MB a message's pictures may take); one that did not fit
+  stays listed. An IMAP message too large to read whole (over 4 MB) lists every named part but its text, an `inline`
+  one too, and places the pictures its body names from their own parts.
 - Choosing a file opens it large in the thread's place (`MailAttachmentPreview`, `MailAttachmentPane` on Windows).
-  The arrows, or the left and right arrow keys, go to the message's other files, and Escape closes it. Pictures, PDFs,
-  films and sound are drawn with the same views as a workspace file (`WorkspaceFileMediaView`, and `FilePreviews`
-  and `PDFPages` on Windows); on the Mac any other kind Quick Look draws is shown through it. A kind nothing here
-  draws offers only **Open in Another App**.
+  The arrows, or the left and right arrow keys, go to the same message's other files, and Escape closes it; on the
+  Mac the keys are left to a text field being edited. Pictures, PDFs, films and sound are drawn with the same views
+  as a workspace file (`WorkspaceFileMediaView`, and `FilePreviews` and `PDFPages` on Windows); on the Mac any other
+  kind Quick Look draws is shown through it. A kind nothing here draws offers only **Open in Another App**. A file's
+  kind is read from its name as text only, never by asking the file system about the sender's name.
 - **Save…** asks where to put one file; **Save All…**, shown with two or more, asks for a folder and gives a file
-  whose name is taken a number (`quote 2.pdf`). On the Mac a file can also be dragged out to the Finder, and its
-  menu opens, opens in another app or saves it. On Windows the system's own save and folder dialogs are used.
-- A file is read only when it is shown, saved or dragged, through the transport's `attachment(_:of:progress:)`: Gmail's
-  `attachments.get`, Graph's `attachments/{id}/$value`, and IMAP's `BODY.PEEK` of that part (or of the whole message
-  when it is small). Previews of pictures and PDFs up to 10 MB are read when the list is shown, two at a time. A file
-  over 25 MB shows its size first and is read only when **Download** is chosen, with its progress and **Cancel**. A file
-  over 150 MB is not read; the message's page on the service gets it. An account from another computer lists
-  names and sizes only.
+  whose name is taken a number (`quote 2.pdf`), choosing the name once the file is read and never writing over one
+  that appears meanwhile. On the Mac a file can also be dragged out to the Finder, and its menu opens, opens in
+  another app or saves it. On Windows the system's own save and folder dialogs are used.
+- A file is read only when it is shown, saved or dragged, through the transport's `attachment(_:of:limit:progress:)`:
+  Gmail's `attachments.get`, Graph's `attachments/{id}/$value`, and IMAP's `BODY.PEEK` of that part (or of the whole
+  message when it is small). Each read names the most it takes, and the transport stops there with
+  `ConnectorResponseLimit` whatever size the message listed: 10 MB for a preview of a picture or PDF listed at 10 MB
+  or less (read when the list is shown, two at a time), 25 MB for a file shown, and 150 MB once **Download** is
+  chosen or the file is saved or dragged. A file listed over 25 MB, or found to be while it is read, shows its size
+  first and is read only when **Download** is chosen. **Cancel** stops any read in progress. A file over 150 MB is
+  not read; the message's page on the service gets it. An account from another computer lists names and sizes only.
 - A file read to be shown is written with its safe name (`MailAttachmentDownload.safeName`, readable only by the
   person) into a folder of this launch's own, `yardlet-mail-view-<id>` in the temporary folder, and marked as
   downloaded: `com.apple.quarantine` on the Mac, the Mark of the Web on Windows (`DownloadMark`). A saved copy carries
-  the same mark. The folder's files go when the thread closes or another is chosen, the folder when Yardlet quits,
-  and one left by a launch that ended without quitting once it is 12 hours old, when the mailbox next starts
-  (`MailAttachmentFiles`, `MailAttachmentViewer`).
+  the same mark, and so does a picture saved with **Save Image…** from the image viewer when it came from that folder.
+  The folder's files go, and reads in progress stop, when the thread closes or another is chosen and when the window
+  leaves the mailbox for a task, the calendar or notes; the folder goes when Yardlet quits, and one left by a launch
+  that ended without quitting once it is 12 hours old, when the mailbox next starts (`MailAttachmentFiles`,
+  `MailAttachmentViewer`). Cleaning up removes a link or junction found there, never what it points to, and a link
+  in the folder's own place is refused.
 
 ## Links
 
@@ -338,7 +347,7 @@ mail and calendar"). Either may be a Mac or a Windows PC.
 Tests: `GmailMailTransportTests`, `OutlookMailTransportTests` and `IMAPMailTransportTests` (requests and answers
 against a fake Gmail, a fake Graph and a scripted IMAP and SMTP server), `IMAPClientTests`, `SMTPClientTests` and
 `MIMEMessageTests`, `MailboxCenterTests` (the
-watch, sending, Undo and Drafts), `MailHTMLBodyTests` (no remote content before Show images), `MailAttachmentViewerTests` (a file read once and marked, the 25 MB and 150 MB limits, the folder emptied on close and cleaned after a launch, names taken when saving all) and
+watch, sending, Undo and Drafts), `MailHTMLBodyTests` (no remote content before Show images), `MailAttachmentViewerTests` (a file read once and marked, the limit each read names and a file larger than it said, the arrows within one message, the folder emptied on close and on leaving the mailbox and cleaned after a launch without following links, names taken when saving all, a saved preview keeping its mark) and
 `MailboxRenderingTests` (the list, a thread, writing, the hand-off, the folders and spam, and a link in the
 mailbox's own browser panel with no task's panel taking it, drawn under `.build/mailbox-qa/` in both appearances at
 1280×800 and 920×680).

@@ -160,6 +160,7 @@ final class MailPane {
             }
         }
         let files = window.attachments
+        files.follow(window.thread, in: center)
         if let item = files.shown, let position = files.position {
             return .attachment(.init(item: item, fetch: files.fetch(of: item), index: position.index, count: position.count,
                                      saveFailure: files.saveFailure))
@@ -172,7 +173,7 @@ final class MailPane {
                     pictures[item.messageID, default: [:]][item.file.id] = url
                 }
             }
-            return .thread(.init(thread: thread, account: account, role: role, failure: window.failure?.message,
+            return .thread(.init(thread: thread, account: account, role: role, failure: window.failure?.message ?? files.saveFailure,
                                  isBusy: window.draftInHand != nil, readsFiles: files.readsFiles, pictures: pictures))
         }
         if window.isOpening { return .opening }
@@ -182,12 +183,12 @@ final class MailPane {
     private func draw(_ content: Content) {
         guard content != drawn else { return }
         drawn = content
-        if case let .thread(state) = content { followFiles(of: state.thread) }
+        if case .thread = content { showPictures() }
         if case let .attachment(state) = content, let attachment { return attachment.show(state) }
         if case let .thread(state) = content, let thread, thread.key == state.thread.summary.id { return thread.show(state) }
         let hadKeyboard = thread?.hasKeyboard == true || writing?.pane.hasKeyboard == true || KeptKeyboard(in: slot) != nil
         clear()
-        defer { if hadKeyboard, writing == nil { list.focusChosen() } }
+        defer { if hadKeyboard, writing == nil, attachment == nil { list.focusChosen() } }
         switch content {
         case let .writing(id):
             let pane = MailComposePane(center: center, window: window, windowHandle: doors.windowHandle)
@@ -235,11 +236,9 @@ final class MailPane {
         }
     }
 
-    private func followFiles(of thread: MailThread) {
+    private func showPictures() {
         let files = window.attachments
-        files.follow(thread, in: center)
-        for item in files.items where MailAttachmentFiles.showsPicture(item.file) && WorkspaceFileMedia(
-            URL(fileURLWithPath: item.file.name))?.kind == .image {
+        for item in files.items where MailAttachmentFiles.showsPicture(item.file) && MailAttachmentFiles.isImage(item.file) {
             files.showPicture(item)
         }
     }

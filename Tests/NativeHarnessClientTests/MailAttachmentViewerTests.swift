@@ -36,6 +36,8 @@ final class MailAttachmentViewerTests: XCTestCase {
         _ = await viewer.file(for: items[0])
         let afterFirst = await files.reads
         XCTAssertEqual(afterFirst, ["a"], "A file is read once while its message is open")
+        let firstLimits = await files.limits
+        XCTAssertEqual(firstLimits, [MailAttachmentFiles.asksAbove], "Showing a file reads no more than the size that asks first")
 
         viewer.showNext()
         XCTAssertEqual(viewer.shown, items[1])
@@ -48,6 +50,8 @@ final class MailAttachmentViewerTests: XCTestCase {
         try await waitUntil { if case .ready? = viewer.fetch(of: items[1]) { true } else { false } }
         let afterAsking = await files.reads
         XCTAssertEqual(afterAsking, ["a", "b"])
+        let askedLimits = await files.limits
+        XCTAssertEqual(askedLimits.last, MailAttachmentFiles.largest)
 
         viewer.follow(nil, in: MailboxCenter(defaults: nil))
         XCTAssertNil(viewer.shown)
@@ -89,20 +93,149 @@ final class MailAttachmentViewerTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: recent.path))
     }
 
-    private func open(_ files: [MailAttachment]) async throws -> (MailAttachmentViewer, StoredFiles, MailMessage) {
-        let account = MailAccount(id: UUID(), address: "dana@example.com", provider: .imap)
-        let transport = StoredFiles()
+    func testAFileThatProvesLargerThanItSaidWaitsToBeAskedFor() async throws {
+        let unsized = MailAttachment(id: "a", name: "photo.png", size: 0, mimeType: "image/png")
+        let understated = MailAttachment(id: "b", name: "scan.png", size: 1024, mimeType: "image/png")
+        XCTAssertFalse(MailAttachmentFiles.showsPicture(unsized), "A picture of unknown size is not read on its own")
+        let (viewer, files, _) = try await open([unsized, understated], actual: ["b": MailAttachmentFiles.asksAbove + 1])
+        let items = viewer.items
+        viewer.showPicture(items[0])
+        viewer.showPicture(items[1])
+        try await waitUntil { await files.limits.count == 1 }
+        try await waitUntil { viewer.fetch(of: items[1]) == nil }
+        let pictureLimits = await files.limits
+        XCTAssertEqual(pictureLimits, [MailAttachmentFiles.pictureLimit], "A preview reads at most 10 MB")
+        viewer.showPicture(items[1])
+        try await Task.sleep(for: .milliseconds(100))
+        let refused = await files.limits
+        XCTAssertEqual(refused.count, 1, "A picture found too large is not read again for its preview")
+
+        viewer.show(items[1])
+        try await waitUntil { viewer.fetch(of: items[1]) == .asking }
+        let shownLimits = await files.limits
+        XCTAssertEqual(shownLimits.last, MailAttachmentFiles.asksAbove)
+        viewer.show(items[0])
+        viewer.show(items[1])
+        XCTAssertEqual(viewer.fetch(of: items[1]), .asking, "What proved large keeps asking")
+        viewer.read(items[1], confirmed: true)
+        try await waitUntil { if case .ready? = viewer.fetch(of: items[1]) { true } else { false } }
+        let confirmed = await files.limits
+        XCTAssertEqual(confirmed.last, MailAttachmentFiles.largest)
+
+        let (dragged, draggedFiles, _) = try await open([understated], actual: ["b": MailAttachmentFiles.asksAbove + 1])
+        let saved = await dragged.file(for: dragged.items[0])
+        XCTAssertNotNil(saved, "Saving or dragging a file reads it whole")
+        let draggedLimits = await draggedFiles.limits
+        XCTAssertEqual(draggedLimits, [MailAttachmentFiles.largest])
+    }
+
+    func testTheArrowsStayWithinOneMessage() async throws {
+        let first = Self.message([MailAttachment(id: "a", name: "a.txt", size: 6, mimeType: "text/plain")])
+        let second = MailMessage(id: "m2", from: MailAddress(address: "ana@example.com"), to: [], cc: [], date: Date(),
+                                 subject: "Files", snippet: "", text: "", html: nil,
+                                 attachments: ["b", "c"].map { MailAttachment(id: $0, name: "\($0).txt", size: 6, mimeType: "text/plain") },
+                                 isDraft: false, isUnread: false)
+        let (viewer, _, _) = try await open(messages: [first, second])
+        let later = viewer.items.filter { $0.messageID == "m2" }
+        viewer.show(later[0])
+        XCTAssertEqual(viewer.position?.index, 0)
+        XCTAssertEqual(viewer.position?.count, 2)
+        viewer.showPrevious()
+        XCTAssertEqual(viewer.shown, later[0], "The earlier message's file is not reached from this one")
+        viewer.showNext()
+        XCTAssertEqual(viewer.shown, later[1])
+        viewer.showNext()
+        XCTAssertEqual(viewer.shown, later[1])
+    }
+
+    func testLeavingTheMailboxDeletesWhatWasRead() async throws {
         let center = MailboxCenter(defaults: nil)
+        let ways: [(MailWindowState) -> Void] = [{ $0.leave(center) }, { $0.rest(in: center) }]
+        for leave in ways {
+            let window = MailWindowState()
+            _ = try await open(messages: [Self.message([MailAttachment(id: "a", name: "a.txt", size: 6, mimeType: "text/plain")])],
+                               into: window.attachments, center: center)
+            let url = try await XCTUnwrapAsync(await window.attachments.file(for: window.attachments.items[0]))
+            leave(window)
+            XCTAssertTrue(window.attachments.items.isEmpty)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: url.path), "Leaving the mailbox deletes its files at once")
+        }
+    }
+
+    func testCleaningUpNeverFollowsALink() async throws {
+        let manager = FileManager.default
+        let outside = temporary.appending(component: "outside")
+        try manager.createDirectory(at: outside, withIntermediateDirectories: true)
+        let kept = outside.appending(component: "keep.txt")
+        try Data("keep".utf8).write(to: kept)
+        let old = temporary.appending(component: "yardlet-mail-view-\(UUID().uuidString)")
+        try manager.createDirectory(at: old, withIntermediateDirectories: true)
+        try manager.createSymbolicLink(at: old.appending(component: "link"), withDestinationURL: outside)
+        let linked = temporary.appending(component: "yardlet-mail-view-\(UUID().uuidString)")
+        try manager.createSymbolicLink(at: linked, withDestinationURL: outside)
+        for path in [old.path, outside.path, kept.path] {
+            try manager.setAttributes([.modificationDate: Date() - 2 * MailAttachmentFiles.leftAge], ofItemAtPath: path)
+        }
+
+        XCTAssertEqual(MailAttachmentFiles.removeLeft(), [old.lastPathComponent])
+        XCTAssertEqual(try Data(contentsOf: kept), Data("keep".utf8), "What a link points to is left alone")
+        XCTAssertNotNil(try? manager.destinationOfSymbolicLink(atPath: linked.path), "A linked folder is not taken as one of ours")
+
+        MailAttachmentFiles.temporary = temporary.appending(component: "moved")
+        try manager.createDirectory(at: MailAttachmentFiles.temporary, withIntermediateDirectories: true)
+        try manager.createSymbolicLink(at: MailAttachmentFiles.root, withDestinationURL: outside)
+        XCTAssertThrowsError(try MailAttachmentFiles.folder(named: "x"), "A link in the preview folder's place is refused")
+        MailAttachmentFiles.removeAll()
+        XCTAssertEqual(try Data(contentsOf: kept), Data("keep".utf8))
+    }
+
+    func testASavedPreviewKeepsItsMarkAndANameIsOnlyWords() throws {
+        let inside = try MailAttachmentFiles.write(Data("png".utf8), named: "logo.png", in: MailAttachmentFiles.folder(named: "1"))
+        let outside = temporary.appending(component: "other.png")
+        let fromMail = temporary.appending(component: "saved-mail.png")
+        let fromElsewhere = temporary.appending(component: "saved-other.png")
+        for url in [outside, fromMail, fromElsewhere] { try Data("png".utf8).write(to: url) }
+        MailAttachmentFiles.keepMark(from: inside, on: fromMail)
+        MailAttachmentFiles.keepMark(from: outside, on: fromElsewhere)
+        XCTAssertTrue(Self.isMarked(fromMail), "Save Image on a mail picture marks the copy as downloaded")
+        XCTAssertFalse(Self.isMarked(fromElsewhere))
+
+        let remote = MailAttachment(id: "a", name: #"\\attacker.example.com\share\logo.png"#, size: 10, mimeType: "image/png")
+        XCTAssertTrue(MailAttachmentFiles.isImage(remote))
+        let sources = ["WinUI/MailPane.swift", "WinUI/MailAttachmentPane.swift", "WinUI/MailParts.swift", "WinUI/MailMessageBlock.swift",
+                       "WinUI/MailThreadPane.swift", "Views/Mail/MailAttachmentList.swift", "Views/Mail/MailAttachmentPreview.swift",
+                       "Presentation/MailAttachmentViewer.swift", "Presentation/MailAttachmentFiles.swift"]
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        for source in sources {
+            let text = try String(contentsOf: root.appending(path: "Sources/NativeHarnessClient/\(source)"), encoding: .utf8)
+            XCTAssertFalse(text.contains("fileURLWithPath: item.file.name") || text.contains("fileURLWithPath: file.name")
+                           || text.contains("URL(fileURLWithPath: item.file"),
+                           "\(source) makes a file address of a sender's file name")
+        }
+    }
+
+    private static func message(_ files: [MailAttachment]) -> MailMessage {
+        MailMessage(id: "m1", from: MailAddress(address: "ana@example.com"), to: [], cc: [], date: Date(),
+                    subject: "Files", snippet: "", text: "", html: nil, attachments: files, isDraft: false, isUnread: false)
+    }
+
+    private func open(_ files: [MailAttachment], actual: [String: Int] = [:]) async throws
+        -> (MailAttachmentViewer, StoredFiles, MailMessage) {
+        try await open(messages: [Self.message(files)], actual: actual)
+    }
+
+    private func open(messages: [MailMessage], actual: [String: Int] = [:], into viewer: MailAttachmentViewer? = nil,
+                      center: MailboxCenter? = nil) async throws -> (MailAttachmentViewer, StoredFiles, MailMessage) {
+        let account = MailAccount(id: UUID(), address: "dana@example.com", provider: .imap)
+        let transport = StoredFiles(actual: actual)
+        let center = center ?? MailboxCenter(defaults: nil)
         center.setAccounts([(account, transport)])
-        let message = MailMessage(id: "m1", from: MailAddress(address: "ana@example.com"), to: [], cc: [], date: Date(),
-                                  subject: "Files", snippet: "", text: "", html: nil, attachments: files, isDraft: false,
-                                  isUnread: false)
         let key = MailThreadKey(accountID: account.id, threadID: "m1")
-        let summary = MailThreadSummary(id: key, subject: "Files", senders: [], snippet: "", date: Date(), messageCount: 1,
+        let summary = MailThreadSummary(id: key, subject: "Files", senders: [], snippet: "", date: Date(), messageCount: messages.count,
                                         isUnread: false, isStarred: false, hasAttachments: true, hasDraft: false)
-        let viewer = MailAttachmentViewer()
-        viewer.follow(MailThread(summary: summary, messages: [message], webURL: nil), in: center)
-        return (viewer, transport, message)
+        let viewer = viewer ?? MailAttachmentViewer()
+        viewer.follow(MailThread(summary: summary, messages: messages, webURL: nil), in: center)
+        return (viewer, transport, messages[0])
     }
 
     private static func isMarked(_ url: URL) -> Bool {
@@ -116,11 +249,17 @@ final class MailAttachmentViewerTests: XCTestCase {
 
 private actor StoredFiles: MailAccountTransport {
     private(set) var reads: [String] = []
+    private(set) var limits: [Int] = []
+    private let actual: [String: Int]
+
+    init(actual: [String: Int] = [:]) { self.actual = actual }
 
     nonisolated var readsAttachments: Bool { true }
 
-    func attachment(_ file: MailAttachment, of messageID: String,
+    func attachment(_ file: MailAttachment, of messageID: String, limit: Int,
                     progress: @escaping @Sendable (Double) -> Void) async throws -> Data {
+        limits.append(limit)
+        if let size = actual[file.id], size > limit { throw ConnectorResponseLimit(maximumBytes: limit) }
         reads.append(file.id)
         progress(0.5)
         progress(1)

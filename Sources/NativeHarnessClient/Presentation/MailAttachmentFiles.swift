@@ -16,20 +16,51 @@ enum MailAttachmentFiles {
         ByteCountFormatter.string(fromByteCount: Int64(max(0, file.size)), countStyle: .file)
     }
 
+    static func askingWords(_ file: MailAttachment) -> String {
+        if isLarge(file) { return L10n.format("This file is %@. It is downloaded only when you ask.", sizeText(file)) }
+        let limit = ByteCountFormatter.string(fromByteCount: Int64(asksAbove), countStyle: .file)
+        return L10n.format("This file is larger than %@. It is downloaded only when you ask.", limit)
+    }
+
     static func isLarge(_ file: MailAttachment) -> Bool { file.size > asksAbove }
     static func isTooLarge(_ file: MailAttachment) -> Bool { file.size > largest }
 
     static func isPicture(_ file: MailAttachment) -> Bool {
         let type = file.mimeType.lowercased()
-        let kind = (file.name as NSString).pathExtension.lowercased()
-        return type.hasPrefix("image/") || type == "application/pdf" || pictureExtensions.contains(kind)
+        return type.hasPrefix("image/") || type == "application/pdf" || pictureExtensions.contains(kind(of: file))
+    }
+
+    static func isImage(_ file: MailAttachment) -> Bool {
+        FileTypes.mediaKind(forExtension: kind(of: file)) == .image
     }
 
     static func showsPicture(_ file: MailAttachment) -> Bool {
-        isPicture(file) && file.size <= pictureLimit
+        isPicture(file) && (1...pictureLimit).contains(file.size)
+    }
+
+    private static func kind(of file: MailAttachment) -> String {
+        (MailAttachmentDownload.safeName(file.name) as NSString).pathExtension.lowercased()
     }
 
     private static let pictureExtensions: Set<String> = ["png", "jpg", "jpeg", "gif", "heic", "webp", "tiff", "bmp", "pdf"]
+
+    static func holds(_ url: URL?) -> Bool {
+        guard let url, url.isFileURL else { return false }
+        func path(_ url: URL) -> String {
+            let path = url.standardizedFileURL.resolvingSymlinksInPath().path(percentEncoded: false)
+            #if os(Windows)
+            return path.lowercased()
+            #else
+            return path
+            #endif
+        }
+        let inside = path(root)
+        return path(url).hasPrefix(inside.hasSuffix("/") ? inside : inside + "/")
+    }
+
+    static func keepMark(from source: URL?, on copy: URL) {
+        if holds(source) { MailAttachmentDownload.mark(copy) }
+    }
 
     static func folder(named name: String) throws -> URL {
         let folder = root.appending(component: name, directoryHint: .isDirectory)
@@ -41,7 +72,6 @@ enum MailAttachmentFiles {
     static func write(_ data: Data, named filename: String, in folder: URL) throws -> URL {
         try makeFolder(folder)
         let url = folder.appending(component: MailAttachmentDownload.safeName(filename), directoryHint: .notDirectory)
-        try? FileManager.default.removeItem(at: url)
         try data.write(to: url, options: .withoutOverwriting)
         #if !os(Windows)
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.nativePath)
@@ -50,9 +80,9 @@ enum MailAttachmentFiles {
         return url
     }
 
-    static func copy(_ source: URL, to destination: URL) throws {
+    static func copy(_ source: URL, to destination: URL, replacing: Bool) throws {
         let manager = FileManager.default
-        if manager.fileExists(atPath: destination.nativePath) { try manager.removeItem(at: destination) }
+        if replacing, manager.fileExists(atPath: destination.nativePath) { try manager.removeItem(at: destination) }
         try manager.copyItem(at: source, to: destination)
         #if !os(Windows)
         try? manager.setAttributes([.posixPermissions: 0o644], ofItemAtPath: destination.nativePath)
@@ -75,7 +105,7 @@ enum MailAttachmentFiles {
     }
 
     static func remove(_ folder: URL) {
-        try? FileManager.default.removeItem(at: folder)
+        removeTree(folder)
     }
 
     static func removeAll() {
@@ -90,23 +120,51 @@ enum MailAttachmentFiles {
         }
         return names.filter { name in
             let folder = temporary.appending(component: name, directoryHint: .isDirectory)
-            guard newest(in: folder) < now - leftAge else { return false }
-            return (try? manager.removeItem(at: folder)) != nil
+            guard !isLink(folder), newest(in: folder) < now - leftAge else { return false }
+            removeTree(folder)
+            return !manager.fileExists(atPath: folder.nativePath)
         }
+    }
+
+    private static func isLink(_ url: URL) -> Bool {
+        FileLinks.destination(at: url.nativePath) != nil
+    }
+
+    private static func children(of folder: URL) -> [URL] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: folder.nativePath)) ?? []).map {
+            folder.appending(component: $0)
+        }
+    }
+
+    private static func isFolder(_ url: URL) -> Bool {
+        var folder: ObjCBool = false
+        return FileManager.default.fileExists(atPath: url.nativePath, isDirectory: &folder) && folder.boolValue
+    }
+
+    private static func removeTree(_ url: URL) {
+        if isLink(url) {
+            _ = FileLinks.remove(at: url.nativePath)
+            return
+        }
+        if isFolder(url) {
+            children(of: url).forEach(removeTree)
+        }
+        try? FileManager.default.removeItem(at: url)
     }
 
     private static func newest(in folder: URL) -> Date {
         let key = URLResourceKey.contentModificationDateKey
         var newest = (try? folder.resourceValues(forKeys: [key]).contentModificationDate) ?? .distantPast
-        let items = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [key])
-        while let item = items?.nextObject() as? URL {
-            newest = max(newest, (try? item.resourceValues(forKeys: [key]).contentModificationDate) ?? .distantPast)
+        for item in children(of: folder) where !isLink(item) {
+            let date = isFolder(item) ? self.newest(in: item) : (try? item.resourceValues(forKeys: [key]).contentModificationDate)
+            newest = max(newest, date ?? .distantPast)
         }
         return newest
     }
 
     private static func makeFolder(_ url: URL) throws {
         let manager = FileManager.default
+        if isLink(url) { throw CocoaError(.fileWriteNoPermission, userInfo: [NSFilePathErrorKey: url.nativePath]) }
         guard !manager.fileExists(atPath: url.nativePath) else { return }
         #if os(Windows)
         try manager.createDirectory(at: url, withIntermediateDirectories: true)

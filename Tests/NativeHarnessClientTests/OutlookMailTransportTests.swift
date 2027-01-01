@@ -39,10 +39,14 @@ final class OutlookMailTransportTests: XCTestCase {
         let read = try XCTUnwrap(graph.requests.first { $0.query["$filter"] == ["conversationId eq 'conv-quote'"] })
         XCTAssertEqual(read.headers["Prefer"], "outlook.body-content-type=\"html\"")
         XCTAssertFalse(graph.requests.contains { $0.method != "GET" }, "Reading changes nothing")
-        let quoteFile = try await transport.attachment(try XCTUnwrap(thread.messages[1].attachments.first), of: "m2",
-                                                       progress: { _ in })
+        let quoted = try XCTUnwrap(thread.messages[1].attachments.first)
+        let quoteFile = try await transport.attachment(quoted, of: "m2", limit: MailAttachmentFiles.largest, progress: { _ in })
         XCTAssertEqual(quoteFile, Data("%PDF-quote".utf8))
         XCTAssertEqual(graph.requests.last?.path, "/v1.0/me/messages/m2/attachments/att-1/$value")
+        do {
+            _ = try await transport.attachment(quoted, of: "m2", limit: 4, progress: { _ in })
+            XCTFail("A file over the asked limit is not read")
+        } catch is ConnectorResponseLimit {}
 
         try await transport.change("conv-quote", .read(true))
         try await transport.change("conv-quote", .archived)
