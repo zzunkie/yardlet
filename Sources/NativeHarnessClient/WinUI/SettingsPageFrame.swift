@@ -63,6 +63,7 @@ final class SettingsPageFrame {
         headColumn.maxWidth = Self.pageWidth
         headColumn.children.append(look.isDesign ? headBar() : headTitle)
         headColumn.children.append(headHolder)
+        if look.isDesign { headHolder.margin = Thickness(left: 0, top: look.pageAbove, right: 0, bottom: 0) }
         let headParts = StackPanel()
         headParts.children.append(headColumn)
         headParts.children.append(headLine)
@@ -181,6 +182,7 @@ final class SettingsPageFrame {
         guard let page = shown else { return }
         let inset = look.pageInset, hasHead = page.head != nil
         let isFixed = look.showsHeader(hasHead: hasHead, isListAbove: listHeight > 0)
+        if look.isDesign { headHolder.visibility = hasHead ? .visible : .collapsed }
         title.visibility = isFixed ? .collapsed : .visible
         head.visibility = isFixed ? .visible : .collapsed
         column.padding = Thickness(left: inset, top: hasHead ? 0 : look.pageAbove, right: inset,
