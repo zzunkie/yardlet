@@ -52,7 +52,7 @@ public enum RemoteFileDownload {
             if Task.isCancelled { return .failure(.cancelled) }
             guard part.ok else {
                 switch part.error?.code {
-                case .unavailable?:
+                case .unavailable? where part.error?.reason == nil:
                     drops += 1
                     guard first != nil, drops <= maxDrops, await reconnected() else { return .failure(.notConnected) }
                 case .rateLimited? where waits < maxRateLimitedWaits:

@@ -67,7 +67,7 @@ final class MailboxCenter {
     @ObservationIgnored private var writers: [Writer] = []
     @ObservationIgnored var readers: [Writer] = []
     @ObservationIgnored var lastChosen: MailboxSelection?
-    @ObservationIgnored var keepsFavorites: (@MainActor ([MailFavorite]) async throws -> [MailFavorite])?
+    @ObservationIgnored var keepsFavorites: (@MainActor ([MailFavorite], [MailFavorite]) async throws -> MailFavoritesAnswer)?
 
     struct Writer {
         weak var window: MailWindowState?

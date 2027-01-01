@@ -9,8 +9,8 @@ struct HeldMailFile {
 
 extension RemoteServer {
     func readMailFile(_ requestID: String, _ data: Data?, request: RemoteRequest, on id: UUID) async {
-        guard let data, let call = try? JSONDecoder().decode(RemoteMailFileCall.self, from: data), call.offset >= 0,
-              (1...RemoteProtocol.maxMailFileBytes).contains(call.limit) else {
+        guard let data, let call = try? JSONDecoder().decode(RemoteMailFileCall.self, from: data),
+              (1...RemoteProtocol.maxMailFileBytes).contains(call.limit), (0...call.limit).contains(call.offset) else {
             respond(.failure(requestID, RemoteError(.badRequest, "attachment takes a message's file, a limit and an offset")), to: id)
             return
         }
@@ -26,10 +26,26 @@ extension RemoteServer {
         }
         let file: RemoteMailFile
         if let held = connections[id]?.mailFile, held.key == call.key {
+            let readable = await bridge.mailFileIsReadable(data: data)
+            guard mayStillReadMailCalendar(requestID, request: request, on: id) else { return }
+            guard readable, connections[id]?.mailFile?.id == held.id else {
+                connections[id]?.mailFile = nil
+                respond(.failure(requestID, RemoteError(.notFound, "The file's account is no longer read here")), to: id)
+                return
+            }
             file = held.file
         } else {
             connections[id]?.mailFile = nil
-            let result = await bridge.mailAttachment(data: data)
+            guard mailFileReads.count < RemoteProtocol.maxMailFileReads else {
+                respond(.failure(requestID, RemoteError(.rateLimited, "Other files are being read")), to: id)
+                return
+            }
+            let bridge = bridge
+            let reading = Task { await bridge.mailAttachment(data: data) }
+            mailFileReads[id] = reading
+            let result = await reading.value
+            guard mailFileReads[id] == reading else { return }
+            mailFileReads[id] = nil
             guard mayStillReadMailCalendar(requestID, request: request, on: id) else { return }
             switch result {
             case let .success(found) where found.data.count > call.limit:

@@ -4920,6 +4920,7 @@
 "Sign in to this account again in %@'s Settings › Connectors." = "Sign in to this account again in %@'s Settings › Connectors.";
 "The calendar's answer could not be read." = "The calendar's answer could not be read.";
 "The mailbox's answer could not be read." = "The mailbox's answer could not be read.";
+"The favorites changed on another device. Try again." = "The favorites changed on another device. Try again.";
 
 /* Connector setup from a remote desktop. */
 "Access token or API key" = "Access token or API key";

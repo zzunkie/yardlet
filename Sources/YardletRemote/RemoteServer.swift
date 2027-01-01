@@ -181,6 +181,7 @@ public protocol RemoteBridge: AnyObject, Sendable {
     func calendar(action: String, data: Data?) async -> Result<Data, RemoteError>
     func mail(action: String, data: Data?, files: [RemoteFile]) async -> Result<Data, RemoteError>
     func mailAttachment(data: Data?) async -> Result<RemoteMailFile, RemoteError>
+    func mailFileIsReadable(data: Data?) async -> Bool
     func mailCalendarV2State(permitted: Bool) async -> RemoteMailCalendarV2State
     func mailCalendarV2(_ request: RemoteMailCalendarV2Request) async -> Result<RemoteMailCalendarV2Response, RemoteError>
 }
@@ -202,6 +203,7 @@ extension RemoteBridge {
         .failure(RemoteError(.unavailable))
     }
     public func mailAttachment(data: Data?) async -> Result<RemoteMailFile, RemoteError> { .failure(RemoteError(.unavailable)) }
+    public func mailFileIsReadable(data: Data?) async -> Bool { false }
     public func mailCalendarV2State(permitted: Bool) async -> RemoteMailCalendarV2State { RemoteMailCalendarV2State() }
     public func mailCalendarV2(_ request: RemoteMailCalendarV2Request) async -> Result<RemoteMailCalendarV2Response, RemoteError> {
         .failure(RemoteError(.unavailable))
@@ -542,6 +544,7 @@ public actor RemoteServer {
     private var macKey: Data?
     private var uploads: RemoteUploadStore
     var readBudgets: [String: RemoteRateBucket] = [:]
+    var mailFileReads: [UUID: Task<Result<RemoteMailFile, RemoteError>, Never>] = [:]
     var fileWritePermits: [UUID: [UUID: RemoteFileWritePermit]] = [:]
     private var auditedReads: [String: Date] = [:]
     private var sentMessages: RemoteSentMessages
@@ -654,6 +657,7 @@ public actor RemoteServer {
 
     private func wrapUp(_ connection: Connection, _ id: UUID) {
         forgetLink(on: id)
+        mailFileReads.removeValue(forKey: id)?.cancel()
         if connection.isPresent { releaseHeldPushes() }
         endTabWatch(on: id)
         endTerminals(on: id, reason: "disconnected")
@@ -2789,6 +2793,7 @@ public actor RemoteServer {
                 send(event, to: id)
             }
         case .mailCalendar:
+            for id in connections.keys where connections[id]?.mailFile != nil { connections[id]?.mailFile = nil }
             let event = RemoteEvent(.mailCalendarChanged)
             for (id, connection) in connections where connection.followsMailCalendar {
                 send(event, to: id)

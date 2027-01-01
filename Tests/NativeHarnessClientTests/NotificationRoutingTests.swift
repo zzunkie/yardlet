@@ -39,6 +39,33 @@ final class NotificationRoutingTests: XCTestCase {
         XCTAssertEqual(Set(notifications.removed), [firstID, otherID, "yardlet-mail-batch"])
     }
 
+    func testRemovingAMailAccountWhileMailboxIsOnForgetsItsFavoritesButTurningItOffKeepsThem() async throws {
+        let (model, _, _) = makeModel(sessions: [])
+        defer { UserDefaults.yardlet.removeObject(forKey: MailFavoritesStore.key) }
+        let outlook = ConnectorRecord(name: "Outlook Mail", slug: "outlook", serverURL: LocalConnectorService.outlookMail.address,
+                                      authorization: .oauth, status: .connected, localService: .outlookMail,
+                                      account: "first@example.org", accountSignInID: UUID())
+        let center = ConnectorCenter(environment: .init(
+            repository: InMemoryConnectorRepository(records: [outlook]), credentials: InMemoryConnectorCredentialStore(),
+            http: FakeAppStoreConnect(), userAgent: nil, sha256: MacOAuthUserAgent.sha256, clientVersion: "1"))
+        model.connectorCenter = center
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("MailFavoritesRemoval")))
+        defaults.set(true, forKey: MailboxPreference.key)
+        defaults.set(true, forKey: SidebarTabReading.mailOpenedKey)
+        model.followMailbox(defaults: defaults)
+        XCTAssertTrue(model.mailbox.isEnabled)
+        try await model.mailbox.addFavorite(.folder("L1", of: outlook.credentialID, named: "Clients"))
+        try await model.mailbox.addFavorite(.person("ana@example.com", named: "Ana"))
+
+        defaults.set(false, forKey: MailboxPreference.key)
+        model.followMailbox(defaults: defaults)
+        defaults.set(true, forKey: MailboxPreference.key)
+        model.followMailbox(defaults: defaults)
+        XCTAssertEqual(model.mailbox.favorites.map(\.name), ["Clients", "Ana"], "Turning the mailbox off for a while keeps them")
+        center.removeAccount(outlook.credentialID)
+        try await waitUntil { model.mailbox.favorites.map(\.name) == ["Ana"] }
+    }
+
     func testClickingANotificationBringsYardletForwardAndOpensItsTask() async throws {
         let first = task("First"), second = task("Second")
         let (model, _, attention) = makeModel(sessions: [first, second])

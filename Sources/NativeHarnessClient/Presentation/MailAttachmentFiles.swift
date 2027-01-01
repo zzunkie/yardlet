@@ -13,6 +13,10 @@ enum MailAttachmentFiles {
 
     static var root: URL { temporary.appending(component: prefix + launch, directoryHint: .isDirectory) }
 
+    static func passingFolder() -> URL {
+        temporary.appending(component: prefix + UUID().uuidString, directoryHint: .isDirectory)
+    }
+
     static func sizeText(_ file: MailAttachment) -> String {
         ByteCountFormatter.string(fromByteCount: Int64(max(0, file.size)), countStyle: .file)
     }

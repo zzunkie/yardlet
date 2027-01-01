@@ -129,6 +129,7 @@ extension AppModelRemoteBridge {
                 return .success(RemoteMailWire.encode(MailPictures.fitting(thread, bytes: RemoteProtocol.maxServerMessageBytes / 2)))
             case "change":
                 guard let change = call.change else { throw RemoteError(.badRequest, "Missing change") }
+                try await Self.check(change, through: transport)
                 try await transport.change(try required(call.threadID), change)
                 return .success(Data("{}".utf8))
             case "saveDraft":

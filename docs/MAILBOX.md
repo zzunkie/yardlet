@@ -47,7 +47,8 @@ the service does not have yet is kept on disk (see "What is kept").
 - Also on disk: the favorites (`Yardlet.mailFavorites`, `MailFavoritesStore`): at most 50 mailboxes and people in
   their order, each a mailbox's account and ID or a person's address, with the name shown. They are kept on the
   computer that holds the accounts, and another computer's window reads and changes that computer's list (below,
-  "From another computer"). Removing an account forgets its mailboxes there.
+  "From another computer"). Removing an account forgets its mailboxes there, whether the mailbox is on or off; turning
+  the mailbox off for a while forgets nothing.
 - An HTML message's content rule list is compiled into the temporary folder, not the person's Library.
 
 ## The sidebar
@@ -410,13 +411,18 @@ mail and calendar"). Either may be a Mac or a Windows PC.
 What the other computer can do with an account follows what this one tells of it with its accounts
 (`RemoteMailTransport`): deleting, reporting spam and moving, making, renaming and deleting mailboxes, emptying the Trash
 and Spam (or Gmail's web page for it), promotions kept apart, search with conditions and reading files, each as the
-account can here. Many threads change in one call and only what was refused comes back. A computer with an older
+account can here. Many threads change in one call and only what was refused comes back, each under the ID it was asked
+for and with the ID it has now, which a move on an IMAP account changes and Undo uses. A computer with an older
 Yardlet tells none of these, and the other computer then offers only the changes that came before them (read, star,
 archive, not spam, out of the Trash), one call for each thread, lists files by name and size and shows no favorites.
 This one checks every call again as its own window would: a move goes only to a mailbox of that account and never
-into Sent or Drafts, only a mailbox the person made is renamed or deleted, only the Trash or Spam is emptied, and a
-file is read within the limit the call names. The favorites are this computer's: the other one shows them and its
-changes are saved here, and every window that follows the mailbox hears of them.
+into Sent or Drafts (for one thread as for many), only a mailbox the person made is renamed or deleted, only the Trash
+or Spam is emptied, and a file is read within the limit the call names, from an account this one still reads: a file
+held for its next parts is let go once its account is removed or the mailbox turned off. An account that must be
+signed in again says so on the other computer, naming this one's Settings › Connectors. The favorites are this
+computer's: the other one shows them and its changes are saved here, each made on the list as this computer last told
+it and made again on the newer list when another computer changed it in between, so neither change is lost; every
+window that follows the mailbox hears of them.
 
 ## Code
 
@@ -451,9 +457,12 @@ against a fake Gmail, a fake Graph and a scripted IMAP and SMTP server), `IMAPCl
 watch, sending, Undo and Drafts), `MailboxCenterChangesTests` (a hundred moved at once, failures put back, Undo's
 steps and five seconds, moves within one account, promotions, recent searches), `MailServiceChangesTests` and
 `IMAPMailChangesTests` (each service's changes, mailboxes, emptying, search words, `X-GM-RAW` and a lost connection),
-`MailHTMLBodyTests` (no remote content before Show images, nor from an HTML file or a drawing),
-`RemoteMailMoreTests` (an older host's plain abilities, many changes in one call with what failed, a host's checks,
-a file in parts within its limit, favorites kept on the host), `MailAttachmentViewerTests` (a file read once and marked, the limit each read names and a file larger than it said, the arrows within one message, the folder emptied on close and on leaving the mailbox and cleaned after a launch without following links, names taken when saving all, a saved preview keeping its mark) and
+`MailHTMLBodyTests` (no remote content before Show images, nor from an HTML file or a drawing, whether its name or
+its type says so, with a script or an `https` picture in it),
+`RemoteMailMoreTests` (an older host's plain abilities, many changes in one call with what failed and an IMAP move's
+new ID through Undo, a host's checks for one thread and many, a file in parts within its limit, a held file let go
+when its account is no longer read, a sign-in asked for, favorites kept on the host and changed from two computers at
+once), `NotificationRoutingTests` (an account removed while the mailbox is on or off), `MailAttachmentViewerTests` (a file read once and marked, the limit each read names and a file larger than it said, the arrows within one message, the folder emptied on close and on leaving the mailbox and cleaned after a launch without following links, names taken when saving all, a saved preview keeping its mark) and
 `MailboxRenderingTests` (the list, a thread, writing, the hand-off, the folders and spam, and a link in the
 mailbox's own browser panel with no task's panel taking it, drawn under `.build/mailbox-qa/` in both appearances at
 1280×800 and 920×680).

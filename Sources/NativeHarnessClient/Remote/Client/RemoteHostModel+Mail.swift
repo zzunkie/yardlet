@@ -127,7 +127,7 @@ struct RemoteKeptUploads {
 
 extension RemoteHostModel {
     func mailTransport(for accountID: UUID, told: RemoteMailWire.Abilities?) -> RemoteMailTransport {
-        RemoteMailTransport(accountID: accountID, told: told, call: { [weak self] action, data, files in
+        RemoteMailTransport(accountID: accountID, told: told, hostName: name, call: { [weak self] action, data, files in
             guard let self else { throw MailFailure(kind: .unavailable, message: "") }
             return try await self.mailCall(action, data, files: files)
         }, readPart: { [weak self] data in
@@ -144,12 +144,14 @@ extension RemoteHostModel {
             mailbox.takeFavorites([])
             return
         }
-        mailbox.keepsFavorites = { [weak self] list in
+        mailbox.keepsFavorites = { [weak self] list, base in
             guard let self else { throw MailFailure(kind: .unavailable, message: "") }
-            let answer = try await self.mailCall("setFavorites", RemoteMailWire.encode(RemoteMailWire.Favorites(favorites: list)))
-            do { return try RemoteMailWire.decode(RemoteMailWire.Favorites.self, answer).favorites } catch {
+            let asked = RemoteMailWire.Favorites(favorites: list, base: base)
+            let answer = try await self.mailCall("setFavorites", RemoteMailWire.encode(asked))
+            guard let told = try? RemoteMailWire.decode(RemoteMailWire.Favorites.self, answer) else {
                 throw MailFailure(kind: .unavailable, message: L10n.string("The mailbox's answer could not be read."))
             }
+            return MailFavoritesAnswer(kept: told.favorites, applied: told.applied ?? true)
         }
         mailbox.takeFavorites(favorites)
     }

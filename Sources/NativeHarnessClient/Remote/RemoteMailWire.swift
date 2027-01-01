@@ -48,6 +48,7 @@ enum RemoteMailWire {
 
     struct ChangeResult: Codable, Equatable {
         struct Done: Codable, Equatable {
+            var asked: String?
             var threadID: String
             var undo: MailThreadChange?
         }
@@ -63,7 +64,8 @@ enum RemoteMailWire {
         var failed: [Failed]
 
         init(_ result: MailChangeResult) {
-            done = result.done.values.map { Done(threadID: $0.threadID, undo: $0.undo) }.sorted { $0.threadID < $1.threadID }
+            done = result.done.map { asked, done in Done(asked: asked, threadID: done.threadID, undo: done.undo) }
+                .sorted { ($0.asked ?? $0.threadID) < ($1.asked ?? $1.threadID) }
             failed = result.failed.map { id, failure in
                 Failed(threadID: id, gone: failure.kind == .gone ? true : nil,
                        signIn: failure.kind == .signInRequired ? true : nil, message: failure.message)
@@ -72,8 +74,8 @@ enum RemoteMailWire {
 
         func result(asked: [String]) -> MailChangeResult {
             var result = MailChangeResult()
-            for item in done where asked.contains(item.threadID) {
-                result.done[item.threadID] = MailChangeResult.Done(threadID: item.threadID, undo: item.undo)
+            for item in done where asked.contains(item.asked ?? item.threadID) {
+                result.done[item.asked ?? item.threadID] = MailChangeResult.Done(threadID: item.threadID, undo: item.undo)
             }
             for item in failed where asked.contains(item.threadID) {
                 let kind: MailFailure.Kind = item.signIn == true ? .signInRequired : item.gone == true ? .gone : .unavailable
@@ -98,6 +100,8 @@ enum RemoteMailWire {
 
     struct Favorites: Codable, Equatable {
         var favorites: [MailFavorite]
+        var base: [MailFavorite]? = nil
+        var applied: Bool? = nil
     }
 
     struct Composition: Codable, Equatable {

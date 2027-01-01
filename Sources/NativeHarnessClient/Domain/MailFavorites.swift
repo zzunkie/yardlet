@@ -34,20 +34,41 @@ struct MailFavorite: Codable, Hashable, Sendable, Identifiable {
 
     var checked: MailFavorite? {
         var kept = self
-        kept.name = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(MailFolderName.longest))
+        kept.name = Self.shown(name)
         switch kind {
         case .folder:
-            guard accountID != nil, let folderID, !folderID.isEmpty, folderID.utf8.count <= 1_024 else { return nil }
+            guard accountID != nil, let folderID, !folderID.isEmpty, folderID.utf8.count <= 1_024,
+                  !folderID.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { return nil }
             kept.address = nil
         case .person:
-            let address = (address ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            guard address.contains("@"), address.utf8.count <= 320, !address.contains(where: \.isWhitespace) else { return nil }
+            guard let address = Self.address(address ?? "") else { return nil }
             kept.address = address
             kept.accountID = nil
             kept.folderID = nil
             if kept.name.isEmpty { kept.name = address }
         }
         return kept
+    }
+
+    static let longestName = 200
+
+    static func shown(_ name: String) -> String {
+        let plain = String(String.UnicodeScalarView(name.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) }))
+        var kept = String(plain.trimmingCharacters(in: .whitespacesAndNewlines).prefix(longestName))
+        while kept.utf8.count > longestName * 4 { kept.removeLast() }
+        return kept
+    }
+
+    static func address(_ text: String) -> String? {
+        let address = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard address.utf8.count <= 254, let at = address.lastIndex(of: "@") else { return nil }
+        let local = address[..<at], domain = address[address.index(after: at)...]
+        let refused = CharacterSet.whitespacesAndNewlines.union(.controlCharacters).union(CharacterSet(charactersIn: "<>()[],;:\\\""))
+        guard !local.isEmpty, local.utf8.count <= 64, !domain.isEmpty, !local.contains("@"),
+              !address.unicodeScalars.contains(where: refused.contains),
+              domain.split(separator: ".", omittingEmptySubsequences: false).allSatisfy({ !$0.isEmpty && $0.utf8.count <= 63 }),
+              !local.hasPrefix("."), !local.hasSuffix("."), !local.contains("..") else { return nil }
+        return address
     }
 }
 

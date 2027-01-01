@@ -27,6 +27,7 @@ extension RemoteProtocol {
     public static let maxMailFileBytes = 150 * 1024 * 1024
     public static let maxMailChangeThreads = 1_000
     public static let mailFileHeldFor: Duration = .seconds(60)
+    public static let maxMailFileReads = 4
 }
 
 public struct RemoteMailFile: Equatable, Sendable {

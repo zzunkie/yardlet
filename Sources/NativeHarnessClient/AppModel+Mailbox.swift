@@ -51,6 +51,8 @@ extension AppModel {
             if !isOn {
                 if firstSnapshot { mailbox.keepCursors(for: ids) }
                 for id in removed { mailbox.forgetAccount(id) }
+            } else if !connectorCenter.cannotReadSavedSettings {
+                for id in removed { mailbox.forgetAccount(id) }
             }
             if !removed.isEmpty {
                 Task { await removeMailNotifications(accounts: removed) }

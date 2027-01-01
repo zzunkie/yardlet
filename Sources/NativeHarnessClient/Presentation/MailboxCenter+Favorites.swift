@@ -1,36 +1,59 @@
 import Foundation
 
+struct MailFavoritesAnswer: Equatable, Sendable {
+    var kept: [MailFavorite]
+    var applied: Bool
+}
+
 extension MailboxCenter {
+    static let favoriteEditTries = 3
+
     var keepsFavoritesHere: Bool { defaults != nil || keepsFavorites != nil }
 
     func setFavorites(_ list: [MailFavorite]) async throws {
-        let checked = MailFavorites.checked(list)
-        if let keepsFavorites {
-            let kept = try await keepsFavorites(checked)
-            if kept != favorites { favorites = kept }
-            return
-        }
-        guard defaults != nil else { throw MailFailure.unsupported }
-        let kept = MailFavoritesStore(defaults: defaults).saving(checked)
+        try await editFavorites { _ in list }
+    }
+
+    func setFavorites(_ list: [MailFavorite], ifStill base: [MailFavorite]) -> MailFavoritesAnswer {
+        guard MailFavorites.checked(base) == favorites else { return MailFavoritesAnswer(kept: favorites, applied: false) }
+        let kept = MailFavoritesStore(defaults: defaults).saving(list)
         if kept != favorites { favorites = kept }
+        return MailFavoritesAnswer(kept: kept, applied: true)
     }
 
     func addFavorite(_ favorite: MailFavorite) async throws {
-        guard !favorites.contains(where: { $0.id == favorite.id }) else { return }
-        try await setFavorites(favorites + [favorite])
+        try await editFavorites { list in list.contains { $0.id == favorite.id } ? list : list + [favorite] }
     }
 
     func removeFavorite(_ favorite: MailFavorite) async throws {
-        try await setFavorites(favorites.filter { $0.id != favorite.id })
+        try await editFavorites { list in list.filter { $0.id != favorite.id } }
     }
 
     func moveFavorites(fromOffsets source: IndexSet, toOffset destination: Int) async throws {
-        var list = favorites
-        let moving = source.sorted().filter(list.indices.contains).map { list[$0] }
-        let before = source.filter { $0 < destination }.count
-        for index in source.sorted(by: >) where list.indices.contains(index) { list.remove(at: index) }
-        list.insert(contentsOf: moving, at: min(max(0, destination - before), list.count))
-        try await setFavorites(list)
+        let moving = source.sorted().filter(favorites.indices.contains).map { favorites[$0].id }
+        let before = favorites.indices.contains(destination) ? favorites[destination].id : nil
+        try await editFavorites { list in
+            let moved = moving.compactMap { id in list.first { $0.id == id } }
+            var rest = list.filter { !moving.contains($0.id) }
+            let place = before.flatMap { id in rest.firstIndex { $0.id == id } } ?? rest.count
+            rest.insert(contentsOf: moved, at: place)
+            return rest
+        }
+    }
+
+    func editFavorites(_ edit: @MainActor ([MailFavorite]) -> [MailFavorite]) async throws {
+        guard let keepsFavorites else {
+            guard defaults != nil else { throw MailFailure.unsupported }
+            _ = setFavorites(MailFavorites.checked(edit(favorites)), ifStill: favorites)
+            return
+        }
+        for _ in 0..<Self.favoriteEditTries {
+            let base = favorites
+            let answer = try await keepsFavorites(MailFavorites.checked(edit(base)), base)
+            takeFavorites(answer.kept)
+            if answer.applied { return }
+        }
+        throw MailFailure(kind: .unavailable, message: L10n.string("The favorites changed on another device. Try again."))
     }
 
     func takeFavorites(_ list: [MailFavorite]) {

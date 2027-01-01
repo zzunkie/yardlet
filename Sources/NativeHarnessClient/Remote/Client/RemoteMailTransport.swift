@@ -8,13 +8,15 @@ struct RemoteMailTransport: MailAccountTransport {
     let call: @Sendable (String, Data?, [URL]) async throws -> Data
     let readPart: @Sendable (Data) async -> RemoteResponse
     let reconnected: @Sendable () async -> Bool
+    let hostName: String
 
-    init(accountID: UUID, told: RemoteMailWire.Abilities? = nil,
+    init(accountID: UUID, told: RemoteMailWire.Abilities? = nil, hostName: String = "",
          call: @escaping @Sendable (String, Data?, [URL]) async throws -> Data,
          readPart: @escaping @Sendable (Data) async -> RemoteResponse = { _ in .failure("", RemoteError(.unavailable)) },
          reconnected: @escaping @Sendable () async -> Bool = { false }) {
         self.accountID = accountID
         self.told = told
+        self.hostName = hostName
         self.call = call
         self.readPart = readPart
         self.reconnected = reconnected
@@ -154,8 +156,7 @@ struct RemoteMailTransport: MailAccountTransport {
                     progress: @escaping @Sendable (Double) -> Void) async throws -> Data {
         guard readsAttachments else { throw MailFailure(kind: .unavailable, message: L10n.string("This file can't be opened here.")) }
         guard file.size <= limit else { throw ConnectorResponseLimit(maximumBytes: limit) }
-        let folder = FileManager.default.temporaryDirectory.appending(path: "yardlet-remote-mail-\(UUID().uuidString)",
-                                                                      directoryHint: .isDirectory)
+        let folder = MailAttachmentFiles.passingFolder()
         defer { try? FileManager.default.removeItem(at: folder) }
         let accountID = accountID, readPart = readPart
         let result = await RemoteFileDownload.read(into: folder, largest: limit, through: { offset in
@@ -170,7 +171,8 @@ struct RemoteMailTransport: MailAccountTransport {
         case .failure(.tooLarge): throw ConnectorResponseLimit(maximumBytes: limit)
         case .failure(.cancelled): throw CancellationError()
         case let .failure(.refused(error?)) where error.reason == .signIn:
-            throw MailFailure(kind: .signInRequired, message: L10n.string("Sign in to this account again in Settings › Connectors."))
+            throw MailFailure(kind: .signInRequired,
+                              message: L10n.format("Sign in to this account again in %@'s Settings › Connectors.", hostName))
         case let .failure(.refused(error?)) where error.code == .notFound:
             throw MailFailure(kind: .gone, message: error.message)
         case let .failure(.refused(error?)) where error.code == .tooLarge:

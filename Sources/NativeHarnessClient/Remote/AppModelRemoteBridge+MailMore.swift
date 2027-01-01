@@ -18,8 +18,9 @@ extension AppModelRemoteBridge {
             throw RemoteError(.badRequest, "At most \(MailFavorites.limit) favorites")
         }
         let accounts = Set(center.accounts.map(\.id))
-        try await center.setFavorites(MailFavorites.checked(asked.favorites, accounts: accounts))
-        return RemoteMailWire.encode(RemoteMailWire.Favorites(favorites: center.favorites))
+        let answer = center.setFavorites(MailFavorites.checked(asked.favorites, accounts: accounts),
+                                         ifStill: asked.base ?? center.favorites)
+        return RemoteMailWire.encode(RemoteMailWire.Favorites(favorites: answer.kept, applied: answer.applied))
     }
 
     static func mail(_ action: String, _ call: RemoteMailWire.Call,
@@ -32,8 +33,7 @@ extension AppModelRemoteBridge {
                   ids.allSatisfy({ !$0.isEmpty && $0.utf8.count <= 1_024 }) else {
                 throw RemoteError(.badRequest, "changeMany takes a change and 1 to \(RemoteProtocol.maxMailChangeThreads) threads")
             }
-            guard abilities.allows(change) else { throw RemoteError(.badRequest, "This account can't make that change") }
-            if case let .moved(from, to) = change { try await checkMove(from: from, to: to, through: transport) }
+            try await check(change, through: transport)
             return RemoteMailWire.encode(RemoteMailWire.ChangeResult(await transport.change(ids, change)))
         case "find":
             guard abilities.searchesByConditions, var search = call.search, !search.isEmpty else {
@@ -95,6 +95,11 @@ extension AppModelRemoteBridge {
         }
     }
 
+    static func check(_ change: MailThreadChange, through transport: any MailAccountTransport) async throws {
+        guard transport.abilities.allows(change) else { throw RemoteError(.badRequest, "This account can't make that change") }
+        if case let .moved(from, to) = change { try await checkMove(from: from, to: to, through: transport) }
+    }
+
     private static func checkMove(from: String, to: String, through transport: any MailAccountTransport) async throws {
         let folders = try await transport.folders()
         guard let target = folders.first(where: { $0.id == to }) else { throw MailFailure.otherAccount }
@@ -112,6 +117,12 @@ extension AppModelRemoteBridge {
         return await Self.mailFile(data, in: center)
     }
 
+    func mailFileIsReadable(data: Data?) async -> Bool {
+        guard let center = model?.mailbox, center.isEnabled,
+              let call = try? RemoteMailWire.decode(RemoteMailWire.Call.self, data) else { return false }
+        return center.account(call.accountID).flatMap { center.transport(for: $0.id) }?.readsAttachments == true
+    }
+
     static func mailFile(_ data: Data?, in center: MailboxCenter) async -> Result<RemoteMailFile, RemoteError> {
         do {
             let call = try RemoteMailWire.decode(RemoteMailWire.Call.self, data)
@@ -120,7 +131,7 @@ extension AppModelRemoteBridge {
             }
             guard transport.readsAttachments else { return .failure(RemoteError(.unavailable, "This account's files can't be read")) }
             guard let file = call.attachment, let messageID = call.messageID, !messageID.isEmpty, let limit = call.limit,
-                  (1...MailAttachmentFiles.largest).contains(limit) else {
+                  (1...MailAttachmentFiles.largest).contains(limit), file.size >= 0 else {
                 return .failure(RemoteError(.badRequest, "attachment takes a message's file and a limit"))
             }
             guard file.size <= limit else { return .failure(RemoteError(.tooLarge, "The file is larger than the limit asked for")) }
