@@ -97,15 +97,18 @@ struct RewindWorkspaceScan: Sendable {
     }
 
     static func changes(from baseline: [String: RewindCapturedFile], to after: [String: RewindCapturedFile],
-                        startedAt: Date, rules: PathRules = .current) -> (changes: [TurnFileChange], skipped: [RewindSkippedFile]) {
+                        startedAt: Date, rules: PathRules = .current,
+                        wasMadeInTurn: (String) -> Bool = { _ in false }) -> (changes: [TurnFileChange], skipped: [RewindSkippedFile]) {
         var changes: [TurnFileChange] = []
         var skipped: [RewindSkippedFile] = []
+        let gone = rules.isWindows ? Set(baseline.filter { after[$0.key] ?? .absent == .absent }.compactMap(\.value.state?.digest)) : []
         for path in Set(baseline.keys).union(after.keys).sorted() {
             let after = after[path] ?? .absent
             let before: RewindCapturedFile
             if let known = baseline[path] {
                 before = known
-            } else if case let .file(_, stamp) = after, stamp.modified < startedAt.timeIntervalSince1970 {
+            } else if case let .file(state, stamp) = after, stamp.modified < startedAt.timeIntervalSince1970, !wasMadeInTurn(path) {
+                if let digest = state.digest, gone.contains(digest) { skipped.append(RewindSkippedFile(path: path, reason: .unreadable)) }
                 continue
             } else {
                 before = .absent

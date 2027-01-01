@@ -126,8 +126,10 @@ actor TurnSnapshotEngine {
             busy -= 1
             switch after {
             case let .success(files):
-                (record.changes, record.skipped) = RewindWorkspaceScan.changes(from: baseline.files, to: files,
-                                                                              startedAt: turn.startedAt)
+                let fileSystem = RewindFileSystem(root: baseline.root), start = turn.startedAt
+                (record.changes, record.skipped) = RewindWorkspaceScan.changes(from: baseline.files, to: files, startedAt: start) {
+                    fileSystem.wasMade($0, after: start)
+                }
             case let .failure(reason): record.ineligibility = reason
             }
         }

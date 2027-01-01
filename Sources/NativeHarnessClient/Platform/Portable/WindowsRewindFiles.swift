@@ -20,6 +20,12 @@ enum WindowsRewindFiles {
         return found.dwFileAttributes & onlyOnline == 0 ? .file(stamp) : .unreadable(stamp)
     }
 
+    static func wasMade(_ url: URL, after start: Date) -> Bool {
+        var found = WIN32_FILE_ATTRIBUTE_DATA()
+        guard wide(url, { GetFileAttributesExW($0, GetFileExInfoStandard, &found) }) else { return false }
+        return seconds(found.ftCreationTime) >= start.timeIntervalSince1970
+    }
+
     static func checkMayChange(_ url: URL) throws {
         let handle = wide(url) {
             CreateFileW($0, DWORD(DELETE), DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE), nil, DWORD(OPEN_EXISTING),

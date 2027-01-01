@@ -138,6 +138,14 @@ struct RewindFileSystem: Sendable {
         }
     }
 
+    func wasMade(_ path: String, after start: Date) -> Bool {
+        #if os(Windows)
+        WindowsRewindFiles.wasMade(url(of: path), after: start)
+        #else
+        false
+        #endif
+    }
+
     func checkMayChange(_ path: String) throws {
         #if os(Windows)
         try KeptFile.patiently { try WindowsRewindFiles.checkMayChange(url(of: path)) }
