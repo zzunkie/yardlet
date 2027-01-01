@@ -66,7 +66,7 @@ enum EdgeFade {
         return area
     }
 
-    private static func line(_ edge: Edge, length: Double, on ground: Ground) -> Border {
+    static func line(_ edge: Edge, length: Double, on ground: Ground) -> Border {
         let line = Border()
         switch edge {
         case .top, .bottom:

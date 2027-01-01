@@ -75,6 +75,7 @@ final class AgentActivityPane {
         }
         details.click.addHandler { [weak self] _, _ in self?.doors.toggleDetails() }
         timeline.links.opensOnlyPages = true
+        timeline.pinsMessage = false
         timeline.loadMoreItems = { [center] in center.loadActivityItems(of: $0) }
         for part in [view, toolbar] {
             part.keyDown.addHandler { [weak self] _, args in

@@ -130,6 +130,8 @@ final class ConversationTurnElement {
     private var shownChildren: [UIElement] = []
     private var nextChildren: [UIElement] = []
     private var heldFocus: [HeldFocus] = []
+    private var messages: [(id: String, part: Int)] = []
+    private var placesMoved: (@MainActor (String) -> Void)?
     private var suggestionCards: [String: TaskSuggestionCard] = [:]
     private var drawnSuggestions: Set<String> = []
     private var agentCards: [String: ConversationAgentCard] = [:]
@@ -261,6 +263,7 @@ final class ConversationTurnElement {
         if part.kind.drawsEnd { memory.end = self }
         nextChildren = []
         heldFocus = []
+        messages = []
         told = []
         redrawnLine = nil
         drawnFolds = []
@@ -357,6 +360,29 @@ final class ConversationTurnElement {
         planCards = planCards.filter { drawnPlanCards.contains($0.key) }
         markFound()
         followTime()
+        placesMoved?(turn.id)
+    }
+
+    func followPlaces(_ moved: @escaping @MainActor (String) -> Void) {
+        placesMoved = moved
+        view.sizeChanged.addHandler { [weak self] _, _ in
+            if let self { self.placesMoved?(self.turn.id) }
+        }
+        moved(turn.id)
+    }
+
+    var markedRow: ConversationMarkFeed.Row? {
+        let height = Double(view.desiredSize.height)
+        guard height > 0 else { return nil }
+        let parts = shownChildren.prefix((messages.last?.part ?? -1) + 1).map { CGFloat($0.desiredSize.height) }
+        return .init(parts, lead: view.margin.top, spacing: ConversationStyle.itemSpacing,
+                     height: height + ConversationStyle.turnSpacing, messages: messages)
+    }
+
+    func block(of messageID: String) -> FrameworkElement? {
+        messages.first { $0.id == messageID }.flatMap { message in
+            shownChildren.indices.contains(message.part) ? shownChildren[message.part] as? FrameworkElement : nil
+        }
     }
 
     private func waiting(_ card: UIElement) -> UIElement {
@@ -503,6 +529,11 @@ final class ConversationTurnElement {
         guard !item.isReadByQuestionCard else { return }
         let drawnBefore = nextChildren.count
         draw(item, offersEdit: offersEdit)
+        switch item.kind {
+        case .userMessage, .scheduledTaskMessage:
+            if nextChildren.count > drawnBefore { messages.append((item.id, nextChildren.count - 1)) }
+        default: break
+        }
         guard item.isHistoryMatch, nextChildren.count > drawnBefore, let element = nextChildren.last,
               let unmark = ConversationStyle.markHistoryMatch(element) else { return }
         historyMarks.append(unmark)

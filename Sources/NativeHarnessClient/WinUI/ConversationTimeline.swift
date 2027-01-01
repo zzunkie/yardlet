@@ -123,9 +123,14 @@ final class ConversationTimeline {
     let findDoor = ConversationFindDoor()
     private var scrolledTo: ConversationFindScrollRequest?
     private let marks = ConversationTurnMarks()
+    private let finding = NewDesign.shows(.messageMarks) ? ConversationMarks() : nil
+    var pinsMessage = true
+    private var keyboardPlace: ClosedRange<Double>?
+    private var clearance: Double { finding == nil ? ConversationStyle.topPadding : ConversationPinnedMessage.clearance }
     private let latest = ConversationLatestButton()
     private let planDock = ConversationPlanDock()
-    private lazy var covered = CoveredColumn(in: view, under: [historyArea, marks.view, latest.view, earlierRing])
+    private lazy var covered = CoveredColumn(in: view, under: [historyArea, marks.view, latest.view, earlierRing]
+                                                + (finding.map { [$0.pinned.view] } ?? []))
     var cover: Double {
         get { covered.width }
         set { covered.width = newValue }
@@ -180,6 +185,7 @@ final class ConversationTimeline {
         latest.onPress = { [weak self] in self?.showLatest() }
         marks.onMore = { [weak self] in self?.showMore() }
         marks.onChoose = { [weak self] in self?.show(turn: $0) }
+        placeFinding()
         view.children.append(findBar.view)
         findDoor.close = { [weak self] in _ = self?.find.close() }
         stack.spacing = ConversationStyle.turnSpacing
@@ -219,11 +225,15 @@ final class ConversationTimeline {
         stack.previewKeyUp.addHandler { [weak self] _, args in self?.pressed(args?.key) }
         stack.gotFocus.addHandler { [weak self] _, args in
             self?.focused = args?.originalSource as? UIElement
+            self?.followKeyboard()
             if self?.opening.isUnderway == true, !ConversationTextSelection.isPressed {
                 Task { @MainActor in self?.finishOpening() }
             }
         }
-        stack.lostFocus.addHandler { [weak self] _, _ in self?.focused = nil }
+        stack.lostFocus.addHandler { [weak self] _, _ in
+            self?.focused = nil
+            self?.followKeyboard()
+        }
         selection.texts = { [weak self] in
             guard let self else { return [] }
             return self.order.flatMap { self.drawn[$0]?.selectableTexts ?? [] }
@@ -243,6 +253,48 @@ final class ConversationTimeline {
             self.actionsChanged = true
             self.show(shown.presentation, conversationID: self.conversationID, requestNote: shown.requestNote)
         }
+    }
+
+    private func placeFinding() {
+        guard let finding else { return }
+        finding.element = { [weak self] in self?.drawn[$0] }
+        finding.onPlaced = { [weak self] in self?.readMarks() }
+        finding.onJump = { [weak self] in self?.show(mark: $0) }
+        finding.pinned.onLoseKeyboard = { [weak self] in self?.holdKeyboard() }
+        view.children.append(finding.pinned.view)
+    }
+
+    private func followKeyboard() {
+        guard finding != nil else { return }
+        keyboardPlace = focused.flatMap { element in
+            guard element.focusState != .pointer, let part = element as? FrameworkElement,
+                  let top = top(of: part) else { return nil }
+            return top...(top + part.actualHeight)
+        }
+        readMarks()
+    }
+
+    private func readMarks() {
+        guard let finding, shown != nil, history.viewportHeight >= 60, let first = opening.reached ?? order.first else { return }
+        let top = history.verticalOffset
+        let isOnKeyboard = keyboardPlace.map { $0.lowerBound < top + clearance && $0.upperBound > top } ?? false
+        finding.read(.init(first: first, offset: top - ConversationStyle.topPadding, viewport: history.viewportHeight,
+                           isAtEnd: !opening.isCut && history.scrollableHeight - top <= 1,
+                           pins: pinsMessage && !find.isPresented && !isOnKeyboard))
+    }
+
+    private func show(mark: ConversationMark) {
+        returnsTo = nil
+        hasLeapt = false
+        chosenTurn = nil
+        guard let element = element(of: mark.rowID) else { return }
+        try? view.updateLayout()
+        let target = element.block(of: mark.id) ?? element.view
+        fill { top(of: target).map { $0 - clearance } }
+        try? view.updateLayout()
+        guard let top = top(of: target) else { return }
+        hold.scroll(to: max(0, top - clearance), animated: !hasLeapt)
+        if hasLeapt { try? view.updateLayout() }
     }
 
     func openFind(returnFocus: (@MainActor () -> Void)? = nil) -> Bool {
@@ -291,6 +343,7 @@ final class ConversationTimeline {
             }
         }
         findDoor.show(isOpen: isOpen)
+        readMarks()
         for element in drawn.values { element.mark(query, active: active) }
         guard scroll != scrolledTo else { return }
         scrolledTo = scroll
@@ -302,7 +355,7 @@ final class ConversationTimeline {
         element.reveal(call: callID)
         try? view.updateLayout()
         guard let top = try? element.view.transformToVisual(stack)?.transformPoint(Point(x: 0, y: 0)).y else { return false }
-        hold.scroll(to: max(0, Double(top) - ConversationStyle.topPadding))
+        hold.scroll(to: max(0, Double(top) - clearance))
         try? view.updateLayout()
         return true
     }
@@ -451,6 +504,7 @@ final class ConversationTimeline {
             dock.show(nil, count: 0)
             planDock.show(nil, of: nil)
             marks.show([], hasMore: false)
+            finding?.update(rows: [])
             latest.isShown = false
             earlierRing.visibility = .collapsed
             if let presentation { say(presentation, request: nil) }
@@ -513,6 +567,7 @@ final class ConversationTimeline {
         var listed = Set<String>()
         let oldRows = openingRows
         openingRows = windowed.turns.map(\.id).filter { listed.insert($0).inserted }
+        finding?.update(rows: windowed.turns)
         if startsOver || (order.isEmpty && opensAtEnd) {
             opening.begin(with: openingRows)
             draw(windowed, of: rows, requestNote: requestNote)
@@ -781,6 +836,7 @@ final class ConversationTimeline {
         wrapWidth = width
         hold.notice()
         let isPlacedAnew = placeOlder()
+        if keyboardPlace != nil { followKeyboard() }
         if !isWrappedAnew, wasJustPressed { hold.readerStands() } else if !isPlacedAnew { hold.keep() }
         keepEnd()
         hold.lookSoon()
@@ -821,6 +877,7 @@ final class ConversationTimeline {
         if isRingShown != (earlierRing.visibility == .visible) { earlierRing.visibility = isRingShown ? .visible : .collapsed }
         let row = chosenTurn ?? (isAtEnd ? order.last : turnInView)
         marks.focus(on: row.flatMap { rows?.turnID(of: $0) })
+        readMarks()
     }
 
     func rememberPlace() {
@@ -891,7 +948,7 @@ final class ConversationTimeline {
         guard element(of: turnID) != nil else { return }
         try? view.updateLayout()
         guard let top = top(of: turnID) else { return }
-        hold.scroll(to: max(0, top - ConversationStyle.topPadding), animated: animated && !hasLeapt)
+        hold.scroll(to: max(0, top - clearance), animated: animated && !hasLeapt)
         if hasLeapt { try? view.updateLayout() }
     }
 
@@ -1040,6 +1097,7 @@ final class ConversationTimeline {
                 let element = ConversationTurnElement(turn: turn, part: part, memory: memory(of: rows.turnID(of: turn.id)),
                                                       context: context)
                 element.isPaused = isPaused
+                finding?.follow(element)
                 if let query = find.result?.query { element.mark(query, active: find.activeMatch) }
                 next[turn.id] = element
             }

@@ -43,6 +43,7 @@ final class ChildConversationPane {
         self.source = source
         timeline.workspaceURL = workspaceURL
         timeline.links = links
+        timeline.pinsMessage = false
         for height in [SidebarStyle.auto, SidebarStyle.star] {
             let row = RowDefinition()
             row.height = height
