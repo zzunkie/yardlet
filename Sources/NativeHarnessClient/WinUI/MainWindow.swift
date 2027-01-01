@@ -991,11 +991,22 @@ final class MainWindow {
         newTask.emphasize(.alone)
         homeWorkspace.show()
         header?.showHome(homeWorkspace.sidePanel)
-        setBody(homeWorkspace.view)
+        setBody(homeBody(homeWorkspace))
         followPicker(chosen: .local)
         shown = .newTask
         sidebar?.choose(.home)
         newTask.show()
+    }
+
+#if DEBUG
+    private lazy var designSheet = DesignSheet()
+#endif
+
+    private func homeBody(_ home: HomeWorkspace) -> UIElement {
+#if DEBUG
+        if DesignSheet.isAsked { return designSheet.view }
+#endif
+        return home.view
     }
 
     private func showNewTaskPage() {
