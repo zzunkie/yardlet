@@ -30,9 +30,8 @@ struct RewindGitListing: Sendable {
 
     private func run(_ arguments: [String], in folder: URL) async throws -> String {
         let outputURL = FileManager.default.temporaryDirectory.appending(path: "yardlet-rewind-\(UUID().uuidString).out")
-        FileManager.default.createFile(atPath: outputURL.nativePath, contents: nil)
-        defer { try? FileManager.default.removeItem(at: outputURL) }
-        let output = try FileHandle(forWritingTo: outputURL)
+        let output = try TemporaryItem.makeForOutput(outputURL)
+        defer { TemporaryItem.remove(outputURL) }
         defer { try? output.close() }
         let executable = GitExecutableLocator.current(executableURL)
         let process = Process()

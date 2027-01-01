@@ -128,8 +128,9 @@ final class RewindSnapshotStore: @unchecked Sendable {
     }
 
     func reapplyRecord(_ id: UUID, of taskID: UUID) -> RewindReapplyRecord? {
-        try? decoder.decode(RewindReapplyRecord.self,
-                            from: Data(contentsOf: reappliesFolder(taskID).appending(path: id.uuidString + ".json")))
+        let url = reappliesFolder(taskID).appending(path: id.uuidString + ".json")
+        guard case let .value(record) = saved(RewindReapplyRecord.self, at: url) else { return nil }
+        return record
     }
 
     func reapplyRecords(of taskID: UUID) -> [RewindReapplyRecord] {
@@ -176,15 +177,35 @@ final class RewindSnapshotStore: @unchecked Sendable {
     }
 
     private func write<T: Encodable>(_ value: T, to url: URL) throws {
-        try fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try encoder.encode(value).write(to: url, options: .atomic)
+        try StateFile.write(encoder.encode(value), to: url)
     }
 
     private func read<T: Decodable>(_ type: T.Type, in folder: URL) -> [T] {
         let names = (try? fileManager.contentsOfDirectory(atPath: folder.nativePath)) ?? []
         return names.filter { $0.hasSuffix(".json") }.compactMap {
-            try? decoder.decode(T.self, from: Data(contentsOf: folder.appending(path: $0)))
+            guard case let .value(value) = saved(T.self, at: folder.appending(path: $0)) else { return nil }
+            return value
         }
+    }
+
+    private enum Saved<Value> {
+        case value(Value)
+        case broken
+        case unread
+    }
+
+    private func saved<T: Decodable>(_ type: T.Type, at url: URL) -> Saved<T> {
+        guard let data = try? KeptFile.patiently({ try Data(contentsOf: url) }) else { return .unread }
+        return (try? decoder.decode(T.self, from: data)).map(Saved.value) ?? .broken
+    }
+
+    private func savedOrRemoved<T: Decodable>(_ type: T.Type, at url: URL, isWhole: inout Bool) -> T? {
+        switch saved(type, at: url) {
+        case let .value(value): return value
+        case .broken: try? fileManager.removeItem(at: url)
+        case .unread: isWhole = false
+        }
+        return nil
     }
 
     private func jsonFiles(in folder: URL) -> [URL] {
@@ -202,21 +223,16 @@ final class RewindSnapshotStore: @unchecked Sendable {
             let digests: Set<String>
         }
         var items: [Item] = []
+        var isWhole = true
         for taskID in taskIDs() {
             for url in jsonFiles(in: turnsFolder(taskID)) {
-                guard let record = try? decoder.decode(TurnSnapshotRecord.self, from: Data(contentsOf: url)) else {
-                    try? fileManager.removeItem(at: url)
-                    continue
-                }
+                guard let record = savedOrRemoved(TurnSnapshotRecord.self, at: url, isWhole: &isWhole) else { continue }
                 let digests = record.changes.flatMap { [$0.before.digest, $0.after.digest] }.compactMap(\.self)
                 items.append(Item(url: url, lastUsedAt: record.lastUsedAt, startedAt: record.startedAt, turnOf: taskID,
                                   digests: Set(digests)))
             }
             for url in jsonFiles(in: reappliesFolder(taskID)) {
-                guard let record = try? decoder.decode(RewindReapplyRecord.self, from: Data(contentsOf: url)) else {
-                    try? fileManager.removeItem(at: url)
-                    continue
-                }
+                guard let record = savedOrRemoved(RewindReapplyRecord.self, at: url, isWhole: &isWhole) else { continue }
                 let digests = record.entries.flatMap { [$0.beforeRewind.digest, $0.afterRewind.digest] }.compactMap(\.self)
                     + record.turnChanges.flatMap { [$0.change.before.digest, $0.change.after.digest] }.compactMap(\.self)
                 items.append(Item(url: url, lastUsedAt: record.lastUsedAt, startedAt: record.createdAt, turnOf: nil,
@@ -224,10 +240,7 @@ final class RewindSnapshotStore: @unchecked Sendable {
             }
         }
         for url in jsonFiles(in: workspaces) {
-            guard let cache = try? decoder.decode(RewindWorkspaceCache.self, from: Data(contentsOf: url)) else {
-                try? fileManager.removeItem(at: url)
-                continue
-            }
+            guard let cache = savedOrRemoved(RewindWorkspaceCache.self, at: url, isWhole: &isWhole) else { continue }
             items.append(Item(url: url, lastUsedAt: cache.lastUsedAt, startedAt: cache.savedAt, turnOf: nil,
                               digests: Set(cache.entries.values.map(\.digest))))
         }
@@ -253,7 +266,7 @@ final class RewindSnapshotStore: @unchecked Sendable {
             used = total(kept)
         }
         let referenced = Set(kept.flatMap(\.digests)).union(held)
-        for digest in sizes.keys where !referenced.contains(digest) {
+        for digest in sizes.keys where isWhole && !referenced.contains(digest) {
             try? fileManager.removeItem(at: blobURL(digest))
             sizes[digest] = nil
         }
