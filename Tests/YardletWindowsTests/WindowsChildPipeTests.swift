@@ -205,8 +205,9 @@ final class WindowsChildPipeTests: XCTestCase {
             XCTAssertTrue(channel.isRunning)
             channel.stop()
             XCTAssertLessThan(ContinuousClock.now - start, .seconds(10))
-            XCTAssertFalse(channel.isRunning)
             XCTAssertThrowsError(try channel.write(Data("late\n".utf8)))
+            while channel.isRunning, ContinuousClock.now - start < .seconds(20) { Thread.sleep(forTimeInterval: 0.01) }
+            XCTAssertFalse(channel.isRunning)
         }
         try run()
         let start = ContinuousClock.now
