@@ -37,6 +37,20 @@ struct NarrowWindowLayout: Equatable, Sendable {
                     panelWidth: panel)
     }
 
+    enum SidebarStep: Equatable, Sendable {
+        case toggled(shows: Bool)
+        case revealed
+        case roomChanged
+    }
+
+    static func keepsSidebar(_ keeps: Bool, after step: SidebarStep, crowds: Bool) -> Bool {
+        switch step {
+        case let .toggled(shows): shows && crowds
+        case .revealed: keeps || crowds
+        case .roomChanged: keeps && crowds
+        }
+    }
+
     static func crowdsConversation(_ room: Room) -> Bool {
         guard room.windowWidth > 0 else { return false }
         if room.windowWidth < sidebarWindowMinimum { return true }

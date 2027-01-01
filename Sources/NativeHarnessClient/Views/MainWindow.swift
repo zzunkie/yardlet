@@ -1715,7 +1715,7 @@ struct MainWindow: View {
             if NewDesign.isOn {
                 let shows = !showsSidebar
                 isSidebarVisible = shows
-                keepsSidebarInNarrowWindow = shows && NarrowWindowLayout.crowdsConversation(narrowWindowRoom)
+                keepSidebar(after: .toggled(shows: shows))
             } else {
                 isSidebarVisible.toggle()
             }
@@ -1724,7 +1724,12 @@ struct MainWindow: View {
 
     private func revealSidebar() {
         isSidebarVisible = true
-        if NewDesign.isOn, NarrowWindowLayout.crowdsConversation(narrowWindowRoom) { keepsSidebarInNarrowWindow = true }
+        if NewDesign.isOn { keepSidebar(after: .revealed) }
+    }
+
+    private func keepSidebar(after step: NarrowWindowLayout.SidebarStep) {
+        keepsSidebarInNarrowWindow = NarrowWindowLayout.keepsSidebar(
+            keepsSidebarInNarrowWindow, after: step, crowds: NarrowWindowLayout.crowdsConversation(narrowWindowRoom))
     }
 
     private var showsSidebar: Bool {
@@ -3015,7 +3020,8 @@ struct MainWindow: View {
         .frame(minWidth: 760, minHeight: 560)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { windowSize = $0 }
         .onChange(of: NewDesign.isOn && NarrowWindowLayout.crowdsConversation(narrowWindowRoom)) { _, crowds in
-            if !crowds { keepsSidebarInNarrowWindow = false }
+            keepsSidebarInNarrowWindow = NarrowWindowLayout.keepsSidebar(keepsSidebarInNarrowWindow, after: .roomChanged,
+                                                                         crowds: crowds)
         }
         .background(ParityTheme.canvas)
         .background(WindowInitialFocusReset().allowsHitTesting(false))

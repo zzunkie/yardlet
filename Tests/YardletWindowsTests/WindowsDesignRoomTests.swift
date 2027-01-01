@@ -134,4 +134,19 @@ final class WindowsDesignRoomTests: XCTestCase {
         NewDesign.isOn = true
         XCTAssertEqual(ColorTheme.read(data, legacy: .system).preset, .moss)
     }
+
+    func testWhatThePersonReopenedStaysUntilThereIsRoomAgain() {
+        func keeps(_ before: Bool, _ step: NarrowWindowLayout.SidebarStep, crowds: Bool) -> Bool {
+            NarrowWindowLayout.keepsSidebar(before, after: step, crowds: crowds)
+        }
+        XCTAssertTrue(keeps(false, .toggled(shows: true), crowds: true))
+        XCTAssertFalse(keeps(true, .toggled(shows: false), crowds: true))
+        XCTAssertFalse(keeps(true, .toggled(shows: true), crowds: false))
+        XCTAssertTrue(keeps(false, .revealed, crowds: true))
+        XCTAssertFalse(keeps(false, .revealed, crowds: false))
+        XCTAssertTrue(keeps(true, .revealed, crowds: false))
+        XCTAssertTrue(keeps(true, .roomChanged, crowds: true))
+        XCTAssertFalse(keeps(false, .roomChanged, crowds: true))
+        XCTAssertFalse(keeps(true, .roomChanged, crowds: false))
+    }
 }
