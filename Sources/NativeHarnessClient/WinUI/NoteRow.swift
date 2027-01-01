@@ -27,6 +27,7 @@ final class NoteRow {
     }
 
     struct Actions {
+        var openInNewTab: (@MainActor (String) -> Void)?
         var togglePin: @MainActor (String) -> Void
         var reveal: @MainActor (String) -> Void
         var remove: @MainActor (String) -> Void
@@ -86,6 +87,10 @@ final class NoteRow {
         let actions = actions, name = drawn.name
         func add(_ title: String, _ glyph: String, _ action: @escaping @MainActor (String) -> Void) {
             menu.items.append(ComposerParts.menuItem(title, glyph: glyph) { Task { @MainActor in action(name) } })
+        }
+        if let openInNewTab = actions.openInNewTab {
+            add(L10n.string("Open in New Tab"), "\u{E8A7}", openInNewTab)
+            menu.items.append(MenuFlyoutSeparator())
         }
         add(L10n.string(drawn.isPinned ? "Unpin" : "Pin"), drawn.isPinned ? "\u{E77A}" : "\u{E718}", actions.togglePin)
         add(L10n.string("Show in File Explorer"), ComposerParts.Glyph.folder, actions.reveal)

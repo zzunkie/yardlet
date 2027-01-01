@@ -131,15 +131,12 @@ enum NotesLook {
     static let side: Double = 34
     static let above: Double = 34
     static let below: Double = 30
-    static let listWidth: Double = 264
     static let rowHeight: Double = 50
     static let barWidth: Double = 652
     static let barHeight: Double = 50
     static let barSide: Double = 14
     static let agentRoom: Double = 400
     static let cardShare = 0.45
-
-    static func listWidth(in width: Double) -> Double { width < 640 ? 196 : width < 760 ? 220 : listWidth }
 
     static func cardHeight(in height: Double) -> Double { max(120, (height * cardShare).rounded()) }
 }

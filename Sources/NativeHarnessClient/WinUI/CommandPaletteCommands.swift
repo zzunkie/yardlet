@@ -25,9 +25,6 @@ struct CommandPaletteCommands {
     var importFromOtherApps: (@MainActor () -> Void)?
     var showSettings: (@MainActor (SettingsSection?) -> Void)?
     var owner: FrameworkElement?
-#if DEBUG
-    var showNotes: (@MainActor () -> Void)?
-#endif
 
     var items: [CommandPaletteItem] {
         var items: [CommandPaletteItem] = []
@@ -119,12 +116,6 @@ struct CommandPaletteCommands {
             items.append(CommandPaletteItem(id: id, title: L10n.string(name), subtitle: YardletSetting.interfaceSize.title,
                                             systemName: symbol, keys: shortcut.keys, action: { act(InterfaceScale.shared) }))
         }
-#if DEBUG
-        if let showNotes {
-            items.append(CommandPaletteItem(id: "notes", title: L10n.string("Notes"), subtitle: YardletProduct.name,
-                                            systemName: "note.text", action: { showNotes() }))
-        }
-#endif
         if let owner { items += helpItems(owner) }
         if let shown { items += taskItems(shown) }
         return items

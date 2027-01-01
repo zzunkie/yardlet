@@ -23,6 +23,7 @@ final class NotesListPane {
     var onOpen: @MainActor (String) -> Void = { _ in }
     var onNew: @MainActor () -> Void = {}
     private let book: NoteBook
+    private let openInNewTab: (@MainActor (String) -> Void)?
     private let scroller = ScrollViewer()
     private let content = StackPanel()
     private let topHeading = SidebarStyle.label("", size: Double(DesignTypeMetrics.caption))
@@ -39,8 +40,9 @@ final class NotesListPane {
     private var generation = 0
     private var isStopped = true
 
-    init(book: NoteBook) {
+    init(book: NoteBook, openInNewTab: (@MainActor (String) -> Void)? = nil) {
         self.book = book
+        self.openInNewTab = openInNewTab
         layOut()
         listen()
     }
@@ -61,15 +63,8 @@ final class NotesListPane {
         growing = nil
     }
 
-    func focusChosen() {
-        guard !WindowKeyboard.waits(for: view, { [weak self] in self?.focusChosen() }) else { return }
-        let row = book.selection.flatMap { rows[NoteKey($0)] }?.entry.view
-        guard (try? row?.focus(.programmatic)) != true, let newButton else { return }
-        _ = try? newButton.focus(.programmatic)
-    }
-
     private func layOut() {
-        view.background = WindowsTheme.innerRail.brush
+        view.background = SidebarStyle.clear
         let add = DesignParts.iconButton("\u{E710}", name: L10n.string("New note"), side: 24) { [weak self] in self?.onNew() }
         newButton = add
         let top = ConnectorSetupParts.ending(topHeading, [add])
@@ -185,7 +180,7 @@ final class NotesListPane {
 
     private func makeRow() -> NoteRow {
         let book = book
-        return NoteRow(actions: .init(togglePin: { book.togglePin($0) },
+        return NoteRow(actions: .init(openInNewTab: openInNewTab, togglePin: { book.togglePin($0) },
                                       reveal: { if let url = book.url(of: $0) { WindowsFileExplorer.reveal(url) } },
                                       remove: { book.moveToTrash($0) }))
     }

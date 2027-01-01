@@ -108,7 +108,6 @@ final class WindowsDesignNotesTests: XCTestCase {
     func testTheColumnStaysInTheMiddle() {
         XCTAssertEqual(NoteBoxText.column(width: 400), NotesLook.side)
         XCTAssertEqual(NoteBoxText.column(width: 1_020), 200)
-        XCTAssertEqual([500, 700, 1_000].map { NotesLook.listWidth(in: $0) }, [196, 220, 264])
         XCTAssertEqual(NotesLook.cardHeight(in: 100), 120)
     }
 

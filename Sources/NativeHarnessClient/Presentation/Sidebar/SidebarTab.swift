@@ -4,7 +4,7 @@ enum SidebarTab: String, CaseIterable, Identifiable, Codable, Sendable {
     case tasks, mail, calendar, notes
 
 #if os(Windows)
-    static let offered: [SidebarTab] = [.tasks, .mail, .calendar]
+    static var offered: [SidebarTab] { allCases.filter { $0 != .notes || NewDesign.shows(.notes) } }
 #else
     static let offered = SidebarTab.allCases
 #endif

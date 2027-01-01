@@ -81,9 +81,12 @@ final class MainWindow {
     private let showsPlaces = NewDesign.shows(.windowPlaces)
     private var sidebarTabs: WindowSidebarTabs?
     private lazy var mailSync = WindowMailSync(splits, in: model.splitWindows, mailbox: model.mailbox) { [weak self] in
-        self?.followedMail()
+        self?.followedPlace()
     }
     private var notes: NotesPane?
+    private(set) var noteBook: NoteBook?
+    private var isShowingNotes = false
+    private lazy var noteSync = WindowNoteSync(splits, in: model.splitWindows) { [weak self] in self?.followedPlace() }
     private let agents: PersonalAgentsWindowState?
     private var agentScreen: AgentScreen?
     private let agentTitle = AgentTitle()
@@ -287,6 +290,7 @@ final class MainWindow {
             case let .remoteTask(ref): self?.show(.remoteTask(ref.hostID, ref.taskID))
             case .mail: self?.show(.mail)
             case .calendar: self?.show(.calendar)
+            case .notes where self?.showsNotes == true: self?.openPlace(.notes, opening: item)
             case .bot, .notes: self?.showNewTaskPage()
             }
         }
@@ -492,7 +496,14 @@ final class MainWindow {
                 self?.showSettings()
                 self?.settings?.setUpConnector(service)
             },
-            list: { [weak self] in $0 == .calendar ? self?.calendar?.listView : self?.mail?.listView },
+            list: { [weak self] in
+                switch $0 {
+                case .tasks: nil
+                case .mail: self?.mail?.listView
+                case .calendar: self?.calendar?.listView
+                case .notes: self?.notes?.list
+                }
+            },
             canWriteMail: { [weak self] in self?.mail.map { !$0.window.isLeaving } ?? false },
             newActionChanged: { [weak self] in self?.titleButtons?.newAction = $0 }))
     }
@@ -520,7 +531,11 @@ final class MainWindow {
     }
 
     private func startNew() {
-        if titleButtons?.newAction == .mail { mail?.writeNew() } else { startNewTask() }
+        switch titleButtons?.newAction {
+        case .mail: mail?.writeNew()
+        case .note: createNote()
+        case .task, nil: startNewTask()
+        }
     }
 
     private var listDoors: SidebarListDoors? {
@@ -539,13 +554,25 @@ final class MainWindow {
         if let item {
             splits.openInSection(item)
         } else {
-            let thread = mail?.window.selection ?? SidebarTabMemory.stored(in: model.preferences).mailThread
-            splits.showSection(section, fallback: section == .calendar ? .calendar : .mail(thread))
+            splits.showSection(section, fallback: firstItem(in: section))
         }
         showItem(splits.selection)
     }
 
+    private func firstItem(in section: ShellSection) -> WindowItem {
+        switch section {
+        case .tasks: return .home
+        case .mail: return .mail(mail?.window.selection ?? SidebarTabMemory.stored(in: model.preferences).mailThread)
+        case .calendar: return .calendar
+        case .notes:
+            let pane = notes ?? makeNotes()
+            pane.start()
+            return .notes(pane.book.selection)
+        }
+    }
+
     private func showPlace(_ item: WindowItem) {
+        if item.section == .notes { return showNotes() }
         let isCalendar = item == .calendar
         SidebarTabReading.noteOpened(isCalendar ? .calendar : .mail, in: model.preferences)
         leaveRemote()
@@ -565,8 +592,12 @@ final class MainWindow {
         sidebar?.choose(isCalendar ? .calendar : .mail)
     }
 
-    private func followedMail() {
-        guard shown == .place, WindowMailPlace.staysOpen(from: shownItem, to: splits.selection) else { return }
+    private static func staysOpen(from old: WindowItem?, to new: WindowItem) -> Bool {
+        WindowMailPlace.staysOpen(from: old, to: new) || WindowNotePlace.staysOpen(from: old, to: new)
+    }
+
+    private func followedPlace() {
+        guard shown == .place, Self.staysOpen(from: shownItem, to: splits.selection) else { return }
         shownItem = splits.selection
     }
 
@@ -633,8 +664,8 @@ final class MainWindow {
             showSplit()
             giveKeyboard()
         case let .personalAgent(identity) where agents != nil: show(.personalAgent(identity))
-        case .mail where showsPlaces, .calendar where showsPlaces:
-            let stays = WindowMailPlace.staysOpen(from: shownItem, to: item)
+        case .mail where showsPlaces, .calendar where showsPlaces, .notes where showsNotes:
+            let stays = Self.staysOpen(from: shownItem, to: item)
             showPlace(item)
             if !stays { giveKeyboard() }
         case .mail: show(.mail)
@@ -686,7 +717,7 @@ final class MainWindow {
         if let gone = tabs?.gone, !gone.isEmpty { return leaveRemoteTasks(gone) }
         if let tabs { show(tabs) }
         if let shownItem, selection != shownItem {
-            if typesOnInNewTask || WindowMailPlace.staysOpen(from: shownItem, to: selection) {
+            if typesOnInNewTask || Self.staysOpen(from: shownItem, to: selection) {
                 showItem(selection)
             } else {
                 byItself { showItem(selection) }
@@ -783,6 +814,8 @@ final class MainWindow {
         return WindowTabPlaceTitles(mail: { key in
             let subject = thread?.summary.id == key ? thread?.summary.subject : mailbox.subject(of: key)
             return subject.map(MailText.subject)
+        }, note: { [noteBook] name in
+            noteBook?.notes.first { NoteKey($0.name) == NoteKey(name) }?.title
         })
     }
 
@@ -889,7 +922,9 @@ final class MainWindow {
         case .agent: agentScreen?.focus()
         case .remote: shownDetail?.focus()
         case .place:
-            if isShowingMail {
+            if isShowingNotes {
+                notes?.focusPage()
+            } else if isShowingMail {
                 mail?.takeKeyboard()
             } else if isShowingCalendar || sidebarTabs == nil {
                 calendar?.focus()
@@ -1141,22 +1176,39 @@ final class MainWindow {
 
     private func closeTab(_ item: WindowItem? = nil) {
         guard item != nil || splits.canCloseTab(isShowingTab: isShowingTab) else { return }
-        putMailAside(closing: [item ?? splits.selection])
-        splits.closeTab(item)
-        if shown != .other { showItem(splits.selection) }
-        resumeMail()
+        closeTabs(about: item ?? splits.selection, closing: { [$0] }, by: { [weak self] in
+            guard let self else { return }
+            self.splits.closeTab($0)
+            if self.shown != .other { self.showItem(self.splits.selection) }
+        })
     }
 
     private func closeOtherTabs(than item: WindowItem) {
-        putMailAside(closing: splits.tabs.filter { $0 != item })
-        splits.closeOtherTabs(than: item)
-        resumeMail()
+        closeTabs(about: item, closing: { [splits] kept in splits.tabs.filter { $0 != kept } },
+                  by: { [splits] in splits.closeOtherTabs(than: $0) })
     }
 
     private func closeTabs(toTheRightOf item: WindowItem) {
-        putMailAside(closing: Array(splits.tabs.drop { $0 != item }.dropFirst()))
-        splits.closeTabs(toTheRightOf: item)
-        resumeMail()
+        closeTabs(about: item, closing: { [splits] kept in Array(splits.tabs.drop { $0 != kept }.dropFirst()) },
+                  by: { [splits] in splits.closeTabs(toTheRightOf: $0) })
+    }
+
+    private func closeTabs(about item: WindowItem, closing: @escaping @MainActor (WindowItem) -> [WindowItem],
+                           by close: @escaping @MainActor (WindowItem) -> Void) {
+        let item = noteSync.saved(item)
+        guard WindowNotePlace.leavesAll(closing: closing(item), tabs: splits.tabs, pinned: splits.pinnedTabs),
+              !unsavedNotes().isEmpty else {
+            putMailAside(closing: closing(item))
+            close(item)
+            return resumeMail()
+        }
+        Task { @MainActor [weak self] in
+            guard let self, await self.mayCloseNotes(), !self.isEnded else { return }
+            let item = self.noteSync.saved(item)
+            self.putMailAside(closing: closing(item))
+            close(item)
+            self.resumeMail()
+        }
     }
 
     private func reopenClosedTab() {
@@ -1335,9 +1387,6 @@ final class MainWindow {
             self.windows.showResourceUsage(over: self.windowHandle)
         }
         commands.owner = root
-#if DEBUG
-        if NewDesign.shows(.notes) { commands.showNotes = { [weak self] in self?.showNotes() } }
-#endif
         commands.importConversation = { [weak self] in
             guard let self else { return }
             self.importPane?.present(over: self.root.xamlRoot)
@@ -1351,7 +1400,8 @@ final class MainWindow {
             if let section { self?.settings?.show(section) }
         }
         let tasks = (commands.dated + hostTasks()).sorted { $0.date > $1.date }.map(\.item)
-        palette.show(.init(commands: commands.items, tasks: tasks, settings: { [weak self] query in
+        let notes = { @MainActor [weak self] in self?.paletteNotes() ?? [] }
+        palette.show(.init(commands: commands.items, tasks: tasks, notes: notes, settings: { [weak self] query in
             guard let self else { return [] }
             let pane = self.settings ?? self.makeSettings()
             return CommandPaletteItem.settings(pane.found(query, limit: CommandPaletteSelection.settingLimit)) { [weak self] place in
@@ -1385,7 +1435,8 @@ final class MainWindow {
         placePaneHeaders()
         showMail(element === mail?.view)
         showCalendar(element === calendar?.view)
-        if element === notes?.view { notes?.start() } else { notes?.stop() }
+        isShowingNotes = element === notes?.page
+        runNotes()
         agentTitle.show(element === agentScreen?.view ? agentScreen : nil)
         showSchedules(element === schedules?.view)
         archivedTitle.visibility = element === archived?.view ? .visible : .collapsed
@@ -1470,38 +1521,73 @@ final class MainWindow {
         runCalendar()
     }
 
+    private var showsNotes: Bool { sidebarTabs != nil && NewDesign.shows(.notes) }
+
+    private func makeNoteBook() -> NoteBook {
+        let book = NoteBook(defaults: model.preferences, projectRoots: { [model] in NotesFolderChoice.roots(of: model) })
+        noteBook = book
+        noteSync.use(book)
+        return book
+    }
+
     private func makeNotes() -> NotesPane {
         let agent = NotesAgent(model: model)
-        let book = NoteBook(defaults: model.preferences, projectRoots: { [model] in NotesFolderChoice.roots(of: model) })
-        let pane = NotesPane(book: book, doors: .init(
+        let pane = NotesPane(book: noteBook ?? makeNoteBook(), doors: .init(
             openLink: { [model] in
                 if !AppBrowser.isAvailable, WindowsBrowser.openLink($0) { return }
                 model.openMailLink($0, elsewhere: { WindowsBrowser.openLink($0) })
             },
             startTask: { [weak self] in self?.startTask(about: $0) },
             agent: { agent.shown },
-            reviser: { agent.reviser }))
+            reviser: { agent.reviser }), openInNewTab: { [weak self] in self?.openInNewTab(.notes($0)) })
+        pane.onOpen = { [weak self] in self?.openNote($0) }
+        pane.onNew = { [weak self] in self?.createNote() }
         notes = pane
         return pane
     }
 
-    var noteBook: NoteBook? { notes?.book }
+    func saveNotes() { noteSync.save() }
 
     func unsavedNotes() -> [String] { notes?.unsaved() ?? [] }
 
     func mayCloseNotes() async -> Bool { await notes?.mayClose(over: root.xamlRoot) ?? true }
 
-#if DEBUG
     private func showNotes() {
-        closeArchived()
         leaveRemote()
         stopPicker()
         leaveHome()
+        panes.release()
+        header?.show(nil)
         let pane = notes ?? makeNotes()
-        showOther(pane.view)
-        pane.focusList()
+        noteSync.show()
+        setBody(pane.page)
+        shownItem = splits.selection
+        shown = .place
+        sidebar?.choose(nil)
     }
-#endif
+
+    private func openNote(_ name: String) {
+        openPlace(.notes, opening: .notes(name))
+        noteSync.show()
+        followedPlace()
+    }
+
+    private func createNote() {
+        guard showsNotes, !isEnded else { return }
+        if !isShowingNotes { openPlace(.notes) }
+        noteSync.take { notes?.create() }
+    }
+
+    private func paletteNotes() -> [CommandPaletteItem] {
+        guard showsNotes, sidebarTabs?.isShown(.notes) == true else { return [] }
+        let book = noteBook ?? makeNoteBook()
+        if DiskLook.isQuick(book.library.folder) { book.refresh() }
+        return CommandPaletteItem.notes(book.notes) { [weak self] in self?.openNote($0) }
+    }
+
+    private func runNotes() {
+        if isShowingNotes, !isInTray, !isEnded { notes?.start() } else { notes?.stop() }
+    }
 
     private func runCalendar() {
         guard let calendar else { return }
@@ -2003,6 +2089,7 @@ final class MainWindow {
         model.setShowsTasks(false, inWindow: windowID)
         model.mailbox.setVisible(false, window: windowID)
         runCalendar()
+        runNotes()
         newTask?.isInTray = true
     }
 
@@ -2115,6 +2202,7 @@ final class MainWindow {
         homeWorkspace?.end()
         for detail in hostDetails.values { detail.forget() }
         if showsPlaces { mailSync.end() }
+        noteSync.end()
         sidebarTabs?.end()
         if isShowingMail { mail?.hide() }
         mail?.window.leave(model.mailbox)
@@ -2158,6 +2246,7 @@ final class MainWindow {
         model.setShowsTasks(showsTasks, inWindow: windowID)
         if isShowingMail { model.mailbox.setVisible(true, window: windowID) }
         runCalendar()
+        runNotes()
         newTask?.isInTray = false
     }
 

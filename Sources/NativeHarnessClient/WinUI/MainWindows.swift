@@ -383,7 +383,7 @@ final class MainWindows {
         hasSavedForQuit = true
         starting.stop()
         DraftTyping.keepAll()
-        for book in noteBooks { book.flush() }
+        for window in all { window.saveNotes() }
         model.followUps.stopForQuit()
         model.recordWorkForRestart(trigger: updater?.downloaded == nil ? .quit : .update)
         model.mailbox.putWritingAside()

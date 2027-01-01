@@ -55,13 +55,38 @@ final class WindowsSidebarTabsTests: XCTestCase {
         for _ in 0..<1000 where !isDone() { await Task.yield() }
     }
 
-    func testNotesAreNeverOfferedHere() throws {
+    func testNotesAreNotOfferedWithoutTheirPart() throws {
         let defaults = try defaults()
         defaults.set(true, forKey: SidebarTabVisibility.notesKey)
+        XCTAssertEqual(SidebarTabVisibility.shown(in: defaults), [.tasks, .mail, .calendar])
+        showTabs()
         XCTAssertEqual(SidebarTabVisibility.shown(in: defaults), [.tasks, .mail, .calendar])
         XCTAssertEqual(SidebarTabVisibility.hideableTabs, [.mail, .calendar])
         XCTAssertFalse(SidebarTabVisibility.isShown(.notes, in: defaults))
         XCTAssertEqual(SidebarTabVisibility.shownTab(.notes, in: defaults), .tasks)
+        XCTAssertFalse(WindowPlacesOffered.shown(in: defaults).notes)
+    }
+
+    func testNotesAreTheFourthTabAndHideLikeTheOthers() throws {
+        NewDesign.parts = [.sidebarTabs, .notes]
+        NewDesign.isOn = true
+        let defaults = try defaults()
+        XCTAssertEqual(SidebarTabVisibility.shown(in: defaults), [.tasks, .mail, .calendar, .notes])
+        XCTAssertEqual(SidebarTabVisibility.hideableTabs, [.mail, .calendar, .notes])
+        XCTAssertEqual(Set(SidebarTab.offered.map(SidebarTabSigns.glyph)).count, 4)
+        XCTAssertTrue(WindowPlacesOffered.shown(in: defaults).notes)
+        SidebarTabVisibility.set(.notes, isShown: false, in: defaults)
+        XCTAssertEqual(defaults.object(forKey: SidebarTabVisibility.notesKey) as? Bool, false)
+        XCTAssertFalse(WindowPlacesOffered.shown(in: defaults).notes)
+        SidebarTabVisibility.set(.notes, isShown: true, in: defaults)
+        XCTAssertNil(defaults.object(forKey: SidebarTabVisibility.notesKey))
+        XCTAssertEqual(SidebarNewAction.shown(in: .notes, canWriteMail: false), .note)
+    }
+
+    func testFourTabsLeaveTheChosenWordItsRoom() {
+        XCTAssertEqual(SidebarTabRoom.side(besideWords: 118, wanted: 14), 14)
+        XCTAssertEqual(SidebarTabRoom.side(besideWords: 58, wanted: 14), 7)
+        XCTAssertEqual(SidebarTabRoom.side(besideWords: 0, wanted: 14), 6)
     }
 
     func testMailAndCalendarShowUntilTheyAreHiddenAndNothingIsReadBeforeATabIsOpened() throws {

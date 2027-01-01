@@ -233,7 +233,7 @@ final class NotesPage {
         ConnectorSetupParts.show(writing, when: isOpen)
         ConnectorSetupParts.show(empty, when: !isOpen && next.hasListed)
         WholeWords.show(L10n.string(next.hasNotes ? "No note open" : "No notes yet"), in: emptyTitle)
-        if shownID != next.loadID { load(next) }
+        if shownID != next.loadID { load(next, takesKeyboard: last != nil) }
         showStatus()
         showConflict(next.conflict, last: last?.conflict)
         if last?.revision != nil, next.revision == nil { KeptKeyboard.handOn(from: card.view, to: editor.box) }
@@ -250,13 +250,13 @@ final class NotesPage {
         KeptKeyboard.handOn(from: writing, to: button)
     }
 
-    private func load(_ next: Drawing) {
+    private func load(_ next: Drawing, takesKeyboard: Bool) {
         let isNew = shownID != nil && book.text.isEmpty && next.selection != nil
         if shownNote != next.selection { ask.request = "" }
         shownID = next.loadID
         shownNote = next.selection
         editor.put(book.text)
-        if isNew { editor.focus() }
+        if isNew, takesKeyboard { editor.focus() }
     }
 
     private func settled() {

@@ -56,7 +56,7 @@ final class WindowSidebarTabs {
     }
 
     func isLinked(_ tab: SidebarTab) -> Bool {
-        tab == .tasks || model.connectorCenter?.hasAccount(for: tab) == true
+        tab == .tasks || tab == .notes || model.connectorCenter?.hasAccount(for: tab) == true
     }
 
     func isShown(_ tab: SidebarTab) -> Bool { tabs.tabs.contains(tab) }
