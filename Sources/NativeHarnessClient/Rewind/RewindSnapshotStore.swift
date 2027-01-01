@@ -61,6 +61,39 @@ final class RewindSnapshotStore: @unchecked Sendable {
     }
 
     func ingest(_ source: URL) throws -> (digest: String, size: Int64) {
+        #if os(Windows)
+        if case let .file(stamp) = RewindFileSystem.kind(at: source), stamp.size <= Self.readAtOnceLimit {
+            return try ingestReadingOnce(source)
+        }
+        #endif
+        return try ingestCopying(source)
+    }
+
+    private static let readAtOnceLimit: Int64 = 32 * 1024 * 1024
+
+    private func ingestReadingOnce(_ source: URL) throws -> (digest: String, size: Int64) {
+        let data = try Data(contentsOf: source)
+        let digest = RewindFileSystem.digest(of: data)
+        let destination = blobURL(digest)
+        if case let .file(stamp) = RewindFileSystem.kind(at: destination), stamp.size == Int64(data.count) {
+            return (digest, stamp.size)
+        }
+        let copy = scratch.appending(path: UUID().uuidString)
+        do { try data.write(to: copy) } catch {
+            try fileManager.createDirectory(at: scratch, withIntermediateDirectories: true)
+            try data.write(to: copy)
+        }
+        do { try KeptFile.move(copy, onto: destination) } catch {
+            try? fileManager.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
+            do { try KeptFile.move(copy, onto: destination) } catch {
+                try? fileManager.removeItem(at: copy)
+                throw error
+            }
+        }
+        return (digest, Int64(data.count))
+    }
+
+    private func ingestCopying(_ source: URL) throws -> (digest: String, size: Int64) {
         let copy = scratch.appending(path: UUID().uuidString)
         do { try fileManager.copyItem(at: source, to: copy) } catch {
             try fileManager.createDirectory(at: scratch, withIntermediateDirectories: true)
