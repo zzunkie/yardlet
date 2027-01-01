@@ -107,7 +107,7 @@ extension RailCards {
         return stack
     }
 
-    private func opening(_ agent: SessionRailAgents.Agent) -> (@MainActor () -> Void)? {
+    func opening(_ agent: SessionRailAgents.Agent) -> (@MainActor () -> Void)? {
         if case let .childTask(id) = agent.kind {
             let open = actions.openTask
             return { open(id) }
@@ -123,7 +123,7 @@ extension RailCards {
         }
     }
 
-    private func status(of agent: SessionRailAgents.Agent, isStopping: Bool) -> TextBlock? {
+    func status(of agent: SessionRailAgents.Agent, isStopping: Bool) -> TextBlock? {
         switch agent.status {
         case .pending: return Self.words(L10n.string("Pending"), color: WindowsTheme.secondaryText)
         case .running:
@@ -141,7 +141,7 @@ extension RailCards {
         }
     }
 
-    private func elapsed(since start: Date) -> TextBlock {
+    func elapsed(since start: Date) -> TextBlock {
         let label = ConversationStyle.steady(Self.words("", color: WindowsTheme.secondaryText))
         let update = { label.text = BackgroundTasksProjection.elapsedText(since: start, now: Date()) }
         update()
@@ -150,26 +150,36 @@ extension RailCards {
     }
 
     func background(_ content: SessionRailContent) -> UIElement {
+        let tasks = content.backgroundTasks?.rows ?? []
+        let rows = timed(content).map { $0() } + tasks.map { task($0) } + content.backgroundTerminals.map { terminal($0) }
+        let list = limited(rows, to: 4) { $0 }
+        if let button = stopAll(content) { list.children.append(button) }
+        return list
+    }
+
+    func timed(_ content: SessionRailContent) -> [() -> UIElement] {
         let now = Date()
         let calendar = Calendar.autoupdatingCurrent
-        let timed: [(date: Date?, row: UIElement)] = content.sessionJobs.map { ($0.nextRun(after: now)?.date, job($0)) }
-            + content.schedules.map { (ScheduleRunPolicy.nextRun(of: $0, now: now, calendar: calendar), schedule($0)) }
-        let soonest = timed.enumerated().sorted { a, b in
+        let timed: [(date: Date?, row: () -> UIElement)] = content.sessionJobs.map { item in
+            (item.nextRun(after: now)?.date, { job(item) })
+        } + content.schedules.map { item in
+            (ScheduleRunPolicy.nextRun(of: item, now: now, calendar: calendar), { schedule(item) })
+        }
+        return timed.enumerated().sorted { a, b in
             let x = a.element.date ?? .distantFuture, y = b.element.date ?? .distantFuture
             return x != y ? x < y : a.offset < b.offset
-        }
+        }.map(\.element.row)
+    }
+
+    func stopAll(_ content: SessionRailContent) -> Button? {
         let tasks = content.backgroundTasks?.rows ?? []
-        let rows = soonest.map(\.element.row) + tasks.map { task($0) } + content.backgroundTerminals.map { terminal($0) }
-        let list = limited(rows, to: 4) { $0 }
         let stoppable = (actions.stopTask == nil ? 0 : tasks.filter { $0.canStop && !reading.stopping.contains($0.id) }.count)
             + (actions.stopTerminal == nil ? 0
                 : content.backgroundTerminals.filter { !reading.stopping.contains($0.id) }.count)
-        if stoppable > 1, let stopAll = actions.stopEverything {
-            let button = Self.textButton(L10n.string("Stop all"), action: stopAll)
-            HoverHint.show(L10n.string("Stop all running tasks?"), on: button)
-            list.children.append(button)
-        }
-        return list
+        guard stoppable > 1, let stopAll = actions.stopEverything else { return nil }
+        let button = Self.textButton(L10n.string("Stop all"), action: stopAll)
+        HoverHint.show(L10n.string("Stop all running tasks?"), on: button)
+        return button
     }
 
     private func twoLines(_ glyph: String, _ title: String, color: ThemeColor = WindowsTheme.text, mark: FrameworkElement? = nil,
@@ -187,7 +197,7 @@ extension RailCards {
         return row
     }
 
-    private func job(_ job: ClaudeSessionJob) -> UIElement {
+    func job(_ job: ClaudeSessionJob) -> UIElement {
         let title = SessionJobText.title(job)
         let row = twoLines(job.kind == .once ? ConversationStyle.Glyph.clock : ComposerParts.Glyph.retry, title) {
             SessionJobText.detail(job, now: Date())
@@ -199,7 +209,7 @@ extension RailCards {
         return row
     }
 
-    private func schedule(_ schedule: ScheduledTask) -> UIElement {
+    func schedule(_ schedule: ScheduledTask) -> UIElement {
         let detail = {
             let now = Date()
             return ScheduleText.railDetail(schedule, nextRun: ScheduleRunPolicy.nextRun(

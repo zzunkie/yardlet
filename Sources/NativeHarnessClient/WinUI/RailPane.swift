@@ -5,7 +5,7 @@ import WinUI
 
 @MainActor
 final class RailPane {
-    let view = ScrollViewer()
+    let view: FrameworkElement
     var isRaised = false {
         didSet {
             guard isRaised != oldValue else { return }
@@ -24,6 +24,9 @@ final class RailPane {
     private let workspaces: TaskWorkspaceStore
     private let log: QAEventLog
     private let makeActions: @MainActor (RailFeed.Reading) -> RailActions
+    private let scroller: ScrollViewer
+    private let card: RailInfoCard?
+    private lazy var groups = card.map { makeGroups($0) }
     private let stack = StackPanel()
     private var cards: [SessionRailCardKind: RailCard] = [:]
     private var order: [SessionRailCardKind] = []
@@ -42,10 +45,20 @@ final class RailPane {
         self.workspaces = workspaces
         self.log = log
         makeActions = actions
-        stack.spacing = Double(SessionRailPlacement.cardSpacing)
-        view.content = stack
-        view.verticalScrollBarVisibility = .auto
-        view.horizontalScrollBarVisibility = .disabled
+        card = NewDesign.shows(.rail) ? RailInfoCard() : nil
+        scroller = card?.scroller ?? ScrollViewer()
+        if let card { view = card.view } else { view = scroller }
+        if card == nil {
+            stack.spacing = Double(SessionRailPlacement.cardSpacing)
+            scroller.content = stack
+            scroller.verticalScrollBarVisibility = .auto
+            scroller.horizontalScrollBarVisibility = .disabled
+        } else {
+            TextScale.shared.follow(self) { [weak self] in
+                self?.groups?.forgetAll()
+                self?.draw()
+            }
+        }
         view.onLeavingPage { [weak self] in
             self?.stopClock()
             self?.followConnectors(nil)
@@ -63,17 +76,40 @@ final class RailPane {
             showsAll = []
             pullRequestParts.forget()
             for card in cards.values { card.put(nil, drawing: nil) }
+            groups?.leaveTask()
             computerPicture.hide()
             followConnectors(nil)
             makeActions(next).chips.leaveTask()
-            _ = try? view.changeView(nil, 0, nil, true)
+            _ = try? scroller.changeView(nil, 0, nil, true)
         }
         let isNew = reading?.session.id != next.session.id
         reading = next
         if isNew { followFolds() }
         requestCards.keep(next.content.agents?.agents ?? [])
         draw()
-        if isNew { log.write("session rail cards: \(order.map(\.rawValue).joined(separator: " "))") }
+        let names = groups?.order.map(\.rawValue) ?? order.map(\.rawValue)
+        if isNew { log.write("session rail cards: \(names.joined(separator: " "))") }
+    }
+
+    private func makeGroups(_ card: RailInfoCard) -> RailInfoGroups {
+        RailInfoGroups(
+            card: card, requestCards: requestCards, browserPicture: browserPicture, computerPicture: computerPicture,
+            pullRequestParts: pullRequestParts, doors: .init(
+                change: { [weak self] in self?.change($0) }, reset: { [weak self] in self?.reset() },
+                fold: { [weak self] in self?.fold($0) }, redraw: { [weak self] in self?.draw() }))
+    }
+
+    private func fold(_ next: SessionRailFolds) {
+        for kind in [SessionRailCardKind.progress, .connectors, .usage] where next.isFolded(kind) != folds.isFolded(kind) {
+            log.write("session rail card: \(kind.rawValue) \(next.isFolded(kind) ? "folded" : "opened")")
+        }
+        folds = next
+        draw()
+    }
+
+    private func reset() {
+        folds = SessionRailFolds()
+        change { $0.reset() }
     }
 
     private func inset() {
@@ -108,6 +144,11 @@ final class RailPane {
         let folds = folds
         drawnFolds = folds
         let actions = makeActions(reading)
+        if let groups {
+            groups.draw(reading, actions: actions, preferences: preferences.preferences, folds: folds)
+            runClock()
+            return followConnectors()
+        }
         for kind in kinds {
             let card = cards[kind] ?? make(kind)
             let isFolded = folds.isFolded(kind)
@@ -147,7 +188,8 @@ final class RailPane {
     }
 
     private func followConnectors() {
-        let isShown = view.isLoaded && !isPaused && order.contains(.connectors) && !folds.isFolded(.connectors)
+        let isShown = view.isLoaded && !isPaused
+            && (groups?.showsConnectors ?? (order.contains(.connectors) && !folds.isFolded(.connectors)))
         followConnectors(isShown ? reading?.content.connectors : nil)
     }
 
@@ -160,6 +202,7 @@ final class RailPane {
     }
 
     func redraw(_ kind: SessionRailCardKind) {
+        if kind == .changes { groups?.forget(.changes) }
         cards[kind]?.put(nil, drawing: nil)
         draw()
     }
@@ -172,6 +215,7 @@ final class RailPane {
 
     private func redrawChanges() {
         cards[.changes]?.forget()
+        groups?.forget(.changes)
         draw()
     }
 
@@ -235,10 +279,7 @@ final class RailPane {
             show.items.append(item)
         }
         menu.items.append(show)
-        menu.items.append(ComposerParts.menuItem(L10n.string("Reset to defaults")) { [weak self] in
-            self?.folds = SessionRailFolds()
-            self?.change { $0.reset() }
-        })
+        menu.items.append(ComposerParts.menuItem(L10n.string("Reset to defaults")) { [weak self] in self?.reset() })
     }
 
     private func change(_ change: (inout SessionRailPreferences) -> Void) {
@@ -257,8 +298,10 @@ final class RailPane {
         }
     }
 
+    private var ticks: [RailTicks] { groups?.ticks ?? order.compactMap { cards[$0]?.ticks } }
+
     private func runClock() {
-        let ticks = order.compactMap { cards[$0]?.ticks }
+        let ticks = ticks
         let eachSecond = ticks.contains { !$0.everySecond.isEmpty }
         guard view.isLoaded, !isPaused, eachSecond || ticks.contains(where: { !$0.everyHalfMinute.isEmpty }) else { return stopClock() }
         guard clock?.eachSecond != eachSecond else { return }
@@ -280,8 +323,7 @@ final class RailPane {
     }
 
     private func tick(halfMinute: Bool) {
-        for kind in order {
-            guard let ticks = cards[kind]?.ticks else { continue }
+        for ticks in ticks {
             for update in ticks.everySecond { update() }
             if halfMinute { for update in ticks.everyHalfMinute { update() } }
         }

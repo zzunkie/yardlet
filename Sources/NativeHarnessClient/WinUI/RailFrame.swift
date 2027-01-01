@@ -33,7 +33,7 @@ final class RailFrame {
     private let log: QAEventLog
     private let column = ColumnDefinition()
     private let besideSlot = Border()
-    private let raised = RaisedRail()
+    private let raised = RaisedRail(holdsCard: NewDesign.shows(.rail))
     private var taskID: UUID?
     private var place = Place.hidden
     private var isPaused = false

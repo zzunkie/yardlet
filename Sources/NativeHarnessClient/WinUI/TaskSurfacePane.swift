@@ -334,7 +334,8 @@ final class TaskSurfacePane {
         let tray = conversation.backgroundTasks
         tray.railLists = { [weak self] card in
             guard let self, self.rail.isOnScreen else { return false }
-            return !self.model.sessionRailPreferences.preferences.isHidden(card)
+            let preferences = self.model.sessionRailPreferences.preferences
+            return NewDesign.shows(.rail) ? !preferences.isHidden(SessionRailInfoGroup.running) : !preferences.isHidden(card)
         }
         agents.connect(conversation) { [weak self] in self?.sidePanel.open($0) }
         rail.onPlace = { [weak tray] in tray?.read() }

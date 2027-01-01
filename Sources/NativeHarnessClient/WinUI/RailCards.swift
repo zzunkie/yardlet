@@ -45,8 +45,8 @@ struct RailCards {
     }
 
     let reading: RailFeed.Reading
-    let actions: RailActions
-    let ticks: RailTicks
+    var actions: RailActions
+    var ticks: RailTicks
     let showsAll: Bool
     var showAll: @MainActor (Bool) -> Void = { _ in }
     var requestCards: RailRequestCards?
@@ -350,20 +350,23 @@ struct RailCards {
             update()
             ticks.add(eachSecond: false, update)
             list.children.append(label)
-            if let checkUsage = actions.checkUsage {
-                var askedAt = Date.distantPast
-                ticks.add(eachSecond: false) {
-                    guard Date().timeIntervalSince(askedAt) >= TokenUsagePace.span,
-                          account.windows.contains(where: { $0.hasReset(since: checkedAt) }) else { return }
-                    askedAt = Date()
-                    checkUsage()
-                }
-            }
+            followResets(of: account)
         }
         return list
     }
 
-    private func connectors(_ connectors: ComposerConnectorList) -> UIElement {
+    func followResets(of account: SessionRailAccount) {
+        guard let checkedAt = account.checkedAt, let checkUsage = actions.checkUsage else { return }
+        var askedAt = Date.distantPast
+        ticks.add(eachSecond: false) {
+            guard Date().timeIntervalSince(askedAt) >= TokenUsagePace.span,
+                  account.windows.contains(where: { $0.hasReset(since: checkedAt) }) else { return }
+            askedAt = Date()
+            checkUsage()
+        }
+    }
+
+    func connectors(_ connectors: ComposerConnectorList) -> UIElement {
         let list = limited(connectors.rows, to: 3) { connector($0) }
         for note in connectors.footnotes(switches: true) { list.children.append(ContextUsageDetails.note(note)) }
         if let manage = actions.manageConnectors {
@@ -451,8 +454,7 @@ struct RailCards {
     private func outputs(_ outputs: [SessionRailContent.Output]) -> UIElement {
         limited(outputs, to: 5) { output in
             let date = output.writtenAt.map { _ in Self.words("", color: WindowsTheme.tertiaryText) }
-            let openFile = actions.openFile, openInItsApp = actions.openInItsApp, reveal = actions.reveal
-            let path = actions.isOnHost ? RemoteFileReference.location(output.url)?.relativePath ?? "" : output.url.nativePath
+            let openFile = actions.openFile, path = self.path(of: output)
             let button = Self.button(Self.row(Self.glyph(output.url), output.name, trailing: date.map { [$0] } ?? [],
                                               offersWhole: false),
                                      name: output.name, help: path) { openFile(output.url) }
@@ -464,12 +466,21 @@ struct RailCards {
                 update()
                 ticks.add(eachSecond: false, update)
             }
-            var items = [MenuEntry(L10n.string("Open in its app")) { openInItsApp(output.url) }]
-            if let reveal { items.append(MenuEntry(L10n.string("Show in File Explorer")) { reveal(output.url) }) }
-            items.append(MenuEntry(L10n.string("Copy path")) { ConversationStyle.copy(path) })
-            button.contextFlyout = Self.menu(items)
+            button.contextFlyout = menu(of: output)
             return button
         }
+    }
+
+    func path(of output: SessionRailContent.Output) -> String {
+        actions.isOnHost ? RemoteFileReference.location(output.url)?.relativePath ?? "" : output.url.nativePath
+    }
+
+    func menu(of output: SessionRailContent.Output) -> MenuFlyout {
+        let openInItsApp = actions.openInItsApp, path = path(of: output)
+        var items = [MenuEntry(L10n.string("Open in its app")) { openInItsApp(output.url) }]
+        if let reveal = actions.reveal { items.append(MenuEntry(L10n.string("Show in File Explorer")) { reveal(output.url) }) }
+        items.append(MenuEntry(L10n.string("Copy path")) { ConversationStyle.copy(path) })
+        return Self.menu(items)
     }
 
     static func glyph(_ url: URL) -> String {
@@ -508,12 +519,7 @@ struct RailCards {
                 list.children.append(line)
             }
         }
-        if let pullRequest = changes.pullRequest, let pullRequestActions = actions.pullRequest, let pullRequestParts {
-            list.children.append(RailPullRequest(
-                pullRequest: pullRequest, state: changes.pullRequestState, record: changes.autoFix,
-                asksAboutAutoFix: changes.asksAboutAutoFix, actions: pullRequestActions, openURL: actions.openURL,
-                parts: pullRequestParts.parts(of: pullRequest.url), ticks: ticks).element())
-        }
+        if let current = current(changes) { list.children.append(current) }
         for other in changes.otherPullRequests {
             guard let element = self.other(other) else { continue }
             list.children.append(ContextUsageDetails.divider())
@@ -522,7 +528,16 @@ struct RailCards {
         return list
     }
 
-    private func other(_ other: SessionRailContent.OtherPullRequest) -> UIElement? {
+    func current(_ changes: SessionRailContent.Changes) -> UIElement? {
+        guard let pullRequest = changes.pullRequest, let pullRequestActions = actions.pullRequest,
+              let pullRequestParts else { return nil }
+        return RailPullRequest(
+            pullRequest: pullRequest, state: changes.pullRequestState, record: changes.autoFix,
+            asksAboutAutoFix: changes.asksAboutAutoFix, actions: pullRequestActions, openURL: actions.openURL,
+            parts: pullRequestParts.parts(of: pullRequest.url), ticks: ticks).element()
+    }
+
+    func other(_ other: SessionRailContent.OtherPullRequest) -> UIElement? {
         guard let parts = pullRequestParts?.parts(of: other.pullRequest.url) else { return nil }
         if let settled = other.settled {
             return RailPullRequest.settled(settled, title: other.state?.detail?.title ?? other.pullRequest.title,

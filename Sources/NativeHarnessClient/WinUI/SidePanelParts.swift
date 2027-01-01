@@ -74,11 +74,10 @@ enum SidePanelParts {
         }
     }
 
-    static func counts(added: Int, removed: Int) -> StackPanel {
-        let plus = ConversationStyle.text("+\(added)", size: ConversationStyle.captionSize, selectable: false, wraps: false)
+    static func counts(added: Int, removed: Int, size: Double = ConversationStyle.captionSize) -> StackPanel {
+        let plus = ConversationStyle.text("+\(added)", size: size, selectable: false, wraps: false)
         plus.foreground = ConversationStyle.green.solid.brush
-        let minus = ConversationStyle.text("\u{2212}\(removed)", size: ConversationStyle.captionSize, selectable: false,
-                                           wraps: false)
+        let minus = ConversationStyle.text("\u{2212}\(removed)", size: size, selectable: false, wraps: false)
         minus.foreground = ConversationStyle.red.solid.brush
         ConversationStyle.steadyDigits(plus, minus)
         let row = ConversationStyle.row([plus, minus], spacing: 4)

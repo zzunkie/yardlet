@@ -340,10 +340,10 @@ final class SessionRailWindowState {
 }
 
 enum SessionRailPlacement {
-    static var width: CGFloat { NewDesign.shows(.windowRoom) ? DesignMetrics.info : 280 }
+    static var width: CGFloat { NewDesign.shows(.rail) ? DesignMetrics.info : 280 }
     static let cardSpacing: CGFloat = 10
     static var minimumAloneWidth: CGFloat {
-        NewDesign.shows(.windowRoom) ? width + NarrowWindowLayout.conversationMinimum : 611
+        NewDesign.shows(.rail) ? width + NarrowWindowLayout.conversationMinimum : 611
     }
     static var minimumBesidePanelWidth: CGFloat { width + TaskWorkspaceSizes.minimumConversationWidth }
 
