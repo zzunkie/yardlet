@@ -29,7 +29,8 @@ final class RemoteHostFooter {
         self.directory = directory
         self.log = log
         view.columnSpacing = 2
-        SidebarStyle.columns(view, [SidebarStyle.star, SidebarStyle.auto])
+        let bellColumns: Int32 = SidebarTitlePlace().hasBell ? 0 : 1
+        SidebarStyle.columns(view, [SidebarStyle.star] + Array(repeating: SidebarStyle.auto, count: 1 + Int(bellColumns)))
         view.margin = Thickness(left: SidebarStyle.rowInset, top: 0, right: SidebarStyle.rowInset, bottom: 0)
         SidebarStyle.stylePlain(host)
         host.padding = Thickness(left: 0, top: 0, right: 10, bottom: 0)
@@ -37,7 +38,7 @@ final class RemoteHostFooter {
         view.children.append(host)
         SidebarAccountFooter.dress(feedback, glyph: ConversationStyle.Glyph.message, name: L10n.string("Send Feedback"),
                                    height: Self.height) { [weak self] in self?.sendFeedback() }
-        try? Grid.setColumn(feedback, 1)
+        try? Grid.setColumn(feedback, 1 + bellColumns)
         view.children.append(feedback)
 
         let row = Grid()
@@ -72,6 +73,8 @@ final class RemoteHostFooter {
         host.flyout = menu
         follow()
     }
+
+    func take(bell: Button) { SidebarAccountFooter.take(bell, in: view) }
 
     private func fillMenu() {
         menu.items.clear()

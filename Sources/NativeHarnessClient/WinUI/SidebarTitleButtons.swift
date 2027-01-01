@@ -27,7 +27,8 @@ struct SidebarTitlePlace: Equatable {
     }
 
     var showsToggle: Bool { isOffered }
-    var showsBell: Bool { isOffered && isShown && !(isDesign && hasActivityTab) }
+    var hasBell: Bool { !(isDesign && hasActivityTab) }
+    var showsBell: Bool { isOffered && isShown && hasBell }
     var showsSearch: Bool { isDesign && isOffered && isShown }
     var showsNewTask: Bool { isOffered && offersNewTask }
 
@@ -63,6 +64,9 @@ final class SidebarTitleButtons {
     private weak var splitter: SidebarSplitter?
     private var place: SidebarTitlePlace?
     private let keepsKeyboard = NewDesign.shows(.windowRoom)
+    var newAction = SidebarNewAction.task {
+        didSet { if newAction != oldValue { describe() } }
+    }
 
     init(bell: FrameworkElement, splitter: SidebarSplitter, search: @escaping @MainActor () -> Void,
          newTask open: @escaping @MainActor () -> Void) {
@@ -128,7 +132,7 @@ final class SidebarTitleButtons {
 
     private func describe() {
         let title = L10n.string(place?.isShown == false ? "Show sidebar" : "Hide sidebar")
-        if let design { return design.describe(toggle: title) }
+        if let design { return design.describe(toggle: title, newAction) }
         try? AutomationProperties.setName(toggle, title)
         try? ToolTipService.setToolTip(toggle, WindowsShortcut.toggleSidebar.named(title))
         try? ToolTipService.setToolTip(newTask, WindowsShortcut.newTask.named(L10n.string("New task")))

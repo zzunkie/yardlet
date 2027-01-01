@@ -35,15 +35,27 @@ final class SidebarAccountFooter {
         view.children.append(row)
         row.margin = Thickness(left: SidebarStyle.rowInset, top: 1, right: SidebarStyle.rowInset, bottom: 1)
         row.columnSpacing = 2
-        SidebarStyle.columns(row, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
+        let bellColumns: Int32 = SidebarTitlePlace().hasBell ? 0 : 1
+        SidebarStyle.columns(row, [SidebarStyle.star] + Array(repeating: SidebarStyle.auto, count: 2 + Int(bellColumns)))
         makeAccount()
-        make(settings, glyph: SettingsStyle.glyph(.general), name: L10n.string("Settings"), column: 1) { [weak self] in
+        make(settings, glyph: SettingsStyle.glyph(.general), name: L10n.string("Settings"),
+             column: 1 + bellColumns) { [weak self] in
             self?.source.onSelect(.settings)
         }
-        make(feedback, glyph: ConversationStyle.Glyph.message, name: L10n.string("Send Feedback"), column: 2) { [weak self] in
+        make(feedback, glyph: ConversationStyle.Glyph.message, name: L10n.string("Send Feedback"),
+             column: 2 + bellColumns) { [weak self] in
             self?.source.sendFeedback?()
         }
         feedback.visibility = source.sendFeedback == nil ? .collapsed : .visible
+    }
+
+    func take(bell: Button) { Self.take(bell, in: row) }
+
+    static func take(_ bell: Button, in row: Grid) {
+        guard !SidebarTitlePlace().hasBell else { return }
+        bell.verticalAlignment = .center
+        try? Grid.setColumn(bell, 1)
+        row.children.insertAt(1, bell)
     }
 
     func choose(_ place: SidebarPlace?) {

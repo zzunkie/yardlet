@@ -54,6 +54,7 @@ final class WindowChrome {
     private var scaled: ScaledWindowRoot?
     private var zoom = 1.0
     private let look = TitleBarLook.shown
+    private let plate = SidebarPlateLook.shown
 
     init(header: FrameworkElement, leading: FrameworkElement? = nil, passthrough: @escaping () -> [FrameworkElement]) {
         self.passthrough = passthrough
@@ -64,7 +65,7 @@ final class WindowChrome {
             row.height = height
             surface.rowDefinitions.append(row)
         }
-        layer.background = WindowsTheme.canvas.brush
+        layer.background = plate.isDesign ? SidebarStyle.clear : WindowsTheme.canvas.brush
         try? Grid.setRowSpan(layer, 4)
         surface.children.append(layer)
         titleLayer.borderBrush = Self.layerStroke.brush
@@ -104,11 +105,21 @@ final class WindowChrome {
         let height = row.height
         surface.rowDefinitions.getAt(0)?.height = GridLength(value: height, gridUnitType: .pixel)
         bar?.height = height
-        buttons?.view.height = height
-        sidebar?.margin = Thickness(left: 0, top: height, right: 0, bottom: 0)
+        placeTools()
+        sidebar?.margin = Thickness(left: plate.inset, top: height, right: 0, bottom: plate.inset)
         onHeight(height)
         showName()
         fitWindowButtons()
+    }
+
+    private var isOnPlate: Bool { place.isShown && place.isOffered }
+
+    private func placeTools() {
+        guard let tools = buttons?.view else { return }
+        tools.height = plate.toolsHeight(inRow: row.height, isInside: isOnPlate)
+        guard plate.isDesign else { return }
+        let inset = plate.inset(isInside: isOnPlate)
+        tools.margin = Thickness(left: inset, top: inset, right: 0, bottom: 0)
     }
 
     private func fitWindowButtons() {
@@ -267,7 +278,9 @@ final class WindowChrome {
 
     private func placeButtons() {
         buttons?.show(place)
-        brand?.margin = Thickness(left: place.brandLeading, top: 0, right: 0, bottom: 0)
+        let inset = plate.inset(isInside: isOnPlate)
+        if plate.isDesign { placeTools() }
+        brand?.margin = Thickness(left: place.brandLeading + inset, top: inset, right: 0, bottom: 0)
         brand?.width = place.brandWidth
         if look.isDesign { brand?.visibility = place.brandWidth > 0 ? .visible : .collapsed }
     }
@@ -281,7 +294,7 @@ final class WindowChrome {
     static func styleContent(_ content: Border) {
         content.background = SidebarStyle.clear
         content.borderBrush = layerStroke.brush
-        content.borderThickness = Thickness(left: 1, top: 0, right: 0, bottom: 0)
+        content.borderThickness = Thickness(left: SidebarPlateLook.shown.isDesign ? 0 : 1, top: 0, right: 0, bottom: 0)
         content.cornerRadius = CornerRadius(topLeft: 0, topRight: 0, bottomRight: 0, bottomLeft: 0)
     }
 

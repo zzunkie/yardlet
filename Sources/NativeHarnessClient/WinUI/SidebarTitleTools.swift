@@ -18,13 +18,14 @@ final class SidebarTitleTools {
     let inside: Pair
     private let outside: Pair
     private let search: DesignTool
-    private let bell: FrameworkElement
+    private let bell: FrameworkElement?
     private let insideRow = StackPanel()
     private let outsideRow = StackPanel()
     private let toggleGroup: DesignPanel
     private let newTaskGroup: DesignPanel
 
     init(bell: FrameworkElement, search open: @escaping @MainActor () -> Void, newTask: @escaping @MainActor () -> Void) {
+        let bell = SidebarTitlePlace().hasBell ? bell : nil
         self.bell = bell
         inside = Pair(.sidebar, open: newTask)
         outside = Pair(.alone, open: newTask)
@@ -34,7 +35,8 @@ final class SidebarTitleTools {
         insideRow.spacing = Double(DesignTitleBarMetrics.insideToolGap)
         insideRow.horizontalAlignment = .right
         insideRow.margin = DesignParts.sides(0, 0, SidebarTitlePlace.trailing)
-        for part in [search.view, bell, inside.newTask.view, inside.toggle.view] as [FrameworkElement] {
+        for part in [search.view, bell, inside.newTask.view, inside.toggle.view] as [FrameworkElement?] {
+            guard let part else { continue }
             insideRow.children.append(part)
         }
         outsideRow.spacing = TitleBarLook.toolGap
@@ -52,7 +54,8 @@ final class SidebarTitleTools {
     var toggles: [Button] { [inside.toggle.button, outside.toggle.button] }
 
     var buttons: [FrameworkElement] {
-        [search.button, bell, inside.newTask.button, inside.toggle.button, outside.toggle.button, outside.newTask.button]
+        [search.button] + [bell].compactMap { $0 }
+            + [inside.newTask.button, inside.toggle.button, outside.toggle.button, outside.newTask.button]
     }
 
     var shown: [FrameworkElement] {
@@ -64,18 +67,20 @@ final class SidebarTitleTools {
         let isInside = place.isOffered && place.isShown, isOutside = place.isOffered && !place.isShown
         if isInside { insideRow.visibility = .visible }
         if isOutside { outsideRow.visibility = .visible }
-        KeptKeyboard.show(bell, when: place.showsBell, or: isOutside ? outside.toggle.button : inside.toggle.button)
+        if let bell { KeptKeyboard.show(bell, when: place.showsBell, or: isOutside ? outside.toggle.button : inside.toggle.button) }
         KeptKeyboard.show(inside.newTask.view, when: place.showsNewTask, or: inside.toggle.button)
         KeptKeyboard.show(newTaskGroup.view, when: place.showsNewTask, or: outside.toggle.button)
         KeptKeyboard.show(insideRow, when: isInside, or: isOutside ? outside.toggle.button : nil)
         KeptKeyboard.show(outsideRow, when: isOutside, or: isInside ? inside.toggle.button : nil)
     }
 
-    func describe(toggle title: String) {
+    func describe(toggle title: String, _ action: SidebarNewAction) {
+        let words = action.title, hint = action == .task ? WindowsShortcut.newTask.named(words) : words
         for pair in [inside, outside] {
             try? AutomationProperties.setName(pair.toggle.button, title)
             try? ToolTipService.setToolTip(pair.toggle.button, WindowsShortcut.toggleSidebar.named(title))
-            try? ToolTipService.setToolTip(pair.newTask.button, WindowsShortcut.newTask.named(L10n.string("New task")))
+            try? AutomationProperties.setName(pair.newTask.button, words)
+            try? ToolTipService.setToolTip(pair.newTask.button, hint)
         }
         try? ToolTipService.setToolTip(search.button, WindowsShortcut.palette.named(L10n.string("Search")))
     }

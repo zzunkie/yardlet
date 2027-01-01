@@ -11,6 +11,8 @@ final class SidebarSplitter {
     private let chrome: WindowChrome
     private let grip = Border()
     private let line = Border()
+    private let look = SidebarPlateLook.shown
+    private var plate: DesignPanel?
     private let slider = DividerSlider(.horizontal, name: L10n.string("Resize sidebar"), growsForward: true)
     private var hasKeyboard = false
     private var isDragging = false
@@ -34,6 +36,7 @@ final class SidebarSplitter {
         self.chrome = chrome
         SidebarStyle.columns(root, [SidebarStyle.auto, SidebarStyle.star])
         sidebar.width = width
+        if look.isDesign { layPlate() }
         root.children.append(sidebar)
         sidebar.gotFocus.addHandler { [weak self] _, _ in self?.sidebarHasKeyboard = true }
         sidebar.lostFocus.addHandler { [weak self] _, _ in self?.sidebarHasKeyboard = false }
@@ -62,6 +65,17 @@ final class SidebarSplitter {
         root.sizeChanged.addHandler { [weak self] _, _ in self?.fit() }
     }
 
+    private func layPlate() {
+        let plate = DesignPanel(.floatingPlate, Border(), radius: look.radius)
+        self.plate = plate
+        root.background = WindowsTheme.canvas.brush
+        plate.view.width = width
+        plate.view.horizontalAlignment = .left
+        plate.view.margin = Thickness(left: look.inset, top: look.inset, right: 0, bottom: look.inset)
+        plate.view.isHitTestVisible = false
+        root.children.append(plate.view)
+    }
+
     func toggle() {
         measure()
         presence.toggle()
@@ -84,13 +98,14 @@ final class SidebarSplitter {
         guard followsRoom, root.actualWidth > 0 else { return }
         let shown = DesktopSidebarWidth.fitting(width, windowWidth: root.actualWidth)
         presence.take(beside.room(windowWidth: root.actualWidth, windowHeight: root.actualHeight,
-                                  sidebarWidth: shown + Self.edge))
+                                  sidebarWidth: look.taken(byWidth: shown) + Self.edge))
     }
 
     private func apply(byItself: Bool = false) {
         isApplied = isShown
         let visible = isAvailable && isShown, leaves = !visible && (sidebarHasKeyboard || hasKeyboard)
         sidebar.visibility = visible ? .visible : .collapsed
+        plate?.view.visibility = visible ? .visible : .collapsed
         grip.visibility = visible ? .visible : .collapsed
         chrome.follow(sidebarWidth: sidebar.width, isShown: visible, isOffered: isAvailable)
         onApply()
@@ -119,7 +134,10 @@ final class SidebarSplitter {
         measure()
         if byHand { presence.resized() }
         guard changes || presence.isShown != isApplied else { return }
-        if changes { sidebar.width = next }
+        if changes {
+            sidebar.width = next
+            plate?.view.width = next
+        }
         apply(byItself: !byHand)
         if changes { followWidth() }
     }
@@ -153,7 +171,7 @@ final class SidebarSplitter {
             guard let self, let args else { return }
             Self.showResizeCursor(.horizontal)
             guard self.isDragging, let point = try? args.getCurrentPoint(self.root) else { return }
-            self.choose(Double(point.position.x))
+            self.choose(self.look.width(atPointer: Double(point.position.x)))
             args.handled = true
         }
         grip.pointerReleased.addHandler { [weak self] _, args in
