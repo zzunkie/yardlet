@@ -261,6 +261,10 @@ enum CalendarText {
 
     static func weekday(_ date: Date, calendar: Calendar) -> String { format(date, "EEE", calendar: calendar) }
 
+    static func dayName(_ day: Date, calendar: Calendar) -> String {
+        "\(weekday(day, calendar: calendar)) \(calendar.component(.day, from: day))"
+    }
+
     static func hour(_ date: Date, calendar: Calendar) -> String { format(date, "j", calendar: calendar) }
 
     static func time(_ date: Date, calendar: Calendar) -> String { format(date, "jmm", calendar: calendar) }

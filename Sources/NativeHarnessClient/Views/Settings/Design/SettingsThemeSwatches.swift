@@ -17,7 +17,7 @@ struct SettingsThemeSwatches: View {
                 .accessibilityAddTraits(.isHeader)
             LazyVGrid(columns: columns, alignment: .leading, spacing: ParitySpace.s12) {
                 ForEach(YardletAccentPreference.allCases) { preset in
-                    SettingsThemeSwatch(preset: preset, palette: Self.palette(for: preset, in: ThemeMode(scheme)),
+                    SettingsThemeSwatch(preset: preset, palette: preset.swatchPalette(in: ThemeMode(scheme)),
                                         isSelected: model.draft.selectedPreset == preset) {
                         model.select(preset)
                         model.save()
@@ -28,22 +28,6 @@ struct SettingsThemeSwatches: View {
             .accessibilityLabel(L10n.string("Color themes"))
         }
         .settingsAnchor(YardletSetting.accent.id)
-    }
-
-    static func palette(for preset: YardletAccentPreference, in mode: ThemeMode) -> DesignPalette {
-        if let named = preset.designPalette(in: mode) { return named }
-        if YardletAccentPreference.newDesignCases.contains(preset) {
-            let own: ThemeMode = mode == .light ? .dark : .light
-            if let named = preset.designPalette(in: own) { return named }
-        }
-        let colors = preset.colors(in: mode), standard = DesignPalette.standard(in: mode)
-        let accent = colors.accent ?? standard.accent
-        guard let background = colors.background, let text = colors.text else {
-            var palette = standard
-            palette.accent = accent
-            return palette
-        }
-        return DesignPalette(background: background, text: text, accent: accent)
     }
 }
 

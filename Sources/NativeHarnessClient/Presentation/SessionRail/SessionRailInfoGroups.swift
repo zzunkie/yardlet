@@ -37,6 +37,10 @@ enum SessionRailInfoGroup: String, CaseIterable, Identifiable, Sendable {
 
     var canHide: Bool { kinds.allSatisfy(\.canHide) }
 
+    static func titleLeading(inset: CGFloat, icon: CGFloat, gap: CGFloat, scale: CGFloat) -> CGFloat {
+        inset + icon * scale + gap
+    }
+
     static func ordered(_ preferences: SessionRailPreferences) -> [SessionRailInfoGroup] {
         let order = preferences.resolvedOrder
         guard order != SessionRailCardKind.defaultOrder else { return allCases }

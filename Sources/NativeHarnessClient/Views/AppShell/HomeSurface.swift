@@ -594,9 +594,7 @@ struct NewTaskDestinationButton<Items: View>: View {
 enum NewTaskDestination {
     @MainActor
     static func project(for draft: NewTaskDraft, in projects: [Project]) -> Project? {
-        if let id = draft.projectID, let match = projects.first(where: { $0.id == id }) { return match }
-        guard let workspaceURL = draft.workspaceURL else { return nil }
-        return projects.first { $0.contains(root: workspaceURL) }
+        draft.project(in: projects)
     }
 
     @MainActor

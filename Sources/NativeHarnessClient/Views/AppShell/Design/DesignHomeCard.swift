@@ -152,6 +152,6 @@ struct DesignHomeCardLayout: Layout {
     }
 
     private func fitsInRow(_ width: CGFloat, actions: CGSize) -> Bool {
-        width - actions.width - spacing >= minimumWords
+        NewTaskHomeLayout.fitsBeside(width: width, actions: actions.width, spacing: spacing, minimumWords: minimumWords)
     }
 }

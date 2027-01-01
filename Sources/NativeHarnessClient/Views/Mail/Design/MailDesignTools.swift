@@ -48,11 +48,7 @@ private struct MailDesignToolRow: View {
 }
 
 struct MailDesignTools: View {
-    enum Trim: Int, Comparable {
-        case none, extras, labels
-
-        static func < (lhs: Trim, rhs: Trim) -> Bool { lhs.rawValue < rhs.rawValue }
-    }
+    typealias Trim = MailToolTrim
 
     let center: MailboxCenter
     @Bindable var window: MailWindowState
@@ -84,23 +80,24 @@ struct MailDesignTools: View {
     @ViewBuilder private func threadTools(_ thread: MailThread, account: MailAccount) -> some View {
         let role = role
         let apply = { (change: MailThreadChange) in window.apply(change, in: center) }
-        switch role {
-        case .spam where trim < .labels:
+        let symbols = MailThreadTool.symbols(in: role, hasOriginal: thread.webURL != nil)
+        switch MailThreadTool.worded(in: role, trim: trim) {
+        case .notSpam?:
             Button(L10n.string("Not spam")) { apply(.notSpam) }.designButton(.secondary)
-        case .trash where trim < .labels:
+        case .untrash?:
             Button(L10n.string("Move out of the Trash")) { apply(.untrash) }.designButton(.secondary)
         default:
             EmptyView()
         }
         DesignGlassBar {
-            if role == .inbox {
+            if symbols.contains(.archive) {
                 DesignGlassTool(systemName: "archivebox", help: L10n.string("Archive")) { apply(.archived) }
             }
             DesignGlassTool(systemName: thread.summary.isUnread ? "envelope.open" : "envelope.badge",
                             help: L10n.string(thread.summary.isUnread ? "Mark as read" : "Mark as unread")) {
                 apply(.read(thread.summary.isUnread))
             }
-            if role != .trash {
+            if symbols.contains(.star) {
                 DesignGlassTool(systemName: thread.summary.isStarred ? "star.fill" : "star",
                                 help: L10n.string(thread.summary.isStarred ? "Remove star" : "Star")) {
                     apply(.starred(!thread.summary.isStarred))
@@ -118,7 +115,7 @@ struct MailDesignTools: View {
 
     @ViewBuilder private func composeTools(_ composition: MailComposition) -> some View {
         let isGoing = window.sendsAt != nil || window.isSending
-        if trim < .extras {
+        if trim.showsStatus {
             if window.isSaving {
                 status(L10n.string("Saving…"))
             } else if composition.draftID != nil {
@@ -135,7 +132,7 @@ struct MailDesignTools: View {
         .fixedSize()
         .disabled(isGoing)
         Button { window.send(in: center) } label: {
-            if trim == .labels {
+            if !trim.showsWords {
                 Label(L10n.string("Send"), systemImage: "paperplane.fill").labelStyle(.iconOnly)
             } else {
                 Label(L10n.string("Send"), systemImage: "paperplane.fill")

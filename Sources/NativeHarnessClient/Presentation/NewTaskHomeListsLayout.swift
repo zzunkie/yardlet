@@ -207,6 +207,10 @@ enum NewTaskHomeLayout {
         max(min(height * 0.5, 560), min(320, height - 260))
     }
 
+    static func fitsBeside(width: CGFloat, actions: CGFloat, spacing: CGFloat, minimumWords: CGFloat) -> Bool {
+        width - actions - spacing >= minimumWords
+    }
+
     static func columns(width: CGFloat) -> Int {
         let room = min(width - 2 * inset, gridWidth)
         return max(1, min(3, Int((room + columnSpacing) / (columnWidth + columnSpacing))))

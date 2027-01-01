@@ -54,17 +54,13 @@ struct CalendarDesignDays: View {
                 .column(columnWidth)
                 .clipped()
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel(Self.dayName(day, calendar: calendar))
+                .accessibilityLabel(CalendarText.dayName(day, calendar: calendar))
                 .accessibilityAddTraits(isToday ? [.isHeader, .isSelected] : .isHeader)
             }
             if columnWidth != nil { Spacer(minLength: 0) }
         }
         .frame(height: DesignCalendarMetrics.dayNames * scale)
         .overlay(alignment: .bottom) { DesignRule() }
-    }
-
-    static func dayName(_ day: Date, calendar: Calendar) -> String {
-        "\(CalendarText.weekday(day, calendar: calendar)) \(calendar.component(.day, from: day))"
     }
 
     private func weekday(_ day: Date) -> some View {

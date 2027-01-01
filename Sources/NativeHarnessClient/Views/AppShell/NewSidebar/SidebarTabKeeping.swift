@@ -38,7 +38,7 @@ struct SidebarTabKeeping: ViewModifier {
         guard !isRestored else { return }
         isRestored = true
         let memory = memory
-        if let span = memory.calendarSpan.flatMap(CalendarSpan.init(rawValue:)), span != calendar.span {
+        if let span = memory.restoredSpan, span != calendar.span {
             calendar.show(calendar.anchor, as: span)
         }
         waitingFolder = memory.mailFolder
@@ -47,12 +47,13 @@ struct SidebarTabKeeping: ViewModifier {
     }
 
     private func openWaitingFolder() {
-        guard mailbox.isEnabled, !mailbox.accounts.isEmpty, let folder = waitingFolder else { return }
-        if mailbox.account(folder.accountID) == nil {
+        guard let folder = waitingFolder else { return }
+        switch folder.step(in: mailbox) {
+        case .waits: break
+        case .forgets: waitingFolder = nil
+        case .opens:
             waitingFolder = nil
-        } else if mailbox.folders[folder.accountID] != nil {
-            waitingFolder = nil
-            if mailbox.folder(folder.selection) != nil { mail.show(folder.selection, in: mailbox) }
+            mail.show(folder.selection, in: mailbox)
         }
     }
 

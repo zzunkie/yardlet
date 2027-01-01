@@ -11,9 +11,7 @@ struct DesignHomeDestinationMenu: View {
     }
 
     static func place(_ draft: NewTaskDraft, _ projects: [Project]) -> String {
-        if draft.startsChat { return L10n.string("Chat (no project)") }
-        if let project = NewTaskDestination.project(for: draft, in: projects) { return project.name }
-        return draft.workspaceURL?.lastPathComponent ?? L10n.string("Choose project")
+        draft.placeName(in: projects)
     }
 }
 

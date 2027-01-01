@@ -45,7 +45,9 @@ enum SessionRailInfoLayout {
     static let icon: CGFloat = DesignRailInfoMetrics.icon
     static let iconGap: CGFloat = DesignRailInfoMetrics.iconGap
 
-    static func titleLeading(_ scale: CGFloat) -> CGFloat { ParitySpace.s12 + icon * scale + iconGap }
+    static func titleLeading(_ scale: CGFloat) -> CGFloat {
+        SessionRailInfoGroup.titleLeading(inset: ParitySpace.s12, icon: icon, gap: iconGap, scale: scale)
+    }
 }
 
 struct SessionRailInfoFace<Icon: View, Title: View, Trailing: View>: View {

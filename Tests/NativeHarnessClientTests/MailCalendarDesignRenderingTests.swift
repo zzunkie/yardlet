@@ -92,8 +92,8 @@ final class MailCalendarDesignRenderingTests: XCTestCase {
         let calendar = Calendar.autoupdatingCurrent
         let week = try XCTUnwrap(calendar.dateInterval(of: .weekOfYear, for: Date()))
         let names = (0..<7).compactMap { calendar.date(byAdding: .day, value: $0, to: week.start) }
-            .map { CalendarDesignDays.dayName($0, calendar: calendar) }
-        let todayName = CalendarDesignDays.dayName(Date(), calendar: calendar)
+            .map { CalendarText.dayName($0, calendar: calendar) }
+        let todayName = CalendarText.dayName(Date(), calendar: calendar)
         for appearance in WindowlessRender.Appearance.allCases {
             let (model, defaults) = try makeModel(schedules: schedules())
             model.calendar.setEnabled(true)
