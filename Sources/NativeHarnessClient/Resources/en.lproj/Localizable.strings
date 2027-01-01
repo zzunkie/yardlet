@@ -5404,6 +5404,14 @@
 "This note is not a Markdown file in the notes folder." = "This note is not a Markdown file in the notes folder.";
 "This note is too large to open here." = "This note is too large to open here.";
 "Some notes have edits that aren't saved yet. Open them and save or close them first." = "Some notes have edits that aren't saved yet. Open them and save or close them first.";
+"Close without saving" = "Close without saving";
+"Quit without saving" = "Quit without saving";
+"Closing loses the edits of these notes that couldn't be saved:\n%@" = "Closing loses the edits of these notes that couldn't be saved:\n%@";
+"Quitting loses the edits of these notes that couldn't be saved:\n%@" = "Quitting loses the edits of these notes that couldn't be saved:\n%@";
+"Some notes aren't saved" = "Some notes aren't saved";
+"This note holds characters this editor can't keep, so it is only shown here." = "This note holds characters this editor can't keep, so it is only shown here.";
+"Your notes are saved here as Markdown files." = "Your notes are saved here as Markdown files.";
+"Notes folder" = "Notes folder";
 "This folder belongs to a project. Choose or make another one for your notes." = "This folder belongs to a project. Choose or make another one for your notes.";
 "Choose the folder itself, not a file or a link to it." = "Choose the folder itself, not a file or a link to it.";
 "This folder doesn't exist anymore." = "This folder doesn't exist anymore.";

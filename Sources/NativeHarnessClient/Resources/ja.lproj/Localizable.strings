@@ -5234,6 +5234,14 @@
 "This note is not a Markdown file in the notes folder." = "このノートはノートフォルダ内の Markdown ファイルではありません。";
 "This note is too large to open here." = "このノートは大きすぎるため、ここでは開けません。";
 "Some notes have edits that aren't saved yet. Open them and save or close them first." = "まだ保存されていないノートがあります。先にそのノートを開いて、保存するか閉じてください。";
+"Close without saving" = "保存せずに閉じる";
+"Quit without saving" = "保存せずに終了";
+"Closing loses the edits of these notes that couldn't be saved:\n%@" = "閉じると、次のノートの保存できなかった編集内容が失われます:\n%@";
+"Quitting loses the edits of these notes that couldn't be saved:\n%@" = "終了すると、次のノートの保存できなかった編集内容が失われます:\n%@";
+"Some notes aren't saved" = "保存されていないノートがあります";
+"This note holds characters this editor can't keep, so it is only shown here." = "このエディタでは保持できない文字が含まれているため、このノートは表示のみです。";
+"Your notes are saved here as Markdown files." = "ノートはここに Markdown ファイルとして保存されます。";
+"Notes folder" = "ノートのフォルダ";
 "This folder belongs to a project. Choose or make another one for your notes." = "このフォルダはプロジェクトで使われています。ノート用に別のフォルダを選ぶか作成してください。";
 "Choose the folder itself, not a file or a link to it." = "ファイルやリンクではなく、フォルダそのものを選んでください。";
 "This folder doesn't exist anymore." = "このフォルダはもうありません。";

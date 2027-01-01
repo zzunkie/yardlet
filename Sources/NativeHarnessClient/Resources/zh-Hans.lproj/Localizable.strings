@@ -5234,6 +5234,14 @@
 "This note is not a Markdown file in the notes folder." = "此笔记不是笔记文件夹中的 Markdown 文件。";
 "This note is too large to open here." = "此笔记太大，无法在这里打开。";
 "Some notes have edits that aren't saved yet. Open them and save or close them first." = "有些笔记的编辑尚未保存。请先打开这些笔记，保存或关闭它们。";
+"Close without saving" = "不保存并关闭";
+"Quit without saving" = "不保存并退出";
+"Closing loses the edits of these notes that couldn't be saved:\n%@" = "关闭将丢失以下笔记中未能保存的编辑：\n%@";
+"Quitting loses the edits of these notes that couldn't be saved:\n%@" = "退出将丢失以下笔记中未能保存的编辑：\n%@";
+"Some notes aren't saved" = "有笔记尚未保存";
+"This note holds characters this editor can't keep, so it is only shown here." = "此笔记包含编辑器无法保留的字符，因此只能查看。";
+"Your notes are saved here as Markdown files." = "笔记会以 Markdown 文件保存在这里。";
+"Notes folder" = "笔记文件夹";
 "This folder belongs to a project. Choose or make another one for your notes." = "此文件夹属于某个项目。请为笔记另选或新建一个文件夹。";
 "Choose the folder itself, not a file or a link to it." = "请选择文件夹本身，不要选择文件或指向它的链接。";
 "This folder doesn't exist anymore." = "此文件夹已不存在。";
