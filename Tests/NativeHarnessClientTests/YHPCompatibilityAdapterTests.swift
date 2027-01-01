@@ -199,7 +199,8 @@ final class YHPCompatibilityAdapterTests: XCTestCase {
 
         try await adapter.send("hello", to: handle)
         try await waitUntil {
-            await recorder.events.contains { $0.payload == .turnCompleted }
+            let told = await recorder.events.map(\.payload)
+            return told.contains(.turnCompleted) && told.last == .sessionStatusChanged(.ready)
         }
         let events = await recorder.events
         await adapter.close(handle)
