@@ -70,7 +70,8 @@ enum RequestParts {
         button.cornerRadius = ConversationStyle.corners(6)
     }
 
-    private static let keyLineOnPrimary = ThemeColor(light: .paper(0.3), dark: .rgba(0.12, 0.12, 0.12, 0.3))
+    private static let keyLineOnPrimary = ThemeColor(light: .paper(0.3), dark: .rgba(0.12, 0.12, 0.12, 0.3),
+                                                    design: { DesignColor($0.onAccent.rgb, 0.3) })
 
     private static func label(_ title: String, key: String?, isPrimary: Bool) -> FrameworkElement {
         let words = TextBlock()

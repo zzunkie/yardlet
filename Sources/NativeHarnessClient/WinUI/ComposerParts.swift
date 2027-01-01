@@ -5,10 +5,10 @@ import WinUI
 @MainActor
 enum ComposerParts {
     static let clear = SolidColorBrush(UWP.Color(a: 0, r: 0, g: 0, b: 0))
-    static let orange = ThemeColor(light: .rgb(1.00, 0.584, 0.00), dark: .rgb(1.00, 0.62, 0.04))
-    static let red = ThemeColor(light: .rgb(1.00, 0.23, 0.19), dark: .rgb(1.00, 0.27, 0.23))
+    static let orange = ThemeColor(light: .rgb(1.00, 0.584, 0.00), dark: .rgb(1.00, 0.62, 0.04), design: \.warn)
+    static let red = ThemeColor(light: .rgb(1.00, 0.23, 0.19), dark: .rgb(1.00, 0.27, 0.23), design: \.bad)
     static let white = ThemeColor(light: .gray(1), dark: .gray(1))
-    static let ringTrack = ThemeColor(light: .ink(0.22), dark: .paper(0.22))
+    static let ringTrack = ThemeColor(light: .ink(0.22), dark: .paper(0.22), design: \.fillHover)
 
     enum Glyph {
         static let plus = "\u{E710}"
@@ -336,6 +336,7 @@ final class ComposerCard {
 
         notice.textWrapping = .wrap
         notice.isTextSelectionEnabled = true
+        WindowsTheme.dressSelection(of: notice)
         WholeWords.offerCopy(on: notice, changes: true)
         notice.fontSize = 12
         notice.foreground = ComposerParts.orange.brush

@@ -97,9 +97,9 @@ final class ImageViewer {
         resize()
         let changed = root.changed.addHandler { [weak self] _, _ in self?.resize() }
         load()
-        titleBar?.preferredTheme = .dark
+        titleBar?.paintButtons(dark: true)
         _ = try? await dialog.showAsync()?.get()
-        titleBar?.preferredTheme = WindowsTheme.isDark ? .dark : .light
+        titleBar?.paintButtons(dark: WindowsTheme.isDark)
         changed.dispose()
         loading?.cancel()
         image.source = nil

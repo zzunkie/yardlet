@@ -40,6 +40,7 @@ final class RemoteConnectionBanner {
         words.foreground = WindowsTheme.text.brush
         words.textWrapping = .wrap
         words.isTextSelectionEnabled = true
+        WindowsTheme.dressSelection(of: words)
         WholeWords.offerCopy(on: words, changes: true)
         words.verticalAlignment = .center
         try? Grid.setColumn(words, 1)

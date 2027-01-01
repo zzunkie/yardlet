@@ -212,7 +212,7 @@ final class YardletAccountSettings {
         }
     }
 
-    private static let warning = ThemeColor(light: .rgb(0.80, 0.36, 0.13), dark: .rgb(0.96, 0.58, 0.32))
+    private static let warning = ThemeColor(light: .rgb(0.80, 0.36, 0.13), dark: .rgb(0.96, 0.58, 0.32), design: \.warn)
 
     private static func name(of account: RemoteAccountClient.Account) -> String {
         [providerName(account.provider), account.name].compactMap { $0 }.joined(separator: " · ")

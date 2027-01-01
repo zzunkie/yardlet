@@ -144,6 +144,7 @@ final class RemoteNewTaskPane {
         bottom.children.append(composer)
         refusal.textWrapping = .wrap
         refusal.isTextSelectionEnabled = true
+        WindowsTheme.dressSelection(of: refusal)
         WholeWords.offerCopy(on: refusal, changes: true)
         refusal.fontSize = 12
         refusal.foreground = ComposerParts.orange.brush

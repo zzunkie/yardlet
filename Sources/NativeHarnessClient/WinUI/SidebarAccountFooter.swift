@@ -17,7 +17,7 @@ struct SidebarAccountSource {
 final class SidebarAccountFooter {
     private static let height: Double = 32
     private static let markSize: Double = 20
-    private static let markFill = ThemeColor(light: .ink(0.1), dark: .paper(0.1))
+    private static let markFill = ThemeColor(light: .ink(0.1), dark: .paper(0.1), design: \.fill)
 
     let view = StackPanel()
     private let row = Grid()

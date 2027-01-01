@@ -55,6 +55,8 @@ enum ConnectorSetupParts {
         return row
     }
 
+    static let onDone = ThemeColor(light: .gray(1), dark: .gray(1), design: \.main)
+
     static func seal() -> FontIcon {
         ComposerParts.glyph("\u{E930}", size: 14, color: SidebarStyle.green)
     }

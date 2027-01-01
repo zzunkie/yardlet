@@ -167,6 +167,14 @@ final class ColorThemeEditor {
     }
 
     private func color(_ field: ThemeField, _ mode: ThemeMode) -> ThemeTone {
+        if let skin = WindowsDesignSkins.shown(model.draft, system: PlatformAppearanceSettings.systemAccent)?[mode] {
+            let shown: DesignColor = switch field {
+            case .accent: skin.accent
+            case .background: skin.main
+            case .text: skin.text
+            }
+            return ThemeTone(shown)
+        }
         let tones = WindowsColorTheme(model.draft, system: PlatformAppearanceSettings.systemAccent)[mode]
         return switch field {
         case .accent: tones.accent

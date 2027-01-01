@@ -4,13 +4,31 @@ import WinAppSDK
 import WinSDK
 import WinUI
 
+extension AppWindowTitleBar {
+    @MainActor
+    func paintButtons(dark: Bool) {
+        preferredTheme = dark ? .dark : .light
+        guard NewDesign.shows(.colors) else { return }
+        let skin = WindowsTheme.windowButtonSkin(dark: dark)
+        let text = skin.map { UWP.Color($0.text) }
+        buttonForegroundColor = text
+        buttonHoverForegroundColor = text
+        buttonPressedForegroundColor = text
+        buttonInactiveForegroundColor = skin.map { UWP.Color($0.text2) }
+        buttonHoverBackgroundColor = skin.map { UWP.Color(DesignColor($0.fill.over($0.side.rgb))) }
+        buttonPressedBackgroundColor = skin.map { UWP.Color(DesignColor($0.fillHover.over($0.side.rgb))) }
+    }
+}
+
 extension Window {
     @MainActor
     func followTitleBarTheme(of root: FrameworkElement) {
         let draw: @MainActor (Bool) -> Void = { [weak self] dark in
-            self?.appWindow.titleBar.preferredTheme = dark ? .dark : .light
+            guard let titleBar = self?.appWindow?.titleBar else { return }
+            titleBar.paintButtons(dark: dark)
         }
         draw(root.actualTheme == .dark)
+        if NewDesign.shows(.colors) { WindowsTheme.followColors(self) { draw(WindowsTheme.isDark) } }
         root.actualThemeChanged.addHandler { sender, _ in
             guard let sender, sender.isLoaded else { return }
             draw(sender.actualTheme == .dark)

@@ -161,7 +161,7 @@ final class WindowChrome {
         self.window = window
         window.title = title
         window.extendsContentIntoTitleBar = true
-        window.systemBackdrop = MicaBackdrop()
+        window.systemBackdrop = WindowsTheme.backdrop()
         self.sidebar = sidebar
         let root = Grid()
         self.root = root
@@ -196,7 +196,7 @@ final class WindowChrome {
         }
         WindowsTheme.follow(scaled.view)
         followTheme(of: root)
-        QAEventLog.shared.write("window chrome: mica, title bar \(title)")
+        QAEventLog.shared.write("window chrome: \(window.systemBackdrop == nil ? "opaque" : "mica"), title bar \(title)")
     }
 
     func rename(_ title: String) {
@@ -230,6 +230,9 @@ final class WindowChrome {
 
     private func followTheme(of root: Grid) {
         drawButtons(dark: root.actualTheme == .dark)
+        if NewDesign.shows(.colors) {
+            WindowsTheme.followColors(self) { [weak self] in self?.drawButtons(dark: WindowsTheme.isDark) }
+        }
         root.actualThemeChanged.addHandler { [weak self] sender, _ in
             guard let sender, sender.isLoaded else { return }
             self?.drawButtons(dark: sender.actualTheme == .dark)
@@ -242,7 +245,7 @@ final class WindowChrome {
 
     private func drawButtons(dark: Bool) {
         guard !isClosed, let window else { return }
-        window.appWindow.titleBar.preferredTheme = dark ? .dark : .light
+        window.appWindow.titleBar.paintButtons(dark: dark)
     }
 
     func follow(sidebarWidth: Double, isShown: Bool, isOffered: Bool = true) {
@@ -319,7 +322,7 @@ final class WindowChrome {
         return RectInt32(x: left, y: top, width: width, height: height)
     }
 
-    static let layerStroke = ThemeColor(light: .ink(0.06), dark: .ink(0.10))
+    static let layerStroke = ThemeColor(light: .ink(0.06), dark: .ink(0.10), design: \.line)
     private static func titleBar(_ text: TextBlock, subtitle: TextBlock?) -> (bar: Grid, brand: Grid) {
         let bar = Grid()
         bar.height = titleBarHeight

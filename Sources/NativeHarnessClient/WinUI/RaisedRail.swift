@@ -10,7 +10,7 @@ final class RaisedRail {
     var onDismiss: @MainActor () -> Void = {}
     private let slot = Border()
     private let shadow = CardShadow(cornerRadius: WindowsTheme.panelCornerRadius, fill: WindowsTheme.elevated)
-    private static let outline = ThemeColor(light: .ink(0.095), dark: .paper(0.18))
+    private static let outline = ThemeColor(light: .ink(0.095), dark: .paper(0.18), design: \.edge)
 
     init() {
         let behind = Border()

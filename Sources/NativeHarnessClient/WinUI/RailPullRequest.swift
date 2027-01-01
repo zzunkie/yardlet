@@ -67,6 +67,7 @@ struct RailPullRequest {
         if let error = state?.actionError {
             let label = wrapped(error, color: SidebarStyle.red)
             label.isTextSelectionEnabled = true
+            WindowsTheme.dressSelection(of: label)
             WholeWords.offerCopy(on: label)
             list.children.append(label)
         }
@@ -237,6 +238,7 @@ struct RailPullRequest {
                 words.fontFamily = ConversationStyle.codeFont()
                 words.fontSize = ConversationStyle.smallCodeSize
                 words.isTextSelectionEnabled = true
+                WindowsTheme.dressSelection(of: words)
                 words.margin = Thickness(left: 8, top: 8, right: 8, bottom: 8)
                 let scroller = ScrollViewer()
                 scroller.maxHeight = 160

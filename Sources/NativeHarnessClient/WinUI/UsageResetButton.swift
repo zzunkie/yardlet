@@ -143,6 +143,7 @@ final class UsageResetButton {
         if let answer = shown.answer {
             let words = Self.words(answer, shown.isTrouble ? ComposerParts.orange : WindowsTheme.text)
             words.isTextSelectionEnabled = true
+            WindowsTheme.dressSelection(of: words)
             WholeWords.offerCopy(on: words)
             card.children.append(words)
             if shown.hasFailed {

@@ -47,7 +47,7 @@ final class BrowserPanelVault: BrowserVaultPanel {
     @ObservationIgnored let key = BrowserPanelParts.tool(PasswordParts.key, L10n.string("Fill a saved sign-in"))
     @ObservationIgnored let indicator = ConversationStyle.row([
         ComposerParts.glyph(PasswordParts.key, size: 12, color: WindowsTheme.accent),
-        ComposerParts.label(L10n.string("Passwords"), size: 12, color: WindowsTheme.accent, weight: 600)
+        ComposerParts.label(L10n.string("Passwords"), size: 12, color: WindowsTheme.accentWords, weight: 600)
     ])
     @ObservationIgnored var wallet = BrowserPanelWallet()
     @ObservationIgnored var showNotice: @MainActor (String, Duration) -> Void = { _, _ in }

@@ -72,7 +72,7 @@ final class AgentReplyPanel {
     private static let shortest: Double = 140
     private static let roomAbove: Double = 72
     private static let radius = WindowsTheme.composerCornerRadius + inset / 2
-    private static let line = ThemeColor(light: .ink(0.095), dark: .paper(0.18))
+    private static let line = ThemeColor(light: .ink(0.095), dark: .paper(0.18), design: \.edge)
     static let inset: Double = 12
     static let roomBelow: Double = 4
 

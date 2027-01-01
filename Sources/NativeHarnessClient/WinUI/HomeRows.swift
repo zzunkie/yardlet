@@ -21,9 +21,9 @@ enum HomeRows {
 
     @MainActor
     enum Words {
-        static let green = ThemeColor(light: .rgb(0.105, 0.539, 0.171), dark: .rgb(0.196, 0.843, 0.294))
-        static let orange = ThemeColor(light: .rgb(0.683, 0.399, 0), dark: .rgb(1, 0.62, 0.04))
-        static let red = ThemeColor(light: .rgb(0.868, 0.2, 0.165), dark: .rgb(1, 0.27, 0.23))
+        static let green = ThemeColor(light: .rgb(0.105, 0.539, 0.171), dark: .rgb(0.196, 0.843, 0.294), design: \.ok)
+        static let orange = ThemeColor(light: .rgb(0.683, 0.399, 0), dark: .rgb(1, 0.62, 0.04), design: \.warn)
+        static let red = ThemeColor(light: .rgb(0.868, 0.2, 0.165), dark: .rgb(1, 0.27, 0.23), design: \.bad)
     }
 
     static func button(vertical: Double = 0, isAnswering: Bool = false) -> Button {

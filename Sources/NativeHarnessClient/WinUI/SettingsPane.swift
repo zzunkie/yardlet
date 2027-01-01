@@ -744,12 +744,14 @@ final class SettingsGroup {
     static func prose(_ value: String = "") -> TextBlock {
         let block = text(value)
         block.isTextSelectionEnabled = true
+        WindowsTheme.dressSelection(of: block)
         WholeWords.offerCopy(on: block, changes: value.isEmpty)
         return block
     }
 
     static func offerSelection(on block: TextBlock) {
         block.isTextSelectionEnabled = true
+        WindowsTheme.dressSelection(of: block)
         WholeWords.offerCopy(on: block, changes: true)
     }
 
@@ -757,6 +759,7 @@ final class SettingsGroup {
         let block = TextBlock()
         if selectable { block.text = value } else { WholeWords.show(value, in: block) }
         block.isTextSelectionEnabled = selectable
+        if selectable { WindowsTheme.dressSelection(of: block) }
         block.fontSize = isTitle ? 13 : 12
         block.foreground = isTitle ? WindowsTheme.text.brush : WindowsTheme.secondaryText.brush
         if isTitle { block.fontWeight = UWP.FontWeight(weight: 500) }

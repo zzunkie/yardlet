@@ -221,6 +221,7 @@ final class RemoteSettingsPane {
         code.fontWeight = UWP.FontWeight(weight: 600)
         code.fontFamily = ConversationStyle.codeFont()
         code.isTextSelectionEnabled = true
+        WindowsTheme.dressSelection(of: code)
         try? AutomationProperties.setName(code, "\(L10n.string("Link code")) \(request.code)")
         words.children.append(code)
         words.children.append(SettingsGroup.text(L10n.string("Allow it if the phone shows the same number.")))

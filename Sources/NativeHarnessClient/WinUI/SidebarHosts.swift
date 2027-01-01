@@ -10,9 +10,9 @@ enum SidebarHostStyle {
     static let subtitledHeight: Double = 36
     static let gap: Double = 12
     private static let connected = ThemeColor(light: UWP.Color(a: 255, r: 0x28, g: 0xCD, b: 0x41),
-                                              dark: UWP.Color(a: 255, r: 0x32, g: 0xD7, b: 0x4B))
+                                              dark: UWP.Color(a: 255, r: 0x32, g: 0xD7, b: 0x4B), design: \.ok)
     private static let reconnecting = ThemeColor(light: UWP.Color(a: 255, r: 0xFF, g: 0x95, b: 0x00),
-                                                 dark: UWP.Color(a: 255, r: 0xFF, g: 0x9F, b: 0x0A))
+                                                 dark: UWP.Color(a: 255, r: 0xFF, g: 0x9F, b: 0x0A), design: \.warn)
 
     static func color(_ connection: DesktopHostConnectionState) -> ThemeColor {
         switch connection {

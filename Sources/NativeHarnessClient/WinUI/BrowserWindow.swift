@@ -61,7 +61,7 @@ final class BrowserWindow {
 
     func open() {
         window.title = request.title
-        window.systemBackdrop = MicaBackdrop()
+        window.systemBackdrop = WindowsTheme.backdrop()
         let panel = BrowserPanel(session: request.session, workspace: request.workspace, client: request.client,
                                  log: request.log, place: .window, attach: request.attach) { [weak self] in self?.dock() }
         self.panel = panel

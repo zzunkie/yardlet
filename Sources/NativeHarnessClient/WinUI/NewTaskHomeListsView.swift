@@ -784,7 +784,7 @@ final class NewTaskHomeListsView {
         return dismissable.view
     }
 
-    private static let capsuleFill = ThemeColor(light: .ink(0.06), dark: .paper(0.06))
+    private static let capsuleFill = ThemeColor(light: .ink(0.06), dark: .paper(0.06), design: \.hover)
 
     private static func wordColor(_ status: SidebarTaskStatus?) -> ThemeColor {
         switch status {

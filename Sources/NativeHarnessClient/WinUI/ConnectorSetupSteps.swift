@@ -181,7 +181,7 @@ final class ConnectorSetupSteps {
             circle.background = step.isDone || isCurrent ? fill.brush : WindowsTheme.elevated.brush
             circle.borderThickness = Thickness(left: line, top: line, right: line, bottom: line)
             number.text = step.isDone ? "✓" : "\(place)"
-            let ink = step.isDone ? ComposerParts.white : isCurrent ? WindowsTheme.onAccent : WindowsTheme.secondaryText
+            let ink = step.isDone ? ConnectorSetupParts.onDone : isCurrent ? WindowsTheme.onAccent : WindowsTheme.secondaryText
             number.foreground = ink.brush
             marker.isHitTestVisible = canMark
             marker.isTabStop = canMark

@@ -4,7 +4,7 @@ import WinUI
 
 @MainActor
 final class ReviewCommentCard {
-    private static let typingBorder = ThemeColor(light: .ink(0.3), dark: .paper(0.33))
+    private static let typingBorder = ThemeColor(light: .ink(0.3), dark: .paper(0.33), design: \.edge)
 
     let view = Border()
     private let title: String

@@ -9,11 +9,13 @@ enum TerminalColors {
         let isDim: Bool
     }
 
-    static let text = ThemeColor(light: .gray(0.16), dark: color(0xDADDE2))
-    static let background = ThemeColor(light: .gray(0.985), dark: color(0x14161A))
-    static let selection = ThemeColor(light: .rgba(0.16, 0.36, 0.62, 0.22), dark: .rgba(0.47, 0.65, 0.89, 0.30))
+    static let text = ThemeColor(light: .gray(0.16), dark: color(0xDADDE2), design: \.text)
+    static let background = ThemeColor(light: .gray(0.985), dark: color(0x14161A), design: \.main)
+    static let selection = ThemeColor(light: .rgba(0.16, 0.36, 0.62, 0.22), dark: .rgba(0.47, 0.65, 0.89, 0.30),
+                                      design: { $0.accentShade(light: 0.22, dark: 0.30) })
     private static let palette = zip(TerminalPalette.light, TerminalPalette.dark).map { ThemeColor(light: color($0), dark: color($1)) }
-    static let dimText = ThemeColor(light: color(0x292929, alpha: dimAlpha), dark: color(0xDADDE2, alpha: dimAlpha))
+    static let dimText = ThemeColor(light: color(0x292929, alpha: dimAlpha), dark: color(0xDADDE2, alpha: dimAlpha),
+                                    design: { DesignColor($0.text.rgb, dimShare) })
     private static let dimPalette = zip(TerminalPalette.light, TerminalPalette.dark).map {
         ThemeColor(light: color($0, alpha: dimAlpha), dark: color($1, alpha: dimAlpha))
     }

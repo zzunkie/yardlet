@@ -13,31 +13,32 @@ enum WindowsTheme {
     static let bodyFontSize: Double = 14
     static let proseBlockSpacing: Double = 15
 
-    static let text = ThemeColor(light: .ink(0.85), dark: .paper(0.85))
-    static let secondaryText = ThemeColor(light: .ink(0.50), dark: .paper(0.55))
-    static let tertiaryText = ThemeColor(light: .ink(0.26), dark: .paper(0.25))
-    static let separator = ThemeColor(light: .ink(0.095), dark: .paper(0.105))
-    static let strongSeparator = ThemeColor(light: .ink(0.16), dark: .paper(0.18))
-    static let subtleFill = ThemeColor(light: .ink(0.035), dark: .paper(0.035))
-    static let selectedFill = ThemeColor(light: .ink(0.095), dark: .paper(0.095))
-    static let hoverFill = ThemeColor(light: .ink(0.062), dark: .paper(0.062))
-    static let canvas = ThemeColor(light: .paper(0.5), dark: UWP.Color(a: 0x4C, r: 0x3A, g: 0x3A, b: 0x3A))
-    static let ground = ThemeColor(light: .paper(0), dark: .paper(0))
-    static let canvasShade = ThemeColor(light: .gray(0.976), dark: .gray(0.157))
-    static let blockShade = ThemeColor(light: .gray(0.942), dark: .gray(0.186))
-    static let elevated = ThemeColor(.elevated)
-    static let raisedTab = ThemeColor(light: .gray(1), dark: .gray(0.212))
-    static let searchFill = ThemeColor(.elevated, alpha: 0.65)
-    static let input = ThemeColor(.input)
-    static let requestPanelFill = ThemeColor(.panel)
-    static let innerRail = ThemeColor(.innerRail)
-    static let raisedCardFill = ThemeColor(.canvas)
-    static let userBubbleFill = ThemeColor(.bubble)
-    static let primaryActionFill = ThemeColor(light: .gray(0.20), dark: .gray(0.88))
-    static let primaryActionForeground = ThemeColor(light: .gray(1), dark: .gray(0.12))
+    static let text = ThemeColor(light: .ink(0.85), dark: .paper(0.85), design: \.text)
+    static let secondaryText = ThemeColor(light: .ink(0.50), dark: .paper(0.55), design: \.text2)
+    static let tertiaryText = ThemeColor(light: .ink(0.26), dark: .paper(0.25), design: \.text2)
+    static let separator = ThemeColor(light: .ink(0.095), dark: .paper(0.105), design: \.line)
+    static let strongSeparator = ThemeColor(light: .ink(0.16), dark: .paper(0.18), design: \.edge)
+    static let subtleFill = ThemeColor(light: .ink(0.035), dark: .paper(0.035), design: \.subtle)
+    static let selectedFill = ThemeColor(light: .ink(0.095), dark: .paper(0.095), design: \.fill)
+    static let hoverFill = ThemeColor(light: .ink(0.062), dark: .paper(0.062), design: \.hover)
+    static let canvas = ThemeColor(light: .paper(0.5), dark: UWP.Color(a: 0x4C, r: 0x3A, g: 0x3A, b: 0x3A), design: \.page)
+    static let ground = ThemeColor(light: .paper(0), dark: .paper(0), design: \.ground)
+    static let canvasShade = ThemeColor(light: .gray(0.976), dark: .gray(0.157), design: \.main)
+    static let blockShade = ThemeColor(light: .gray(0.942), dark: .gray(0.186), design: \.block)
+    static let elevated = ThemeColor(.elevated, design: \.raised)
+    static let raisedTab = ThemeColor(light: .gray(1), dark: .gray(0.212), design: \.lifted)
+    static let searchFill = ThemeColor(.elevated, alpha: 0.65, design: { DesignColor($0.raised.rgb, 0.62) })
+    static let input = ThemeColor(.input, design: \.raised)
+    static let requestPanelFill = ThemeColor(.panel, design: \.request)
+    static let innerRail = ThemeColor(.innerRail, design: \.side)
+    static let raisedCardFill = ThemeColor(.canvas, design: \.raised)
+    static let userBubbleFill = ThemeColor(.bubble, design: \.card)
+    static let primaryActionFill = ThemeColor(light: .gray(0.20), dark: .gray(0.88), design: \.accent)
+    static let primaryActionForeground = ThemeColor(light: .gray(1), dark: .gray(0.12), design: \.onAccent)
     static let accent = accentColor()
-    static let accentText = accentColor()
-    static let onAccent = ThemeColor(light: .gray(1), dark: .gray(0))
+    static let accentText = accentColor(design: \.accentText)
+    static let accentWords = accentColor(design: \.accentText)
+    static let onAccent = ThemeColor(light: .gray(1), dark: .gray(0), design: \.onAccent)
     static let accentPointerOver = accentColor(light: 0.9, dark: 0.9)
     static let accentPressed = accentColor(light: 0.8, dark: 0.8)
     static let dropFill = accentColor(light: 0.12, dark: 0.12)
@@ -48,9 +49,25 @@ enum WindowsTheme {
     static let accentSoftFill = accentColor(light: 0.08, dark: 0.12)
     static let accentSoftBorder = accentColor(light: 0.22, dark: 0.22)
 
-    private static func accentColor(light: Double = 1, dark: Double = 1) -> ThemeColor {
+    static let raised = ThemeColor(.elevated, design: \.raised)
+    static let lifted = ThemeColor(.elevated, design: \.lifted)
+    static let well = ThemeColor(light: .ink(0.035), dark: .paper(0.035), design: \.well)
+    static let fillHover = ThemeColor(light: .ink(0.095), dark: .paper(0.095), design: \.fillHover)
+    static let edge = ThemeColor(light: .ink(0.16), dark: .paper(0.18), design: \.edge)
+    static let ok = ThemeColor(light: .rgb(0.157, 0.804, 0.255), dark: .rgb(0.196, 0.843, 0.294), design: \.ok)
+    static let warn = ThemeColor(light: .rgb(1, 0.584, 0), dark: .rgb(1, 0.62, 0.04), design: \.warn)
+    static let bad = ThemeColor(light: .rgb(1, 0.23, 0.19), dark: .rgb(1, 0.27, 0.23), design: \.bad)
+    static let addFill = ThemeColor(light: .rgba(0.157, 0.804, 0.255, 0.1), dark: .rgba(0.196, 0.843, 0.294, 0.1),
+                                    design: \.addFill)
+    static let delFill = ThemeColor(light: .rgba(1, 0.231, 0.188, 0.1), dark: .rgba(1, 0.271, 0.227, 0.1),
+                                    design: \.delFill)
+    static let focus = ThemeColor(light: .ink(0.85), dark: .paper(0.85), design: \.focus)
+    static let selection = accentColor(design: \.selection)
+
+    private static func accentColor(light: Double = 1, dark: Double = 1, design: ThemeColor.Role? = nil) -> ThemeColor {
         let standard = WindowsThemeAccent.standard
-        return ThemeColor(light: UWP.Color(standard.light.with(alpha: light)), dark: UWP.Color(standard.dark.with(alpha: dark)))
+        return ThemeColor(light: UWP.Color(standard.light.with(alpha: light)), dark: UWP.Color(standard.dark.with(alpha: dark)),
+                          design: design ?? { $0.accentShade(light: light, dark: dark) })
     }
 
     static func conversationColumn(_ element: FrameworkElement, inset: Double = 0, top: Double = 0, bottom: Double = 0) {
@@ -61,6 +78,7 @@ enum WindowsTheme {
     }
 
     fileprivate static var colors: [ThemeColor] = []
+    fileprivate static var design = WindowsDesignSkins.shown(.current(), system: PlatformAppearanceSettings.systemAccent)
     private(set) static var isDark = false
     static var onChange: (@MainActor () -> Void)?
     private static var colorFollowers: [ColorFollower] = []
@@ -112,28 +130,36 @@ enum WindowsTheme {
         }
         show(colors?.window, in: [canvas, ground, canvasShade, blockShade, elevated, raisedTab, searchFill, input,
                                   requestPanelFill, innerRail, raisedCardFill, TerminalColors.background,
-                                  CalendarParts.quietCheck, MailBodyPage.paper, ComposerEffortTrack.stopColor])
-        show(colors?.text, in: [text, secondaryText, separator, strongSeparator, WindowChrome.layerStroke,
+                                  CalendarParts.quietCheck, MailBodyPage.paper, ComposerEffortTrack.stopColor,
+                                  raised, lifted, well, addFill, delFill])
+        show(colors?.text, in: [edge, focus, text, secondaryText, separator, strongSeparator, WindowChrome.layerStroke,
                                 TerminalColors.text, TerminalColors.dimText, MailBodyPage.ink,
                                 ComposerEffortTrack.railColor, ComposerEffortTrack.edgeColor])
         show(colors?.text.with(alpha: 0.15), in: [subtleFill, userBubbleFill])
         show(colors?.disabledText, in: [tertiaryText])
         show(colors?.link, in: [accentText])
-        show(colors?.highlight, in: [accent, accentPointerOver, accentPressed, primaryActionFill, dropBorder,
+        show(NewDesign.shows(.colors) ? colors?.link : colors?.highlight, in: [accentWords])
+        show(colors?.highlight, in: [selection, accent, accentPointerOver, accentPressed, primaryActionFill, dropBorder,
                                      composerFocusBorder, accentSoftBorder])
         show(colors?.highlight.with(alpha: 0.25), in: [hoverFill, dropFill, historyMatchFill, composerFocusHalo, accentSoftFill])
-        show(colors?.highlight.with(alpha: 0.45), in: [selectedFill, TerminalColors.selection])
+        show(colors?.highlight.with(alpha: 0.45), in: [selectedFill, fillHover, TerminalColors.selection])
         show(colors?.highlightText, in: [onAccent, primaryActionForeground])
-        for color in [SidebarStyle.green, SidebarStyle.orange, SidebarStyle.red, ComposerParts.red, HomeRows.Words.green,
+        showContrastSignals()
+        requestPreference()
+        QAEventLog.shared.write("contrast theme: \(colors.map { $0.isDark ? "dark" : "light" } ?? "off")")
+    }
+
+    private static func showContrastSignals() {
+        let colors = contrast
+        for color in [ok, warn, bad,
+                      SidebarStyle.green, SidebarStyle.orange, SidebarStyle.red, ComposerParts.red, HomeRows.Words.green,
                       HomeRows.Words.orange, HomeRows.Words.red, ConversationStyle.green.solid, ConversationStyle.orange.solid,
                       ConversationStyle.red.solid] {
             color.contrast = colors.map { colors in
-                let own = ThemeTone(colors.isDark ? color.ownDark : color.ownLight)
+                let own = ThemeTone(colors.isDark ? color.dark : color.light)
                 return UWP.Color(own.readable(on: colors.window, toward: colors.text))
             }
         }
-        requestPreference()
-        QAEventLog.shared.write("contrast theme: \(colors.map { $0.isDark ? "dark" : "light" } ?? "off")")
     }
 
     private static func applySystemAccent(_ settings: UWP.UISettings) {
@@ -166,9 +192,13 @@ enum WindowsTheme {
         guard always || theme != appliedColors else { return }
         appliedColors = theme
         InterfaceFonts.shared.use(theme.font)
+        if let design = WindowsDesignSkins.shown(theme, system: PlatformAppearanceSettings.systemAccent) {
+            return applyDesign(design, of: theme)
+        }
         let tones = WindowsColorTheme(theme, system: PlatformAppearanceSettings.systemAccent)
         let light = tones.light, dark = tones.dark
-        for (color, light, dark) in [(accent, light.accent, dark.accent), (accentText, light.accentText, dark.accentText),
+        for (color, light, dark) in [(accent, light.accent, dark.accent), (accentWords, light.accent, dark.accent),
+                                     (accentText, light.accentText, dark.accentText),
                                      (onAccent, light.onAccent, dark.onAccent),
                                      (accentPointerOver, light.accent.with(alpha: 0.9), dark.accent.with(alpha: 0.9)),
                                      (accentPressed, light.accent.with(alpha: 0.8), dark.accent.with(alpha: 0.8)),
@@ -206,6 +236,28 @@ enum WindowsTheme {
         let accents = "\(light.accent.rgb.hex) \(dark.accent.rgb.hex)"
         QAEventLog.shared.write("colors: \(theme.selectedPreset?.rawValue ?? "custom"), accent \(accents)")
         tellFollowers()
+    }
+
+    private static func applyDesign(_ design: WindowsDesignSkins, of theme: ColorTheme) {
+        self.design = design
+        for color in colors { color.take(design) }
+        showContrastSignals()
+        let accents = "\(design.light.accent.rgb.hex) \(design.dark.accent.rgb.hex)"
+        QAEventLog.shared.write("colors: \(theme.selectedPreset?.rawValue ?? "custom") of the design, accent \(accents)")
+        tellFollowers()
+    }
+
+    static func backdrop() -> SystemBackdrop? {
+        NewDesign.shows(.colors) && !WindowsDesignSkin.showsMica ? nil : MicaBackdrop()
+    }
+
+    static func dressSelection(of block: TextBlock) {
+        guard NewDesign.shows(.colors) else { return }
+        block.selectionHighlightColor = selection.brush
+    }
+
+    static func windowButtonSkin(dark: Bool) -> WindowsDesignSkin? {
+        contrast == nil ? design?[dark ? .dark : .light] : nil
     }
 
     static func follow(_ root: FrameworkElement) {
@@ -363,30 +415,42 @@ private final class OpenDialog {
 @MainActor
 final class ThemeColor {
     let brush: SolidColorBrush
-    fileprivate let ownLight: UWP.Color
-    fileprivate let ownDark: UWP.Color
-    private var light: UWP.Color
-    private var dark: UWP.Color
+    private let ownLight: UWP.Color
+    private let ownDark: UWP.Color
+    typealias Role = @MainActor (WindowsDesignSkin) -> DesignColor
+
+    private let design: Role?
+    fileprivate private(set) var light: UWP.Color
+    fileprivate private(set) var dark: UWP.Color
     var onApply: (@MainActor () -> Void)?
     fileprivate var contrast: UWP.Color? {
         didSet { apply(dark: WindowsTheme.isDark) }
     }
 
-    init(light: UWP.Color, dark: UWP.Color) {
+    init(light: UWP.Color, dark: UWP.Color, design: Role? = nil) {
         ownLight = light
         ownDark = dark
+        self.design = design
+        let skins = design == nil ? nil : WindowsTheme.design
+        let light = skins.flatMap { skins in design.map { UWP.Color($0(skins.light)) } } ?? light
+        let dark = skins.flatMap { skins in design.map { UWP.Color($0(skins.dark)) } } ?? dark
         self.light = light
         self.dark = dark
         brush = SolidColorBrush(WindowsTheme.isDark ? dark : light)
         WindowsTheme.colors.append(self)
     }
 
-    convenience init(_ surface: WindowsThemeSurface, alpha: Double = 1) {
+    convenience init(_ surface: WindowsThemeSurface, alpha: Double = 1, design: Role? = nil) {
         self.init(light: UWP.Color(surface.native(in: .light).with(alpha: alpha)),
-                  dark: UWP.Color(surface.native(in: .dark).with(alpha: alpha)))
+                  dark: UWP.Color(surface.native(in: .dark).with(alpha: alpha)), design: design)
     }
 
     var color: UWP.Color { contrast ?? (WindowsTheme.isDark ? dark : light) }
+
+    fileprivate func take(_ skins: WindowsDesignSkins) {
+        guard let design else { return }
+        change(light: UWP.Color(design(skins.light)), dark: UWP.Color(design(skins.dark)))
+    }
 
     fileprivate func change(light: UWP.Color?, dark: UWP.Color?) {
         self.light = light ?? ownLight
@@ -411,6 +475,8 @@ extension UWP.Color {
     init(_ tone: ThemeTone) {
         self = .rgba(tone.red, tone.green, tone.blue, tone.alpha)
     }
+
+    init(_ color: DesignColor) { self.init(ThemeTone(color)) }
 
     static func ink(_ alpha: Double) -> UWP.Color { UWP.Color(a: byte(alpha), r: 0, g: 0, b: 0) }
     static func paper(_ alpha: Double) -> UWP.Color { UWP.Color(a: byte(alpha), r: 255, g: 255, b: 255) }

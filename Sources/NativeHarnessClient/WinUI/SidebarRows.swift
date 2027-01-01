@@ -17,7 +17,7 @@ enum SidebarStyle {
     static let familyIndent: Double = 20
     static let familyGuideLength: Double = 10
     static let familyGuideRadius: Double = 6
-    static let familyGuide = ThemeColor(light: .ink(0.22), dark: .paper(0.22))
+    static let familyGuide = ThemeColor(light: .ink(0.22), dark: .paper(0.22), design: \.edge)
     static let secondaryLineHeight: Double = 28
     static let rowTrailingPadding: Double = 8
     static let hoverButtonsRoom: Double = 58
@@ -29,9 +29,9 @@ enum SidebarStyle {
     static let outlineThickness: Double = 0.5
     static let statusDotSize: Double = 6
 
-    static let green = ThemeColor(light: .rgb(0.157, 0.804, 0.255), dark: .rgb(0.196, 0.843, 0.294))
+    static let green = ThemeColor(light: .rgb(0.157, 0.804, 0.255), dark: .rgb(0.196, 0.843, 0.294), design: \.ok)
     static let orange = ComposerParts.orange
-    static let red = ThemeColor(light: .rgb(1.00, 0.23, 0.19), dark: .rgb(1.00, 0.27, 0.23))
+    static let red = ThemeColor(light: .rgb(1.00, 0.23, 0.19), dark: .rgb(1.00, 0.27, 0.23), design: \.bad)
     static let clear = SolidColorBrush(UWP.Color(a: 0, r: 0, g: 0, b: 0))
 
     static func styleRows(of list: ListView) {
@@ -694,8 +694,8 @@ final class SidebarTaskRow {
 
 @MainActor
 enum SidebarStatusMark {
-    private static let success = ThemeColor(light: .rgb(0.141, 0.541, 0.239), dark: .rgb(0.196, 0.843, 0.294))
-    private static let warning = ThemeColor(light: .rgb(0.780, 0.361, 0.0), dark: .rgb(1.00, 0.62, 0.04))
+    private static let success = ThemeColor(light: .rgb(0.141, 0.541, 0.239), dark: .rgb(0.196, 0.843, 0.294), design: \.ok)
+    private static let warning = ThemeColor(light: .rgb(0.780, 0.361, 0.0), dark: .rgb(1.00, 0.62, 0.04), design: \.warn)
 
     static func view(_ status: SidebarTaskStatus) -> FrameworkElement {
         switch status {

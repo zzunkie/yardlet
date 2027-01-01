@@ -24,7 +24,7 @@ final class SidePanelFrame {
     private var placement: SidePanelPlacement?
     private var coveredWidth: Double = 0
     private var conversationWidth: Double?
-    private static let floatingLine = ThemeColor(light: .ink(0.095), dark: .paper(0.18))
+    private static let floatingLine = ThemeColor(light: .ink(0.095), dark: .paper(0.18), design: \.edge)
     private static let shadeFill = ThemeColor(light: .ink(0.12), dark: .ink(0.32))
 
     var isShown: Bool { slot.visibility == .visible }

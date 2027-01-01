@@ -31,6 +31,7 @@ final class NewTaskFailure {
         words.foreground = WindowsTheme.text.brush
         words.textWrapping = .wrap
         words.isTextSelectionEnabled = true
+        WindowsTheme.dressSelection(of: words)
         WholeWords.offerCopy(on: words, changes: true)
         try? Grid.setColumn(words, 1)
         view.children.append(words)

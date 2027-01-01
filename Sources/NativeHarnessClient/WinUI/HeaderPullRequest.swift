@@ -26,11 +26,15 @@ enum PullRequestTones {
         }
     }
 
-    private static let purple = ThemeColor(light: .rgb(0.69, 0.32, 0.87), dark: .rgb(0.75, 0.35, 0.95))
-    private static let greenFill = ThemeColor(light: .tint(0.20, 0.78, 0.35), dark: .tint(0.19, 0.82, 0.35))
-    private static let orangeFill = ThemeColor(light: .tint(1.00, 0.58, 0.00), dark: .tint(1.00, 0.62, 0.04))
-    private static let redFill = ThemeColor(light: .tint(1.00, 0.23, 0.19), dark: .tint(1.00, 0.27, 0.23))
-    private static let purpleFill = ThemeColor(light: .tint(0.69, 0.32, 0.87), dark: .tint(0.75, 0.35, 0.95))
+    private static let purple = ThemeColor(light: .rgb(0.69, 0.32, 0.87), dark: .rgb(0.75, 0.35, 0.95), design: \.keyword)
+    private static let greenFill = ThemeColor(light: .tint(0.20, 0.78, 0.35), dark: .tint(0.19, 0.82, 0.35),
+                                               design: { DesignColor($0.ok.rgb, WindowsDesignSkin.strongestTint) })
+    private static let orangeFill = ThemeColor(light: .tint(1.00, 0.58, 0.00), dark: .tint(1.00, 0.62, 0.04),
+                                                design: { DesignColor($0.warn.rgb, WindowsDesignSkin.strongestTint) })
+    private static let redFill = ThemeColor(light: .tint(1.00, 0.23, 0.19), dark: .tint(1.00, 0.27, 0.23),
+                                             design: { DesignColor($0.bad.rgb, WindowsDesignSkin.strongestTint) })
+    private static let purpleFill = ThemeColor(light: .tint(0.69, 0.32, 0.87), dark: .tint(0.75, 0.35, 0.95),
+                                                design: { DesignColor($0.keyword.rgb, WindowsDesignSkin.strongestTint) })
 }
 
 private extension UWP.Color {

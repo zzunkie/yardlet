@@ -168,6 +168,7 @@ final class CodexStatusTray {
         for id in isExpanded ? ids : Array(ids.prefix(Self.visibleIdentifiers)) {
             let words = Self.words(id)
             words.isTextSelectionEnabled = true
+            WindowsTheme.dressSelection(of: words)
             list.children.append(words)
         }
         let hidden = ids.count - Self.visibleIdentifiers

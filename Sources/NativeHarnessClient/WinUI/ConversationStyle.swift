@@ -58,14 +58,14 @@ enum ConversationStyle {
 
     static func codeFont() -> FontFamily { CodeFont.shared.family() }
 
-    static let orange = Tint(light: .rgb(1, 0.584, 0), dark: .rgb(1, 0.624, 0.039))
-    static let blue = Tint(light: .rgb(0, 0.478, 1), dark: .rgb(0.039, 0.518, 1))
-    static let red = Tint(light: .rgb(1, 0.231, 0.188), dark: .rgb(1, 0.271, 0.227))
-    static let green = Tint(light: .rgb(0.157, 0.804, 0.255), dark: .rgb(0.196, 0.843, 0.294))
-    static let gray = Tint(light: .ink(0.5), dark: .paper(0.55))
-    static let codeString = ThemeColor(light: .rgb(0.17, 0.39, 0.22), dark: .rgb(0.65, 0.84, 0.60))
-    static let codeKeyword = ThemeColor(light: .rgb(0.45, 0.21, 0.64), dark: .rgb(0.83, 0.67, 0.96))
-    static let codeNumber = ThemeColor(light: .rgb(0.12, 0.34, 0.62), dark: .rgb(0.58, 0.77, 0.96))
+    static let orange = Tint(light: .rgb(1, 0.584, 0), dark: .rgb(1, 0.624, 0.039), design: \.warn)
+    static let blue = Tint(light: .rgb(0, 0.478, 1), dark: .rgb(0.039, 0.518, 1), design: \.name)
+    static let red = Tint(light: .rgb(1, 0.231, 0.188), dark: .rgb(1, 0.271, 0.227), design: \.bad)
+    static let green = Tint(light: .rgb(0.157, 0.804, 0.255), dark: .rgb(0.196, 0.843, 0.294), design: \.ok)
+    static let gray = Tint(light: .ink(0.5), dark: .paper(0.55), design: \.text2)
+    static let codeString = ThemeColor(light: .rgb(0.17, 0.39, 0.22), dark: .rgb(0.65, 0.84, 0.60), design: \.ok)
+    static let codeKeyword = ThemeColor(light: .rgb(0.45, 0.21, 0.64), dark: .rgb(0.83, 0.67, 0.96), design: \.keyword)
+    static let codeNumber = ThemeColor(light: .rgb(0.12, 0.34, 0.62), dark: .rgb(0.58, 0.77, 0.96), design: \.name)
     static func codeColor(_ kind: TranscriptCodeSyntax.Kind) -> ThemeColor {
         switch kind {
         case .comment: WindowsTheme.secondaryText
@@ -74,11 +74,13 @@ enum ConversationStyle {
         case .number: codeNumber
         }
     }
-    static let buttonFill = ThemeColor(light: .ink(0.07), dark: .paper(0.12))
-    static let buttonFillOver = ThemeColor(light: .ink(0.10), dark: .paper(0.16))
-    static let buttonFillPressed = ThemeColor(light: .ink(0.14), dark: .paper(0.20))
-    private static let primaryFillOver = ThemeColor(light: .rgba(0.20, 0.20, 0.20, 0.88), dark: .rgba(0.88, 0.88, 0.88, 0.88))
-    private static let primaryFillPressed = ThemeColor(light: .rgba(0.20, 0.20, 0.20, 0.8), dark: .rgba(0.88, 0.88, 0.88, 0.8))
+    static let buttonFill = ThemeColor(light: .ink(0.07), dark: .paper(0.12), design: \.fill)
+    static let buttonFillOver = ThemeColor(light: .ink(0.10), dark: .paper(0.16), design: \.fillHover)
+    static let buttonFillPressed = ThemeColor(light: .ink(0.14), dark: .paper(0.20), design: \.fill)
+    private static let primaryFillOver = ThemeColor(light: .rgba(0.20, 0.20, 0.20, 0.88), dark: .rgba(0.88, 0.88, 0.88, 0.88),
+                                               design: { $0.accentShade(light: 0.88, dark: 0.88) })
+    private static let primaryFillPressed = ThemeColor(light: .rgba(0.20, 0.20, 0.20, 0.8), dark: .rgba(0.88, 0.88, 0.88, 0.8),
+                                                  design: { $0.accentShade(light: 0.8, dark: 0.8) })
     static var prominentForeground: ThemeColor { WindowsTheme.onAccent }
     static let clear = ThemeColor(light: .ink(0), dark: .paper(0))
 
@@ -104,6 +106,7 @@ enum ConversationStyle {
         block.textReadingOrder = .detectFromContent
         if !wraps { block.textTrimming = .characterEllipsis }
         block.isTextSelectionEnabled = selectable
+        if selectable { WindowsTheme.dressSelection(of: block) }
         if semibold { block.fontWeight = UWP.FontWeight(weight: 600) }
         return block
     }
@@ -424,19 +427,22 @@ enum ConversationStyle {
 final class Tint {
     private let light: UWP.Color
     private let dark: UWP.Color
+    private let design: ThemeColor.Role
     private var shades: [Int: ThemeColor] = [:]
     let solid: ThemeColor
 
-    init(light: UWP.Color, dark: UWP.Color) {
+    init(light: UWP.Color, dark: UWP.Color, design: @escaping ThemeColor.Role) {
         self.light = light
         self.dark = dark
-        solid = ThemeColor(light: light, dark: dark)
+        self.design = design
+        solid = ThemeColor(light: light, dark: dark, design: design)
     }
 
     func opacity(_ opacity: Double) -> ThemeColor {
         let key = Int((opacity * 1000).rounded())
         if let shade = shades[key] { return shade }
-        let shade = ThemeColor(light: light.opacity(opacity), dark: dark.opacity(opacity))
+        let shade = ThemeColor(light: light.opacity(opacity), dark: dark.opacity(opacity),
+                               design: { [design] in DesignColor(design($0).rgb, opacity) })
         shades[key] = shade
         return shade
     }

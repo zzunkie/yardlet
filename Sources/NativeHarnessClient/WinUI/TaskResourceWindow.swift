@@ -362,7 +362,7 @@ final class TaskResourceWindow {
 
     private func open(over source: UInt64) {
         window.title = L10n.string("Task Resource Usage")
-        window.systemBackdrop = MicaBackdrop()
+        window.systemBackdrop = WindowsTheme.backdrop()
         root.children.append(table.view)
         let scaled = ScaledWindowRoot(root: root) { _ in }
         self.scaled = scaled

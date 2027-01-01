@@ -136,7 +136,7 @@ enum ConversationMessages {
         return area
     }
 
-    private static let receivedFill = ThemeColor(light: .ink(0.021), dark: .paper(0.021))
+    private static let receivedFill = ThemeColor(light: .ink(0.021), dark: .paper(0.021), design: \.subtle)
 
     private static func received(_ text: String, clip: ConversationMessageClip, texts: FindableTexts?,
                                  fold: Fold) -> UIElement {

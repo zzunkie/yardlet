@@ -14,6 +14,8 @@ enum PlatformAppearanceSettings {
     @MainActor static var systemAccent = WindowsThemeAccent.standard
 
     @MainActor static func failures(for theme: ColorTheme) -> [ThemeContrastFailure] {
-        WindowsColorTheme.failures(for: theme, system: systemAccent)
+        guard NewDesign.shows(.colors) else { return WindowsColorTheme.failures(for: theme, system: systemAccent) }
+        let system = systemAccent
+        return theme.designFailures { WindowsDesignSkin.systemAccent(for: theme, system[$0].rgb) }
     }
 }

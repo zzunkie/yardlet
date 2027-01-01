@@ -536,6 +536,7 @@ final class DiffLinesView {
             block.view.children.append(words)
         }
         text.isTextSelectionEnabled = true
+        WindowsTheme.dressSelection(of: text)
         text.contextFlyout = menu
         text.margin = Thickness(left: 10, top: Self.textTop, right: 12, bottom: 0)
         text.horizontalAlignment = .left

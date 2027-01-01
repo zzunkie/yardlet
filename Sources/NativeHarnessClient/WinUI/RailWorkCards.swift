@@ -41,6 +41,7 @@ extension RailCards {
             let block = Self.words(words, color: color)
             WholeWords.wrap(block, lines: lines)
             block.isTextSelectionEnabled = selectable
+            if selectable { WindowsTheme.dressSelection(of: block) }
             WholeWords.offerCopy(on: block)
             block.margin = Thickness(left: Self.iconWidth + 8, top: 0, right: 0, bottom: 0)
             stack.children.append(block)

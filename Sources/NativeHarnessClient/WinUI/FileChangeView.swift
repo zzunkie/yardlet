@@ -247,6 +247,7 @@ enum FileChangeView {
         }
         let text = code(line.text.isEmpty ? " " : line.text, tone: line.kind == .context ? .secondary : .primary)
         text.isTextSelectionEnabled = true
+        WindowsTheme.dressSelection(of: text)
         text.margin = Thickness(left: 0, top: 0, right: 10, bottom: 0)
         let row = ConversationStyle.row([number, mark, text], spacing: 0)
         row.verticalAlignment = .center
