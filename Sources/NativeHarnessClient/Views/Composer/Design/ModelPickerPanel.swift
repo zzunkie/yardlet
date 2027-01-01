@@ -41,7 +41,8 @@ struct ModelPickerPanel: View {
                 ModelPickerModelColumn(layout: layout, search: $search, highlighted: highlighted, searchFocus: $isSearching,
                                        onChoose: chooseModel, onRetry: onRetry)
             }
-            .frame(height: middleHeight(layout))
+            .frame(height: layout.middleHeight(matching: search, managesHarnesses: source.manageHarnesses != nil,
+                                               maximum: Self.maxMiddleHeight, scale: interfaceScale))
             if layout.showsBottom || hasAccount {
                 DesignRule()
                 bottomRow(layout)
@@ -90,15 +91,6 @@ struct ModelPickerPanel: View {
             .padding(8)
         }
         .scrollIndicators(.automatic)
-    }
-
-    private func middleHeight(_ layout: ModelPickerLayout) -> CGFloat {
-        let harnesses: CGFloat = layout.harnesses.reduce(16) { $0 + $1.height + 2 }
-            + (source.manageHarnesses == nil ? 0 : 36)
-        let rows = layout.area == .rows ? layout.models(matching: search) : []
-        let models: CGFloat = rows.reduce(16) { $0 + ($1.detail == nil ? 36 : 48) + 2 } + (layout.showsSearch ? 44 : 0)
-        let natural = max(layout.showsHarnesses ? harnesses : 0, layout.area == .rows ? models : 92)
-        return min(natural, Self.maxMiddleHeight) * interfaceScale
     }
 
     private func bottomRow(_ layout: ModelPickerLayout) -> some View {

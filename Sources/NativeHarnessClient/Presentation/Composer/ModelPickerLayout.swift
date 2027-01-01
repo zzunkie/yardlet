@@ -45,7 +45,7 @@ struct ModelPickerLayout: Equatable {
         let modelName: String
         let effortName: String?
         let isCurrent: Bool
-        var key: String { "⌥\(index + 1)" }
+        var key: String { HostWords.recentModelKey(index + 1) }
     }
 
     struct Limit: Equatable, Identifiable {
@@ -144,6 +144,15 @@ struct ModelPickerLayout: Equatable {
         let words = search.trimmingCharacters(in: .whitespaces)
         guard !words.isEmpty else { return rows }
         return rows.filter { $0.name.localizedCaseInsensitiveContains(words) || $0.value.localizedCaseInsensitiveContains(words) }
+    }
+
+    func middleHeight(matching search: String, managesHarnesses: Bool, maximum: CGFloat, scale: CGFloat) -> CGFloat {
+        let column: CGFloat = harnesses.reduce(16) { $0 + $1.height + 2 } + (managesHarnesses ? 36 : 0)
+        let rows = area == .rows ? models(matching: search) : []
+        let list: CGFloat = rows.reduce(16) { $0 + ($1.detail == nil ? DesignPickerMetrics.row : DesignPickerMetrics.detailRow) + 2 }
+            + (showsSearch ? 44 : 0)
+        let natural = max(showsHarnesses ? column : 0, area == .rows ? list : 92)
+        return min(natural, maximum) * scale
     }
 
     static func step(_ choices: Choices?, among rows: [Row]? = nil, from start: String? = nil, by offset: Int) -> String? {

@@ -4,6 +4,8 @@ enum HostWords {
 #if os(Windows)
     static let kind = "PC"
 
+    static func recentModelKey(_ number: Int) -> String { "\(number)" }
+
     static var gitMissing: String {
         L10n.string("Git isn't installed on this PC. Install Git for Windows from git-scm.com, then try again.")
     }
@@ -82,6 +84,8 @@ enum HostWords {
     }
 #else
     static let kind = "Mac"
+
+    static func recentModelKey(_ number: Int) -> String { "⌥\(number)" }
 
     static var gitMissing: String {
         L10n.string("Git isn't installed on this computer. Install it, then try again.")

@@ -97,4 +97,23 @@ final class WindowsDesignModelPickerTests: XCTestCase {
         XCTAssertEqual(ModelPickerLayout.choices(applying: recent, menu: menu(), apply: .providerOption),
                        [.providerOption(id: "model", value: "fable"), .providerOption(id: "effort", value: "max")])
     }
+
+    func testTheListIsAsHighAsItsRowsUpToItsLimit() {
+        func height(_ layout: ModelPickerLayout, _ search: String = "", manages: Bool = false, scale: CGFloat = 1) -> CGFloat {
+            layout.middleHeight(matching: search, managesHarnesses: manages, maximum: 320, scale: scale)
+        }
+        let task = layout(menu: menu()), new = layout(isNewTask: true, menu: menu())
+        XCTAssertEqual(height(task), 130)
+        XCTAssertEqual(height(task, "hai"), 54)
+        XCTAssertEqual(height(task, scale: 2), 260)
+        XCTAssertEqual(height(new, "hai"), 96)
+        XCTAssertEqual(height(new, manages: true), 132)
+        XCTAssertEqual(height(layout(menu: nil)), 92)
+        XCTAssertEqual(height(layout(menu: menu((1...12).map { "model-\($0)" }))), 320)
+    }
+
+    func testARecentChoiceIsNotPromisedAnOptionKey() {
+        let recents = ["opus", "fable"].map { ModelPickerCombination(harness: .claudeCode, model: $0) }
+        XCTAssertEqual(layout(menu: menu(), recents: recents).recents.map(\.key), ["1", "2"])
+    }
 }
