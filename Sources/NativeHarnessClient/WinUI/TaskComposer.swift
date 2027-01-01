@@ -35,6 +35,7 @@ final class TaskComposer {
     private let followUpButton = ComposerFollowUpButton()
     private var sessionID: SessionRecord.ID?
     private let place: Place
+    private let switching: TaskHarnessSwitch?
     private var textInDraft: String?
     private let typing = DraftTyping()
     private var generation = 0
@@ -53,6 +54,8 @@ final class TaskComposer {
     var onShowHarnessSettings: ((SessionRecord.ID, HarnessSettingsSection) -> Void)?
     var onRename: ((SessionRecord.ID) -> Void)?
     var onChooseAccount: ((SessionRecord.ID) -> Void)?
+    var onOpenAccounts: ((HarnessKind) -> Void)?
+    var onManageHarnesses: (() -> Void)?
     var onBranch: ((SessionRecord.ID, BranchPoint) -> Void)?
     var onContinueElsewhere: ((SessionRecord.ID) -> Void)?
     var onOpenSideChat: (() -> Void)?
@@ -88,6 +91,7 @@ final class TaskComposer {
         var accountMove: String?
         var codexCommands: CodexComposerCommandContext?
         var approvalWait: ApprovalWaitSend?
+        var switching: TaskHarnessSwitch.State?
     }
 
     private struct MissingFolder: Equatable {
@@ -108,6 +112,7 @@ final class TaskComposer {
         attachments = ComposerAttachments(log: log)
         status = CodexStatusTray(model: model, log: log)
         sandbox = CodexSandboxTray(model: model, log: log)
+        switching = TaskHarnessSwitch.part(model, log: log, in: place)
         view = card.placed()
         make()
     }
@@ -232,10 +237,22 @@ final class TaskComposer {
         chips.prepareModels = { [weak self] in await self?.prepareModels(hasChoices: $0) }
         chips.prepare = { [weak self] in await self?.prepareSettings() }
         if NewDesign.shows(.modelPicker) { chips.modelSource = modelPickerSource() }
+        connectSwitching()
         chips.insertSkill = { [weak self] skill in
             guard let self, let session = self.session else { return }
             self.log.write("skill: chosen")
             self.run(.skill(name: skill.name, path: skill.path), in: session)
+        }
+    }
+
+    private func connectSwitching() {
+        guard let switching else { return }
+        card.place(belowLimit: switching.header.view)
+        switching.header.field = { [weak self] in self?.card.field }
+        switching.openAccounts = { [weak self] in self?.onOpenAccounts?($0) }
+        switching.say = { [weak self] words in
+            guard let self, !self.chips.hasOpenMenu, ScreenReader.isInFront(self.card.field) else { return }
+            ScreenReader.say(words, from: self.card.field)
         }
     }
 
@@ -317,6 +334,7 @@ final class TaskComposer {
         let current = generation
         guard let id = sessionID else {
             card.showLimit(nil)
+            switching?.show(nil, of: nil)
             card.show(ComposerPrompt(placeholder: L10n.string("Choose a task")))
             card.showNotice(nil)
             showEdit(nil)
@@ -352,7 +370,11 @@ final class TaskComposer {
             if offersAccount {
                 switchAccount = { [weak self] in self?.onChooseAccount?(session.id) }
             }
-            card.showLimit(limit, switchAccount: switchAccount) { [weak self] in self?.submit(action, allowing: limit) }
+            var continueElsewhere: (@MainActor () -> Void)?
+            if switching != nil { continueElsewhere = { [weak self] in self?.chips.openModelMenu() } }
+            card.showLimit(limit, continueElsewhere: continueElsewhere, switchAccount: switchAccount) { [weak self] in
+                self?.submit(action, allowing: limit)
+            }
         } else {
             card.showLimit(nil)
         }
@@ -367,6 +389,10 @@ final class TaskComposer {
         let previous = shown
         shown = state
         attachments.connectorList.changed()
+        if previous?.switching != state.switching || previous?.id != state.id {
+            switching?.show(state.switching, of: state.id)
+            chips.showInPicker(state.options)
+        }
         if previous?.options.input.carriesImages != state.options.input.carriesImages,
            let refusal = state.options.input.imageRefusal(for: draft.submission) { draft.notice = refusal }
         if previous?.suggestion != state.suggestion { showPrompt() }
@@ -435,7 +461,8 @@ final class TaskComposer {
                          canOpenSideChat: onOpenSideChat != nil, workspaceURL: session.workspaceURL, modelCatalog: codexCapabilities.modelCatalog,
                          modes: codexCapabilities.modes, selectedModeID: codexCapabilities.selectedModeID,
                          tokenUsage: codexUsage, skills: codexCapabilities.skills),
-                     approvalWait: ComposerLook.shown.isDesign ? model.approvalWaitSend(for: session) : nil)
+                     approvalWait: ComposerLook.shown.isDesign ? model.approvalWaitSend(for: session) : nil,
+                     switching: switching?.read(session))
     }
 
     private var followUpMode: FollowUpMode { shown?.accountMove == nil ? model.followUpMode : .queue }
@@ -987,6 +1014,10 @@ final class TaskComposer {
             return false
         }
         guard place == .task else { return source }
+        if let switching {
+            source.switching = { [weak switching] in switching?.picker }
+            source.manageHarnesses = { [weak self] in self?.onManageHarnesses?() }
+        }
         source.account = { [weak self] leave in
             guard let self, let session = self.session else { return nil }
             let account = self.model.connections.railAccount(for: session.harness, connection: session.connection)

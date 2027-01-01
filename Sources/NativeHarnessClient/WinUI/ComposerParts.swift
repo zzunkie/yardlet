@@ -277,7 +277,8 @@ final class ComposerCard {
     private let limitButtons = WrappingRow(spacing: 14)
     private var limitLine: LimitLine?
     private var limitEnd: Task<Void, Never>?
-    private var limitActions: (switchAccount: (@MainActor () -> Void)?, send: (@MainActor () -> Void)?) = (nil, nil)
+    private var limitActions: (continueElsewhere: (@MainActor () -> Void)?, switchAccount: (@MainActor () -> Void)?,
+                               send: (@MainActor () -> Void)?) = (nil, nil, nil)
     private static let haloWidth: Double = 2.5
     private let shadow = CardShadow(cornerRadius: WindowsTheme.composerCornerRadius, fill: WindowsTheme.input)
     private let halo = Border()
@@ -302,6 +303,7 @@ final class ComposerCard {
     private struct LimitLine: Equatable {
         let words: String
         let offersAccount: Bool
+        let goesElsewhere: Bool
     }
 
     @MainActor struct Metrics {
@@ -540,11 +542,22 @@ final class ComposerCard {
         field.isSpellCheckEnabled = false
     }
 
-    func showLimit(_ limit: PlanLimit?, switchAccount: (@MainActor () -> Void)? = nil,
-                   send: (@MainActor () -> Void)? = nil) {
-        limitActions = (switchAccount, send)
+    func place(belowLimit view: FrameworkElement) {
+        let both = StackPanel()
+        var index: UInt32 = 0
+        guard grid.children.indexOf(limitPanel, &index) else { return }
+        grid.children.removeAt(index)
+        both.children.append(limitPanel)
+        both.children.append(view)
+        grid.children.insertAt(index, both)
+    }
+
+    func showLimit(_ limit: PlanLimit?, continueElsewhere: (@MainActor () -> Void)? = nil,
+                   switchAccount: (@MainActor () -> Void)? = nil, send: (@MainActor () -> Void)? = nil) {
+        limitActions = (continueElsewhere, switchAccount, send)
         let next = send == nil ? nil : limit.map {
-            LimitLine(words: $0.message + " " + $0.warning, offersAccount: switchAccount != nil)
+            LimitLine(words: $0.message + " " + $0.warning, offersAccount: switchAccount != nil,
+                      goesElsewhere: continueElsewhere != nil)
         }
         guard next != limitLine else { return }
         limitLine = next
@@ -555,11 +568,15 @@ final class ComposerCard {
         limitEnd = limit?.resetsAt.map(hideLimit)
         WholeWords.show(next.words, in: limitWords)
         say(next.words)
-        let sendAnyway = ConversationStyle.grayButton(L10n.string("Send anyway")) { [weak self] in self?.limitActions.send?() }
-        guard next.offersAccount else { return limitButtons.fill([sendAnyway]) }
-        limitButtons.fill([ConversationStyle.grayButton(L10n.string("Switch account")) { [weak self] in
+        let elsewhereTitle = L10n.string("Continue with another AI")
+        let elsewhere = next.goesElsewhere ? ConversationStyle.grayButton(elsewhereTitle) { [weak self] in
+            self?.limitActions.continueElsewhere?()
+        } : nil
+        let account = next.offersAccount ? ConversationStyle.grayButton(L10n.string("Switch account")) { [weak self] in
             self?.limitActions.switchAccount?()
-        }, sendAnyway])
+        } : nil
+        let sendAnyway = ConversationStyle.grayButton(L10n.string("Send anyway")) { [weak self] in self?.limitActions.send?() }
+        limitButtons.fill([elsewhere, account, sendAnyway].compactMap { $0 })
     }
 
     private func hideLimit(at end: Date) -> Task<Void, Never> {

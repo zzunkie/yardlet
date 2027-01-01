@@ -1,6 +1,10 @@
 import Foundation
 
 extension AppModel {
+    func hasAnotherHarness(than session: SessionRecord) -> Bool {
+        runtimeSelections.newTaskDescriptors.contains { $0.id != session.harness }
+    }
+
     func harnessSwitchChoices(for record: SessionRecord, state: HarnessHandoffState) -> [HarnessSwitchChoice] {
         let working = state.stage == .planned || state.stage == .none ? record.harness : state.origin
         var kinds = runtimeSelections.newTaskDescriptors.map(\.id)
