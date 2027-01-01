@@ -26,6 +26,8 @@ final class WindowsDesignComposerTests: XCTestCase {
         XCTAssertEqual(ComposerControlLook.model(design),
                        ComposerControlLook(height: 28, side: 9, radius: 14, gap: 6, chevron: 8.5, detailMark: ""))
         XCTAssertEqual(ComposerControlLook.plain(design).height, 24)
+        XCTAssertTrue(ComposerControlLook.model(design).isCapsule)
+        XCTAssertFalse(ComposerControlLook.plain(design).isCapsule)
     }
 
     func testTheStopButtonTakesNoMoreRoomThanTheSendButton() {

@@ -126,6 +126,7 @@ enum ComposerParts {
                         onLabel: ((ControlLabel) -> Void)? = nil) -> Button {
         let button = Button()
         styleFlat(button, border: border, radius: look.radius)
+        if look.isCapsule { DesignParts.keepRound(button, height: look.height) }
         SidebarStyle.least(look.height, of: button)
         button.padding = Thickness(left: look.side, top: 0, right: look.side, bottom: 0)
         button.verticalAlignment = .center

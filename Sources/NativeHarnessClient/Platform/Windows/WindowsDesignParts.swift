@@ -76,7 +76,7 @@ enum WindowsDesignPart: CaseIterable, Hashable, Sendable {
     }
 
     func words(_ state: State, in colors: WindowsContrastColors) -> ThemeTone {
-        if state == .disabled { return colors.disabledText }
+        if state == .disabled { return colors.disabledText.contrast(with: colors.window) < 3 ? colors.text : colors.disabledText }
         return self == .primary ? colors.highlightText : colors.text
     }
 }

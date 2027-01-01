@@ -137,7 +137,16 @@ final class CalendarPane {
         center.stopShowing(for: window.upcomingViewer)
     }
 
+    private func closesEventWithEscape() {
+        view.keyDown.addHandler { [weak self] _, args in
+            guard let self, let args, args.key == .escape, !args.handled, self.window.selection != nil else { return }
+            args.handled = true
+            if !args.keyStatus.wasKeyDown { self.event.close() }
+        }
+    }
+
     private func layOut() {
+        if look.isDesign { closesEventWithEscape() }
         view.background = ComposerParts.clear
         MailParts.rows(view, [SidebarStyle.auto, SidebarStyle.star])
         today.verticalAlignment = .center

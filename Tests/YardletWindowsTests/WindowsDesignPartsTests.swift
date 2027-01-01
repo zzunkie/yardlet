@@ -96,6 +96,15 @@ final class WindowsDesignPartsTests: XCTestCase {
         XCTAssertEqual(WindowsDesignFieldState.tone(.rest, in: colors), colors.text)
     }
 
+    func testADisabledSignStaysReadableInAContrastTheme() {
+        let faint = ThemeTone(red: 0.2, green: 0.2, blue: 0.2)
+        let colors = WindowsContrastColors(window: .black, text: .white, disabledText: faint,
+                                           link: .white, highlight: .white, highlightText: .black)
+        for part in Part.allCases {
+            XCTAssertGreaterThanOrEqual(part.words(.disabled, in: colors).contrast(with: colors.window), 3)
+        }
+    }
+
     func testSizesOfButtonsAndTools() {
         XCTAssertEqual(WindowsDesignButtonSize.allCases.map(\.height), [32, 28, 24])
         XCTAssertEqual(WindowsDesignButtonSize.allCases.map(\.side), [15, 12, 9])

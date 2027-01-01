@@ -12,6 +12,7 @@ struct ComposerChoicesFlyout {
     var selector: ProviderCapabilitySelector?
     var explanation: String?
     var canChoose: Bool
+    var appliesNextTurn = false
 
     init(_ selector: ProviderCapabilitySelector, canChoose: Bool) {
         title = selector.name
@@ -27,6 +28,7 @@ struct ComposerChoicesFlyout {
         if permission.showsChoices {
             selector = permission.selector
             about = permission.selector?.description
+            appliesNextTurn = permission.appliesNextTurn && ComposerLook.shown.isDesign
         } else {
             explanation = permission.explanation?.text
         }
@@ -56,6 +58,10 @@ struct ComposerChoicesFlyout {
             content.children.append(Self.note(explanation, glyph: ConversationStyle.Glyph.info))
         } else if !canChoose {
             content.children.append(resumeNotice())
+        } else if appliesNextTurn {
+            let words = Self.gray(L10n.string("Changes apply from the next turn"))
+            words.margin = Thickness(left: 0, top: 8, right: 0, bottom: 12)
+            content.children.append(words)
         }
         if explanation == nil { content.margin = Thickness(left: 0, top: 0, right: 0, bottom: -11) }
         let flyout = Flyout()

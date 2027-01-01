@@ -38,6 +38,8 @@ struct ComposerControlLook: Equatable {
     var chevron: Double
     var detailMark: String
 
+    var isCapsule: Bool { 2 * radius >= height }
+
     static func plain(_ look: ComposerLook) -> Self {
         Self(height: 24, side: 7, radius: look.controlRadius, gap: 5, chevron: 8, detailMark: "· ")
     }

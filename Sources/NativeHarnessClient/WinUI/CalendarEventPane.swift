@@ -59,6 +59,8 @@ final class CalendarEventPane {
         KeyboardRest.prepare(view)
     }
 
+    func close() { doors.close(true) }
+
     func show(_ state: State) {
         guard state != self.state else { return }
         if state.event.id != self.state?.event.id {
