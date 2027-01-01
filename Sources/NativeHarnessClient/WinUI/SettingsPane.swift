@@ -31,6 +31,7 @@ final class SettingsPane {
     private let remote: RemoteSettingsPane?
     private let yardletAccount: YardletAccountSettings?
     private let connect: ConnectToMacSection
+    private let notesFolder: NotesFolderRow?
     private lazy var navigation = SettingsNavigation(sections: sections, section: section) { [weak self] in
         self?.searchItems ?? []
     }
@@ -49,6 +50,13 @@ final class SettingsPane {
     var onRestart: () -> Void {
         get { general.onRestart }
         set { general.onRestart = newValue }
+    }
+    var noteBooks: @MainActor () -> [NoteBook] {
+        get {
+            guard let notesFolder else { return { [] } }
+            return notesFolder.books
+        }
+        set { notesFolder?.books = newValue }
     }
 
     init(model: AppModel, directory: RemoteHostDirectory, signIn: HarnessSignIn, updater: WindowsUpdater?,
@@ -77,6 +85,7 @@ final class SettingsPane {
         instructions = model.yardletInstructions.map { YardletInstructionsSettings(store: $0, evaluation: model.routingEvaluation) }
         let service = model.remoteControl
         remote = service.map { RemoteSettingsPane(service: $0, launch: model.launchAtLogin) }
+        notesFolder = NewDesign.shows(.notes) ? NotesFolderRow(model: model, windowHandle: windowHandle) : nil
         connect = ConnectToMacSection(directory: directory, service: service, log: log)
         yardletAccount = service.map { YardletAccountSettings(service: $0, directory: directory, log: log) }
         sections = Self.sections(model: model)
@@ -308,6 +317,7 @@ final class SettingsPane {
             panel.children.append(connect.view)
         default:
             panel.children.append(general.view)
+            if let notesFolder { panel.children.append(notesFolder.view) }
         }
         return panel
     }
