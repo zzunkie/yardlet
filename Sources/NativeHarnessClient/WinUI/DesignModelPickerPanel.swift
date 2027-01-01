@@ -14,7 +14,9 @@ final class DesignModelPickerPanel {
     var onStepEffort: @MainActor (Int) -> Void = { _ in }
     var onRetry: @MainActor () -> Void = {}
     private let room: WindowsDesignPickerRoom
-    private let hasRecents: Bool
+    let note: DesignPickerNote
+    private var hasRecents: Bool { !layout.recents.isEmpty }
+    private let recentRule = DesignParts.rule()
     private let recentPlace: WinUI.Panel
     private let harnesses: DesignPickerHarnesses?
     private let models = DesignPickerModels()
@@ -38,10 +40,10 @@ final class DesignModelPickerPanel {
     init(room: WindowsDesignPickerRoom, layout: ModelPickerLayout, manage: (@MainActor () -> Void)?) {
         self.room = room
         self.layout = layout
-        hasRecents = !layout.recents.isEmpty
         recentPlace = room.isFolded ? StackPanel() : Grid()
         harnesses = layout.showsHarnesses ? DesignPickerHarnesses(manage: manage) : nil
         foot = DesignModelPickerFoot(width: room.width, isFolded: room.isFolded)
+        note = DesignPickerNote(width: room.width)
         view.width = room.width
         try? AutomationProperties.setName(view, L10n.string("Select model"))
         buildRecents()
@@ -49,6 +51,7 @@ final class DesignModelPickerPanel {
         if room.isFolded { fold() } else { stand() }
         view.children.append(footRule)
         view.children.append(foot.view)
+        view.children.append(note.view)
         harnesses?.onChoose = { [weak self] kind in
             guard let self, self.listPlace.takesPress else { return }
             self.onHarness(kind)
@@ -76,9 +79,9 @@ final class DesignModelPickerPanel {
         foot.show(next, effort: effort, account: account)
         footRule.visibility = foot.view.visibility
         let hasFoot = foot.view.visibility == .visible
-        whole?.maxHeight = room.whole(hasFoot: hasFoot)
+        whole?.maxHeight = room.whole(hasFoot: hasFoot, note: note.height)
         if !room.isFolded {
-            middle.maxHeight = room.middle(hasRecents: hasRecents, hasFoot: hasFoot)
+            middle.maxHeight = room.middle(hasRecents: hasRecents, hasFoot: hasFoot, note: note.height)
             if search.isEmpty { middle.minHeight = 0 }
         }
         guard view.isLoaded else { return }
@@ -99,14 +102,12 @@ final class DesignModelPickerPanel {
     }
 
     private func buildRecents() {
-        guard hasRecents else { return }
+        recentPlace.visibility = .collapsed
+        recentRule.visibility = .collapsed
         try? AutomationProperties.setName(recentPlace, L10n.string("Recent"))
         recentPlace.margin = DesignParts.even(12)
         if let stack = recentPlace as? StackPanel { stack.spacing = 8 }
-        if let grid = recentPlace as? Grid {
-            grid.columnSpacing = 8
-            SidebarStyle.columns(grid, layout.recents.map { _ in SidebarStyle.star })
-        }
+        if let grid = recentPlace as? Grid { grid.columnSpacing = 8 }
     }
 
     private func buildColumn() {
@@ -135,10 +136,8 @@ final class DesignModelPickerPanel {
     }
 
     private func stand() {
-        if hasRecents {
-            view.children.append(recentPlace)
-            view.children.append(DesignParts.rule())
-        }
+        view.children.append(recentPlace)
+        view.children.append(recentRule)
         if let harnesses {
             let line = Border(), list = Self.scroller(harnesses.view)
             line.width = 1
@@ -155,10 +154,8 @@ final class DesignModelPickerPanel {
 
     private func fold() {
         let stack = StackPanel()
-        if hasRecents {
-            stack.children.append(recentPlace)
-            stack.children.append(DesignParts.rule())
-        }
+        stack.children.append(recentPlace)
+        stack.children.append(recentRule)
         if let harnesses {
             stack.children.append(harnesses.view)
             stack.children.append(DesignParts.rule())
@@ -178,13 +175,19 @@ final class DesignModelPickerPanel {
     }
 
     private func showRecents(_ next: [ModelPickerLayout.Recent]) {
-        guard hasRecents, next != shownRecents else { return }
+        guard next != shownRecents else { return }
+        recentPlace.visibility = next.isEmpty ? .collapsed : .visible
+        recentRule.visibility = recentPlace.visibility
         let isSame = next.map(\.combination) == shownRecents.map(\.combination)
             && next.map(\.modelName) == shownRecents.map(\.modelName)
             && next.map(\.effortName) == shownRecents.map(\.effortName)
         shownRecents = next
         if !isSame {
             recentPlace.children.clear()
+            if let grid = recentPlace as? Grid {
+                grid.columnDefinitions.clear()
+                SidebarStyle.columns(grid, next.map { _ in SidebarStyle.star })
+            }
             recents = next.map(recentRow)
         }
         for (row, recent) in zip(recents, next) { row.isSelected = recent.isCurrent }

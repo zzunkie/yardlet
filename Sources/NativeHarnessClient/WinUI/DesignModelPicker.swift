@@ -49,10 +49,15 @@ final class DesignModelPicker {
             if flyout.isOpen { try? flyout.hide() }
             return
         }
-        if next.menu.effort?.currentValue != slot.menu.effort?.currentValue { forgetPending() }
+        let isSwitched = source.isSwitched(from: self.harness, to: harness)
+        if isSwitched || next.menu.effort?.currentValue != slot.menu.effort?.currentValue { forgetPending() }
         slot = next
         self.harness = harness
-        render()
+        guard isSwitched else { return render() }
+        onHarness(harness)
+        guard panel != nil else { return }
+        recents = source.recents()
+        if hasChoices { render() } else { load() }
     }
 
     private var widest: Double {
@@ -126,6 +131,7 @@ final class DesignModelPicker {
     private func render() {
         guard let panel else { return }
         let layout = layout, hadKeyboard = panel.hasKeyboard
+        panel.note.show(source.isNewTask ? nil : source.switching()?.note)
         panel.show(layout, effort: pending ?? layout.effort?.current,
                    account: source.account { [weak self] in self?.leave() })
         if hadKeyboard, !panel.hasKeyboard { land() }
@@ -149,6 +155,12 @@ final class DesignModelPicker {
     }
 
     private func choose(_ next: HarnessKind) {
+        if !source.isNewTask, let switching = source.switching() {
+            panel?.clearSearch()
+            guard switching.choices.blocks(next) else { return switching.choose(next) }
+            leave()
+            return switching.fix(next)
+        }
         guard source.chooseHarness(next) else { return }
         forgetPending()
         switched(to: next)

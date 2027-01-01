@@ -24,6 +24,7 @@ final class DesignPickerRow {
     private let words = StackPanel()
     private let content = Grid()
     private var check: FontIcon?
+    private var now: TextBlock?
 
     init(_ look: Look, _ name: String, icon: FrameworkElement? = nil, height: Double, in place: Border? = nil,
          action: @escaping @MainActor () -> Void) {
@@ -86,6 +87,28 @@ final class DesignPickerRow {
         try? AutomationProperties.setHelpText(button, details.map(\.words).joined(separator: ", "))
     }
 
+    func showNow(_ isNow: Bool) {
+        guard isNow != (now != nil) else { return }
+        if let now {
+            var index: UInt32 = 0
+            if content.children.indexOf(now, &index) { content.children.removeAt(index) }
+            self.now = nil
+        } else {
+            let block = DesignParts.words(L10n.string("Now"), size: DesignParts.captionSize, weight: 400)
+            block.foreground = WindowsTheme.secondaryText.brush
+            try? AutomationProperties.setAccessibilityView(block, .raw)
+            try? Grid.setColumn(block, 2)
+            content.children.append(block)
+            now = block
+        }
+        tellState()
+    }
+
+    private func tellState() {
+        let states = [isSelected ? L10n.string("Selected") : nil, now == nil ? nil : L10n.string("Now")]
+        try? AutomationProperties.setItemStatus(button, states.compactMap(\.self).joined(separator: ", "))
+    }
+
     func showKey(_ key: String) {
         let block = DesignParts.words(key, size: DesignParts.captionSize, weight: 400)
         block.foreground = WindowsTheme.secondaryText.brush
@@ -111,7 +134,7 @@ final class DesignPickerRow {
         }
         title.fontWeight = UWP.FontWeight(weight: isSelected || look == .recent ? 500 : 400)
         button.tabIndex = isSelected ? 0 : 1
-        try? AutomationProperties.setItemStatus(button, isSelected ? L10n.string("Selected") : "")
+        tellState()
         if look == .model { showCheck() }
     }
 
@@ -250,7 +273,8 @@ final class DesignPickerHarnesses {
         shown = next
         for (row, harness) in zip(rows, next) {
             row.isSelected = harness.isSelected
-            row.showDetails(harness.limits.map { ($0.text, $0.isWarning) })
+            row.showDetails(harness.note.map { [($0, true)] } ?? harness.limits.map { ($0.text, $0.isWarning) })
+            row.showNow(harness.isNow)
             row.button.minHeight = Double(harness.height)
         }
     }

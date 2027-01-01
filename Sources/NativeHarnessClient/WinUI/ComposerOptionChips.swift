@@ -119,6 +119,8 @@ final class ComposerOptionChips {
         }
     }
 
+    var hasOpenMenu: Bool { menus.contains(where: \.isOpen) }
+
     private func closeMenus() {
         for menu in menus where menu.isOpen { try? menu.hide() }
     }
@@ -245,7 +247,7 @@ final class ComposerOptionChips {
     }
 
     private func modelSlot(_ options: ComposerSessionOptions) -> ComposerModelSlot? {
-        guard showsDesignPicker, modelSource.isNewTask else { return options.model }
+        guard showsDesignPicker, modelSource.isNewTask || modelSource.switching() != nil else { return options.model }
         return options.model ?? ComposerModelSlot(menu: ComposerModelMenu(canChoose: false), apply: .providerOption)
     }
 

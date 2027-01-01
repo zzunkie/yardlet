@@ -29,13 +29,13 @@ struct WindowsDesignPickerRoom: Equatable {
     var harnessWidth: Double { Double(DesignPickerMetrics.harnessWidth) * text }
     var foot: Double { (Double(DesignPickerMetrics.foot) + 1) * (isFolded ? 2 : 1) * text }
 
-    func middle(hasRecents: Bool, hasFoot: Bool) -> Double {
+    func middle(hasRecents: Bool, hasFoot: Bool, note: Double = 0) -> Double {
         let recents = hasRecents ? Double(DesignPickerMetrics.recent) * text + 25 : 0
         return min(Double(DesignPickerMetrics.middleMaximumHeight) * text,
-                   max(Self.leastMiddle, height - recents - (hasFoot ? foot : 0)))
+                   max(Self.leastMiddle, height - recents - (hasFoot ? foot : 0) - note))
     }
 
-    func whole(hasFoot: Bool) -> Double { max(Self.leastMiddle, height - (hasFoot ? foot : 0)) }
+    func whole(hasFoot: Bool, note: Double = 0) -> Double { max(Self.leastMiddle, height - (hasFoot ? foot : 0) - note) }
 
     static func widest(in window: Double) -> Double { max(0, min(window, widestPresenter) - 2 * margin) }
 }
