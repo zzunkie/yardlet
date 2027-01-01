@@ -97,7 +97,7 @@ final class FeedbackDialog {
         try? AutomationProperties.setName(note, question)
         note.textChanged.addHandler { [weak self] _, _ in self?.typed() }
         DroppedWords.take(on: note)
-        note.loaded.addHandler { sender, _ in _ = try? (sender as? TextBox)?.focus(.programmatic) }
+        note.takesKeyboardWhenShown()
         let address = L10n.string("Email for a reply (optional)")
         email.placeholderText = address
         email.margin = Thickness(left: 0, top: 6, right: 0, bottom: 0)

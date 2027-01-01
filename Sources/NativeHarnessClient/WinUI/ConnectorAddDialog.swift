@@ -82,8 +82,8 @@ final class ConnectorAddDialog {
         search.lostFocus.addHandler { [weak self] sender, _ in
             if (sender as? TextBox)?.focusState == .unfocused { self?.searchStandsIn = false }
         }
-        search.loaded.addHandler { [weak self] sender, _ in
-            _ = try? (sender as? TextBox)?.focus(.programmatic)
+        search.takesKeyboardWhenShown()
+        search.loaded.addHandler { [weak self] _, _ in
             if self?.expanded != nil { Task { try? self?.entryField?.startBringIntoView() } }
         }
         ListKeys.move(in: list, from: search)
@@ -222,7 +222,7 @@ final class ConnectorAddDialog {
         title.fontSize = 15
         title.margin = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         let back = ConnectorSetupParts.back { [weak self] in self?.openDirectory() }
-        back.loaded.addHandler { sender, _ in _ = try? (sender as? Button)?.focus(.programmatic) }
+        back.takesKeyboardWhenShown()
         let content = scroller(page.view)
         content.margin = Thickness(left: 0, top: 6, right: 0, bottom: 0)
         stage.child = ConnectorSetupParts.column(spacing: 10, [

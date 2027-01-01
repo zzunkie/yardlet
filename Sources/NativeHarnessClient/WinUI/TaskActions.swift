@@ -598,7 +598,7 @@ final class TaskActions {
         field.placeholderText = L10n.string("Task title")
         DroppedWords.take(on: field)
         try? AutomationProperties.setName(field, L10n.string("Task title"))
-        Self.takeKeyboard(field)
+        field.takesKeyboardWithAllChosen()
         ask(title: L10n.string("Rename task"), content: field, confirm: L10n.string("Rename"),
             isDefault: true, typing: field, needsWords: true,
             onCancel: { [weak self] in self?.remote?.untakenTitles[id] = nil }) { [weak self] in
@@ -622,14 +622,6 @@ final class TaskActions {
 
     private var remote: RemoteHostModel? {
         if case let .remote(model) = source { model } else { nil }
-    }
-
-    static func takeKeyboard(_ field: TextBox) {
-        field.loaded.addHandler { sender, _ in
-            guard let field = sender as? TextBox else { return }
-            try? field.selectAll()
-            _ = try? field.focus(.programmatic)
-        }
     }
 
     func splitMenu(_ split: @escaping @MainActor () -> SplitGroup?) -> MenuFlyout {
@@ -694,7 +686,7 @@ final class TaskActions {
         field.placeholderText = L10n.string("Split view name")
         DroppedWords.take(on: field)
         try? AutomationProperties.setName(field, L10n.string("Split view name"))
-        Self.takeKeyboard(field)
+        field.takesKeyboardWithAllChosen()
         ask(title: L10n.string("Rename split view"), content: field, confirm: L10n.string("Save"), isDefault: true,
             typing: field) {
             splits.rename(split.id, to: field.text)

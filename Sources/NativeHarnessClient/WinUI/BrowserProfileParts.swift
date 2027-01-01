@@ -58,11 +58,7 @@ enum BrowserProfileParts {
             guard let field = sender as? TextBox else { return }
             dialog.isPrimaryButtonEnabled = !BrowserTaskProfiles.cleanName(field.text).isEmpty
         }
-        field.loaded.addHandler { sender, _ in
-            guard let field = sender as? TextBox else { return }
-            try? field.selectAll()
-            _ = try? field.focus(.programmatic)
-        }
+        field.takesKeyboardWithAllChosen()
         Task {
             let result = await DialogLeaving.answer(of: dialog) { field.text != name }
             typing.dispose()

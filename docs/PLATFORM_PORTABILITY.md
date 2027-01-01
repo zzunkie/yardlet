@@ -704,6 +704,11 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   since (`KeyboardPromise`); a modifier alone, a held key's repeats and the second press of a double click don't count.
   Otherwise it is shown and the keyboard stays. The message loop hands every key and pointer press to `WindowKeyboard`.
   A new task is the exception: somebody who sends it and types on in New Task goes on in its message box.
+- **A dialog with a field gives the keyboard back.** A `ContentDialog` remembers what has the focus when it opens and
+  returns it on closing. A field that takes the focus in its own `loaded` handler comes before that, so the dialog
+  remembers its own field, which is gone at the end, and the keyboard lands on the window's first control. Such a field
+  takes it with `dialog.begins(at:)`, or with `takesKeyboardWhenShown()` where the dialog isn't at hand
+  (`WinUI/WindowKeyboard.swift`).
   When the shown task goes by itself, such as one archived on the phone, the conversation shown next gets the keyboard and
   not its message box, so the rest of a sentence isn't written into another task. A request answered elsewhere leaves the
   keyboard to the conversation too. A page an agent hands over only adds its tab while the person types in a window so

@@ -64,7 +64,7 @@ final class RemoteConnectorDialog {
 
     func show(in owner: FrameworkElement, onClose: @escaping @MainActor () -> Void) {
         search.textChanged.addHandler { [weak self] _, _ in self?.drawServices() }
-        search.loaded.addHandler { sender, _ in _ = try? (sender as? TextBox)?.focus(.programmatic) }
+        search.takesKeyboardWhenShown()
         ListKeys.move(in: services, from: search)
         makeProgress()
         page.margin = Thickness(left: 0, top: 0, right: 14, bottom: 0)
@@ -242,7 +242,7 @@ extension RemoteConnectorDialog {
         let hadKeyboard = KeptKeyboard(in: page) != nil
         let form = ConnectorSetupParts.column(spacing: 12, setup(isKept: shape.isKept))
         if fields.isEmpty {
-            choice?.loaded.addHandler { sender, _ in if let choice = sender as? Button { WindowKeyboard.give(to: choice) } }
+            choice?.takesKeyboardWhenShown()
         }
         page.child = form
         guard hadKeyboard, fields.isEmpty, choice == nil else { return }

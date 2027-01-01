@@ -31,7 +31,7 @@ final class WalletDialogFrame {
               write: @escaping @MainActor (String) -> Void) -> TextBox {
         follow(field, title, value, write: write)
         form.children.append(PasswordItemDialog.line(title, field))
-        if takesKeyboard { field.loaded.addHandler { sender, _ in _ = try? (sender as? TextBox)?.focus(.programmatic) } }
+        if takesKeyboard { field.takesKeyboardWhenShown() }
         return field
     }
 

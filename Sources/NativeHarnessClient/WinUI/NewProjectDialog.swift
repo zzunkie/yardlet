@@ -22,11 +22,7 @@ final class NewProjectDialog {
         name.text = request.name
         DroppedWords.take(on: name)
         try? AutomationProperties.setName(name, L10n.string("Project name"))
-        name.loaded.addHandler { sender, _ in
-            guard let field = sender as? TextBox else { return }
-            try? field.selectAll()
-            _ = try? field.focus(.programmatic)
-        }
+        name.takesKeyboardWithAllChosen()
         let content = ConnectorSetupParts.column(spacing: ProjectFolderList.spacing, [name, folders.view])
         content.width = ContentDialog.width(ProjectFolderList.width, over: owner.xamlRoot)
         folders.onChange = { [weak self] in self?.change($0) }

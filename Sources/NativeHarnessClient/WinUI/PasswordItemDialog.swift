@@ -318,9 +318,7 @@ final class PasswordItemDialog {
             follow({ label.text }) { dialog, words in dialog.change(id) { $0.field.label = words } }
             label.textChanged.addHandler { [weak self] _, _ in self?.typed() }
             line = Self.line(labelledBy: label, row)
-            if isNew {
-                label.loaded.addHandler { sender, _ in _ = try? (sender as? TextBox)?.focus(.programmatic) }
-            }
+            if isNew { label.takesKeyboardWhenShown() }
         } else {
             line = Self.line(title, row)
         }

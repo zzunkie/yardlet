@@ -149,6 +149,27 @@ enum WindowKeyboard {
     }
 }
 
+extension WinUI.Control {
+    @MainActor
+    func takesKeyboardWhenShown() {
+        loaded.addHandler { sender, _ in
+            guard let control = sender as? WinUI.Control else { return }
+            let asked = WindowKeyboard.promise()
+            Task { @MainActor in
+                if WindowKeyboard.holds(asked) { WindowKeyboard.give(to: control, isNew: true) }
+            }
+        }
+    }
+}
+
+extension TextBox {
+    @MainActor
+    func takesKeyboardWithAllChosen() {
+        loaded.addHandler { sender, _ in try? (sender as? TextBox)?.selectAll() }
+        takesKeyboardWhenShown()
+    }
+}
+
 @MainActor
 private final class DialogArrival {
     var place = NewPlace()
