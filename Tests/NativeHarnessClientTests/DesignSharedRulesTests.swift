@@ -32,6 +32,19 @@ final class DesignSharedRulesTests: XCTestCase {
         XCTAssertNil(MailThreadTool.worded(in: .spam, trim: .labels))
     }
 
+    func testAHomeCardAsksWithItsDetailItsReasonOrItsState() {
+        let folder = URL(filePath: "/tmp/shop")
+        let session = SessionRecord(harness: .codex, workspaceURL: folder, runtimeExecutableURL: folder, title: "Upload",
+                                    titleOrigin: .provider, status: .failed)
+        let failed = DeskWaitingItem(session: session, kind: .stopped(.failed(message: nil)))
+        let asks = DeskWaitingItem(session: session, kind: .request(.awaitingApproval))
+        let command = NewTaskHomeRequestLine(text: "npm test", kind: .command, reason: "Run the tests?")
+        XCTAssertEqual(failed.ask(asking: nil, detail: nil), L10n.string("Stopped without giving a reason"))
+        XCTAssertEqual(failed.ask(asking: nil, detail: DeskWaitingDetail(text: "Overloaded")), "Overloaded")
+        XCTAssertEqual(asks.ask(asking: command, detail: DeskWaitingDetail(text: "npm test", isCommand: true)), "Run the tests?")
+        XCTAssertEqual(asks.ask(asking: nil, detail: nil), asks.label(asking: nil))
+    }
+
     func testARailsTextLinesUpWithItsTitles() {
         XCTAssertEqual(SessionRailInfoLayout.titleLeading(1), ParitySpace.s12 + SessionRailInfoLayout.icon + SessionRailInfoLayout.iconGap)
     }

@@ -23,7 +23,7 @@ struct DesignHome<Bottom: View, Extra: View>: View {
     @State private var openFamilies: Set<UUID> = []
     @State private var clock: Date?
     @State private var dateBottom: CGFloat = 0
-    @AppStorage("YardletHomeRunningOpen", store: .yardlet) private var showsRunning = false
+    @AppStorage(NewTaskHomeView.runningOpenKey, store: .yardlet) private var showsRunning = false
     @Environment(\.yardletInterfaceScale) private var interfaceScale
 
     var body: some View {

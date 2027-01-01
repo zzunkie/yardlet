@@ -105,12 +105,7 @@ struct DesignHomeCard: View, @MainActor Equatable {
         return [item.session.title, time].joined(separator: " · ")
     }
 
-    private var ask: String {
-        if let detail, !detail.isCommand { return detail.text }
-        if let reason = request?.reason { return reason }
-        if case .stopped(.failed) = item.kind { return L10n.string("Stopped without giving a reason") }
-        return item.label(asking: request)
-    }
+    private var ask: String { item.ask(asking: request, detail: detail) }
 }
 
 struct DesignHomeCardLayout: Layout {

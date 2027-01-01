@@ -5,6 +5,7 @@ enum NewTaskHomeView: String, CaseIterable, Sendable {
     case projects
 
     static let key = "YardletHomeView"
+    static let runningOpenKey = "YardletHomeRunningOpen"
 }
 
 enum DeskLines {
@@ -72,6 +73,13 @@ extension DeskWaitingItem {
         case .report:
             answerLine(session.id).map { DeskWaitingDetail(text: $0) }
         }
+    }
+
+    func ask(asking request: NewTaskHomeRequestLine?, detail: DeskWaitingDetail?) -> String {
+        if let detail, !detail.isCommand { return detail.text }
+        if let reason = request?.reason { return reason }
+        if case .stopped(.failed) = kind { return L10n.string("Stopped without giving a reason") }
+        return label(asking: request)
     }
 }
 
