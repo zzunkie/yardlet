@@ -144,7 +144,7 @@ enum TaskNavigationProjection {
     private static func transcriptSearchText(for entry: TranscriptEntry) -> String {
         switch entry.content {
         case let .user(text, images):
-            ([ClaudeBashMessage.readableText(of: text) ?? text] + (images ?? []).compactMap(\.name)).joined(separator: "\n")
+            ([ClaudeBashMessage.readableText(of: text) ?? SentContext.words(in: text)] + (images ?? []).compactMap(\.name)).joined(separator: "\n")
         case let .assistant(text, _), let .plan(text), let .reasoning(text, _):
             text
         case let .activity(activity, state):

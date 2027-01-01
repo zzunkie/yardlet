@@ -351,7 +351,7 @@ enum TranscriptConversationProjection {
         case let .user(text, _) where harness == .codex && CodexAsyncQuestionReply.isSkip(text):
             return .none
         case let .user(sent, images):
-            let text = BotCallText.withoutCalls(sent)
+            let text = SentContext.words(in: sent)
             let fromTask = TaskMessage.parse(text)
             let notice = fromTask == nil && harness == .claudeCode ? ClaudeTaskNotification.parse(text) : nil
             let scheduled = fromTask == nil && notice == nil ? ConversationScheduledTaskMessage.parse(text) : nil
@@ -456,7 +456,8 @@ enum TranscriptConversationProjection {
         if input.isLast, let status = input.status, case let .error(error)? = outcome, let entryID = error.entryID,
            let text = TranscriptRecoveryProjection.editableRequest(for: entryID, entries: input.entries, status: status),
            !isHeartbeat(text) {
-            actions.editDraft = CodexComposerDraft(inputs: [.text(TaskMessage.parse(text)?.body ?? text)])
+            let words = SentContext.words(in: text)
+            actions.editDraft = CodexComposerDraft(inputs: [.text(TaskMessage.parse(words)?.body ?? words)])
             actions.canEdit = true
         }
         return actions

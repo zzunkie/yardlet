@@ -371,7 +371,7 @@ extension CodexUserMessageItem {
         if inputs.count == 1, case let .text(value, _) = inputs[0], CodexPlanImplementation.isRequest(value) {
             return L10n.string("Yes, implement this plan")
         }
-        return inputs.compactMap(Self.label(for:))
+        return inputs.compactMap(Self.label(for:)).map(SentContext.words(in:))
             .filter { !$0.isEmpty }
             .joined(separator: "\n")
     }
@@ -392,7 +392,7 @@ extension CodexUserMessageItem {
             default:
                 guard var input = CodexUserInput.decode(value) else { continue }
                 if case let .text(text, elements) = input {
-                    let shown = BotCallText.withoutCalls(text)
+                    let shown = SentContext.words(in: text)
                     if shown.isEmpty { continue }
                     input = .text(shown, textElements: elements)
                 }

@@ -345,7 +345,7 @@ enum CodexConversationProjection {
             CodexAsyncQuestionReply.answers(in: $0) != nil || CodexAsyncQuestionReply.isSkip($0)
         } ?? false
         let isNoticeTurn = firstMessage(in: turn).map { YardletSystemNotice.parse($0) != nil } ?? false
-        let editDraft = inHeartbeatTurn || isReplyTurn || isNoticeTurn ? nil : turn.userInputDraft
+        let editDraft = inHeartbeatTurn || isReplyTurn || isNoticeTurn ? nil : turn.userInputDraft?.takingOffSentContext.draft
         let reply = asked.reply ?? input.nextMessage
         let replyAnswers = reply.flatMap { answers(to: asked.questions, in: $0) }
         result.actions = ConversationTurnActions(

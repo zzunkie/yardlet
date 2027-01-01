@@ -45,7 +45,7 @@ enum SavedConversationEnding {
 
     private static func words(of entry: TranscriptEntry) -> String? {
         guard case let .user(text, _) = entry.content else { return nil }
-        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return SentContext.words(in: text).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private static func isError(_ entry: TranscriptEntry) -> Bool {

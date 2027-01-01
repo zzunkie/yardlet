@@ -296,7 +296,7 @@ extension AppModelRemoteBridge {
 
     private static func editText(of turn: ConversationTurn) -> String? {
         if turn.actions.editsTurnInComposer, turn.actions.canEdit, let draft = turn.actions.editDraft { return draft.text }
-        return turn.actions.editLatest?.text
+        return turn.actions.editLatest.map { SentContext.words(in: $0.text) }
     }
 
     func withTurnOptions(_ conversation: RemoteConversation, presentation: ConversationPresentation,

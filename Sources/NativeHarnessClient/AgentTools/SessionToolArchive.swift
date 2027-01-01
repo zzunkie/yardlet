@@ -240,7 +240,7 @@ enum SessionToolArchive {
     private static func renderItemBody(_ item: ConversationArchiveItem) -> String {
         switch item.kind {
         case .userMessage:
-            let raw = item.payload.text ?? ""
+            let raw = SentContext.words(in: item.payload.text ?? "")
             var parts: [String] = []
             if let taskMessage = TaskMessage.parse(raw) {
                 let sender = taskMessage.senderName.map { "\"\(CredentialText.scrub($0))\" " } ?? ""

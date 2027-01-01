@@ -96,6 +96,10 @@ any of these, and a provider process that ended, make Yardlet ask the provider r
 Yardlet starts another one for the question (`CodexProgramEnding`). A failed send and the end of its turn, which can be
 told at the same moment, share one check. A turn the harness completes after the check still confirms the switch.
 
+The harness keeps the `<yardlet-context>` block as part of that first message. Yardlet takes it off (`SentContext`)
+wherever the message is shown, searched or read by another agent. When the person edits the message, the composer holds
+only their words and files, and the block goes along again with the edited message.
+
 | Harness | How delivery is checked |
 | --- | --- |
 | Claude Code | The transcript record saved under the client message UUID, and an `assistant` record descending from it |

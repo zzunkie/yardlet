@@ -17,6 +17,7 @@ struct ConversationEditState: Codable, Equatable, Sendable {
     var plannedProviderSessionID: String?
     var originalInputFingerprint: String?
     var codexRequestPrefix: String?
+    var sentContext: String?
 
     init(session: SessionRecord, targetID: String, previousID: String?, originalText: String,
          draft: TaskDraftSnapshot, entries: [TranscriptEntry]) {

@@ -367,7 +367,7 @@ struct CodexCapabilityProjector: Sendable {
               let cwd = thread["cwd"]?.stringValue,
               let updatedAt = thread["updatedAt"]?.integerValue
         else { return nil }
-        let sent = thread["preview"]?.stringValue ?? ""
+        let sent = SentContext.words(in: thread["preview"]?.stringValue ?? "")
         let preview = CodexUserPrompt.parse(sent, harness: .codex)?.request
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? sent
         let name = thread["name"]?.stringValue

@@ -9037,10 +9037,12 @@ extension AppModel {
         var edit = ConversationEditState(session: session, targetID: turn.id,
             previousID: userTurns.dropLast().last?.id, originalText: input.text,
             draft: draft.snapshot, entries: transcriptBySessionID[session.id] ?? [])
-        let request = input.codexRequestForEditing
+        let (words, context) = input.takingOffSentContext
+        edit.sentContext = context
+        let request = words.codexRequestForEditing
         edit.codexRequestPrefix = request?.requestPrefix
         draft.restore(request?.draft
-            ?? TaskMessage.parse(input.text).map { CodexComposerDraft(inputs: [.text($0.body)]) } ?? input)
+            ?? TaskMessage.parse(words.text).map { CodexComposerDraft(inputs: [.text($0.body)]) } ?? words)
         draft.editState = edit
         composerDrafts.persistNow()
     }
@@ -9062,9 +9064,11 @@ extension AppModel {
         do {
             let reader = claudeSessionReader(for: session)
             let points = try await Task.detached(priority: .userInitiated) { try reader.conversationPoints(sessionID: providerID) }.value
+            let shown = SentContext.words(in: text)
             guard matchingSession(session) != nil, draft.snapshot == initial,
                   let point = points.last, let images = point.imageInputs,
-                  point.text == text || (!point.text.isEmpty && text.hasPrefix(point.text + "\n")
+                  case let words = SentContext.words(in: point.text),
+                  words == shown || (!words.isEmpty && shown.hasPrefix(words + "\n")
                     && point.hasAttachments && (transcriptBySessionID[session.id] ?? []).last(where: {
                         if case .user = $0.content { true } else { false }
                     })?.content == .user(text: text)) else {
@@ -9074,7 +9078,8 @@ extension AppModel {
                 previousID: point.previousAssistantID, originalText: point.text,
                 draft: initial, entries: transcriptBySessionID[session.id] ?? [])
             edit.originalInputFingerprint = point.inputFingerprint
-            draft.restore(.init(inputs: [.text(TaskMessage.parse(point.text)?.body ?? point.text)] + images))
+            edit.sentContext = SentContext.split(point.text)?.context
+            draft.restore(.init(inputs: [.text(TaskMessage.parse(words)?.body ?? words)] + images))
             draft.editState = edit
             composerDrafts.persistNow()
         } catch { draft.notice = error.localizedDescription }
@@ -9268,9 +9273,10 @@ extension AppModel {
             transcriptBuilders[session.id] = TranscriptBuilder(entries: preceding)
             let projected = HarnessUserInput.projecting(input).input
             let isClaude = session.harness == .claudeCode
-            let sent = edit.codexRequestPrefix.map { input.sendingCodexRequest(after: $0) } ?? input
+            let request = edit.codexRequestPrefix.map { input.sendingCodexRequest(after: $0) } ?? input
+            let sent = request.sending(context: edit.sentContext)
             mutateTranscript(for: session.id, publishImmediately: true) {
-                $0.appendUser(isClaude ? projected.promptText : sent.text, images: isClaude ? projected.transcriptImages : [])
+                $0.appendUser(isClaude ? projected.promptText : request.text, images: isClaude ? projected.transcriptImages : [])
             }
             await markSubmissionStarted(for: session.id)
             if let composer = adapter as? any CodexComposerProviding {

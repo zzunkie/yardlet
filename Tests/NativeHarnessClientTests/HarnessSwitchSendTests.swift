@@ -1237,6 +1237,34 @@ final class HarnessSwitchSendTests: XCTestCase {
         XCTAssertTrue(model.harnessSwitchAllowsEdit(of: record, turnAt: Date()))
     }
 
+    func testEditingTheFirstMessageAfterASwitchShowsOnlyThePersonsWords() async throws {
+        let adapter = SwitchScriptedAdapter(kind: .codex)
+        let (model, task) = try fixture(target: .codex, returnsTo: "thread-1", adapter: adapter)
+        _ = try await model.store.changeSessionChain(id: task.id) { $0.sessionChain?.confirm(at: Date()) }
+        let record = try XCTUnwrap(model.store.session(task.id))
+        let context = YardletContextEnvelope(source: HarnessSwitchContext.deltaSource, sections: [
+            .init(id: "handoff", title: "What happened", body: "Claude Code wrote plan A.")
+        ]).text
+        let asked = Date()
+        let state = CodexTaskState(thread: CodexTaskDecoder().thread(from: .object([
+            "id": .string("thread-1"), "status": .object(["type": .string("idle")]),
+            "turns": .array([.object([
+                "id": .string("moved-turn"), "status": .string("completed"),
+                "startedAt": .integer(Int64(asked.timeIntervalSince1970.rounded(.up))),
+                "items": .array([.object([
+                    "id": .string("asked"), "type": .string("userMessage"),
+                    "content": .array([context, "Use plan A"].map { .object(["type": .string("text"), "text": .string($0)]) })
+                ])])
+            ])])
+        ])))
+        model.codexPresentations[task.id] = state
+        model.beginCodexEdit(try XCTUnwrap(state.thread?.turns.first), in: record)
+        let box = model.composerDrafts.tasks.draft(for: task.id)
+        XCTAssertNil(box.notice)
+        XCTAssertEqual(box.text, "Use plan A")
+        XCTAssertEqual(box.editState?.sentContext, context)
+    }
+
     func testASwitchWaitsForARunningShellCommand() async throws {
         let adapter = SwitchScriptedAdapter(kind: .grokBuild)
         let (model, record) = try fixture(target: .grokBuild, switching: false, adapter: adapter)

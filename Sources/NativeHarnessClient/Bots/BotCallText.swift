@@ -20,12 +20,6 @@ enum BotCallText {
         return parts.joined(separator: "\n\n")
     }
 
-    static func withoutCalls(_ text: String) -> String {
-        guard let parsed = YardletContextEnvelope.parse(text),
-              [contextSource, FileRewindCenter.contextSource].contains(parsed.envelope.source) else { return text }
-        return parsed.message
-    }
-
     static func section(for calls: [BotCall]) -> YardletContextEnvelope.Section? {
         let body = calls.map(summary).filter { !$0.isEmpty }.joined(separator: "\n\n")
         guard !body.isEmpty else { return nil }
