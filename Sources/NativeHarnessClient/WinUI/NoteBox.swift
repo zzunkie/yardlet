@@ -28,8 +28,12 @@ final class NoteBox {
     private var filling: Task<Void, Never>?
     private var reading: Task<Void, Never>?
     private let typing = DraftTyping()
+    private let paint: NoteBoxPaint
+    private var stepsHoldOldInks = false
+    private var ink: UWP.Color?
 
     init() {
+        paint = NoteBoxPaint(box)
         ComposerParts.styleBare(box)
         _ = box.resources?.insert("TextControlThemeMinHeight", 0.0)
         box.minHeight = 0
@@ -72,7 +76,9 @@ final class NoteBox {
         }
         box.textChanged.addHandler { [weak self] _, _ in self?.changed() }
         box.selectionChanged.addHandler { [weak self] _, _ in
-            if let self, !self.isTaking { self.onSelection() }
+            guard let self, !self.isTaking, !self.paint.isPainting else { return }
+            if !self.hasNewWords { self.paint.caretMoved() }
+            self.onSelection()
         }
         box.textCompositionStarted.addHandler { [weak self] _, _ in self?.isComposing = true }
         box.textCompositionEnded.addHandler { [weak self] _, _ in self?.composed() }
@@ -94,8 +100,30 @@ final class NoteBox {
             guard let self, self.canEdit, !self.isComposing else { return nil }
             return { [weak self] in self?.drop($0, at: $1) }
         }
+        paint.mayPaint = { [weak self] in
+            guard let self else { return false }
+            guard self.canEdit, !self.isTaking, !self.isComposing else { return false }
+            return self.stepsHoldOldInks || !self.canStep(back: false)
+        }
+        box.loaded.addHandler { [weak self] _, _ in self?.renewPaint() }
+        box.actualThemeChanged.addHandler { [weak self] _, _ in self?.renewPaint() }
+        WindowsTheme.followColors(self) { [weak self] in self?.renewPaint() }
+        CodeFont.shared.follow(self) { [weak self] in self?.renewPaint() }
         typing.keep = { [weak self] in self?.sync() }
         HeldKeys.repeats(in: box)
+    }
+
+    private func renewPaint() {
+        Task { [weak self] in
+            guard let self else { return }
+            let now = WindowsTheme.text.brush.color, isNew = self.ink.map { $0 != now } ?? false
+            self.ink = now
+            guard isNew else { return self.paint.renew() }
+            if self.canStep(back: true) { self.stepsHoldOldInks = true }
+            self.box.foreground = SolidColorBrush(now)
+            try? await Task.sleep(for: Self.pause)
+            self.paint.renew()
+        }
     }
 
     private func fit(width: Double) {
@@ -151,6 +179,9 @@ final class NoteBox {
         box.document.undoLimit = Self.undoLimit
         try? box.document.clearUndoRedoHistory()
         isTaking = false
+        stepsHoldOldInks = false
+        paint.put(isFaithful ? text : "")
+        paint.settle()
         onSettled()
     }
 
@@ -196,7 +227,9 @@ final class NoteBox {
         let next = NoteBoxText.source(read())
         guard !next.isSameText(as: current) else { return }
         current = next
+        paint.take(next)
         onEdit(next)
+        paint.settle()
     }
 
     private func composed() {
@@ -204,6 +237,7 @@ final class NoteBox {
         Task { [weak self] in
             guard let self, !self.isComposing else { return }
             self.sync()
+            self.paint.settle()
             self.onSettled()
         }
     }
@@ -257,10 +291,28 @@ final class NoteBox {
         (try? back ? box.document.canUndo() : box.document.canRedo()) ?? false
     }
 
+    private func move(back: Bool) -> Bool {
+        guard canStep(back: back) else { return false }
+        return (try? back ? box.document.undo() : box.document.redo()) != nil
+    }
+
     private func step(back: Bool) {
-        guard canEdit, !isComposing, canStep(back: back) else { return }
-        try? back ? box.document.undo() : box.document.redo()
+        guard canEdit, !isComposing else { return }
         sync()
+        let before = current
+        var left = Int(Self.undoLimit)
+        func stays(_ text: String) -> Bool { NoteBoxText.source(read()).isSameText(as: text) }
+        while left > 0, stays(before), move(back: back) { left -= 1 }
+        let reached = NoteBoxText.source(read())
+        if back, reached.isSameText(as: before) { while left < Int(Self.undoLimit), move(back: false) { left += 1 } }
+        while !back, left > 0, !reached.isSameText(as: before), move(back: false) {
+            left -= 1
+            guard !stays(reached) else { continue }
+            _ = move(back: true)
+            break
+        }
+        sync()
+        if stepsHoldOldInks { paint.lookAgain() }
     }
 
     private func pressed(_ args: KeyRoutedEventArgs) {

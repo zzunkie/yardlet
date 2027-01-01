@@ -114,6 +114,7 @@ enum WindowsTheme {
     }
 
     fileprivate static var contrast: WindowsContrastColors?
+    static var isContrast: Bool { contrast != nil }
     private static var contrastReading: Task<Void, Never>?
 
     static func readContrastSoon() {
