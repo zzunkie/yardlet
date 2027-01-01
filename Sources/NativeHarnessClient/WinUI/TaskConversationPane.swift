@@ -23,6 +23,7 @@ final class TaskConversationPane {
     let backgroundTasks: BackgroundTasksTray
     private lazy var covered = CoveredColumn(in: view, under: [timeline.view])
     private let errorCard: TaskErrorCard
+    private let fileRewind: FileRewindCard?
     private let providerLines = ProviderNoticeLines()
     private var reads = 0
     private lazy var pace = RedrawPace { [view] in WindowCover.shared.isBehind(view) }
@@ -52,6 +53,7 @@ final class TaskConversationPane {
         composer = TaskComposer(model: model, log: log, place: place)
         timeline.isKept = true
         if place == .home { timeline.surface = .home }
+        fileRewind = place == .task && NewDesign.shows(.fileRewind) ? FileRewindCard(model: model, log: log) : nil
         errorCard = TaskErrorCard(signIn: signIn, log: log, surface: timeline.surface)
         placeParts()
         connectTimeline()
@@ -76,11 +78,13 @@ final class TaskConversationPane {
             composer.keepTyped()
             composer.isPaused = true
             timeline.isPaused = true
+            fileRewind?.show(nil, isCovered: false)
             return follow(nil)
         }
         if missedDrawing { read() } else { follow(session) }
         timeline.isPaused = false
         composer.isPaused = false
+        fileRewind?.show(sessionID, isCovered: timeline.hasDock)
         onResume()
     }
 
@@ -127,6 +131,7 @@ final class TaskConversationPane {
         }
         view.children.append(timeline.view)
         let aboveComposer = StackPanel()
+        if let fileRewind { aboveComposer.children.append(fileRewind.view) }
         aboveComposer.children.append(errorCard.view)
         aboveComposer.children.append(composer.editBanner)
         aboveComposer.children.append(composer.noticeView)
@@ -156,7 +161,7 @@ final class TaskConversationPane {
         timeline.retry = { [weak self] turnID in self?.retry(turnID) }
         timeline.restoreRequest = { [weak self] draft in self?.restoreRequest(draft) }
         timeline.editMessage = { [weak self] turn in self?.editMessage(turn) }
-        timeline.restoreFiles = { [weak self] in self?.restoreFiles() }
+        if fileRewind == nil { timeline.restoreFiles = { [weak self] in self?.restoreFiles() } }
         timeline.answerQuestion = { [weak self] _, answer in self?.answerQuestion(answer, whileWorking: false) }
         timeline.answerQuestionWhileWorking = { [weak self] _, answer in self?.answerQuestion(answer, whileWorking: true) }
         timeline.answerWrittenQuestion = { [weak self] in self?.answerWrittenQuestion($0) }
@@ -173,6 +178,17 @@ final class TaskConversationPane {
         timeline.showHarnessSettings = { [weak self] in self?.showHarnessSettings() }
         errorCard.showHarnessSettings = { [weak self] in self?.showHarnessSettings() }
         errorCard.onLoseKeyboard = { [weak self] in self?.composer.focus() }
+        connectFileRewind()
+    }
+
+    private func connectFileRewind() {
+        guard let fileRewind else { return }
+        fileRewind.openChanges = { [weak self] in self?.timeline.links.openChanges?("") }
+        fileRewind.onLoseKeyboard = { [weak self] in self?.composer.focus() }
+        view.sizeChanged.addHandler { [weak self] _, _ in
+            guard let self else { return }
+            self.fileRewind?.fit(height: self.view.actualHeight)
+        }
     }
 
     private func showHarnessSettings() {
@@ -214,6 +230,7 @@ final class TaskConversationPane {
         drawnSessionID = nil
         composer.show(nil)
         errorCard.show(nil)
+        fileRewind?.show(nil, isCovered: false)
         providerLines.show(nil)
         timeline.show(nil, conversationID: nil, placeholder: nil)
     }
@@ -283,6 +300,7 @@ final class TaskConversationPane {
         timeline.historySelection = session.flatMap { model.codexHistorySelectionBySessionID[$0.id] }
         timeline.show(presentation, conversationID: session?.id.uuidString, placeholder: placeholder,
                       isLoading: session != nil && loading)
+        fileRewind?.show(session?.id, isCovered: timeline.hasDock)
         if let wanted, let session {
             log.write("conversation place: \(timeline.show(call: wanted.callID) ? "shown" : "not found")")
             model.finishConversationPlace(wanted, in: session.id)

@@ -118,8 +118,14 @@ Pressing either button always opens the preview first (`FileRewindReviewSheet`):
 - On a harness's own route the list has no checkboxes, since the harness rewinds all or nothing; files it cannot
   rewind are listed below it. Yardlet reads the listed files before and after the harness's rewind and keeps the
   difference as a reapply record, so **Reapply** works the same way on both routes.
-- Skipped files are listed below with their reason. When the apply finds files changed since the preview, the sheet
+- Skipped files are listed below with their reason. On Windows a file that couldn't be read, because another program
+  holds it or it is only online, says so (`RewindSkipReason.outOfReach`). When the apply finds files changed since the preview, the sheet
   stays open, names them, and offers **Review again**; nothing was written.
+
+On Windows the card stands above the composer (`WinUI/FileRewindCard`) and the preview is a dialog (`FileRewindDialog`).
+The card shows only its title and buttons where its files would take more than 40 % of the pane. The dialog starts on
+Cancel, can't be closed while it writes, and offers **Review again** after every refusal. Long lists are drawn 200 files
+at a time. Tasks of a paired computer, and side chats and panels, keep **Restore files…** for Claude Code.
 
 Rewinding never touches the conversation. The notices reach the agent with the next message as described above.
 

@@ -11,6 +11,10 @@ final class WindowsFileRewindSafetyTests: XCTestCase {
     override func tearDown() { place?.remove() }
 
     private func changedTurn(_ engine: TurnSnapshotEngine) async throws -> TurnSnapshotRecord {
+        try await Self.changedTurn(engine, in: place)
+    }
+
+    private static func changedTurn(_ engine: TurnSnapshotEngine, in place: RewindTestFolder) async throws -> TurnSnapshotRecord {
         try await place.turn(engine) { for name in ["a", "b", "c"] { try place.write(name + "1", name + ".txt") } }
     }
 
@@ -83,6 +87,37 @@ final class WindowsFileRewindSafetyTests: XCTestCase {
         _ = try await engine.apply(reapply, selecting: ["a.txt"])
         XCTAssertEqual(contents(), ["a1", "b1", "c1"])
         XCTAssertEqual(place.store.turns(of: place.task).flatMap(\.changes).count, 3)
+    }
+
+    @MainActor
+    func testACenterThatFailsInTheMiddleLeavesANoticeForWhatStayed() async throws {
+        let place = place!
+        let engine = place.engine { path in
+            if path == "c.txt" { for held in ["a.txt", "c.txt"] { place.hold(held, sharing: FILE_SHARE_READ) } }
+        }
+        let center = FileRewindCenter(engine: engine)
+        let record = try await Self.changedTurn(engine, in: place)
+        let reviewing = FileRewindReviewing(.rewind, actions: TaskFileRewindActions(
+            taskID: place.task, center: center, isIdle: true,
+            review: { FileRewindReview(try await center.previewRewind(taskID: place.task, from: record.id)) },
+            reviewReapply: { FileRewindReview(try await center.previewReapply(taskID: place.task, recordID: $0)) },
+            apply: { review, selection in
+                guard case let .snapshot(preview) = review.source else { throw FileRewindError.unavailable }
+                return try await center.apply(preview, selecting: selection)
+            })) { true }
+        await reviewing.load()
+        let isDone = await reviewing.apply()
+        XCTAssertFalse(isDone)
+        XCTAssertEqual(reviewing.problem, FileRewindError.writeFailed("c.txt", stillChanged: ["a.txt"]).localizedDescription)
+        XCTAssertTrue(reviewing.isStale)
+        let card = FileRewindCardReading(center.state(of: place.task), isIdle: true)
+        XCTAssertEqual(card.files.map(\.path), ["b.txt", "c.txt"])
+        XCTAssertEqual(card.notices.map(\.notice), [FileRewindNotice(kind: .reverted, paths: ["a.txt"])])
+        XCTAssertNotNil(card.notices.first?.reapplyRecordID)
+        XCTAssertEqual(center.nextTurnContext(for: place.task)?.count, 1)
+        place.letGo()
+        await reviewing.load()
+        XCTAssertEqual(reviewing.selection, ["b.txt", "c.txt"])
     }
 
     func testAFileThatGoesWhileItIsWrittenComesBack() async throws {

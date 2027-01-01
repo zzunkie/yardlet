@@ -133,6 +133,7 @@ final class ConversationTimeline {
     private var lastPress: ContinuousClock.Instant?
     private var focused: UIElement?
     var requestHasKeyboard: Bool { dock.hasKeyboard }
+    var hasDock: Bool { dock.view.visibility == .visible || planDock.view.visibility == .visible }
     private var wrapWidth: Double = 0
     var historySelection: CodexHistorySearchSelection?
     var threadID: String?
