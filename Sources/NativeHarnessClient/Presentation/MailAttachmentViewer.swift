@@ -37,6 +37,7 @@ final class MailAttachmentViewer {
     private(set) var shown: Item?
     private(set) var fetches: [Item: Fetch] = [:]
     private(set) var saveFailure: String?
+    private(set) var readsFiles = false
 
     @ObservationIgnored private var reading: MailFileReading?
     @ObservationIgnored private var waiting: [Item] = []
@@ -49,8 +50,6 @@ final class MailAttachmentViewer {
 
     isolated deinit { reading?.leave() }
 
-    var readsFiles: Bool { reading?.transport?.readsAttachments == true }
-
     func follow(_ thread: MailThread?, in center: MailboxCenter) {
         let key = thread?.summary.id
         if key != self.thread { leave() }
@@ -58,6 +57,8 @@ final class MailAttachmentViewer {
         self.thread = key
         let transport = center.transport(for: key.accountID)
         if let reading { reading.transport = transport } else { reading = MailFileReading(transport) }
+        let reads = transport?.readsAttachments == true
+        if reads != readsFiles { readsFiles = reads }
         let listed = thread.messages.flatMap { message in
             message.attachments.enumerated().map { Item(messageID: message.id, file: $1, place: $0) }
         }
@@ -78,6 +79,7 @@ final class MailAttachmentViewer {
         if !items.isEmpty { items = [] }
         if shown != nil { shown = nil }
         if !fetches.isEmpty { fetches = [:] }
+        if readsFiles { readsFiles = false }
         saveFailure = nil
     }
 

@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import XCTest
 @testable import NativeHarnessClient
 
@@ -6,8 +7,13 @@ private struct StubbornMailbox: MailAccountTransport {
     var rows: [MailThreadSummary]
     var abilities = MailAbilities.basic
     var refused: Set<String> = []
+    var readsAttachments = false
 
-    func folders() async throws -> [MailFolder] { [MailFolder(id: "INBOX", name: "Inbox", role: .inbox, unreadCount: nil)] }
+    func folders() async throws -> [MailFolder] {
+        [("INBOX", MailFolderRole.inbox), ("TRASH", .trash), ("SPAM", .spam)].map {
+            MailFolder(id: $0.0, name: $0.0, role: $0.1, unreadCount: nil)
+        }
+    }
     func inbox(pageToken: String?) async throws -> MailPage { MailPage(threads: rows, nextPageToken: nil) }
     func list(_ folder: MailFolder, pageToken: String?) async throws -> MailPage { MailPage(threads: rows, nextPageToken: nil) }
     func search(_ query: String, pageToken: String?) async throws -> MailPage { MailPage(threads: [], nextPageToken: nil) }
@@ -23,6 +29,10 @@ private struct StubbornMailbox: MailAccountTransport {
     func changes(since cursor: String) async throws -> MailChanges {
         MailChanges(cursor: cursor, changed: false, arrivedThreadIDs: [])
     }
+}
+
+private final class Told: @unchecked Sendable {
+    var count = 0
 }
 
 @MainActor
@@ -88,17 +98,48 @@ final class WindowsMailReadingTests: XCTestCase {
     func testTheSelectionOffersWhatItsMailboxCanDo() async {
         let rows = [thread("one", isUnread: true), thread("two")]
         let able = await center(rows), plain = await center(rows, moves: false)
-        let inbox = MailThreadMenu(rows, role: .inbox, in: able)
+        func menu(_ rows: [MailThreadSummary], _ folderID: String? = nil, in center: MailboxCenter) -> MailThreadMenu {
+            let window = MailWindowState()
+            if let folderID { window.mailbox = .folder(accountID: account.id, folderID: folderID) }
+            return MailThreadMenu(rows, in: window, center)
+        }
+        let inbox = menu(rows, in: able)
         XCTAssertEqual(WindowsMailChoice.offered(by: inbox), [.archive, .delete, .move, .read, .spam])
         XCTAssertEqual(WindowsMailChoice.read.change(in: inbox), .read(true))
         XCTAssertNil(WindowsMailChoice.move.change(in: inbox))
-        XCTAssertEqual(WindowsMailChoice.offered(by: MailThreadMenu(rows, role: .inbox, in: plain)), [.archive, .read])
-        XCTAssertEqual(WindowsMailChoice.offered(by: MailThreadMenu(rows, role: .trash, in: able)), [.untrash, .move, .read])
-        XCTAssertEqual(WindowsMailChoice.offered(by: MailThreadMenu(rows, role: .spam, in: able)),
-                       [.notSpam, .delete, .move, .read])
-        let seen = MailThreadMenu([thread("two")], role: .inbox, in: able)
+        XCTAssertEqual(WindowsMailChoice.offered(by: menu(rows, in: plain)), [.archive, .read])
+        XCTAssertEqual(WindowsMailChoice.offered(by: menu(rows, "TRASH", in: able)), [.untrash, .move, .read])
+        XCTAssertEqual(WindowsMailChoice.offered(by: menu(rows, "SPAM", in: able)), [.notSpam, .delete, .move, .read])
+        let seen = menu([thread("two")], in: able)
         XCTAssertEqual(WindowsMailChoice.read.change(in: seen), .read(false))
         XCTAssertNotEqual(WindowsMailChoice.read.title(in: seen), WindowsMailChoice.read.title(in: inbox))
+    }
+
+    func testAnOpenMessageFollowsWhatAnotherComputerCanDoNow() async {
+        let center = await center([thread("one")], moves: false)
+        let message = MailMessage(id: "m", from: MailAddress(name: nil, address: "min@example.org"), to: [], cc: [],
+                                  date: Date(timeIntervalSince1970: 1_790_000_000), subject: "", snippet: "", text: "",
+                                  html: nil, attachments: [file("a", "note.txt")], isDraft: false, isUnread: false)
+        let open = MailThread(summary: thread("one"), messages: [message], webURL: nil)
+        let viewer = MailAttachmentViewer()
+        viewer.follow(open, in: center)
+        XCTAssertFalse(viewer.readsFiles)
+        let told = Told()
+        withObservationTracking {
+            _ = center.transport(for: account.id)
+        } onChange: { told.count += 1 }
+        center.setAccounts([(account, StubbornMailbox(rows: []))])
+        XCTAssertEqual(told.count, 0)
+        var able = StubbornMailbox(rows: [])
+        able.abilities.movesThreads = true
+        able.readsAttachments = true
+        center.setAccounts([(account, able)])
+        XCTAssertEqual(told.count, 1)
+        XCTAssertTrue(center.abilities(of: account.id).movesThreads)
+        viewer.follow(open, in: center)
+        XCTAssertTrue(viewer.readsFiles)
+        viewer.leave()
+        XCTAssertFalse(viewer.readsFiles)
     }
 
     func testPicturesTakeARowOfTheirOwnInTheNextDesign() {

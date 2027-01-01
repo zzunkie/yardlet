@@ -64,6 +64,7 @@ final class MailboxCenter {
     var promotionFailures: [UUID: MailFailure] = [:]
     var recentSearches: [MailSearchQuery] = []
     var favorites: [MailFavorite] = []
+    private(set) var reach: [UUID: Reach] = [:]
 
     @ObservationIgnored var loadingMore: Set<MailboxSelection> = []
     @ObservationIgnored var transports: [UUID: any MailAccountTransport] = [:]
@@ -96,6 +97,11 @@ final class MailboxCenter {
         weak var window: MailWindowState?
     }
 
+    struct Reach: Equatable {
+        let abilities: MailAbilities
+        let readsAttachments: Bool
+    }
+
     static let openedLimit = 30
     static let longestWatchWait: Duration = .seconds(600)
 
@@ -107,9 +113,12 @@ final class MailboxCenter {
         favorites = MailFavoritesStore(defaults: defaults).load()
     }
 
-    func transport(for accountID: UUID) -> (any MailAccountTransport)? { transports[accountID] }
+    func transport(for accountID: UUID) -> (any MailAccountTransport)? {
+        _ = reach
+        return transports[accountID]
+    }
 
-    func abilities(of accountID: UUID) -> MailAbilities { transports[accountID]?.abilities ?? .basic }
+    func abilities(of accountID: UUID) -> MailAbilities { transport(for: accountID)?.abilities ?? .basic }
 
     var isShown: Bool { !visibleWindows.isEmpty }
 
@@ -149,6 +158,8 @@ final class MailboxCenter {
         let earlier = Dictionary(accounts.map { ($0.id, $0.needsSignIn) }, uniquingKeysWith: { $1 })
         accounts = entries.map(\.0)
         transports = Dictionary(entries.map { ($0.0.id, $0.1) }, uniquingKeysWith: { $1 })
+        let reach = transports.mapValues { Reach(abilities: $0.abilities, readsAttachments: $0.readsAttachments) }
+        if reach != self.reach { self.reach = reach }
         let kept = Set(accounts.map(\.id))
         inboxes = inboxes.filter { kept.contains($0.key) }
         promotions = promotions.filter { kept.contains($0.key) }

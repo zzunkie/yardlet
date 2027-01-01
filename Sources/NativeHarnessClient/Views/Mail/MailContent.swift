@@ -54,6 +54,7 @@ struct MailContent: View {
         .background { if NewDesign.isOn { MailDesignKeys(center: center, window: window) } }
         .environment(\.mailAttachmentViewer, window.attachments)
         .onChange(of: MailAttachmentKey(window.thread), initial: true) { window.attachments.follow(window.thread, in: center) }
+        .onChange(of: center.reach) { window.attachments.follow(window.thread, in: center) }
         .onAppear { window.attachments.follow(window.thread, in: center) }
         .onDisappear { window.attachments.leave() }
     }
