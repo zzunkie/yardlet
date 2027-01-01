@@ -28,6 +28,10 @@ struct PDFPagePlaces {
         UInt32(max(1, min(Double(pixels), (longestDrawn / max(aspect, 0.01)).rounded())))
     }
 
+    static func widthInside(width: Double, height: Double, aspect: Double) -> UInt32 {
+        drawnWidth(UInt32(max(1, min(width, (height / max(aspect, 0.01)).rounded()))), aspect: aspect)
+    }
+
     static func filled(_ aspects: [Double?]) -> [Double]? {
         guard var last = aspects.lazy.compactMap(\.self).first else { return nil }
         return aspects.map {
@@ -116,6 +120,29 @@ final class PDFPages {
     private static func words(for error: any Swift.Error) -> String {
         let isLocked = (error as? WindowsFoundation.Error)?.hr == Int32(bitPattern: 0x8007_052B)
         return L10n.string(isLocked ? "This PDF has a password" : "Preview unavailable for this file")
+    }
+
+    static func firstPage(of url: URL, width: Double, height: Double) async -> BitmapImage? {
+        do {
+            let document = try await document(url)
+            return try await bitmap(of: 0, in: document) { PDFPagePlaces.widthInside(width: width, height: height, aspect: $0) }
+        } catch {
+            QAEventLog.shared.write("files pdf: no first page: \(QAEventLog.masked(error))")
+            return nil
+        }
+    }
+
+    private static func bitmap(of index: Int, in document: PdfDocument, width: (Double) -> UInt32) async throws -> BitmapImage? {
+        guard index < Int(document.pageCount), let page = try document.getPage(UInt32(index)) else { return nil }
+        defer { try? page.close() }
+        let options = PdfPageRenderOptions()
+        options.destinationWidth = width(page.size.width > 0 ? Double(page.size.height / page.size.width) : 1)
+        let stream = WindowsComponents.memoryStream()
+        try await page.renderToStreamAsync(stream, options)?.get()
+        try stream.seek(0)
+        let bitmap = BitmapImage()
+        try await bitmap.setSourceAsync(stream)?.get()
+        return bitmap
     }
 
     private static func open(_ url: URL) async throws -> PDFPages {
@@ -263,16 +290,8 @@ final class PDFPages {
 
     private func render(_ next: Drawn) async -> BitmapImage? {
         do {
-            guard let page = try document.getPage(UInt32(next.page)) else { return nil }
-            defer { try? page.close() }
-            let options = PdfPageRenderOptions()
-            options.destinationWidth = PDFPagePlaces.drawnWidth(next.width, aspect: aspects[next.page])
-            let stream = WindowsComponents.memoryStream()
-            try await page.renderToStreamAsync(stream, options)?.get()
-            try stream.seek(0)
-            let bitmap = BitmapImage()
-            try await bitmap.setSourceAsync(stream)?.get()
-            return bitmap
+            let width = PDFPagePlaces.drawnWidth(next.width, aspect: aspects[next.page])
+            return try await Self.bitmap(of: next.page, in: document) { _ in width }
         } catch {
             QAEventLog.shared.write("files pdf: page \(next.page + 1) not drawn: \(QAEventLog.masked(error))")
             return nil

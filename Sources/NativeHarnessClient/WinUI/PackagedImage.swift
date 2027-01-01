@@ -48,6 +48,13 @@ enum PackagedImage {
         return bitmap
     }
 
+    static func picture(of file: URL, width: Int32, height: Int32) async -> BitmapImage? {
+        let bitmap = BitmapImage()
+        bitmap.autoPlay = false
+        decode(bitmap, await AnswerPictureReading.size(ofFile: file), toCover: width, by: height)
+        return await read(file, into: bitmap) ? bitmap : nil
+    }
+
     static func decode(_ bitmap: BitmapImage, _ size: ImagePixelSize?, toCover width: Int32, by height: Int32) {
         if let size, size.width * Int(height) < size.height * Int(width) {
             bitmap.decodePixelWidth = Int32(min(size.width, Int(width)))

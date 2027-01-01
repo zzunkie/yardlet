@@ -22,6 +22,13 @@ final class WindowsPDFPageTests: XCTestCase {
         XCTAssertNil(PDFPagePlaces.filled([]))
     }
 
+    func testAFirstPageFitsInsideItsTile() {
+        XCTAssertEqual(PDFPagePlaces.widthInside(width: 312, height: 216, aspect: 1.5), 144)
+        XCTAssertEqual(PDFPagePlaces.widthInside(width: 312, height: 216, aspect: 0.5), 312)
+        XCTAssertEqual(PDFPagePlaces.widthInside(width: 312, height: 216, aspect: 0), 312)
+        XCTAssertEqual(PDFPagePlaces.widthInside(width: 312, height: 216, aspect: 1_000), 1)
+    }
+
     func testAVeryLongPageIsDrawnNarrower() {
         XCTAssertEqual(PDFPagePlaces.drawnWidth(1_500, aspect: 1.414), 1_500)
         XCTAssertEqual(PDFPagePlaces.drawnWidth(4_096, aspect: 1.65), 4_096)

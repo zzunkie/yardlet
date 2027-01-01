@@ -138,18 +138,8 @@ enum MailParts {
         let name = ComposerParts.label(file.name, size: look.fileSize, color: WindowsTheme.text, weight: 500)
         name.maxWidth = 220
         let size = ComposerParts.label(MailAttachmentFiles.sizeText(file), size: look.isDesign ? look.fileSize : 12, weight: 400)
-        if let picture, let bitmap = ConversationImages.bitmap(
-            for: ConversationPicture(key: picture.absoluteString, name: file.name, source: .url(picture)), width: 312, height: 216) {
-            let image = Image()
-            image.source = bitmap
-            image.stretch = .uniformToFill
-            let frame = Border()
-            frame.width = 156
-            frame.height = 108
-            frame.cornerRadius = ComposerParts.corners(8)
-            frame.child = image
-            name.maxWidth = 156
-            button.content = ConnectorSetupParts.column(spacing: 4, [frame, ConnectorSetupParts.line(spacing: 6, [name, size])])
+        if MailAttachmentFiles.showsPicture(file) {
+            button.content = MailFileTile.make(file, picture: picture, name: name, size: size)
         } else {
             let sign = ComposerParts.glyph(Glyph.attachment, size: 14)
             button.content = ConnectorSetupParts.line(spacing: look.isDesign ? 9 : 8, [look.isDesign ? plate(under: sign) : sign,

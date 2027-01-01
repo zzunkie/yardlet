@@ -375,7 +375,9 @@ connector › **Mail (IMAP)**, as Apple Mail and Thunderbird add them.
   icon with its name and size. A picture the body shows where its `cid:` points is left out of the list once it is
   placed in the body (`MailPictures.placing`, within the 5 MB a message's pictures may take); one that did not fit
   stays listed. An IMAP message too large to read whole (over 4 MB) lists every named part but its text, an `inline`
-  one too, and places the pictures its body names from their own parts.
+  one too, and places the pictures its body names from their own parts. Until a small preview is drawn, and where it
+  can't be, its place holds the kind's icon. Windows draws a PDF inside Yardlet itself, so there a PDF keeps its icon
+  until the person has opened it once (`MailFileTile`, `PDFPages.firstPage`).
 - Choosing a file opens it large in the thread's place (`MailAttachmentPreview`, `MailAttachmentPane` on Windows).
   The arrows, or the left and right arrow keys, go to the same message's other files, and Escape closes it; on the
   Mac the keys are left to a text field being edited. Pictures, PDFs, films and sound are drawn with the same views
