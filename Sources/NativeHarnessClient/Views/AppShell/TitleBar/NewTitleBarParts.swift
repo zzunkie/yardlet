@@ -6,8 +6,7 @@ enum NewTitleBarMetrics {
     static let collapsedToolsLead: CGFloat = trafficLights + 5
     static let historyLead: CGFloat = DesignTitleBarMetrics.historyLead
     static func historyWidth(scale: CGFloat) -> CGFloat {
-        let tool = DesignToolGroupMetrics.toolWidth * scale
-        return DesignToolGroupMetrics.padding + tool + DesignToolGroupMetrics.gap + tool + DesignToolGroupMetrics.padding
+        DesignTitleBarMetrics.historyWidth(scale: scale)
     }
     static let insideToolSpacing: CGFloat = DesignTitleBarMetrics.insideToolGap
     static let insideToolTrailing: CGFloat = SidebarMetrics.rowInset
@@ -23,7 +22,7 @@ enum NewTitleBarMetrics {
         return min(scale, max(1, (width - fixed) / (DesignSidebarToolStyle.size.width * count)))
     }
     static func sidebarCollapsedWidth(scale: CGFloat) -> CGFloat {
-        collapsedToolsLead + ParitySpace.s8 * 3 + DesignMetrics.button * 2 * scale
+        DesignTitleBarMetrics.collapsedWidth(lead: collapsedToolsLead, scale: scale)
     }
 }
 

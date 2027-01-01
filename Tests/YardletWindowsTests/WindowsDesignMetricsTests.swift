@@ -92,6 +92,8 @@ final class WindowsDesignMetricsTests: XCTestCase {
         typealias Info = DesignRailInfoMetrics
         typealias Panel = DesignSidePanelMetrics
         pin("title bar", [Title.historyLead, Title.insideToolGap, Title.titleGap], [12, 2, 1])
+        pin("history", [1, 1.25].map { Title.historyWidth(scale: $0) }, [68, 83])
+        pin("hidden sidebar's tools", [4, 83].map { Title.collapsedWidth(lead: $0, scale: 1) }, [92, 171])
         pin("window tabs", [DesignWindowTabMetrics.height, DesignWindowTabMetrics.trackInset], [28, 2])
         pin("sidebar tabs", [Side.stripPadding, Side.stripBelow, Side.tabHeight, Side.tabRadius, Side.tabIcon, Side.tabSide,
                              Side.tabDot], [3, 8, 30, 15, 13.5, 14, 6])

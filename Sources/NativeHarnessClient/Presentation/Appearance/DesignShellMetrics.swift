@@ -4,6 +4,15 @@ enum DesignTitleBarMetrics {
     static let historyLead: CGFloat = DesignSpaceMetrics.s12
     static let insideToolGap: CGFloat = 2
     static let titleGap: CGFloat = 1
+
+    static func historyWidth(scale: CGFloat) -> CGFloat {
+        let tool = DesignToolGroupMetrics.toolWidth * scale
+        return DesignToolGroupMetrics.padding + tool + DesignToolGroupMetrics.gap + tool + DesignToolGroupMetrics.padding
+    }
+
+    static func collapsedWidth(lead: CGFloat, scale: CGFloat) -> CGFloat {
+        lead + DesignSpaceMetrics.s8 * 3 + DesignMetrics.button * 2 * scale
+    }
 }
 
 enum DesignWindowTabMetrics {
