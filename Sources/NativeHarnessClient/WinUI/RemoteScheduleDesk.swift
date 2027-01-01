@@ -129,6 +129,7 @@ final class RemoteScheduleChoices: ScheduleRunRows {
         settings.view.horizontalAlignment = .stretch
         problem.foreground = SidebarStyle.orange.brush
         for row in rows { view.children.append(row) }
+        chips.place = .schedule
         chips.redraw = { [weak self] in self?.draw() }
         chips.choose = { [weak self] id, value, _ in self?.choose(id, value) }
         chips.confirm = { [weak self] confirmation, accept in

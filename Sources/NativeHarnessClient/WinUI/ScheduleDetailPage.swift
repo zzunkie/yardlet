@@ -391,7 +391,9 @@ private final class ScheduleEmptyPage {
     private let bring: Button
 
     init(create: @escaping @MainActor () -> Void, bring: @escaping @MainActor () -> Void) {
-        self.create = ConversationStyle.prominentButton(L10n.string("New scheduled task"), action: create)
+        let createTitle = L10n.string("New scheduled task")
+        self.create = NewDesign.shows(.settingsLook) ? DesignParts.button(createTitle, as: .primary, action: create)
+            : ConversationStyle.prominentButton(createTitle, action: create)
         self.bring = SettingsGroup.button(L10n.string("Import Schedules from Other Apps…"), action: bring)
         view.spacing = 14
         view.margin = Thickness(left: 32, top: 32, right: 32, bottom: 32)

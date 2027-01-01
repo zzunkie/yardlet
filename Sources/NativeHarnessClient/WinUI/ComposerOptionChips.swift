@@ -47,7 +47,7 @@ final class ComposerOptionChips {
         }
     }
 
-    enum Place { case settings, task, newTask }
+    enum Place { case settings, schedule, task, newTask }
 
     var place = Place.settings
     var modelSource = DesignModelPickerSource()
@@ -258,7 +258,7 @@ final class ComposerOptionChips {
         guard showsDesignChip else {
             return ComposerParts.control(title: words.title, detail: words.detail, chevron: true, name: name) { self.modelLabel = $0 }
         }
-        let showsIcon = place == .task || showsDesignPicker && modelSource.isNewTask
+        let showsIcon = place == .task || place == .schedule || showsDesignPicker && modelSource.isNewTask
         let icon = showsIcon ? HarnessIcon.element(for: harness, size: Double(DesignComposerMetrics.chipIcon)) : nil
         modelIcon = icon
         let control = ComposerParts.control(title: words.title, detail: words.detail, chevron: true, tint: WindowsTheme.text,

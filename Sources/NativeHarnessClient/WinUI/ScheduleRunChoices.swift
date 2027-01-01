@@ -79,6 +79,7 @@ final class ScheduleRunChoices: ScheduleRunRows {
                 ScheduleEditorDialog.row(L10n.string("Browser profile"), profile)]
         settings.view.horizontalAlignment = .stretch
         for row in rows { view.children.append(row) }
+        chips.place = .schedule
         chips.redraw = { [weak self] in self?.draw() }
         chips.choose = { [weak self] id, value, _ in self?.apply(value, to: id) }
         chips.prepare = { [weak self] in await self?.readModels() }
