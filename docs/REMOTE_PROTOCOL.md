@@ -3389,7 +3389,7 @@ device, a planned switch that starts, or a limit that changes, and reads `compos
   summary) or `none`. The host builds the record again.
 - `resolveHarnessSwitchDelivery` answers an `uncertain` switch: `keep` (it arrived: the task stays on the target) or
   `undo` (it did not: the task goes back to the origin). The host sends nothing again either way. `undo` answers with
-  `returnedMessage`, the message's text, which the client puts in its composer when that is empty for the person to
+  `returnedMessage`, the message's text, which the client puts in its composer, before anything typed there, for the person to
   send (only once the host saved the answer; when it could not, the conversation and the switch stay as they were); the host's own empty composer gets it too, and when that one holds something the
   message waits in the task's queue, unsent, as one that failed. Ask the person which it is, and never choose for them.
 - `readHarnessSwitchPreview` names exactly one of `switchId` (what goes with the waiting switch) and `markId` (what went

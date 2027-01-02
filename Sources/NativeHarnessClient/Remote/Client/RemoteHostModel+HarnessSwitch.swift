@@ -41,9 +41,10 @@ extension RemoteHostModel {
 
     func undoHarnessSwitch(_ taskID: String, _ switchID: String, into draft: TaskComposerDraft) async {
         let reply = await switchHarness(taskID, .resolve(.undo, switchID: switchID))
-        guard let message = reply.returnedMessage, !message.isEmpty,
-              draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        draft.text = message
+        guard let message = reply.returnedMessage, !message.isEmpty else { return }
+        let hasWords = !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        guard !hasWords || (draft.editState == nil && !draft.isBashMode) else { return }
+        draft.text = hasWords ? "\(message)\n\n\(draft.text)" : message
     }
 
     func readHandoff(_ taskID: String, switchID: String, mode: String?) async -> RemoteHarnessSwitchPreview? {

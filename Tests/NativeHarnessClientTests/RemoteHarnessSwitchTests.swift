@@ -166,6 +166,18 @@ final class RemoteHarnessSwitchTests: RemoteHarnessSwitchTestCase {
         }
     }
 
+    func testUndoPutsTheMessageBeforeWhatWasTypedMeanwhile() async throws {
+        let (host, task, _) = try fixture(phase: .uncertain)
+        let (client, _, close) = try await connect(to: host)
+        defer { close() }
+        let id = task.id.uuidString
+        try await open(id, in: client)
+        let switchID = try XCTUnwrap(client.harnessSwitchState(id)?.id), draft = TaskComposerDraft()
+        draft.text = "And the tests"
+        await client.undoHarnessSwitch(id, switchID, into: draft)
+        XCTAssertEqual(draft.text, "Use plan A\n\nAnd the tests")
+    }
+
     func testTheDividerStandsOnTheFirstTurnAfterTheSwitchAndItsRecordIsReadOnDemand() async throws {
         let (host, task, _) = try fixture(origin: .codex, target: .claudeCode, phase: .prepared)
         _ = try await host.store.changeSessionChain(id: task.id) { $0.sessionChain?.confirm(at: Date()) }

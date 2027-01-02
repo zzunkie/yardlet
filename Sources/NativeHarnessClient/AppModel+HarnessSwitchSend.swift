@@ -9,7 +9,7 @@ enum HarnessSwitchSettlement: Equatable {
 
 extension AppModel {
     func harnessSwitchWillSend(_ id: UUID, sending text: String, person: CodexComposerDraft,
-                               entryID: UUID? = nil) async throws -> String? {
+                               entryID: UUID? = nil, returning place: UnsentMessagePlace = .composer) async throws -> String? {
         guard let record = store.session(id), let pending = record.sessionChain?.pending else { return nil }
         switch pending.phase {
         case .sent:
@@ -31,7 +31,8 @@ extension AppModel {
             targetProviderSessionID: handlesBySessionID[id]?.providerSessionID ?? record.providerSessionID,
             targetStorageLocation: TaskStorageLocation(of: record), clientMessageUUID: UUID().uuidString.lowercased(),
             promptFingerprint: SwitchDeliveryCheck.fingerprint(text), startedAt: Date(), receivedFirstReply: false,
-            messageText: person.text, transcriptEntryID: entryID, message: person)
+            messageText: person.text, transcriptEntryID: entryID, message: person,
+            returnsToQueue: place == .queue ? true : nil)
         continuations.switchChecks.removeValue(forKey: id)
         try await store.changeSessionChain(id: id) { record in
             record.sessionChain?.markSent(send)
@@ -140,7 +141,8 @@ extension AppModel {
         let verdict = await harnessSwitchDelivery(of: record, send)
         guard let pending = store.session(record.id)?.sessionChain?.pending, pending.phase == .sent,
               pending.send?.clientMessageUUID == send.clientMessageUUID else { return nil }
-        switch await settleHarnessSwitch(record.id, pending, as: verdict, restoring: restoresDraft ? send.messageText : nil) {
+        switch await settleHarnessSwitch(record.id, pending, as: verdict, restoring: restoresDraft ? send.messageText : nil,
+                                         to: send.returnsToQueue == true ? .queue : .composer) {
         case .settled, .notSaved: return verdict
         case .busy, .gone: return nil
         }
@@ -160,13 +162,14 @@ extension AppModel {
     func resolvePendingHarnessSwitches() async {
         for record in store.sessions {
             guard let pending = record.sessionChain?.pending, pending.phase == .sent, let send = pending.send else { continue }
-            await settleHarnessSwitch(record.id, pending, as: await harnessSwitchDelivery(of: record, send), restoring: send.messageText)
+            await settleHarnessSwitch(record.id, pending, as: await harnessSwitchDelivery(of: record, send),
+                                      restoring: send.messageText, to: send.returnsToQueue == true ? .queue : .composer)
         }
     }
 
     @discardableResult
     func settleHarnessSwitch(_ id: UUID, _ pending: PendingHarnessSwitch, as verdict: SwitchDeliveryVerdict,
-                             restoring text: String?) async -> HarnessSwitchSettlement {
+                             restoring text: String?, to place: UnsentMessagePlace = .composer) async -> HarnessSwitchSettlement {
         let draft = composerDrafts.tasks.draft(for: id)
         guard !draft.settlesSwitch else { return .busy }
         draft.settlesSwitch = true
@@ -192,7 +195,7 @@ extension AppModel {
         guard let message, !message.isEmpty, !followUps.queue(for: id).contains(where: { $0.draft == message }) else {
             return .settled
         }
-        giveBack(message, to: .composer, in: id, reason: nil)
+        giveBack(message, to: place, in: id, reason: nil)
         return .settled
     }
 

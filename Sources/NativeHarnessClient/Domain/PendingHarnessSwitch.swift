@@ -18,6 +18,7 @@ struct PendingSwitchSend: Codable, Hashable, Sendable {
     let messageText: String
     var transcriptEntryID: UUID? = nil
     var message: CodexComposerDraft?
+    var returnsToQueue: Bool?
 
     var written: CodexComposerDraft { message ?? CodexComposerDraft(messageText) }
 

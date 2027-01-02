@@ -1041,6 +1041,18 @@ final class HarnessSwitchSendTests: XCTestCase {
         }
     }
 
+    func testAMessageFromAnotherDeviceThatDidNotArriveWaitsInTheQueue() async throws {
+        let message = CodexComposerDraft("Use plan A")
+        let (model, record) = try fixture(target: .antigravityCLI, adapter: SwitchScriptedAdapter(kind: .antigravityCLI))
+        _ = try await model.harnessSwitchWillSend(record.id, sending: "Use plan A", person: message, returning: .queue)
+        await model.turnEnded(record.id, as: .ready, cause: .providerStatus)
+        XCTAssertEqual(model.store.session(record.id)?.harness, .claudeCode)
+        XCTAssertEqual(model.composerDrafts.tasks.draft(for: record.id).text, "")
+        let waiting = model.followUps.queue(for: record.id)
+        XCTAssertEqual(waiting.map(\.draft), [message])
+        XCTAssertTrue(waiting.allSatisfy { $0.state == .failed })
+    }
+
     func testAFailedSendAndTheEndOfItsTurnShareOneCheck() async throws {
         let (model, record) = try fixture(target: .antigravityCLI, phase: .sent, adapter: SwitchScriptedAdapter(kind: .antigravityCLI))
         async let ended: Void = model.turnEnded(record.id, as: .failed, cause: .providerError)

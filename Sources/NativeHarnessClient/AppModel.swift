@@ -1563,7 +1563,8 @@ final class AppModel {
                 return true
             }
             outgoing.clientMessageID = try await harnessSwitchWillSend(session.id, sending: outgoing.promptText,
-                                                                       person: Self.codexDraft(from: input), entryID: entryID)
+                                                                       person: Self.codexDraft(from: input), entryID: entryID,
+                                                                       returning: place)
             journaled = outgoing.clientMessageID != nil
             try await adapter.send(outgoing, to: handle)
             reachedAgent = true
@@ -1759,7 +1760,7 @@ final class AppModel {
                     if waitsForPlannedSwitch(session.id) { throw HarnessSwitchError.planned }
                     let shaped = try contextualDraft(calls?.attached(to: draft) ?? draft, for: session.id)
                     let sent = try await harnessSwitchWillSend(session.id, sending: shaped.text, person: draft,
-                                                               entryID: message.unstartedEntryID)
+                                                               entryID: message.unstartedEntryID, returning: place)
                     if waitsForPlannedSwitch(session.id) {
                         await takeBackHarnessSwitchSend(session.id, sent: sent)
                         throw HarnessSwitchError.planned
