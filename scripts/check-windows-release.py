@@ -11,7 +11,7 @@ own, or the last one when it brings no new Windows version. --commit is the comm
 
 It fails when a file is missing or not named by the feed, when a size or checksum differs, when the version is
 another one or a test version, when the installer or the zip holds another package than the feed's, and when the
-app inside has no update feed, no relay, lacks a sign-in or doesn't say which commit it was built from (pack.ps1
+app inside has no update feed, no relay, lacks a required sign-in or doesn't say which commit it was built from (pack.ps1
 -Release writes it). A missing signature is only a warning, and so is another commit than the release's: the last
 Windows version is carried again on purpose, and the notes should name the commit of a build made later.
 
@@ -35,7 +35,7 @@ FEED = "releases.win.json"
 PACKAGE_ID = "YardletApp"
 APP = "NativeHarnessClient.exe"
 PROGRAMS = (APP, "yardlet-mcp.exe")
-SIGN_INS = ("GitHub", "Google", "Microsoft")
+SIGN_INS = ("GitHub", "Google")
 ONLY_IN_PACKAGE = re.compile(r"Squirrel\.exe|.*_ExecutionStub\.exe")
 ONLY_IN_ZIP = (".portable", "Update.exe", "Yardlet.exe")
 

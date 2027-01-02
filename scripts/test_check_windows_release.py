@@ -19,7 +19,7 @@ loader.exec_module(release)
 
 FEED_ADDRESS = "https://github.com/zzunkie/yardlet"
 COMMIT = "a" * 40
-SIGN_INS = {f"Yardlet{name}OAuthClientID": "made-up" for name in release.SIGN_INS}
+SIGN_INS = {"YardletGitHubOAuthClientID": "made-up", "YardletGoogleOAuthClientID": "made-up"}
 
 
 def program(signed=True):
@@ -76,9 +76,19 @@ class WindowsReleaseTests(unittest.TestCase):
         self.assertEqual(len(problems), 1, problems)
         self.assertIn(part, problems[0])
 
-    def test_a_whole_set_passes(self):
+    def test_a_whole_set_passes_with_or_without_microsoft(self):
         self.make()
         self.assertEqual(self.problems(), [])
+        self.make(app={"YardletSignIns.json": json.dumps({**SIGN_INS, "YardletMicrosoftOAuthClientID": "made-up"})})
+        self.assertEqual(self.problems(), [])
+
+    def test_microsoft_cannot_replace_github_or_google(self):
+        for name in ("GitHub", "Google"):
+            with self.subTest(missing=name):
+                ids = {**SIGN_INS, "YardletMicrosoftOAuthClientID": "made-up"}
+                del ids[f"Yardlet{name}OAuthClientID"]
+                self.make(app={"YardletSignIns.json": json.dumps(ids)})
+                self.assertEqual(self.problems(), [f"the app has no sign-in for {name}"])
 
     def test_a_missing_file_is_named(self):
         for name in (release.SETUP, release.PORTABLE, release.FEED):
@@ -114,7 +124,7 @@ class WindowsReleaseTests(unittest.TestCase):
         for name, value, words in [("YardletUpdateFeed", None, "no update feed"), ("YardletUpdateFeed", "C:\\feed", "looks for updates at"),
                                    ("YardletRelayURL", None, "no relay"), ("YardletRelayURL", "ws://127.0.0.1:8787", "no relay"),
                                    ("yardlet-mcp.exe", None, "has no yardlet-mcp.exe"), ("commit.txt", None, "which commit"),
-                                   ("YardletSignIns.json", '{"YardletGitHubOAuthClientID": "x"}', "no sign-in for Google and Microsoft")]:
+                                   ("YardletSignIns.json", None, "no sign-in for GitHub and Google")]:
             with self.subTest(words):
                 self.make(app={name: value})
                 self.assertOnly(words, self.problems())
