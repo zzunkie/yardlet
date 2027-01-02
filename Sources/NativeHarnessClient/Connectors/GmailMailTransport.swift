@@ -173,17 +173,13 @@ struct GmailMailTransport: MailAccountTransport {
 
     func change(_ threadIDs: [String], _ change: MailThreadChange) async -> MailChangeResult {
         await MailBatch.each(threadIDs, limit: Self.parallelReads) { id in
-            try await self.change(id, change)
-            return MailChangeResult.Done(threadID: id, undo: Self.undo(of: change))
-        }
-    }
-
-    static func undo(of change: MailThreadChange) -> MailThreadChange? {
-        switch change {
-        case .archived: .moved(from: allMail, to: "INBOX")
-        case .notSpam: .spam
-        case .untrash: .trashed
-        default: change.plainUndo
+            guard change.movesThread else {
+                try await self.change(id, change)
+                return MailChangeResult.Done(threadID: id, undo: change.plainUndo)
+            }
+            let plan = GmailMovePlan(change, labels: try await self.labels(of: id))
+            if let sent = plan.sent { try await self.change(id, sent) }
+            return MailChangeResult.Done(threadID: id, undo: plan.undo, isUnchanged: plan.sent == nil)
         }
     }
 
@@ -397,7 +393,8 @@ struct GmailMailTransport: MailAccountTransport {
             isUnread: labels.contains("UNREAD"),
             isStarred: labels.contains("STARRED"),
             hasAttachments: messages.contains { $0.json["payload"]?["mimeType"]?.stringValue?.lowercased() == "multipart/mixed" },
-            hasDraft: labels.contains("DRAFT"))
+            hasDraft: labels.contains("DRAFT"),
+            folderIDs: labels.filter(GmailMovePlan.isFolder).sorted())
     }
 
     static func message(_ message: GmailMessage) -> MailMessage? {

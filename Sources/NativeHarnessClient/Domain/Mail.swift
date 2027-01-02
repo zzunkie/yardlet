@@ -56,6 +56,7 @@ struct MailFolder: Identifiable, Codable, Hashable, Sendable {
     var role: MailFolderRole
     var unreadCount: Int?
     var depth: Int = 0
+    var within: String? = nil
 }
 
 enum MailboxSelection: Hashable, Sendable {
@@ -85,6 +86,7 @@ struct MailThreadSummary: Identifiable, Codable, Hashable, Sendable {
     var isStarred: Bool
     var hasAttachments: Bool
     var hasDraft: Bool
+    var folderIDs: [String]? = nil
 }
 
 struct MailAttachment: Identifiable, Codable, Hashable, Sendable {
@@ -219,6 +221,7 @@ protocol MailAccountTransport: Sendable {
     var abilities: MailAbilities { get }
     func inbox(_ part: MailInboxPart, pageToken: String?) async throws -> MailPage
     func change(_ threadIDs: [String], _ change: MailThreadChange) async -> MailChangeResult
+    func undo(_ threadIDs: [String], _ change: MailThreadChange, messages: [String: [MailMovedMessages]]) async -> MailChangeResult
     func find(_ query: MailSearchQuery, pageToken: String?) async throws -> MailPage
     func createFolder(_ name: String, under parentID: String?) async throws -> String
     func renameFolder(_ folderID: String, to name: String) async throws

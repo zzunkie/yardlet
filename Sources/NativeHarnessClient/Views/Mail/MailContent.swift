@@ -23,6 +23,8 @@ struct MailContent: View {
                 MailComposeView(center: center, window: window)
             } else if let shown = window.attachments.shown {
                 MailAttachmentPreview(viewer: window.attachments, item: shown, openLink: actions.openLink)
+            } else if NewDesign.isOn, case let picked = window.picked(in: center), !picked.isEmpty {
+                MailDesignSelection(threads: picked, center: center, window: window)
             } else if center.accounts.isEmpty {
                 noAccounts
             } else if NewDesign.isOn, let thread = window.thread, let account = center.account(thread.summary.id.accountID) {
@@ -48,6 +50,8 @@ struct MailContent: View {
             }
         }
         .background(ParityTheme.canvas)
+        .overlay(alignment: .bottom) { if NewDesign.isOn { MailDesignNotices(center: center, window: window) } }
+        .background { if NewDesign.isOn { MailDesignKeys(center: center, window: window) } }
         .environment(\.mailAttachmentViewer, window.attachments)
         .onChange(of: MailAttachmentKey(window.thread), initial: true) { window.attachments.follow(window.thread, in: center) }
         .onAppear { window.attachments.follow(window.thread, in: center) }

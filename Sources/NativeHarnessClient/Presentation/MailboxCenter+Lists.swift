@@ -11,28 +11,9 @@ extension MailboxCenter {
         }
     }
 
-    func inboxPart(for id: UUID) -> MailInboxPart {
-        groupsPromotions && abilities(of: id).supportsPromotionsSplit ? .primary : .all
-    }
-
-    var splitsPromotions: Bool { accounts.contains { inboxPart(for: $0.id) == .primary } }
-
-    func setGroupsPromotions(_ groups: Bool) async {
-        guard groups != groupsPromotions else { return }
-        if let defaults { defaults.set(groups, forKey: MailboxPreference.promotionsKey) }
-        generation += 1
-        groupsPromotions = groups
-        moreFailures[.promotions] = nil
-        inboxNextPages = [:]
-        promotions = [:]
-        promotionNextPages = [:]
-        inboxes = [:]
-        merge()
-        await refresh()
-    }
-
     func load(_ selection: MailboxSelection) async {
         lastChosen = selection
+        stalledMore.remove(selection)
         await read(selection)
     }
 
@@ -41,15 +22,20 @@ extension MailboxCenter {
         for id in inboxAccounts(of: selection) ?? [] { moreInboxFailures[id] = nil }
         guard let folder = folder(selection), folder.role != .inbox, let accountID = selection.accountID,
               let transport = transports[accountID] else { return }
-        let generation = generation
+        let generation = generation, asked = changeLog.beginReading()
         loadingFolders.insert(selection)
+        defer { changeLog.endReading(asked) }
         defer { if generation == self.generation { loadingFolders.remove(selection) } }
         do {
             let page = try await transport.list(folder, pageToken: nil)
-            guard generation == self.generation else { return }
+            guard generation == self.generation, changeLog.takes(asked, for: .folder(selection)) else { return }
             let kept = keepsPages ? folderLists[selection] ?? [] : []
             let list = Self.joined(page, to: kept, next: folderNextPages[selection])
-            folderLists[selection] = list.threads
+            var replay = MailListReplay(list.threads, role: folder.role, folderID: folder.id)
+            changeLog.replay(&replay, in: accountID, since: asked) { run, list in
+                run.rebase(selection, list, asked: asked, besides: changeLog.settled(after: run, by: asked))
+            }
+            folderLists[selection] = replay.threads
             folderNextPages[selection] = list.next
             listFailures[selection] = nil
         } catch {
@@ -86,90 +72,127 @@ extension MailboxCenter {
         guard !loadingMore.contains(selection), hasMore(selection) else { return }
         loadingMore.insert(selection)
         defer { loadingMore.remove(selection) }
-        let generation = generation
+        stalledMore.remove(selection)
+        var wanted: Set<UUID>?
+        for _ in 0..<Self.mostPageTries {
+            let replaced = await readMore(selection, only: wanted)
+            guard !replaced.isEmpty, hasMore(selection) else { return }
+            guard !Task.isCancelled else { break }
+            wanted = replaced
+        }
+        stalledMore.insert(selection)
+    }
+
+    static let mostPageTries = 3
+
+    private func readMore(_ selection: MailboxSelection, only wanted: Set<UUID>?) async -> Set<UUID> {
+        let generation = generation, asked = changeLog.beginReading()
+        defer { changeLog.endReading(asked) }
+        var replaced: Set<UUID> = []
+        func isWanted(_ id: UUID) -> Bool { wanted?.contains(id) ?? true }
+        func settled(_ page: MailPage, role: MailFolderRole, folderID: String?, in id: UUID,
+                     _ list: WritableKeyPath<ListSnapshot, [MailThreadSummary]?>) -> [MailThreadSummary] {
+            var replay = MailListReplay(page.threads, role: role, folderID: folderID)
+            changeLog.replay(&replay, in: id, since: asked) { run, page in
+                guard let old = run.before?[keyPath: list] else { return }
+                let known = Set(old.map(\.id))
+                run.before?[keyPath: list] = old + page.threads.filter { !known.contains($0.id) }
+            }
+            return replay.threads
+        }
         if selection == .promotions {
-            for (id, token) in promotionNextPages {
-                guard generation == self.generation, let transport = transports[id] else { continue }
+            for id in Array(promotionNextPages.keys) where isWanted(id) {
+                guard generation == self.generation, let token = promotionNextPages[id], let transport = transports[id] else { continue }
+                let version = changeLog.version(of: .inbox(id))
                 do {
                     let page = try await transport.inbox(.promotions, pageToken: token)
-                    guard generation == self.generation else { return }
+                    guard generation == self.generation else { return [] }
+                    guard version == changeLog.version(of: .inbox(id)) else { replaced.insert(id); continue }
                     let known = Set((promotions[id] ?? []).map(\.id))
-                    promotions[id, default: []] += page.threads.filter { !known.contains($0.id) }
+                    let more = settled(page, role: .inbox, folderID: self.folder(of: id, role: .inbox)?.id, in: id, \.promotions[id])
+                    promotions[id, default: []] += more.filter { !known.contains($0.id) }
                     promotionNextPages[id] = page.nextPageToken
                 } catch {
-                    guard generation == self.generation else { return }
+                    guard generation == self.generation else { return [] }
+                    guard version == changeLog.version(of: .inbox(id)) else { replaced.insert(id); continue }
                     moreFailures[.promotions] = Self.failure(error)
                 }
             }
             merge()
-            return
+            return replaced
         }
         if let inboxAccounts = inboxAccounts(of: selection) {
-            for id in inboxAccounts where hasMoreInbox(id) {
+            for id in inboxAccounts where isWanted(id) && hasMoreInbox(id) {
                 guard generation == self.generation, let token = inboxNextPages[id], let transport = transports[id] else { continue }
+                let version = changeLog.version(of: .inbox(id))
                 do {
-                    let page = try await transport.inbox(inboxPart(for: id), pageToken: token)
-                    guard generation == self.generation else { return }
+                    let page = try await transport.inbox(splitInboxes.contains(id) ? .primary : .all, pageToken: token)
+                    guard generation == self.generation else { return [] }
+                    guard version == changeLog.version(of: .inbox(id)) else { replaced.insert(id); continue }
                     let known = Set((inboxes[id] ?? []).map(\.id))
-                    inboxes[id, default: []] += page.threads.filter { !known.contains($0.id) }
+                    let more = settled(page, role: .inbox, folderID: self.folder(of: id, role: .inbox)?.id, in: id, \.inboxes[id])
+                    inboxes[id, default: []] += more.filter { !known.contains($0.id) }
                     inboxNextPages[id] = page.nextPageToken
                 } catch {
-                    guard generation == self.generation else { return }
+                    guard generation == self.generation else { return [] }
+                    guard version == changeLog.version(of: .inbox(id)) else { replaced.insert(id); continue }
                     moreInboxFailures[id] = Self.failure(error)
                 }
             }
             merge()
-            return
+            return replaced
         }
         guard let folder = folder(selection), let accountID = selection.accountID, let transport = transports[accountID],
-              let token = folderNextPages[selection] else { return }
+              let token = folderNextPages[selection] else { return [] }
+        let version = changeLog.version(of: .folder(selection))
         do {
             let page = try await transport.list(folder, pageToken: token)
-            guard generation == self.generation else { return }
+            guard generation == self.generation else { return [] }
+            guard version == changeLog.version(of: .folder(selection)) else { return [accountID] }
             let known = Set((folderLists[selection] ?? []).map(\.id))
-            folderLists[selection, default: []] += page.threads.filter { !known.contains($0.id) }
+            let more = settled(page, role: folder.role, folderID: folder.id, in: accountID, \.folderLists[selection])
+            folderLists[selection, default: []] += more.filter { !known.contains($0.id) }
             folderNextPages[selection] = page.nextPageToken
         } catch {
-            guard generation == self.generation else { return }
+            guard generation == self.generation else { return [] }
+            guard version == changeLog.version(of: .folder(selection)) else { return [accountID] }
             moreFailures[selection] = Self.failure(error)
         }
+        return []
     }
 
     func refresh() async {
         let generation = generation
         isLoading = true
         defer { if generation == self.generation { isLoading = false } }
+        let counted = changeLog.beginReading()
         await withTaskGroup(of: (UUID, [MailFolder]?).self) { group in
             for (id, transport) in transports {
                 group.addTask { (id, try? await transport.folders()) }
             }
             for await (id, list) in group where generation == self.generation {
-                if let list { folders[id] = list }
+                if let list { takeFolders(list, of: id, asked: counted) }
             }
         }
-        let parts = Dictionary(transports.keys.map { ($0, inboxPart(for: $0)) }, uniquingKeysWith: { first, _ in first })
-        await withTaskGroup(of: (UUID, Result<MailPage, Error>, MailPage?).self) { group in
+        changeLog.endReading(counted)
+        let asked = changeLog.beginReading()
+        defer { changeLog.endReading(asked) }
+        await withTaskGroup(of: (UUID, Result<MailInboxReading, Error>).self) { group in
             for (id, transport) in transports {
-                let part = parts[id] ?? .all
+                let part = inboxPart(for: id), isSplit = splitInboxes.contains(id)
                 group.addTask {
-                    let promotions = part == .primary ? try? await transport.inbox(.promotions, pageToken: nil) : nil
                     do {
-                        return (id, .success(try await transport.inbox(part, pageToken: nil)), promotions)
+                        return (id, .success(try await MailInboxReading.read(part, isSplit: isSplit, through: transport)))
                     } catch {
-                        return (id, .failure(error), promotions)
+                        return (id, .failure(error))
                     }
                 }
             }
-            for await (id, result, promotions) in group {
-                guard generation == self.generation else { continue }
+            for await (id, result) in group where generation == self.generation {
                 switch result {
-                case let .success(page):
-                    takeFirstPage(page, for: id)
-                    failures[id] = nil
-                case let .failure(error):
-                    failures[id] = Self.failure(error)
+                case let .success(reading): if take(reading, for: id, asked: asked) { failures[id] = nil }
+                case let .failure(error): failures[id] = Self.failure(error)
                 }
-                takePromotions(promotions, for: id)
             }
         }
         guard generation == self.generation else { return }
@@ -177,24 +200,6 @@ extension MailboxCenter {
         if isWatching {
             for (id, transport) in transports where watches[id] == nil && failures[id] == nil { watches[id] = watch(id, transport) }
         }
-    }
-
-    func takeFirstPage(_ page: MailPage, for id: UUID) {
-        moreInboxFailures[id] = nil
-        for selection in moreFailures.keys where selection.accountID == id { moreFailures[selection] = nil }
-        let list = Self.joined(page, to: inboxes[id] ?? [], next: inboxNextPages[id])
-        inboxes[id] = list.threads
-        inboxNextPages[id] = list.next
-    }
-
-    func takePromotions(_ page: MailPage?, for id: UUID) {
-        guard let page else {
-            if inboxPart(for: id) != .primary, promotions[id] != nil { promotions[id] = nil; promotionNextPages[id] = nil }
-            return
-        }
-        let list = Self.joined(page, to: promotions[id] ?? [], next: promotionNextPages[id])
-        promotions[id] = list.threads
-        promotionNextPages[id] = list.next
     }
 
     static func joined(_ page: MailPage, to existing: [MailThreadSummary],

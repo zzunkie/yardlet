@@ -66,6 +66,15 @@ struct RemoteMailTransport: MailAccountTransport {
     }
 
     func change(_ threadIDs: [String], _ change: MailThreadChange) async -> MailChangeResult {
+        await changeMany(threadIDs, change, undoes: false, messages: [:])
+    }
+
+    func undo(_ threadIDs: [String], _ change: MailThreadChange, messages: [String: [MailMovedMessages]]) async -> MailChangeResult {
+        await changeMany(threadIDs, change, undoes: true, messages: messages)
+    }
+
+    private func changeMany(_ threadIDs: [String], _ change: MailThreadChange, undoes: Bool,
+                            messages: [String: [MailMovedMessages]]) async -> MailChangeResult {
         guard abilities.allows(change) else { return .failing(threadIDs, .unsupported) }
         guard told != nil else {
             return await MailBatch.each(threadIDs) { id in
@@ -73,19 +82,38 @@ struct RemoteMailTransport: MailAccountTransport {
                 return MailChangeResult.Done(threadID: id, undo: nil)
             }
         }
-        let unique = threadIDs.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
         var result = MailChangeResult()
-        for start in stride(from: 0, to: unique.count, by: RemoteProtocol.maxMailChangeThreads) {
-            let ids = Array(unique[start..<min(unique.count, start + RemoteProtocol.maxMailChangeThreads)])
+        for ids in Self.batches(threadIDs.withoutRepeats(), messages, most: change.movesThread ? Self.movesAtOnce
+                                                                                               : RemoteProtocol.maxMailChangeThreads) {
             do {
-                let answer: RemoteMailWire.ChangeResult = try await ask("changeMany",
-                                                                        Call(accountID: accountID, change: change, threadIDs: ids))
+                let moved = Dictionary(uniqueKeysWithValues: ids.compactMap { id in messages[id].map { (id, $0) } })
+                let call = Call(accountID: accountID, change: change, threadIDs: ids, undoes: undoes ? true : nil,
+                                messages: moved.isEmpty ? nil : moved)
+                let answer: RemoteMailWire.ChangeResult = try await ask("changeMany", call)
                 result.merge(answer.result(asked: ids))
             } catch {
                 result.merge(.failing(ids, MailBatch.failure(error)))
             }
         }
         return result
+    }
+
+    static let movesAtOnce = 40
+    static let largestChange = 512 * 1_024
+
+    static func batches(_ ids: [String], _ messages: [String: [MailMovedMessages]], most: Int) -> [[String]] {
+        var batches: [[String]] = [], batch: [String] = [], bytes = 0
+        for id in ids {
+            var size = RemoteMailWire.encode([id]).count
+            if let moved = messages[id] { size += RemoteMailWire.encode([id: moved]).count }
+            if !batch.isEmpty, batch.count == most || bytes + size > largestChange {
+                batches.append(batch)
+                (batch, bytes) = ([], 0)
+            }
+            batch.append(id)
+            bytes += size
+        }
+        return batch.isEmpty ? batches : batches + [batch]
     }
 
     func createFolder(_ name: String, under parentID: String?) async throws -> String {

@@ -16,9 +16,15 @@ enum MailboxPreference {
         defaults.object(forKey: notificationsKey) as? Bool ?? true
     }
 
-    static func groupsPromotions(in defaults: UserDefaults?) -> Bool {
-        defaults?.object(forKey: promotionsKey) as? Bool ?? false
+    static func prefersGroupedPromotions(in defaults: UserDefaults?) -> Bool {
+        defaults?.object(forKey: promotionsKey) as? Bool ?? groupsPromotionsAtFirst
     }
+
+#if os(macOS)
+    static let groupsPromotionsAtFirst = true
+#else
+    static let groupsPromotionsAtFirst = false
+#endif
 }
 
 @MainActor @Observable
@@ -30,12 +36,20 @@ final class MailboxCenter {
     var threads: [MailThreadSummary] = []
     var isLoading = false
     var failures: [UUID: MailFailure] = [:]
-    var folders: [UUID: [MailFolder]] = [:]
+    var folders: [UUID: [MailFolder]] = [:] {
+        didSet {
+            for id in Set(folders.keys).union(oldValue.keys) where folders[id] != oldValue[id] {
+                folderIndex[id] = folders[id].map(MailFolderIndex.init)
+            }
+        }
+    }
+    private(set) var folderIndex: [UUID: MailFolderIndex] = [:]
     var folderLists: [MailboxSelection: [MailThreadSummary]] = [:]
     var loadingFolders: Set<MailboxSelection> = []
     var listFailures: [MailboxSelection: MailFailure] = [:]
     var moreFailures: [MailboxSelection: MailFailure] = [:]
     var moreInboxFailures: [UUID: MailFailure] = [:]
+    var stalledMore: Set<MailboxSelection> = []
     var hasUnseenMail = false
     @ObservationIgnored var unseenThreads: Set<MailThreadKey> = []
 
@@ -45,7 +59,9 @@ final class MailboxCenter {
     var promotions: [UUID: [MailThreadSummary]] = [:]
     var promotionNextPages: [UUID: String] = [:]
     var promotionThreads: [MailThreadSummary] = []
-    var groupsPromotions: Bool
+    var prefersGroupedPromotions: Bool
+    var splitInboxes: Set<UUID> = []
+    var promotionFailures: [UUID: MailFailure] = [:]
     var recentSearches: [MailSearchQuery] = []
     var favorites: [MailFavorite] = []
 
@@ -54,6 +70,9 @@ final class MailboxCenter {
     @ObservationIgnored var opened: [MailThreadKey: MailThread] = [:]
     @ObservationIgnored var openedOrder: [MailThreadKey] = []
     @ObservationIgnored var generation = 0
+    @ObservationIgnored var regroupings = 0
+    @ObservationIgnored let changeLog = MailChangeLog()
+    @ObservationIgnored var unreadHeld: [UUID: [String: MailUnreadHeld]] = [:]
     @ObservationIgnored var fileReads: [UUID: MailFileRead] = [:]
     @ObservationIgnored var fileGeneration = 0
     @ObservationIgnored var fileReadsEnded: (@MainActor () -> Void)?
@@ -67,6 +86,7 @@ final class MailboxCenter {
     @ObservationIgnored var watchInterval: Duration = .seconds(60)
     @ObservationIgnored let writing = MailWritingStore()
     @ObservationIgnored let undo: MailUndoStack
+    @ObservationIgnored var undoing: Task<MailChangeOutcome?, Never>?
     @ObservationIgnored private var writers: [Writer] = []
     @ObservationIgnored var readers: [Writer] = []
     @ObservationIgnored var lastChosen: MailboxSelection?
@@ -81,7 +101,7 @@ final class MailboxCenter {
 
     init(defaults: UserDefaults? = .yardlet, toastTimer: @escaping MailUndoStack.Timer = MailUndoStack.sleeping) {
         self.defaults = defaults
-        groupsPromotions = MailboxPreference.groupsPromotions(in: defaults)
+        prefersGroupedPromotions = MailboxPreference.prefersGroupedPromotions(in: defaults)
         undo = MailUndoStack(timer: toastTimer)
         recentSearches = MailRecentSearches(defaults: defaults).load()
         favorites = MailFavoritesStore(defaults: defaults).load()
@@ -133,15 +153,19 @@ final class MailboxCenter {
         inboxes = inboxes.filter { kept.contains($0.key) }
         promotions = promotions.filter { kept.contains($0.key) }
         promotionNextPages = promotionNextPages.filter { kept.contains($0.key) }
+        promotionFailures = promotionFailures.filter { kept.contains($0.key) }
+        splitInboxes.formIntersection(kept)
         let asBefore = Set(accounts.filter { earlier[$0.id] == .some($0.needsSignIn) }.map(\.id))
         failures = failures.filter { asBefore.contains($0.key) }
         folders = folders.filter { kept.contains($0.key) }
+        unreadHeld = unreadHeld.filter { kept.contains($0.key) }
         folderLists = folderLists.filter { $0.key.accountID.map(kept.contains) ?? false }
         inboxNextPages = inboxNextPages.filter { kept.contains($0.key) }
         folderNextPages = folderNextPages.filter { $0.key.accountID.map(kept.contains) ?? false }
         listFailures = listFailures.filter { $0.key.accountID.map(kept.contains) ?? false }
         moreFailures = [:]
         moreInboxFailures = [:]
+        stalledMore = []
         loadingFolders = []
         isLoading = false
         for key in openedOrder where !kept.contains(key.accountID) { opened[key] = nil }
@@ -175,11 +199,11 @@ final class MailboxCenter {
 
     func folder(_ selection: MailboxSelection) -> MailFolder? {
         guard case let .folder(accountID, folderID) = selection else { return nil }
-        return folders[accountID]?.first { $0.id == folderID }
+        return folderIndex[accountID]?.byID[folderID]
     }
 
     func folder(of accountID: UUID, role: MailFolderRole) -> MailFolder? {
-        folders[accountID]?.first { $0.role == role }
+        folderIndex[accountID]?.byRole[role]
     }
 
     var unreadInInboxes: Int {

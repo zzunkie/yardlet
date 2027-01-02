@@ -51,6 +51,26 @@
                 <string>public.data</string>
             </array>
         </dict>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>com.zzunkie.yardlet.mail-reference</string>
+            <key>UTTypeDescription</key>
+            <string>Yardlet mail</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.data</string>
+            </array>
+        </dict>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>com.zzunkie.yardlet.mail-favorite</string>
+            <key>UTTypeDescription</key>
+            <string>Yardlet mail favorite</string>
+            <key>UTTypeConformsTo</key>
+            <array>
+                <string>public.data</string>
+            </array>
+        </dict>
     </array>
     <!-- Yardlet can be chosen as the default web browser (System Settings > Desktop & Dock), which
          Launch Services offers only to an app that opens both http and https links and views HTML.

@@ -5,7 +5,7 @@ import YardletAgentTools
 
 final class MailServiceChangesTests: XCTestCase {
     func testGmailMovesManagesLabelsAndSplitsWithinTheGrantedScope() async throws {
-        let http = RoutedMailHTTP { _, call in
+        let http = RoutedMailHTTP { http, call in
             switch (call.method, call.path) {
             case ("POST", "/gmail/v1/users/me/threads/t2/trash"): return (400, .object(["error": .object(["message": .string("Backend Error")])]))
             case ("GET", "/gmail/v1/users/me/labels/Label_7"): return (200, .object(["id": .string("Label_7"), "name": .string("Clients"),
@@ -19,6 +19,8 @@ final class MailServiceChangesTests: XCTestCase {
                     .object(["id": .string("Label_8"), "name": .string("Clients/Receipts"), "type": .string("user")]),
                 ])]))
             case ("POST", "/gmail/v1/users/me/labels"): return (200, .object(["id": .string("Label_9")]))
+            case ("GET", let path) where path.hasPrefix("/gmail/v1/users/me/threads/"):
+                return (200, .object(["messages": .array([.object(["labelIds": .array(http.labels.map { .string($0) })])])]))
             case ("GET", "/gmail/v1/users/me/threads"): return (200, .object(["threads": .array([])]))
             default: return (200, .object([:]))
             }
@@ -29,7 +31,7 @@ final class MailServiceChangesTests: XCTestCase {
 
         let trashed = await transport.change(["t1", "t2", "t3"], .trashed)
         XCTAssertEqual(Set(trashed.done.keys), ["t1", "t3"])
-        XCTAssertEqual(trashed.done["t1"]?.undo, .untrash)
+        XCTAssertEqual(trashed.done["t1"]?.undo, .moved(from: "TRASH", to: "INBOX"))
         XCTAssertEqual(Array(trashed.failed.keys), ["t2"], "Only the refused thread comes back")
         XCTAssertEqual(Set(http.calls.filter { $0.method == "POST" }.map(\.path)),
                        Set(["t1", "t2", "t3"].map { "/gmail/v1/users/me/threads/\($0)/trash" }))
@@ -41,11 +43,12 @@ final class MailServiceChangesTests: XCTestCase {
         XCTAssertEqual(spam.done["t1"]?.undo, .notSpam)
         XCTAssertEqual(moved.done["t1"]?.undo, .moved(from: "Label_7", to: "INBOX"))
         XCTAssertEqual(archived.done["t1"]?.undo, .moved(from: GmailMailTransport.allMail, to: "INBOX"))
-        _ = await transport.change(["t1"], .moved(from: GmailMailTransport.allMail, to: "INBOX"))
-        _ = await transport.change(["t1"], .moved(from: "TRASH", to: "Label_7"))
-        _ = await transport.change(["t1"], .moved(from: "TRASH", to: "INBOX"))
-        _ = await transport.change(["t1"], .moved(from: "TRASH", to: GmailMailTransport.allMail))
-        _ = await transport.change(["t1"], .moved(from: "SENT", to: "Label_7"))
+        for (labels, from, to) in [([], GmailMailTransport.allMail, "INBOX"), (["TRASH"], "TRASH", "Label_7"),
+                                   (["TRASH"], "TRASH", "INBOX"), (["TRASH"], "TRASH", GmailMailTransport.allMail),
+                                   (["SENT"], "SENT", "Label_7")] {
+            http.labels = labels
+            _ = await transport.change(["t1"], .moved(from: from, to: to))
+        }
         let writes = http.calls.filter { $0.method == "POST" }
         XCTAssertEqual(writes.map(\.path).map { $0.replacingOccurrences(of: "/gmail/v1/users/me/threads/t1/", with: "") },
                        ["modify", "modify", "modify", "modify", "untrash", "modify", "untrash", "modify", "untrash", "modify",
@@ -54,6 +57,18 @@ final class MailServiceChangesTests: XCTestCase {
                        [["SPAM"], ["Label_7"], [], ["INBOX"], [], ["Label_7"], [], ["INBOX"], [], [], ["Label_7"]])
         XCTAssertEqual(writes.map { $0.labels("removeLabelIds") }, [["INBOX"], ["INBOX"], ["INBOX"], [], [], [], [], [], [], ["INBOX"], []],
                        "Out of the Trash a thread goes where it was moved, and Sent and Draft are never sent as labels")
+
+        http.forget()
+        http.labels = ["Label_7"]
+        for change in [MailThreadChange.archived, .notSpam, .untrash, .moved(from: "INBOX", to: "Label_7")] {
+            let result = await transport.change(["t1"], change)
+            XCTAssertEqual(result.done["t1"], MailChangeResult.Done(threadID: "t1", undo: nil, isUnchanged: true), "\(change) has nothing to do")
+        }
+        XCTAssertFalse(http.calls.contains { $0.method == "POST" }, "Mail already archived is left as it is")
+        let deleted = await transport.change(["t1"], .trashed)
+        XCTAssertEqual(deleted.done["t1"]?.undo, .moved(from: "TRASH", to: GmailMailTransport.allMail),
+                       "Undo does not bring archived mail to the inbox")
+        http.labels = ["INBOX"]
 
         XCTAssertFalse(transport.abilities.canEmptyFolder, "Emptying needs a wider grant than gmail.modify")
         XCTAssertEqual(transport.abilities.folderDeletion, .keepsMessages)
@@ -167,6 +182,8 @@ final class MailServiceChangesTests: XCTestCase {
         XCTAssertEqual(spam.done["c2"]?.undo, .moved(from: "F-junk", to: "F-custom"))
         let archived = await transport.change(["c1"], .archived)
         XCTAssertEqual(archived.done["c1"]?.undo, .moved(from: "F-archive", to: "F-inbox"))
+        let again = await transport.change(["c2"], .archived)
+        XCTAssertEqual(again.done["c2"], MailChangeResult.Done(threadID: "c2", undo: nil, isUnchanged: true), "Nothing in the inbox, nothing to undo")
         XCTAssertEqual(moved.done["c2"]?.undo, .moved(from: "F-clients", to: "F-custom"))
         XCTAssertEqual(http.calls.filter { $0.method == "POST" }.compactMap { $0.body?["destinationId"]?.stringValue },
                        ["junkemail", "F-clients", "archive"])
@@ -276,6 +293,11 @@ final class RoutedMailHTTP: ConnectorHTTPTransport, @unchecked Sendable {
     var trashLeft: [String] {
         get { lock.withLock { left } }
         set { lock.withLock { left = newValue } }
+    }
+    private var held = ["INBOX"]
+    var labels: [String] {
+        get { lock.withLock { held } }
+        set { lock.withLock { held = newValue } }
     }
     func deleted(_ id: String) { lock.withLock { left.removeAll { $0 == id } } }
 

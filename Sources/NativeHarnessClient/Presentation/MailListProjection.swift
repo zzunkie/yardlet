@@ -1,5 +1,11 @@
 import Foundation
 
+enum MailFolderIndent {
+    static let deepest = 6
+
+    static func steps(_ depth: Int) -> Int { min(depth, deepest) }
+}
+
 enum MailFolderLine: Identifiable, Equatable {
     case account(MailAccount, folded: Bool)
     case folder(MailFolder, MailAccount, depth: Int)
@@ -25,8 +31,8 @@ enum MailFolderLine: Identifiable, Equatable {
             var lines: [MailFolderLine] = [.account(account, folded: folded)]
             if !folded {
                 let folders = center.folders[account.id] ?? []
-                lines += folders.filter { $0.role != .label }.map { .folder($0, account, depth: 1) }
-                let labels = folders.filter { $0.role == .label }
+                lines += folders.filter { $0.role != .label || $0.within != nil }.map { .folder($0, account, depth: 1 + $0.depth) }
+                let labels = folders.filter { $0.role == .label && $0.within == nil }
                 if !labels.isEmpty {
                     let labelsFolded = window.foldedLabels.contains(account.id)
                     lines.append(.labels(account, folded: labelsFolded))
@@ -71,9 +77,18 @@ enum MailListText {
     static func failure(in center: MailboxCenter, window: MailWindowState) -> String? {
         if window.searchResults != nil { return words(window.searchFailures, of: center.accounts) }
         guard window.searchText.isEmpty, !center.loadingFolders.contains(window.mailbox) else { return nil }
-        guard let accountID = window.mailbox.accountID else { return center.isLoading ? nil : words(center.failures, of: center.accounts) }
-        if center.folder(window.mailbox)?.role == .inbox { return center.isLoading ? nil : center.failures[accountID]?.message }
+        let promotions = center.promotionFailures
+        guard let accountID = window.mailbox.accountID else {
+            return center.isLoading ? nil : words(center.failures, of: center.accounts) ?? notGrouped(words(promotions, of: center.accounts))
+        }
+        if center.folder(window.mailbox)?.role == .inbox {
+            return center.isLoading ? nil : center.failures[accountID]?.message ?? notGrouped(promotions[accountID]?.message)
+        }
         return center.listFailures[window.mailbox]?.message
+    }
+
+    private static func notGrouped(_ reason: String?) -> String? {
+        reason.map { L10n.format("Promotions and newsletters could not be read: %@", $0) }
     }
 
     private static func words(_ failures: [UUID: MailFailure], of accounts: [MailAccount]) -> String? {

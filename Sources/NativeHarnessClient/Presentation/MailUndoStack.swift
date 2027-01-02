@@ -5,6 +5,26 @@ struct MailUndoAction: Equatable, Sendable {
     var accountID: UUID
     var change: MailThreadChange
     var threadIDs: [String]
+    var messages: [String: [MailMovedMessages]] = [:]
+
+    mutating func rename(_ threads: [MailThreadKey: MailThreadKey], messages renamed: [MailThreadKey: [String: String]]) {
+        func key(_ id: String) -> MailThreadKey { MailThreadKey(accountID: accountID, threadID: id) }
+        let moved = messages.count < renamed.count
+            ? messages.keys.filter { renamed[key($0)] != nil }
+            : renamed.keys.filter { $0.accountID == accountID && messages[$0.threadID] != nil }.map(\.threadID)
+        for id in moved {
+            guard let now = renamed[key(id)], var groups = messages[id] else { continue }
+            for index in groups.indices { groups[index].ids = groups[index].ids.map { now[$0] ?? $0 } }
+            messages[id] = groups
+        }
+        guard !threads.isEmpty else { return }
+        for index in threadIDs.indices {
+            let id = threadIDs[index]
+            guard let now = threads[key(id)], now.threadID != id else { continue }
+            threadIDs[index] = now.threadID
+            if let groups = messages.removeValue(forKey: id) { messages[now.threadID] = groups }
+        }
+    }
 }
 
 struct MailUndoStep: Identifiable, Equatable {
@@ -71,6 +91,16 @@ final class MailUndoStack {
         cancelToast?()
         cancelToast = nil
         if toast != nil { toast = nil }
+    }
+
+    func rename(_ threads: [MailThreadKey: MailThreadKey], messages: [MailThreadKey: [String: String]]) {
+        guard !threads.isEmpty || !messages.isEmpty else { return }
+        let renamed = steps.map { step in
+            var step = step
+            for index in step.actions.indices { step.actions[index].rename(threads, messages: messages) }
+            return step
+        }
+        if renamed != steps { steps = renamed }
     }
 
     func forgetAccounts(keeping kept: Set<UUID>) {

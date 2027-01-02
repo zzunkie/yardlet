@@ -26,18 +26,38 @@ struct MailAbilities: Codable, Hashable, Sendable {
     }
 }
 
+struct MailMovedMessages: Codable, Hashable, Sendable {
+    var ids: [String]
+    var origin: String
+    var was: [String]? = nil
+
+    var renamed: [String: String] {
+        guard let was, was.count == ids.count else { return [:] }
+        return Dictionary(zip(was, ids), uniquingKeysWith: { _, new in new }).filter { $0.key != $0.value }
+    }
+}
+
+struct MailPartlyMoved: Error {
+    let failure: MailFailure
+    let done: MailChangeResult.Done
+}
+
 struct MailChangeResult: Equatable, Sendable {
     struct Done: Equatable, Sendable {
         var threadID: String
         var undo: MailThreadChange?
+        var messages: [MailMovedMessages]? = nil
+        var isUnchanged = false
     }
 
     var done: [String: Done] = [:]
     var failed: [String: MailFailure] = [:]
+    var partly: [String: Done] = [:]
 
     mutating func merge(_ other: MailChangeResult) {
         done.merge(other.done) { _, new in new }
         failed.merge(other.failed) { _, new in new }
+        partly.merge(other.partly) { _, new in new }
     }
 
     static func failing(_ ids: [String], _ failure: MailFailure) -> MailChangeResult {
@@ -56,7 +76,7 @@ enum MailBatch {
     static func each(_ ids: [String], limit: Int = parallelChanges,
                      _ work: @escaping @Sendable (String) async throws -> MailChangeResult.Done) async -> MailChangeResult {
         var result = MailChangeResult()
-        let unique = ids.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+        let unique = ids.withoutRepeats()
         await withTaskGroup(of: (String, Result<MailChangeResult.Done, Error>).self) { group in
             var next = 0
             func start() {
@@ -71,7 +91,9 @@ enum MailBatch {
             for await (id, outcome) in group {
                 switch outcome {
                 case let .success(done): result.done[id] = done
-                case let .failure(error): result.failed[id] = failure(error)
+                case let .failure(error):
+                    result.failed[id] = failure(error)
+                    result.partly[id] = (error as? MailPartlyMoved)?.done
                 }
                 start()
             }
@@ -81,7 +103,15 @@ enum MailBatch {
 
     static func failure(_ error: Error) -> MailFailure {
         if let failure = error as? MailFailure { return failure }
+        if let partly = error as? MailPartlyMoved { return partly.failure }
         return MailFailure(kind: .unavailable, message: error.localizedDescription)
+    }
+}
+
+extension Sequence where Element: Hashable {
+    func withoutRepeats() -> [Element] {
+        var seen: Set<Element> = []
+        return filter { seen.insert($0).inserted }
     }
 }
 
@@ -112,6 +142,10 @@ extension MailAccountTransport {
             try await self.change(id, change)
             return MailChangeResult.Done(threadID: id, undo: change.needsMovingAbility ? change.plainUndo : nil)
         }
+    }
+
+    func undo(_ threadIDs: [String], _ change: MailThreadChange, messages: [String: [MailMovedMessages]]) async -> MailChangeResult {
+        await self.change(threadIDs, change)
     }
 
     func find(_ query: MailSearchQuery, pageToken: String?) async throws -> MailPage {

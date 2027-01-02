@@ -112,6 +112,56 @@ final class RemoteMailMoreTests: XCTestCase {
         }
     }
 
+    func testALargeUndoIsSplitBelowTheSizeACallMayHave() async throws {
+        let sizes = Sizes()
+        let client = RemoteMailTransport(accountID: UUID(), told: RemoteMailWire.Abilities(moving, readsAttachments: false),
+                                         call: { _, data, _ in
+            await sizes.note(data?.count ?? 0)
+            let call = try RemoteMailWire.decode(RemoteMailWire.Call.self, data)
+            XCTAssertEqual(Set(try XCTUnwrap(call.messages).keys), Set(call.threadIDs ?? []))
+            return RemoteMailWire.encode(RemoteMailWire.ChangeResult(MailChangeResult(
+                done: Dictionary(uniqueKeysWithValues: (call.threadIDs ?? []).map { ($0, .init(threadID: $0)) }))))
+        })
+        let ids = (0..<200).map { "thread/\($0)" }
+        let messages = Dictionary(uniqueKeysWithValues: ids.map { id in
+            (id, [MailMovedMessages(ids: (0..<10).map { "\(id)/\($0)/" + String(repeating: "A/", count: 300) }, origin: "F-inbox")])
+        })
+        let undone = await client.undo(ids, .moved(from: "F-trash", to: "F-inbox"), messages: messages)
+        XCTAssertEqual(Set(undone.done.keys), Set(ids))
+        XCTAssertEqual(undone.failed, [:])
+        let asked = await sizes.all
+        XCTAssertGreaterThan(asked.reduce(0, +), RemoteProtocol.maxMailCalendarCallBytes)
+        XCTAssertLessThan(try XCTUnwrap(asked.max()), RemoteProtocol.maxMailCalendarCallBytes * 3 / 4)
+    }
+
+    func testAMoveOfLongConversationsIsAnsweredBelowTheSizeAnAnswerMayHave() async throws {
+        let sizes = Sizes(), perThread = 130
+        @Sendable nonisolated func id(_ thread: String, _ index: Int, _ mark: String) -> String {
+            "\(thread)/\(index)/\(mark)/" + String(repeating: "A/", count: 100)
+        }
+        let client = RemoteMailTransport(accountID: UUID(), told: RemoteMailWire.Abilities(moving, readsAttachments: false),
+                                         call: { _, data, _ in
+            let call = try RemoteMailWire.decode(RemoteMailWire.Call.self, data)
+            var result = MailChangeResult()
+            for thread in call.threadIDs ?? [] {
+                let moved = MailMovedMessages(ids: (0..<perThread).map { id(thread, $0, "new") }, origin: "F-inbox",
+                                              was: (0..<perThread).map { id(thread, $0, "old") })
+                result.done[thread] = .init(threadID: thread, undo: .moved(from: "F-trash", to: "F-inbox"), messages: [moved])
+            }
+            let answer = RemoteMailWire.encode(RemoteMailWire.ChangeResult(result))
+            await sizes.note(answer.count)
+            return answer
+        })
+        let ids = (0..<250).map { "thread\($0)" }
+        let moved = await client.change(ids, .trashed)
+        XCTAssertEqual(moved.failed, [:])
+        XCTAssertEqual(moved.done.count, 250)
+        XCTAssertTrue(moved.done.values.allSatisfy { $0.messages?.first?.ids.count == perThread })
+        let answered = await sizes.all
+        XCTAssertGreaterThan(answered.reduce(0, +), RemoteProtocol.maxServerMessageBytes)
+        XCTAssertLessThan(try XCTUnwrap(answered.max()), RemoteProtocol.maxServerMessageBytes / 2)
+    }
+
     func testAChangeOfOneThreadIsCheckedLikeManyChanges() async throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("RemoteMailOneChange")))
         let model = AppModel(store: SessionStore(repository: InMemorySessionRepository()),
@@ -412,6 +462,14 @@ final class RemoteMailMoreTests: XCTestCase {
         let stale = try await sent([], base: firstKept)
         XCTAssertFalse(stale.applied)
         XCTAssertEqual(host.favorites.count, 4)
+        do {
+            try await client.moveFavorites(fromOffsets: [2], toOffset: 0)
+            XCTFail("An order made from an older list is not put over the new one")
+        } catch {
+            XCTAssertEqual((error as? MailFailure)?.message, L10n.string("The favorites changed on another device. Try again."))
+        }
+        XCTAssertEqual(host.favorites.map(\.name), ["Ana", "Clients", "Cy", "Di"])
+        XCTAssertEqual(client.favorites, host.favorites)
 
         host.forgetAccount(account.id)
         XCTAssertEqual(host.favorites.map(\.name), ["Ana", "Cy", "Di"], "A mailbox of an account taken away leaves the favorites")
@@ -437,4 +495,9 @@ final class RemoteMailMoreTests: XCTestCase {
         XCTAssertTrue(client.favorites.isEmpty)
         XCTAssertFalse(client.keepsFavoritesHere)
     }
+}
+
+private actor Sizes {
+    private(set) var all: [Int] = []
+    func note(_ size: Int) { all.append(size) }
 }

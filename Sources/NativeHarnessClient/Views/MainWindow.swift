@@ -2585,6 +2585,7 @@ struct MainWindow: View {
                                           googleAccountsMissingFromMail: model.connectorCenter?.googleAccountsMissingFromMailbox
                                               .compactMap(\.address) ?? [],
                                           onAddGoogleAccountsToMail: presentGoogleConnector)
+                                .environment(\.openWindowItemInNewTab, WindowItemNewTabAction(open: openInNewTab))
                                 .environment(\.taskAreaHeader, TaskAreaHeader(height: showsWindowTabBar ? ParityTheme.areaHeaderHeight
                                                                                     : ParityTheme.titleBarHeight,
                                                                               isTitleBar: !showsWindowTabBar,
@@ -2685,6 +2686,7 @@ struct MainWindow: View {
         })
         .environment(\.personalAgentWatch, model.personalAgentWatch)
         .environment(\.mailbox, model.mailbox)
+        .environment(\.openMailLink, OpenMailLinkAction { model.openMailLink($0, elsewhere: { OutsideBrowser.open($0) }) })
         .environment(\.calendarCenter, model.calendar)
         .keepsSidebarTabs(section: sidebarSection, mail: mailWindow, calendar: calendarWindow, mailbox: model.mailbox,
                           hide: { section in if sidebarSection == section, section != .tasks { selectSection(.tasks) } })

@@ -769,13 +769,16 @@ final class TaskRowDrag: NSObject, @MainActor NSDraggingInfo {
     var animatesToDestination = false
     var numberOfValidItemsForDrop = 1
 
-    init(_ taskID: UUID, at location: NSPoint, in window: NSWindow) throws {
+    convenience init(_ taskID: UUID, at location: NSPoint, in window: NSWindow) throws {
+        self.init(try JSONEncoder().encode(TaskDragItem(sessionID: taskID)), as: .yardletTaskReference, at: location, in: window)
+    }
+
+    init(_ data: Data, as type: UTType, at location: NSPoint, in window: NSWindow) {
         draggingDestinationWindow = window
         draggingLocation = location
         draggingPasteboard = NSPasteboard(name: NSPasteboard.Name("yardlet-test-drag-\(UUID().uuidString)"))
         draggingPasteboard.clearContents()
-        draggingPasteboard.setData(try JSONEncoder().encode(TaskDragItem(sessionID: taskID)),
-                                   forType: NSPasteboard.PasteboardType(UTType.yardletTaskReference.identifier))
+        draggingPasteboard.setData(data, forType: NSPasteboard.PasteboardType(type.identifier))
     }
 
     func close() { draggingPasteboard.releaseGlobally() }

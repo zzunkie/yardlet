@@ -65,7 +65,7 @@ final class MailCalendarDesignRenderingTests: XCTestCase {
         let window = MailWindowState()
         window.write(.new, account: try XCTUnwrap(mailbox.accounts.first), center: mailbox)
         let area = MailPanelArea()
-        let tools = MailDesignTools(center: mailbox, window: window, actions: MailActions())
+        let tools = MailDesignTools(center: mailbox, window: window)
         let size = NSSize(width: 960, height: 600)
         let host = WindowlessRender.Host(MailPanelProbe(area: area, tools: tools), size: size, alpha: 0)
         defer { host.close() }

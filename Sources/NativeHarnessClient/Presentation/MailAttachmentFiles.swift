@@ -46,6 +46,11 @@ enum MailAttachmentFiles {
         FileTypes.mediaKind(forExtension: kind(of: file)) == .image
     }
 
+    static func inShownOrder(_ items: [MailAttachmentViewer.Item]) -> [MailAttachmentViewer.Item] {
+        guard NewDesign.isOn else { return items }
+        return items.filter { showsPicture($0.file) } + items.filter { !showsPicture($0.file) }
+    }
+
     static func showsPicture(_ file: MailAttachment) -> Bool {
         isPicture(file) && (1...pictureLimit).contains(file.size)
     }

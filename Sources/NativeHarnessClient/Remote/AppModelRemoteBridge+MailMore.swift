@@ -33,8 +33,13 @@ extension AppModelRemoteBridge {
                   ids.allSatisfy({ !$0.isEmpty && $0.utf8.count <= 1_024 }) else {
                 throw RemoteError(.badRequest, "changeMany takes a change and 1 to \(RemoteProtocol.maxMailChangeThreads) threads")
             }
-            try await check(change, through: transport)
-            return RemoteMailWire.encode(RemoteMailWire.ChangeResult(await transport.change(ids, change)))
+            let moved = call.messages ?? [:]
+            guard moved.isEmpty || call.undoes == true, Set(moved.keys).isSubset(of: ids) else {
+                throw RemoteError(.badRequest, "Only an undo names the messages of its own threads")
+            }
+            try await check(change, undoes: call.undoes == true, moved: moved, through: transport)
+            let result = call.undoes == true ? await transport.undo(ids, change, messages: moved) : await transport.change(ids, change)
+            return RemoteMailWire.encode(RemoteMailWire.ChangeResult(result))
         case "find":
             guard abilities.searchesByConditions, var search = call.search, !search.isEmpty else {
                 throw RemoteError(.badRequest, "find takes search conditions")
@@ -95,19 +100,27 @@ extension AppModelRemoteBridge {
         }
     }
 
-    static func check(_ change: MailThreadChange, through transport: any MailAccountTransport) async throws {
+    static func check(_ change: MailThreadChange, undoes: Bool = false, moved: [String: [MailMovedMessages]] = [:],
+                      through transport: any MailAccountTransport) async throws {
         guard transport.abilities.allows(change) else { throw RemoteError(.badRequest, "This account can't make that change") }
-        if case let .moved(from, to) = change { try await checkMove(from: from, to: to, through: transport) }
+        guard case let .moved(from, to) = change else { return }
+        let origins = Set(moved.values.joined().map(\.origin))
+        try await checkMove(from: from, to: origins.union([to]), undoes: undoes, through: transport)
     }
 
-    private static func checkMove(from: String, to: String, through transport: any MailAccountTransport) async throws {
+    private static func checkMove(from: String, to destinations: Set<String>, undoes: Bool,
+                                  through transport: any MailAccountTransport) async throws {
         let folders = try await transport.folders()
-        guard let target = folders.first(where: { $0.id == to }) else { throw MailFailure.otherAccount }
-        guard target.role != .sent, target.role != .drafts else { throw RemoteError(.badRequest, "Mail doesn't move there") }
-        let places = Set(folders.map(\.id)).union([MailFolderRole.inbox, .archive, .spam, .trash].flatMap { role in
-            [MailProvider.gmail, .outlook, .imap].map { role.defaultID(for: $0) }
-        })
-        guard places.contains(from) else { throw MailFailure.noSuchFolder }
+        func defaults(_ roles: [MailFolderRole]) -> [String] {
+            roles.flatMap { role in [MailProvider.gmail, .outlook].map { role.defaultID(for: $0) } }
+        }
+        let targets = folders.filter { destinations.contains($0.id) }
+        guard targets.count == destinations.count else { throw MailFailure.otherAccount }
+        let setAside = Set(folders.filter(\.role.isSetAside).map(\.id) + defaults([.spam, .trash]))
+        guard undoes || setAside.contains(from) || targets.allSatisfy({ $0.role != .sent && $0.role != .drafts }) else {
+            throw RemoteError(.badRequest, "Mail doesn't move there")
+        }
+        guard Set(folders.map(\.id) + defaults([.inbox, .archive, .spam, .trash])).contains(from) else { throw MailFailure.noSuchFolder }
     }
 
     func mailAttachment(data: Data?) async -> Result<RemoteMailFile, RemoteError> {

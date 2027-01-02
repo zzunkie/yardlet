@@ -98,7 +98,7 @@ final class MailAttachmentViewer {
     }
 
     private func neighbours(of item: Item) -> [Item] {
-        items.filter { $0.messageID == item.messageID }
+        MailAttachmentFiles.inShownOrder(items.filter { $0.messageID == item.messageID })
     }
 
     func showNext() { step(1) }
