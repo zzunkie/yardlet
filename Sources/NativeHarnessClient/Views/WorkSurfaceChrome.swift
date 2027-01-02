@@ -128,8 +128,8 @@ struct WorkSurfacePanelControls: View {
                     )
                 } else if let expansion {
                     ParityHeaderButton(
-                        systemName: "arrow.up.forward.square",
-                        help: L10n.string("Open in Window Tab")
+                        systemName: expansion.wrappedValue ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                        help: L10n.string(expansion.wrappedValue ? "Restore split view" : "Expand panel")
                     ) { expansion.wrappedValue.toggle() }
                 }
                 ParityHeaderButton(systemName: "xmark", help: L10n.string("Close"), action: onClose)

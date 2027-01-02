@@ -61,6 +61,15 @@ extension WorkspaceFileDraft {
     }
 }
 
+private enum ActiveSaveContext {
+    struct Key: Hashable, Sendable {
+        let stateID: UInt
+        let path: String
+    }
+
+    @TaskLocal static var active: Set<Key> = []
+}
+
 @MainActor @Observable
 final class WorkspaceFilesState {
     var preferences: WorkspaceFilePreferences { didSet { if preferences != oldValue { onChange?() } } }
@@ -73,6 +82,8 @@ final class WorkspaceFilesState {
     private var savingPaths: Set<String> = []
     var isSaving: Bool { document.map { savingPaths.contains($0.path) } ?? false }
     var hasSaves: Bool { !savingPaths.isEmpty }
+    var hasUnsavedDrafts: Bool { !(preferences.drafts?.isEmpty ?? true) }
+    func isSavingPath(_ path: String) -> Bool { savingPaths.contains(path) }
     private(set) var saveError: String?
     private(set) var saveStatus: WorkspaceFileSaveStatus = .idle
     private(set) var conflict: WorkspaceFileConflict?
@@ -84,6 +95,7 @@ final class WorkspaceFilesState {
     @ObservationIgnored private var activeWorkspace: URL?
     @ObservationIgnored private var lastingError: String?
     @ObservationIgnored private var savesAgain: Set<String> = []
+    @ObservationIgnored private var saveWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
     private(set) var indexError: String?
     private(set) var fileError: String?
     private(set) var navigationID = UUID()
@@ -164,17 +176,47 @@ final class WorkspaceFilesState {
     }
 
     func save(in workspace: URL) async {
+        guard let path = document?.path ?? preferences.selectedPath else { return }
+        await save(at: path, in: workspace)
+    }
+
+    func save(at path: String, in workspace: URL) async {
         activeWorkspace = workspace
         cancelAutoSave()
-        guard let path = document?.path, preferences.drafts?[path] != nil else { return }
-        guard !savingPaths.contains(path) else { return _ = savesAgain.insert(path) }
+        let key = ActiveSaveContext.Key(stateID: UInt(bitPattern: ObjectIdentifier(self)), path: path)
+        if savingPaths.contains(path) {
+            if preferences.drafts?[path] != nil { savesAgain.insert(path) }
+            if ActiveSaveContext.active.contains(key) { return }
+            await withCheckedContinuation { continuation in
+                saveWaiters[path, default: []].append(continuation)
+            }
+            return
+        }
+        guard preferences.drafts?[path] != nil else { return }
         savingPaths.insert(path)
         if document?.path == path { saveStatus = .saving }
-        defer { savingPaths.remove(path) }
-        repeat {
-            savesAgain.remove(path)
-            await write(path, in: workspace)
-        } while savesAgain.contains(path)
+        defer {
+            savingPaths.remove(path)
+            let waiters = saveWaiters.removeValue(forKey: path) ?? []
+            for waiter in waiters { waiter.resume() }
+        }
+        var next = ActiveSaveContext.active
+        next.insert(key)
+        await ActiveSaveContext.$active.withValue(next) {
+            repeat {
+                savesAgain.remove(path)
+                await write(path, in: workspace)
+            } while savesAgain.contains(path)
+        }
+    }
+
+    func waitForSaves() async {
+        let active = Array(savingPaths)
+        for path in active where savingPaths.contains(path) {
+            await withCheckedContinuation { continuation in
+                saveWaiters[path, default: []].append(continuation)
+            }
+        }
     }
 
     private static let unansweredLimit = 8
@@ -229,7 +271,7 @@ final class WorkspaceFilesState {
                     if draft.unanswered != nil, await takesOwnWrite(at: path, in: workspace) {
                         continue
                     }
-                    let outcome = await handleChangedOnDisk(path: path, draft: draft, in: workspace)
+                    let outcome = await handleChangedOnDisk(path: path, sentDraft: draft, in: workspace)
                     switch outcome {
                     case .retryMerged:
                         continue
@@ -238,12 +280,13 @@ final class WorkspaceFilesState {
                     }
                 }
                 if Self.isMissingDiskFileError(error) {
+                    let latest = preferences.drafts?[path] ?? draft
                     let existing = conflict?.path == path ? conflict : nil
                     let missing = WorkspaceFileConflict.missing(
                         path: path,
-                        baseText: draft.originalText,
-                        mineText: draft.text,
-                        encoding: draft.encoding,
+                        baseText: latest.originalText,
+                        mineText: latest.text,
+                        encoding: latest.encoding,
                         authorName: existing?.authorName,
                         authorHarness: existing?.authorHarness
                     )
@@ -251,7 +294,7 @@ final class WorkspaceFilesState {
                         kept.unanswered = draft.unanswered
                         keep(kept, at: path)
                     }
-                    if self.document?.path == path {
+                    if self.document?.path == path || self.document == nil {
                         setSaveState(status: .paused, error: WorkspaceFileError.words(for: error), conflict: missing)
                     } else {
                         saveFailures[path] = WorkspaceFileError.words(for: error)
@@ -267,7 +310,7 @@ final class WorkspaceFilesState {
                     kept.unanswered = draft.unanswered
                     keep(kept, at: path)
                 }
-                if self.document?.path == path {
+                if self.document?.path == path || self.document == nil {
                     saveError = error.localizedDescription
                     saveStatus = .paused
                     if preferences.drafts?[path]?.text.isSameText(as: draft.text) == false { lastingError = saveError }
@@ -277,7 +320,7 @@ final class WorkspaceFilesState {
                 return
             }
         }
-        if self.document?.path == path {
+        if self.document?.path == path || self.document == nil {
             saveError = WorkspaceFileError.changedOnDisk.localizedDescription
             saveStatus = .paused
         }

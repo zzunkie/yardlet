@@ -16,7 +16,7 @@ final class FilesDesignRenderingTests: XCTestCase {
             try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
             return url
         }
-        return try WindowlessRender.directory("windowless-render-qa/files-1")
+        return try WindowlessRender.directory("windowless-render-qa/files-design")
     }
 
     private func makeSampleWorkspace() throws -> URL {

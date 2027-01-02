@@ -479,12 +479,14 @@ enum WorkspaceFileService {
         let file: URL
         let relativeName: String
         if isOutside {
-            file = URL(filePath: path).standardizedFileURL
-            guard file.resolvingSymlinksInPath() == file, WorkspaceFileEditPolicy.allowsOutsideEditing(of: file) else {
+            let raw = URL(filePath: path).standardizedFileURL
+            guard let permitted = WorkspaceFileEditPolicy.permittedOutsideLocation(of: raw) else {
                 throw WorkspaceFileError.outsideWorkspace
             }
-            root = file.deletingLastPathComponent().resolvingSymlinksInPath()
-            relativeName = file.lastPathComponent
+            root = permitted.root
+            relativeName = permitted.relativePath
+            file = root.appending(path: relativeName).standardizedFileURL
+            guard file.resolvingSymlinksInPath() == file else { throw WorkspaceFileError.outsideWorkspace }
         } else {
             root = workspace.standardizedFileURL.resolvingSymlinksInPath()
             file = root.appending(path: path).standardizedFileURL
@@ -511,28 +513,32 @@ enum WorkspaceFileService {
     static func saveAllowingCreation(path: String, text: String, encoding: WorkspaceFileEncoding,
         in workspace: URL) throws -> WorkspaceFileDocument {
         let isOutside = WorkspaceFileLocation(relativePath: path).isOutsideWorkspace
-        let file: URL
+        let root: URL
+        let relativeName: String
         if isOutside {
-            file = URL(filePath: path).standardizedFileURL
-            guard WorkspaceFileEditPolicy.allowsOutsideEditing(of: file) else { throw WorkspaceFileError.outsideWorkspace }
-        } else {
-            let root = workspace.standardizedFileURL.resolvingSymlinksInPath()
-            file = root.appending(path: path).standardizedFileURL
-            guard PathRules.current.isInside(file.path(percentEncoded: false), folder: root.path(percentEncoded: false)) else {
+            let raw = URL(filePath: path).standardizedFileURL
+            guard let permitted = WorkspaceFileEditPolicy.permittedOutsideLocation(of: raw) else {
                 throw WorkspaceFileError.outsideWorkspace
             }
-        }
-        guard !FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) else {
-            throw WorkspaceFileError.changedOnDisk
+            root = permitted.root
+            relativeName = permitted.relativePath
+        } else {
+            root = workspace.standardizedFileURL.resolvingSymlinksInPath()
+            let parts = path.split(separator: "/").map(String.init)
+            guard !parts.isEmpty,
+                  parts.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." && !$0.contains("\\") }) else {
+                throw WorkspaceFileError.outsideWorkspace
+            }
+            let target = root.appending(path: parts.joined(separator: "/")).standardizedFileURL
+            let resolved = WorkspaceFileEditPolicy.resolveDeepestExisting(target)
+            guard let verified = PathRules.current.relativePath(of: resolved, in: root), !verified.isEmpty else {
+                throw WorkspaceFileError.outsideWorkspace
+            }
+            relativeName = parts.joined(separator: "/")
         }
         guard let data = encoding.data(text) else { throw WorkspaceFileError.notWritable }
         guard data.count <= editableBytes else { throw WorkspaceFileError.tooLarge }
-        let parent = file.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
-        guard isOutside || PathRules.current.isInside(parent.resolvingSymlinksInPath().path(percentEncoded: false),
-                                                      folder: workspace.standardizedFileURL.resolvingSymlinksInPath().path(percentEncoded: false))
-        else { throw WorkspaceFileError.outsideWorkspace }
-        try data.write(to: file, options: .withoutOverwriting)
+        try WorkspaceFileReplacement.create(path: relativeName, in: root, with: data, maximumBytes: editableBytes)
         let saved = try read(.init(relativePath: path), in: workspace)
         guard saved.sourceDigest == digest(data) else { throw WorkspaceFileError.changedOnDisk }
         return saved

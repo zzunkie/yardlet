@@ -84,12 +84,14 @@ struct WorkspaceFileReader: NSViewRepresentable {
         text.baseTextColor = themeText?.nsColor ?? .labelColor
         let externalChanged = externalChangeRevision != nil && coordinator.externalChangeRevision != externalChangeRevision
             && text.documentText != document.text
+        let textOutOfSync = coordinator.documentRevision != document.revision && text.documentText != document.text
         let changed = coordinator.documentID != document.id || coordinator.font != font
-            || text.documentLength != document.utf16Length || externalChanged
+            || text.documentLength != document.utf16Length || externalChanged || textOutOfSync
         coordinator.isApplying = true
         if changed {
             let swappedDocument = coordinator.documentID != document.id
             coordinator.documentID = document.id
+            coordinator.documentRevision = document.revision
             coordinator.externalChangeRevision = externalChangeRevision
             coordinator.font = font
             coordinator.highlightID = document.highlightID
@@ -102,6 +104,7 @@ struct WorkspaceFileReader: NSViewRepresentable {
             view.needsLayout = true
             view.layoutSubtreeIfNeeded()
         } else {
+            coordinator.documentRevision = document.revision
             coordinator.externalChangeRevision = externalChangeRevision
             if coordinator.highlightID != document.highlightID, !document.awaitsHighlight {
                 coordinator.highlightID = document.highlightID
@@ -142,6 +145,7 @@ struct WorkspaceFileReader: NSViewRepresentable {
         weak var gutter: FileLineNumberView?
         var document: WorkspaceFileDocument?
         var documentID: UUID?
+        var documentRevision: UUID?
         var externalChangeRevision: UUID?
         var font: NSFont?
         var highlightID: UUID?

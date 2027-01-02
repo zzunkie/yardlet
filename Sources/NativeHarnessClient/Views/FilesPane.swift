@@ -5,6 +5,8 @@ struct TaskFilesPane: View {
     let workspaceURL: URL
     let workspace: TaskWorkspaceState
     let tab: WorkSurfaceTab
+    var transcript: TaskTranscriptReader? = nil
+    var codexTaskState: TaskCodexStateReader? = nil
     var changedFiles: [TaskChangedFileRow] = []
     var defaultAuthor: (name: String, harness: HarnessKind)? = nil
     let onClose: () -> Void
@@ -18,6 +20,8 @@ struct TaskFilesPane: View {
         FilesPane(workspaceURL: workspaceURL,
                   state: path.map { workspace.fileTabs.reader(for: $0, in: workspaceURL) } ?? workspace.files,
                   onClose: onClose, openInBrowser: openInBrowser, tab: tab,
+                  transcript: path == nil ? transcript : nil,
+                  codexTaskState: path == nil ? codexTaskState : nil,
                   changedFiles: changedFiles,
                   defaultAuthor: defaultAuthor,
                   openFile: { if !workspace.openFileTab($0, in: workspaceURL) { NSSound.beep() } },
@@ -38,6 +42,8 @@ struct FilesPane: View {
     let onClose: () -> Void
     var openInBrowser: (@MainActor (URL) -> Void)?
     var tab: WorkSurfaceTab?
+    var transcript: TaskTranscriptReader? = nil
+    var codexTaskState: TaskCodexStateReader? = nil
     var changedFiles: [TaskChangedFileRow] = []
     var defaultAuthor: (name: String, harness: HarnessKind)? = nil
     var openFile: ((URL) -> Void)?
@@ -52,6 +58,7 @@ struct FilesPane: View {
     @State private var confirmsDiscard = false
     @State private var preview: (documentID: UUID, revision: UUID, content: WorkspaceFilePreview)?
     @State private var mountedReader: UUID?
+    @State private var mountedMarkdownEditor: UUID?
     @State private var panelWidth: CGFloat = 0
     @AppStorage(FileAutoSavePreference.key) private var autoSaveEnabled = true
     @Environment(\.openURL) private var openURL
@@ -114,12 +121,12 @@ struct FilesPane: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width.rounded() } action: { panelWidth = $0 }
         .onChange(of: state.document?.id) { _, id in
             if preview?.documentID != id { preview = nil }
+            if mountedMarkdownEditor != id { mountedMarkdownEditor = nil }
             confirmsDiscard = false
         }
         .onChange(of: autoSaveEnabled) { _, enabled in
-            if enabled, state.isDirty, state.conflict == nil {
-                Task { await state.save(in: workspaceURL) }
-            }
+            guard NewDesign.isOn, enabled, state.isAutoSaveEnabled(), state.isDirty, state.conflict == nil else { return }
+            Task { await state.save(in: workspaceURL) }
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { _ in
             Task { await state.flushAutoSaveIfEnabled(in: workspaceURL) }
@@ -168,18 +175,25 @@ struct FilesPane: View {
     @ViewBuilder
     private var explorerView: some View {
         if NewDesign.isOn {
-            FilesDesignTreeView(
-                workspaceName: workspaceURL.lastPathComponent,
-                query: $state.preferences.query,
-                paths: state.index.paths,
-                matches: state.matches,
-                changedFiles: changedFiles,
-                isIndexing: state.isIndexing,
-                isLimited: state.index.isLimited,
-                indexError: state.indexError,
-                onOpen: open,
-                rowMenu: fileMenu
-            )
+            TaskChangedFilesExplorerScope(
+                workspaceURL: workspaceURL,
+                transcript: transcript,
+                codexTaskState: codexTaskState,
+                staticChangedFiles: changedFiles
+            ) { resolvedChangedFiles in
+                FilesDesignTreeView(
+                    workspaceName: workspaceURL.lastPathComponent,
+                    query: $state.preferences.query,
+                    paths: state.index.paths,
+                    matches: state.matches,
+                    changedFiles: resolvedChangedFiles,
+                    isIndexing: state.isIndexing,
+                    isLimited: state.index.isLimited,
+                    indexError: state.indexError,
+                    onOpen: open,
+                    rowMenu: fileMenu
+                )
+            }
         } else {
             filePicker
         }
@@ -188,16 +202,14 @@ struct FilesPane: View {
     @ViewBuilder
     private var fileControls: some View {
         fileViewPicker
-        if !autoSaveEnabled, state.isDirty {
+        if state.isDirty {
             Button(L10n.string("Save")) { Task { await state.save(in: workspaceURL) } }
                 .keyboardShortcut("s", modifiers: .command)
                 .disabled(!state.canEdit)
-            ParityIconButton(systemName: "arrow.uturn.backward", help: L10n.string("Revert")) { confirmsDiscard = true }
-                .disabled(state.isSaving)
-        } else if state.isDirty {
-            Button(L10n.string("Save")) { Task { await state.save(in: workspaceURL) } }
-                .keyboardShortcut("s", modifiers: .command)
-                .disabled(!state.canEdit)
+            if !NewDesign.isOn || !state.isAutoSaveEnabled() {
+                ParityIconButton(systemName: "arrow.uturn.backward", help: L10n.string("Revert")) { confirmsDiscard = true }
+                    .disabled(state.isSaving)
+            }
         }
         if !isExplorer, let page = state.preferences.selectedPath.flatMap(webPage), let openInBrowser {
             ParityIconButton(systemName: "globe", help: L10n.string("Open in the browser panel")) { openInBrowser(page) }
@@ -235,8 +247,10 @@ struct FilesPane: View {
 
     @ViewBuilder
     private func fileMoreMenu(_ path: String) -> some View {
-        Toggle(L10n.string("Auto-Save"), isOn: $autoSaveEnabled)
-        Divider()
+        if NewDesign.isOn {
+            Toggle(L10n.string("Auto-Save"), isOn: $autoSaveEnabled)
+            Divider()
+        }
         if let onAttachFile, state.isLocal {
             Button(L10n.string("Attach File to Message")) { onAttachFile(fileURL(path)) }
         }
@@ -400,17 +414,25 @@ struct FilesPane: View {
                         .allowsHitTesting(isSource)
                         .accessibilityHidden(!isSource)
                 }
-                if isLiveMarkdown {
+                let keepMarkdownMounted = isLiveMarkdown
+                    || (mountedMarkdownEditor == document.id && state.previewKind == .markdown
+                        && document.isEditable && allowsPreview(document))
+                if keepMarkdownMounted {
                     let folder = state.isLocal ? fileURL(document.path).deletingLastPathComponent() : nil
                     WorkspaceMarkdownEditor(
                         document: document,
                         externalChangeRevision: state.externalChangeRevision,
                         documentFolder: folder,
+                        workspaceURL: state.isLocal ? workspaceURL : nil,
                         onEdit: document.isEditable ? { state.edit($0, in: workspaceURL) } : nil,
                         onAttachSelection: attachHandler,
-                        focus: keyboardFocus
+                        focus: isLiveMarkdown ? keyboardFocus : nil,
+                        isVisible: isLiveMarkdown
                     )
                     .id(document.id)
+                    .opacity(isLiveMarkdown ? 1 : 0)
+                    .allowsHitTesting(isLiveMarkdown)
+                    .accessibilityHidden(!isLiveMarkdown)
                 } else if !isSource {
                     renderedFile(document)
                 }
@@ -418,6 +440,9 @@ struct FilesPane: View {
         }
         .onChange(of: isSource ? document.id : nil, initial: true) { _, id in
             if let id { mountedReader = id }
+        }
+        .onChange(of: isLiveMarkdown ? document.id : nil, initial: true) { _, id in
+            if let id { mountedMarkdownEditor = id }
         }
         .task(id: (isSource || isLiveMarkdown) ? nil : document.revision) {
             guard !isSource, !isLiveMarkdown, preview?.revision != document.revision, let kind = state.previewKind else { return }
@@ -626,5 +651,26 @@ struct FileElsewhereButtons: View {
         var isDirectory: ObjCBool = false
         return FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory)
             && (isDirectory.boolValue ? NSWorkspace.shared.isFilePackage(atPath: path) : FileManager.default.isExecutableFile(atPath: path))
+    }
+}
+
+private struct TaskChangedFilesExplorerScope<Content: View>: View {
+    let workspaceURL: URL
+    let transcript: TaskTranscriptReader?
+    let codexTaskState: TaskCodexStateReader?
+    let staticChangedFiles: [TaskChangedFileRow]
+    @ViewBuilder let content: ([TaskChangedFileRow]) -> Content
+
+    var body: some View {
+        let rows: [TaskChangedFileRow] = if let transcript {
+            TaskChangedFilesProjection.rows(
+                entries: transcript.read().entries,
+                codexThread: codexTaskState?.read()?.thread,
+                workspaceURL: workspaceURL
+            )
+        } else {
+            staticChangedFiles
+        }
+        content(rows)
     }
 }

@@ -154,7 +154,8 @@ struct TaskDetail: View {
                             workspaceURL: session.workspaceURL,
                             workspace: workspaceState,
                             tab: tab,
-                            changedFiles: taskChangedFiles,
+                            transcript: transcript,
+                            codexTaskState: codexTaskState,
                             defaultAuthor: (session.harness.displayName, session.harness),
                             onClose: { closeSidePanelTab(tab.id) },
                             openInBrowser: openInTaskBrowser,
@@ -506,14 +507,6 @@ struct TaskDetail: View {
     private func openDirtyFileTab(_ path: String) {
         let url = WorkspaceFileLocation.url(for: path, in: session.workspaceURL)
         _ = workspaceState.openFileTab(url, in: session.workspaceURL)
-    }
-
-    private var taskChangedFiles: [TaskChangedFileRow] {
-        TaskChangedFilesProjection.rows(
-            entries: entries,
-            codexThread: readCodexState()?.thread,
-            workspaceURL: session.workspaceURL
-        )
     }
 
     private func codexStatusPanel(_ status: CodexStatusPanelState) -> some View {
@@ -1004,6 +997,10 @@ struct TaskDetail: View {
     private var sidePanelNavigation: WorkSurfaceNavigation {
         let filePaths = workspaceState.openFilePaths
         let tasks = sidePanelTasks
+        var openInWindowTab: (@MainActor @Sendable () -> Void)?
+        if canOpenActiveSidePanelInWindowTab {
+            openInWindowTab = { openActiveSidePanelInWindowTab() }
+        }
         return WorkSurfaceNavigation(
             tabs: panelState.trailingTabs.compactMap { id in
                 if let taskID = TaskSurfaceNavigationProjection.taskID(inTab: id) {
@@ -1021,28 +1018,30 @@ struct TaskDetail: View {
             closeTab: { id in closeSidePanelTab(id) },
             closeTabs: { ids in closeSidePanelTabs(ids) },
             closePanel: closeTrailingSurface,
-            openInWindowTab: { openActiveSidePanelInWindowTab() },
+            openInWindowTab: openInWindowTab,
             browserMenu: .make(for: workspaceState),
             owner: session.id
         )
     }
 
+    private var canOpenActiveSidePanelInWindowTab: Bool {
+        guard openWindowItemInNewTab != nil, let activeID = panelState.trailingSurfaceID else { return false }
+        if TaskSurfaceNavigationProjection.taskID(inTab: activeID) != nil { return true }
+        if activeID == "sideChat", workspaceState.sideChatSessionID != nil { return true }
+        return false
+    }
+
     private func openActiveSidePanelInWindowTab() {
-        if let activeID = panelState.trailingSurfaceID {
-            if let taskID = TaskSurfaceNavigationProjection.taskID(inTab: activeID),
-               let openWindowItemInNewTab {
-                closeSidePanelTab(activeID)
-                openWindowItemInNewTab.open(.session(taskID))
-                return
-            }
-            if activeID == "sideChat", let sideChatID = workspaceState.sideChatSessionID,
-               let openWindowItemInNewTab {
-                closeSidePanelTab(activeID)
-                openWindowItemInNewTab.open(.session(sideChatID))
-                return
-            }
+        guard let activeID = panelState.trailingSurfaceID, let openWindowItemInNewTab else { return }
+        if let taskID = TaskSurfaceNavigationProjection.taskID(inTab: activeID) {
+            closeSidePanelTab(activeID)
+            openWindowItemInNewTab.open(.session(taskID))
+            return
         }
-        workspaceState.layout.isExpanded.toggle()
+        if activeID == "sideChat", let sideChatID = workspaceState.sideChatSessionID {
+            closeSidePanelTab(activeID)
+            openWindowItemInNewTab.open(.session(sideChatID))
+        }
     }
 
     private var sidePanelChoices: [WorkSurfaceTab] {

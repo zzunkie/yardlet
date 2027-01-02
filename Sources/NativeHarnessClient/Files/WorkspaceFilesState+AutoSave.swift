@@ -9,19 +9,25 @@ extension WorkspaceFilesState {
 
     func flushAutoSaveIfEnabled(in workspace: URL) async {
         cancelAutoSave()
-        guard isAutoSaveEnabled(), isDirty, conflict == nil else { return }
-        await save(in: workspace)
+        guard isAutoSaveEnabled(), conflict == nil else { return }
+        guard let path = document?.path ?? preferences.selectedPath else { return }
+        guard preferences.drafts?[path] != nil || isSavingPath(path) else { return }
+        await save(at: path, in: workspace)
     }
 
     func saveIfDirty(in workspace: URL) async {
         cancelAutoSave()
-        guard isDirty, conflict == nil else { return }
-        await save(in: workspace)
+        guard conflict == nil else { return }
+        guard let path = document?.path ?? preferences.selectedPath else { return }
+        guard preferences.drafts?[path] != nil || isSavingPath(path) else { return }
+        await save(at: path, in: workspace)
     }
 
     func flushOnReconnect(in workspace: URL) async {
-        guard isDirty, conflict == nil, isAutoSaveEnabled() else { return }
-        await save(in: workspace)
+        guard isAutoSaveEnabled(), conflict == nil else { return }
+        guard let path = document?.path ?? preferences.selectedPath else { return }
+        guard preferences.drafts?[path] != nil || isSavingPath(path) else { return }
+        await save(at: path, in: workspace)
     }
 
     func setConflictChoice(_ choice: FileMergeChoice, for conflictID: Int) {
@@ -116,15 +122,25 @@ extension WorkspaceFilesState {
         }
     }
 
-    func handleChangedOnDisk(path: String, draft: WorkspaceFileDraft, in workspace: URL) async -> DiskChangeOutcome {
+    func handleChangedOnDisk(path: String, sentDraft: WorkspaceFileDraft, in workspace: URL) async -> DiskChangeOutcome {
         do {
             let content = try await provider.read(.init(relativePath: path), in: workspace)
+            guard let latest = preferences.drafts?[path] else {
+                if self.document?.path == path {
+                    setSaveState(status: .saved, error: nil, conflict: nil)
+                }
+                return .completed
+            }
             guard case let .document(diskDoc) = content, let diskDigest = diskDoc.sourceDigest else {
+                if var kept = preferences.drafts?[path] {
+                    kept.unanswered = sentDraft.unanswered
+                    keep(kept, at: path)
+                }
                 let next = WorkspaceFileConflict.missing(
                     path: path,
-                    baseText: draft.originalText,
-                    mineText: draft.text,
-                    encoding: draft.encoding,
+                    baseText: latest.originalText,
+                    mineText: latest.text,
+                    encoding: latest.encoding,
                     authorName: conflict?.authorName,
                     authorHarness: conflict?.authorHarness
                 )
@@ -132,7 +148,7 @@ extension WorkspaceFilesState {
                 return .paused
             }
 
-            if diskDoc.text.isSameText(as: draft.text) {
+            if diskDoc.text.isSameText(as: latest.text) {
                 keep(nil, at: path)
                 setSaveState(status: .saved, error: nil, conflict: nil)
                 if let shown = document, shown.path == path {
@@ -141,7 +157,7 @@ extension WorkspaceFilesState {
                 return .completed
             }
 
-            let merge = FileThreeWayMerge.merge(base: draft.originalText, mine: draft.text, disk: diskDoc.text)
+            let merge = FileThreeWayMerge.merge(base: latest.originalText, mine: latest.text, disk: diskDoc.text)
             if !merge.hasConflicts {
                 let mergedText = merge.resolvedText()
                 if mergedText.isSameText(as: diskDoc.text) {
@@ -162,14 +178,18 @@ extension WorkspaceFilesState {
                 return .retryMerged
             }
 
+            if var kept = preferences.drafts?[path] {
+                kept.unanswered = sentDraft.unanswered
+                keep(kept, at: path)
+            }
             let existing = conflict?.path == path ? conflict : nil
             let next = WorkspaceFileConflict.overlapping(
                 path: path,
-                baseText: draft.originalText,
-                mineText: draft.text,
+                baseText: latest.originalText,
+                mineText: latest.text,
                 diskText: diskDoc.text,
                 diskDigest: diskDigest,
-                encoding: draft.encoding,
+                encoding: latest.encoding,
                 merge: merge,
                 existingChoices: existing?.choices ?? [:],
                 authorName: existing?.authorName,
@@ -186,13 +206,18 @@ extension WorkspaceFilesState {
             }
             return .paused
         } catch {
+            let latest = preferences.drafts?[path] ?? sentDraft
+            if var kept = preferences.drafts?[path] {
+                kept.unanswered = sentDraft.unanswered
+                keep(kept, at: path)
+            }
             if Self.isMissingFileError(error) {
                 let existing = conflict?.path == path ? conflict : nil
                 let next = WorkspaceFileConflict.missing(
                     path: path,
-                    baseText: draft.originalText,
-                    mineText: draft.text,
-                    encoding: draft.encoding,
+                    baseText: latest.originalText,
+                    mineText: latest.text,
+                    encoding: latest.encoding,
                     authorName: existing?.authorName,
                     authorHarness: existing?.authorHarness
                 )

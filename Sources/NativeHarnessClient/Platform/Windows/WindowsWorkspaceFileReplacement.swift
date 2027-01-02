@@ -22,6 +22,65 @@ enum WorkspaceFileReplacement {
                         authorize: authorize)
     }
 
+    static func create(path: String, in root: URL, with data: Data, maximumBytes: Int) throws {
+        guard data.count <= maximumBytes else { throw WorkspaceFileError.tooLarge }
+        let names = PathRules.windows.names(path)
+        guard let name = names.last, names.allSatisfy(ScopedFiles.isPlainName) else {
+            throw WorkspaceFileError.outsideWorkspace
+        }
+        let scoped = ScopedFiles(root: root)
+        var prefix: [String] = []
+        for folder in names.dropLast() {
+            let made = scoped.inFolder(prefix) { parent -> Bool? in
+                if let existing = WindowsScopedFolder.openChild(folder, in: parent, directory: true) {
+                    CloseHandle(existing.handle)
+                    return true
+                }
+                _ = WindowsScopedFolder.child(parent, folder).withCString(encodedAs: UTF16.self) { CreateDirectoryW($0, nil) }
+                guard let opened = WindowsScopedFolder.openChild(folder, in: parent, directory: true) else { return false }
+                CloseHandle(opened.handle)
+                return true
+            }
+            guard made == true else { throw WorkspaceFileError.outsideWorkspace }
+            prefix.append(folder)
+        }
+        let created = try scoped.inFolder(prefix) { folder -> Bool? in
+            let location = WindowsScopedFolder.child(folder, name)
+            let handle = location.withCString(encodedAs: UTF16.self) {
+                CreateFileW($0, DWORD(GENERIC_WRITE) | DWORD(DELETE), DWORD(FILE_SHARE_READ), nil,
+                            DWORD(CREATE_NEW), DWORD(FILE_FLAG_OPEN_REPARSE_POINT) | DWORD(FILE_ATTRIBUTE_NORMAL), nil)
+            }
+            guard let handle, handle != INVALID_HANDLE_VALUE else {
+                let code = GetLastError()
+                if code == DWORD(ERROR_FILE_EXISTS) || code == DWORD(ERROR_ALREADY_EXISTS) {
+                    throw WorkspaceFileError.changedOnDisk
+                }
+                throw refusal(code, name)
+            }
+            var committed = false
+            defer {
+                if !committed { removeOnClose(handle) }
+                CloseHandle(handle)
+            }
+            try data.withUnsafeBytes { bytes in
+                var offset = 0
+                while offset < bytes.count {
+                    var written: DWORD = 0
+                    guard WriteFile(handle, bytes.baseAddress! + offset,
+                                    DWORD(min(bytes.count - offset, 1 << 20)), &written, nil) else {
+                        throw refusal(GetLastError(), name)
+                    }
+                    guard written > 0 else { throw WorkspaceFileError.notWritable }
+                    offset += Int(written)
+                }
+            }
+            guard FlushFileBuffers(handle) else { throw refusal(GetLastError(), name) }
+            committed = true
+            return true
+        }
+        guard created == true else { throw WorkspaceFileError.notWritable }
+    }
+
     private static func isHeld(_ error: CocoaError) -> Bool {
         guard let cause = error.userInfo[NSUnderlyingErrorKey] as? NSError else { return false }
         return passing.contains { Int($0) == cause.code }

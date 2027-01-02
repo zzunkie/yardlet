@@ -11,7 +11,9 @@ in place, merges concurrent edits from disk with a three-way merge, and opens fi
   can be edited in place. Images, PDFs, movies and audio open in preview-only views. Other binary files open in their
   default external app.
 - **Outside the workspace**: files outside the task workspace open read-only, except files inside the Notes folder,
-  Yardlet's own data folder and personal agent memory folders (`WorkspaceFileEditPolicy`).
+  Yardlet's chat workspace folder (`Documents/Yardlet`), Yardlet's bot definition and working folders (`bots/` and
+  `bot-work/` inside `~/.yardlet`), and valid Hermes personal agent memory files (`SOUL.md`, `memories/USER.md`,
+  `memories/MEMORY.md` under `profiles/<profile>/`) (`WorkspaceFileEditPolicy`).
 
 ## Auto-save and manual save
 
@@ -53,5 +55,6 @@ toggle switches between live editing and source view, and Markdown files over 1 
   Windsurf, Sublime Text and others) and orders them most-recently-used first (`YardletExternalEditorMRU`) in the
   file's `⋯` and context menus, validating launch targets before opening.
 - **Side-panel tab bar**: in the new design, the active tab shows its icon, title and close button inside a lifted
-  capsule while inactive tabs show icons (or titles when space allows), with **Open in Window Tab** and **Close** on
-  the right.
+  capsule while inactive tabs show icons (or titles when space allows). Task and side-chat tabs offer **Open in Window
+  Tab** alongside **Close** on the right, while other side-panel tabs keep **Expand panel / Restore split view**
+  alongside **Close**.

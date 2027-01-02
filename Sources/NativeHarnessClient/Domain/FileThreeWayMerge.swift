@@ -44,6 +44,8 @@ struct FileThreeWayMergeResult: Equatable, Sendable {
     let autoMergedCount: Int
     let lineEnding: FileLineEnding
     let trailingNewline: Bool
+    let mineTrailingNewline: Bool
+    let diskTrailingNewline: Bool
 
     var hasConflicts: Bool { !conflicts.isEmpty }
 
@@ -65,9 +67,28 @@ struct FileThreeWayMergeResult: Equatable, Sendable {
                 }
             }
         }
-        guard !output.isEmpty else { return trailingNewline ? lineEnding.rawValue : "" }
+        guard !output.isEmpty else { return "" }
+        let endsWithNewline: Bool
+        if case let .conflict(lastConflict)? = segments.last {
+            switch choices[lastConflict.id] ?? .mine {
+            case .mine:
+                endsWithNewline = mineTrailingNewline
+            case .disk:
+                endsWithNewline = diskTrailingNewline
+            case .both:
+                if lastConflict.diskLines.isEmpty {
+                    endsWithNewline = mineTrailingNewline
+                } else if lastConflict.mineLines.isEmpty {
+                    endsWithNewline = diskTrailingNewline
+                } else {
+                    endsWithNewline = diskTrailingNewline || mineTrailingNewline
+                }
+            }
+        } else {
+            endsWithNewline = trailingNewline
+        }
         let joined = output.joined(separator: lineEnding.rawValue)
-        return trailingNewline ? joined + lineEnding.rawValue : joined
+        return endsWithNewline ? joined + lineEnding.rawValue : joined
     }
 }
 
@@ -98,7 +119,9 @@ enum FileThreeWayMerge {
                 conflicts: [],
                 autoMergedCount: normMine == normBase ? 0 : 1,
                 lineEnding: lineEnding,
-                trailingNewline: trailingNewline
+                trailingNewline: trailingNewline,
+                mineTrailingNewline: mineTrailing,
+                diskTrailingNewline: diskTrailing
             )
         }
         if normMine == normBase {
@@ -108,7 +131,9 @@ enum FileThreeWayMerge {
                 conflicts: [],
                 autoMergedCount: 1,
                 lineEnding: lineEnding,
-                trailingNewline: diskTrailing
+                trailingNewline: diskTrailing,
+                mineTrailingNewline: mineTrailing,
+                diskTrailingNewline: diskTrailing
             )
         }
         if normDisk == normBase {
@@ -118,7 +143,9 @@ enum FileThreeWayMerge {
                 conflicts: [],
                 autoMergedCount: 1,
                 lineEnding: lineEnding,
-                trailingNewline: mineTrailing
+                trailingNewline: mineTrailing,
+                mineTrailingNewline: mineTrailing,
+                diskTrailingNewline: diskTrailing
             )
         }
 
@@ -219,7 +246,9 @@ enum FileThreeWayMerge {
             conflicts: conflicts,
             autoMergedCount: autoMerged,
             lineEnding: lineEnding,
-            trailingNewline: trailingNewline
+            trailingNewline: trailingNewline,
+            mineTrailingNewline: mineTrailing,
+            diskTrailingNewline: diskTrailing
         )
     }
 

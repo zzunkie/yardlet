@@ -2,12 +2,17 @@ import AppKit
 import SwiftUI
 
 struct WorkspaceMarkdownEditor: View {
+    nonisolated static let maxImageBytes = 20 * 1_048_576
+    nonisolated static let imageExtensions: Set<String> = NoteLibrary.imageExtensions.union(["bmp"])
+
     let document: WorkspaceFileDocument
     let externalChangeRevision: UUID
     let documentFolder: URL?
+    var workspaceURL: URL? = nil
     let onEdit: ((String) -> Void)?
     var onAttachSelection: ((String) -> Void)?
     var focus: TaskKeyboardFocus?
+    var isVisible = true
 
     @State private var bridge = MarkdownEditorBridge()
     @Environment(\.yardletInterfaceScale) private var scale
@@ -19,11 +24,13 @@ struct WorkspaceMarkdownEditor: View {
                     document: document,
                     externalChangeRevision: externalChangeRevision,
                     documentFolder: documentFolder,
+                    workspaceURL: workspaceURL,
                     bridge: bridge,
                     minHeight: max(180, proxy.size.height - 48),
                     onEdit: onEdit,
                     onAttachSelection: onAttachSelection,
-                    focus: focus
+                    focus: focus,
+                    isVisible: isVisible
                 )
                 .overlay(alignment: .topLeading) {
                     ZStack(alignment: .topLeading) {
@@ -46,6 +53,41 @@ struct WorkspaceMarkdownEditor: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
+    }
+
+    nonisolated static func safeImageURL(
+        for source: String,
+        documentFolder: URL,
+        workspaceURL: URL?,
+        defaults: UserDefaults = .yardlet,
+        extraWritableRoots: [URL] = [],
+        fileManager: FileManager = .default
+    ) -> URL? {
+        guard !source.isEmpty, !source.contains("\\") else { return nil }
+        guard let url = URL(string: source, relativeTo: documentFolder)?.absoluteURL,
+              url.isFileURL else { return nil }
+        if let host = url.host, !host.isEmpty, host != "localhost" { return nil }
+        let standardized = url.standardizedFileURL
+        guard DiskLook.isQuick(standardized) else { return nil }
+        guard imageExtensions.contains(standardized.pathExtension.lowercased()) else { return nil }
+        let nativePath = standardized.path(percentEncoded: false)
+        guard let attrs = try? fileManager.attributesOfItem(atPath: nativePath),
+              attrs[.type] as? FileAttributeType == .typeRegular else { return nil }
+        if let size = (attrs[.size] as? NSNumber)?.intValue, size <= 0 || size > maxImageBytes {
+            return nil
+        }
+        if let workspaceURL {
+            let insideWorkspace = (try? WorkspaceFileLocation.resolve(standardized, in: workspaceURL)) != nil
+            let allowedOutside = WorkspaceFileEditPolicy.allowsOutsideEditing(
+                of: standardized,
+                defaults: defaults,
+                extraWritableRoots: extraWritableRoots
+            )
+            guard insideWorkspace || allowedOutside else { return nil }
+        } else {
+            guard (try? WorkspaceFileLocation.resolve(standardized, in: documentFolder)) != nil else { return nil }
+        }
+        return standardized
     }
 }
 
@@ -83,11 +125,13 @@ private struct WorkspaceMarkdownTextEditor: NSViewRepresentable {
     let document: WorkspaceFileDocument
     let externalChangeRevision: UUID
     let documentFolder: URL?
+    let workspaceURL: URL?
     let bridge: MarkdownEditorBridge
     let minHeight: CGFloat
     let onEdit: ((String) -> Void)?
     let onAttachSelection: ((String) -> Void)?
     let focus: TaskKeyboardFocus?
+    let isVisible: Bool
 
     func makeCoordinator() -> Coordinator { Coordinator(bridge: bridge) }
 
@@ -103,25 +147,43 @@ private struct WorkspaceMarkdownTextEditor: NSViewRepresentable {
         coordinator.onEdit = onEdit
         coordinator.onAttachSelection = onAttachSelection
         coordinator.documentFolder = documentFolder
+        coordinator.workspaceURL = workspaceURL
         coordinator.bridge = bridge
         bridge.textView = view
         bridge.onHeightsChanged = { [weak coordinator, weak view] in
             guard let coordinator, let view else { return }
             coordinator.restyle(view)
         }
-        view.isEditable = onEdit != nil
+        if !isVisible, let window = view.window, window.firstResponder === view {
+            window.makeFirstResponder(nil)
+        }
+        view.isHidden = !isVisible
+        view.isEditable = isVisible && onEdit != nil
         let palette = NotePalette(context.environment)
         var needsStyle = palette != view.palette
         view.palette = palette
         let swappedDocument = coordinator.documentID != document.id
         let externalUpdate = coordinator.externalChangeRevision != externalChangeRevision && view.string != document.text
-        if swappedDocument || externalUpdate {
+        let revisionSync = !swappedDocument && !externalUpdate
+            && coordinator.documentRevision != document.revision && view.string != document.text
+        if swappedDocument || externalUpdate || revisionSync {
             coordinator.documentID = document.id
+            coordinator.documentRevision = document.revision
             coordinator.externalChangeRevision = externalChangeRevision
             view.discardComposition()
             coordinator.isApplying = true
             let previousSelection = view.selectedRange()
-            view.string = document.text
+            if revisionSync {
+                let fullRange = NSRange(location: 0, length: (view.string as NSString).length)
+                if view.shouldChangeText(in: fullRange, replacementString: document.text) {
+                    view.textStorage?.replaceCharacters(in: fullRange, with: document.text)
+                    view.didChangeText()
+                } else {
+                    view.string = document.text
+                }
+            } else {
+                view.string = document.text
+            }
             if swappedDocument {
                 view.undoManager?.removeAllActions(withTarget: view.textStorage as Any)
                 view.setSelectedRange(NSRange(location: 0, length: 0))
@@ -134,10 +196,11 @@ private struct WorkspaceMarkdownTextEditor: NSViewRepresentable {
             coordinator.isApplying = false
             needsStyle = true
         } else {
+            coordinator.documentRevision = document.revision
             coordinator.externalChangeRevision = externalChangeRevision
         }
         if needsStyle { coordinator.restyle(view) }
-        if let request = focus?.request, request.target == .files {
+        if isVisible, let request = focus?.request, request.target == .files {
             DispatchQueue.main.async { [weak view] in
                 guard let view, !view.isHiddenOrHasHiddenAncestor, let window = view.window, focus?.consume(request) == true else { return }
                 window.makeFirstResponder(view)
@@ -158,8 +221,10 @@ private struct WorkspaceMarkdownTextEditor: NSViewRepresentable {
     final class Coordinator: NSObject, NSTextViewDelegate {
         var bridge: MarkdownEditorBridge
         var documentID: UUID?
+        var documentRevision: UUID?
         var externalChangeRevision: UUID?
         var documentFolder: URL?
+        var workspaceURL: URL?
         var onEdit: ((String) -> Void)?
         var onAttachSelection: ((String) -> Void)?
         var isApplying = false
@@ -312,9 +377,11 @@ private struct WorkspaceMarkdownTextEditor: NSViewRepresentable {
                 guard case let .image(source) = line.kind else { continue }
                 if let cached = imageCache[source] {
                     found[line.range.location] = cached
-                } else if let url = URL(string: source, relativeTo: folder)?.absoluteURL,
-                          url.isFileURL,
-                          let image = NSImage(contentsOf: url) {
+                } else if let url = WorkspaceMarkdownEditor.safeImageURL(
+                    for: source,
+                    documentFolder: folder,
+                    workspaceURL: workspaceURL
+                ), let image = NSImage(contentsOf: url) {
                     imageCache[source] = image
                     found[line.range.location] = image
                 }

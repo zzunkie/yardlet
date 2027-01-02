@@ -56,12 +56,16 @@ enum ExternalEditorCatalog {
     static func isSafeLaunchTarget(_ url: URL, fileManager: FileManager = .default) -> Bool {
         guard url.isFileURL else { return false }
         if let host = url.host, !host.isEmpty, host != "localhost" { return false }
-        let path = url.standardizedFileURL.path(percentEncoded: false)
+        let resolved = url.standardizedFileURL.resolvingSymlinksInPath()
+        let path = resolved.path(percentEncoded: false)
         let trimmed = path.count > 1 && path.hasSuffix("/") ? String(path.dropLast()) : path
-        guard !trimmed.isEmpty else { return false }
-        var isDirectory: ObjCBool = false
-        guard fileManager.fileExists(atPath: trimmed, isDirectory: &isDirectory) else { return false }
-        if isDirectory.boolValue && trimmed.lowercased().hasSuffix(".app") { return false }
+        guard !trimmed.isEmpty, !trimmed.lowercased().hasSuffix(".app") else { return false }
+        guard let attrs = try? fileManager.attributesOfItem(atPath: trimmed),
+              attrs[.type] as? FileAttributeType == .typeRegular else { return false }
+        if let values = try? resolved.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey, .isPackageKey, .isSymbolicLinkKey]) {
+            guard values.isRegularFile == true, values.isDirectory != true,
+                  values.isPackage != true, values.isSymbolicLink != true else { return false }
+        }
         return true
     }
 

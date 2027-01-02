@@ -105,4 +105,31 @@ final class FileThreeWayMergeTests: XCTestCase {
         XCTAssertEqual(result.conflicts.count, 1)
         XCTAssertEqual(result.resolvedText(choices: [0: .both]), "top\nmiddle-me\nmiddle-disk\nbottom\n")
     }
+
+    func testEmptySideConflictPreservesNonEmptyTrailingNewline() {
+        let mineEmpty = FileThreeWayMerge.merge(base: "old\n", mine: "", disk: "new\n")
+        XCTAssertTrue(mineEmpty.hasConflicts)
+        XCTAssertEqual(mineEmpty.resolvedText(choices: [0: .mine]), "")
+        XCTAssertEqual(mineEmpty.resolvedText(choices: [0: .disk]), "new\n")
+        XCTAssertEqual(mineEmpty.resolvedText(choices: [0: .both]), "new\n")
+
+        let diskEmpty = FileThreeWayMerge.merge(base: "old\n", mine: "new\n", disk: "")
+        XCTAssertTrue(diskEmpty.hasConflicts)
+        XCTAssertEqual(diskEmpty.resolvedText(choices: [0: .mine]), "new\n")
+        XCTAssertEqual(diskEmpty.resolvedText(choices: [0: .disk]), "")
+        XCTAssertEqual(diskEmpty.resolvedText(choices: [0: .both]), "new\n")
+
+        let crlfMineEmpty = FileThreeWayMerge.merge(base: "old\r\n", mine: "", disk: "new\r\n")
+        XCTAssertEqual(crlfMineEmpty.resolvedText(choices: [0: .disk]), "new\r\n")
+    }
+
+    func testCleanDeletionOfAllLinesReturnsEmptyStringWhileSingleBlankLineIsPreserved() {
+        let allDeleted = FileThreeWayMerge.merge(base: "first\nsecond\n", mine: "second\n", disk: "first\n")
+        XCTAssertFalse(allDeleted.hasConflicts)
+        XCTAssertEqual(allDeleted.resolvedText(), "")
+
+        let singleBlankLine = FileThreeWayMerge.merge(base: "first\n\n", mine: "\n", disk: "first\n\n")
+        XCTAssertFalse(singleBlankLine.hasConflicts)
+        XCTAssertEqual(singleBlankLine.resolvedText(), "\n")
+    }
 }

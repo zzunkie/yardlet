@@ -11,6 +11,23 @@ struct TaskChangedFileRow: Identifiable, Equatable, Sendable {
 }
 
 enum TaskChangedFilesProjection {
+    private final class RootCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var canonicalByRaw: [String: String] = [:]
+
+        func roots(for workspaceURL: URL) -> (raw: String, canonical: String) {
+            let raw = PathRules.current.nativePath(of: workspaceURL.standardizedFileURL)
+            if let cached = lock.withLock({ canonicalByRaw[raw] }) {
+                return (raw, cached)
+            }
+            let canonical = WorkspaceFileLocation.normalizedPath(of: workspaceURL)
+            lock.withLock { canonicalByRaw[raw] = canonical }
+            return (raw, canonical)
+        }
+    }
+
+    private static let rootCache = RootCache()
+
     static func rows(
         entries: [TranscriptEntry],
         codexThread: CodexThreadState?,
@@ -18,9 +35,10 @@ enum TaskChangedFilesProjection {
     ) -> [TaskChangedFileRow] {
         var order: [String] = []
         var byPath: [String: TaskChangedFileRow] = [:]
+        let roots = rootCache.roots(for: workspaceURL)
 
         func merge(path rawPath: String, additions: Int, deletions: Int, isNew: Bool) {
-            let relative = relativePath(of: rawPath, workspaceURL: workspaceURL)
+            let relative = relativePath(of: rawPath, rawRoot: roots.raw, canonicalRoot: roots.canonical)
             guard !relative.isEmpty, !PathRules.current.isAbsolute(relative) else { return }
             if let existing = byPath[relative] {
                 byPath[relative] = TaskChangedFileRow(
@@ -112,10 +130,19 @@ enum TaskChangedFilesProjection {
         return (name, String(path[..<slash]))
     }
 
-    private static func relativePath(of path: String, workspaceURL: URL) -> String {
-        guard PathRules.current.isAbsolute(path) else { return path }
-        let root = WorkspaceFileLocation.normalizedPath(of: workspaceURL)
-        let target = WorkspaceFileLocation.normalizedPath(of: URL(filePath: path))
-        return PathRules.current.relativePath(of: target, in: root) ?? path
+    private static func relativePath(of path: String, rawRoot: String, canonicalRoot: String) -> String {
+        let rules = PathRules.current
+        guard rules.isAbsolute(path) else { return path }
+        let lexical = rules.nativePath(of: URL(filePath: path).standardizedFileURL)
+        if let relative = rules.relativePath(of: lexical, in: rawRoot) { return relative }
+        if canonicalRoot != rawRoot, let relative = rules.relativePath(of: lexical, in: canonicalRoot) { return relative }
+        if lexical.hasPrefix("/private/") {
+            let trimmed = String(lexical.dropFirst("/private".count))
+            if let relative = rules.relativePath(of: trimmed, in: rawRoot) { return relative }
+        } else if lexical.hasPrefix("/var/") || lexical.hasPrefix("/tmp/") {
+            let prefixed = "/private" + lexical
+            if let relative = rules.relativePath(of: prefixed, in: canonicalRoot) { return relative }
+        }
+        return path
     }
 }
