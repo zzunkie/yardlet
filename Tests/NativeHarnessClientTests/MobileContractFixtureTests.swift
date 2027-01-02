@@ -1,6 +1,7 @@
 import Foundation
 import XCTest
 import YardletRemote
+@testable import NativeHarnessClient
 
 final class MobileContractFixtureTests: XCTestCase {
     private static let directory = URL(fileURLWithPath: #filePath)
@@ -43,6 +44,51 @@ final class MobileContractFixtureTests: XCTestCase {
                 for path in Self.missing(original, from: again, at: "") {
                     XCTFail("\(name): the Mac no longer writes \(path) as the fixture has it")
                 }
+            }
+        }
+    }
+
+    func testTheMacReadsAHandoffRecordAsThePhonesAreToldTo() throws {
+        let url = Self.directory.deletingLastPathComponent().appending(path: "projection/handoff-record.json")
+        let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let headings = ["firstRequest": "First request", "yourMessages": "Your messages",
+                        "recentConversation": "Recent conversation", "changedFiles": "Changed files", "noteToAI": "Note to the AI"]
+        let speakers = ["you": "You", "ai": "AI", "plan": "Plan", "anotherTask": "Another task", "scheduledTask": "Scheduled task"]
+        func expected(_ entry: [String: Any]) throws -> [String?] {
+            let speaker = (entry["speaker"] as? String).map { $0 == "from" ? L10n.format("From %@", entry["from"] as? String ?? "")
+                : L10n.string(speakers[$0] ?? $0) }
+            let count = entry["count"] as? Int ?? 0
+            let text: String? = switch entry["note"] as? String {
+            case nil: entry["text"] as? String
+            case "nothing": L10n.string("None")
+            case "firstRequestLeftOut": L10n.string("The first request was left out.")
+            case "replyBeginningLeftOut": L10n.string("The beginning of this reply was left out.")
+            case "olderMessagesLeftOut": HarnessHandoffState.omittedMessages(count)
+            case "olderRepliesLeftOut": HarnessHandoffState.omittedReplies(count)
+            case "olderFilesLeftOut":
+                L10n.counted(count, "%lld older changed file was left out.", "%lld older changed files were left out.")
+            case let other?: other
+            }
+            return [entry["style"] as? String, speaker, text]
+        }
+        func shown(_ entry: HandoffRecord.Entry) -> [String?] {
+            let style = switch entry.style {
+            case .words: "words"
+            case .reply: "reply"
+            case .quote: "quote"
+            case .note: "note"
+            }
+            return [style, entry.speaker, entry.text]
+        }
+        for test in try XCTUnwrap(fixture["cases"] as? [[String: Any]]) {
+            let name = test["name"] as? String ?? "?"
+            let record = HandoffRecord(try XCTUnwrap(test["text"] as? String, name))
+            let sections = try XCTUnwrap(test["expect"] as? [[String: Any]], name)
+            XCTAssertEqual(record.sections.map(\.title), sections.map { ($0["heading"] as? String).map { L10n.string(headings[$0] ?? $0) } },
+                           name)
+            for (section, want) in zip(record.sections, sections) {
+                let entries = try XCTUnwrap(want["entries"] as? [[String: Any]], name)
+                XCTAssertEqual(section.entries.map(shown), try entries.map(expected), name)
             }
         }
     }

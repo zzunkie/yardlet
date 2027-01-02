@@ -109,6 +109,11 @@ public protocol MobileOutboxLink: AnyObject {
     func connection(to macID: String) -> MobileOutboxConnection?
     func send(_ message: MobileQueuedMessage, on connection: MobileOutboxConnection, to macID: String) async
         -> MobileOutboxSendOutcome
+    func mayRepeat(_ message: MobileQueuedMessage, to macID: String) async -> Bool
+}
+
+public extension MobileOutboxLink {
+    func mayRepeat(_ message: MobileQueuedMessage, to macID: String) async -> Bool { true }
 }
 
 @MainActor
@@ -145,6 +150,10 @@ public enum MobileOutboxRules {
 
     public static func markingUnsure(_ messages: [MobileQueuedMessage]) -> [MobileQueuedMessage] {
         messages.map { $0.state == .waiting && $0.tried ? with($0) { $0.state = .unsure } : $0 }
+    }
+
+    public static func markingUnsure(_ messages: [MobileQueuedMessage], id: String) -> [MobileQueuedMessage] {
+        messages.map { $0.id == id && $0.state == .waiting ? with($0) { $0.state = .unsure } : $0 }
     }
 
     public static func next(in messages: [MobileQueuedMessage], safe: Bool, now: Date,
@@ -377,6 +386,11 @@ public final class MobileOutbox {
             drainAgain = false
             while let pick = pick() {
                 sending = (pick.macID, pick.message.id)
+                if pick.message.tried, await link?.mayRepeat(pick.message, to: pick.macID) != true {
+                    sending = nil
+                    if !leaveUnsure(pick) { break }
+                    continue
+                }
                 let outcome = await link?.send(pick.message, on: pick.connection, to: pick.macID) ?? .notSent
                 sending = nil
                 if !settle(pick, outcome) { break }
@@ -405,6 +419,14 @@ public final class MobileOutbox {
         guard let message = MobileOutboxRules.next(in: messages, safe: safe, now: at,
                                                    isHeld: { held[$0] == connection.id }) else { return nil }
         return Pick(macID: macID, connection: connection, message: message, safe: safe)
+    }
+
+    private func leaveUnsure(_ pick: Pick) -> Bool {
+        let id = pick.message.id
+        change(pick.macID) { MobileOutboxRules.markingUnsure($0, id: id) }
+        resolve(id, .queued)
+        settleTry(id, .queued)
+        return macID == pick.macID
     }
 
     private func settle(_ pick: Pick, _ outcome: MobileOutboxSendOutcome) -> Bool {

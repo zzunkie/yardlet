@@ -201,6 +201,7 @@ struct TaskView: View {
                         TurnView(turn: turn, isWorkOpen: conversation.openedWork.contains(turn.turnID),
                                  context: ItemContext(session: session, taskID: taskID, task: task,
                                                       offersTurnActions: offersTurnActions,
+                                                      opensHandoffs: session.showsHarnessSwitch,
                                                       editMessage: { editing = MessageEdit(turnID: $0, text: $1) },
                                                       openTask: { openTask($0) }),
                                  toggleWork: { toggleWork(turn.turnID, in: conversation) },
@@ -409,6 +410,7 @@ struct ItemContext {
     let taskID: String
     let task: RemoteTask?
     var offersTurnActions = false
+    var opensHandoffs = false
     var editMessage: (_ turnID: String, _ text: String) -> Void = { _, _ in }
     var openTask: (String) -> Void = { _ in }
 
@@ -429,6 +431,7 @@ struct TurnView: View, @MainActor Equatable {
     static func == (lhs: TurnView, rhs: TurnView) -> Bool {
         lhs.turn == rhs.turn && lhs.isWorkOpen == rhs.isWorkOpen && lhs.context.task == rhs.context.task
             && lhs.context.offersTurnActions == rhs.context.offersTurnActions
+            && lhs.context.opensHandoffs == rhs.context.opensHandoffs
             && lhs.context.session.taskFiles == rhs.context.session.taskFiles
     }
 
@@ -438,6 +441,8 @@ struct TurnView: View, @MainActor Equatable {
             ? turn.items.last { $0.kind == .error }?.id : nil
         let offer = context.offersTurnActions ? TurnOffer(turn.items) : nil
         let rows = RemoteTurnFold.rows(turn.items, folds: folds, opened: openedStretches).flatMap(TurnRow.rows)
+        let mark = turn.header?.switchMark
+        if let mark { HarnessSwitchDivider(mark: mark, context: context) }
         ForEach(rows) { row in
             Group {
                 switch row.content {
@@ -459,7 +464,7 @@ struct TurnView: View, @MainActor Equatable {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, row.id == rows.first?.id ? 6 : 0)
+            .padding(.top, row.id == rows.first?.id && mark == nil ? 6 : 0)
         }
     }
 }

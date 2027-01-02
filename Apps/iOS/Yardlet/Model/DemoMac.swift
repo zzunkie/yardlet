@@ -83,28 +83,67 @@ actor DemoMac {
 
 final class DemoBridge: RemoteBridge {
     private let fixture: RemoteFixtureBridge
+    private let switching = DemoHarnessSwitch()
+    private let changes = DemoChanges()
 
     init(_ fixture: RemoteFixtureBridge) {
         self.fixture = fixture
     }
 
     func setChangeHandler(_ handler: @escaping @Sendable (RemoteBridgeChange) -> Void) async {
+        await changes.set(handler)
         await fixture.setChangeHandler(handler)
     }
 
-    func snapshot() async -> RemoteSnapshot { await fixture.snapshot() }
+    func snapshot() async -> RemoteSnapshot {
+        var snapshot = await fixture.snapshot()
+        snapshot.tasks = await switching.tasks(snapshot.tasks)
+        snapshot.composerExtensions = true
+        snapshot.harnessSwitch = true
+        return snapshot
+    }
 
     func conversation(of taskID: String) async -> RemoteConversation? {
-        (await fixture.conversation(of: taskID)).map(Self.local)
+        await conversation(of: taskID, detail: .basic)
     }
 
     func conversation(of taskID: String, detail: RemoteConversationDetail) async -> RemoteConversation? {
-        (await fixture.conversation(of: taskID, detail: detail)).map(Self.local)
+        guard let conversation = await fixture.conversation(of: taskID, detail: detail) else { return nil }
+        return await switching.marked(Self.local(conversation), of: taskID)
+    }
+
+    func harnessSwitch(taskID: String, _ action: RemoteHarnessSwitchAction,
+                       permit: RemoteHarnessSwitchPermit) async -> Result<RemoteHarnessSwitchAnswer, RemoteError> {
+        guard let task = await fixtureTask(taskID) else { return .failure(RemoteError(.notFound)) }
+        switch await switching.act(action, on: task) {
+        case let .success(answer):
+            guard action.isCommand else { return .success(answer) }
+            var answer = answer
+            answer.state = RemoteComposerState(harnessSwitch: await switching.state(of: task))
+            await changes.send(.tasks)
+            return .success(answer)
+        case let .failure(error):
+            return .failure(error)
+        }
+    }
+
+    private func fixtureTask(_ taskID: String) async -> RemoteTask? {
+        await fixture.snapshot().tasks.first { $0.id == taskID }
     }
 
     func prepareConversation(of taskID: String) async { await fixture.prepareConversation(of: taskID) }
     func loadEarlierConversation(of taskID: String) async { await fixture.loadEarlierConversation(of: taskID) }
-    func perform(_ command: RemoteCommand) async -> RemoteError? { await fixture.perform(command) }
+    func perform(_ command: RemoteCommand) async -> RemoteError? {
+        guard case let .sendMessage(taskID, _, _, _, _) = command else { return await fixture.perform(command) }
+        let turns = await fixture.conversation(of: taskID)?.turns.count ?? 0
+        let refusal = await fixture.perform(command)
+        if refusal == nil {
+            await switching.sent(to: taskID, turns: turns)
+            await changes.send(.tasks)
+            await changes.send(.composerState(taskID))
+        }
+        return refusal
+    }
     func setWatchedTasks(_ taskIDs: Set<String>) async { await fixture.setWatchedTasks(taskIDs) }
     func createTask(_ start: RemoteTaskStart) async -> Result<String, RemoteError> { await fixture.createTask(start) }
 
@@ -167,7 +206,8 @@ final class DemoBridge: RemoteBridge {
     }
 
     func composerState(taskID: String) async -> Result<RemoteComposerState, RemoteError> {
-        await fixture.composerState(taskID: taskID)
+        guard let task = await fixtureTask(taskID) else { return .failure(RemoteError(.notFound)) }
+        return .success(RemoteComposerState(harnessSwitch: await switching.state(of: task)))
     }
 
     func composerAction(taskID: String, action: String, itemID: String?,
@@ -258,5 +298,17 @@ final class DemoBridge: RemoteBridge {
             return String(format: format, path)
         }
         return NSLocalizedString(text, tableName: "Demo", comment: "")
+    }
+}
+
+private actor DemoChanges {
+    private var handler: (@Sendable (RemoteBridgeChange) -> Void)?
+
+    func set(_ handler: @escaping @Sendable (RemoteBridgeChange) -> Void) {
+        self.handler = handler
+    }
+
+    func send(_ change: RemoteBridgeChange) {
+        handler?(change)
     }
 }

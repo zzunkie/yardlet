@@ -26,11 +26,15 @@ struct TaskSettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if let state = session.switchState(taskID), !state.shownChoices.isEmpty {
+                    HarnessChoicesSection(session: session, taskID: taskID, state: state) { refusal = $0 }
+                        .listRowBackground(YardletPalette.surfaceContainerLow)
+                }
                 ForEach(settings, id: \.id) { setting in
                     row(setting)
                         .listRowBackground(YardletPalette.surfaceContainerLow)
                 }
-                if settings.isEmpty {
+                if settings.isEmpty, session.switchState(taskID)?.shownChoices.isEmpty != false {
                     Text("\(session.name) offers no settings for this task now.")
                         .foregroundStyle(YardletPalette.onSurfaceVariant)
                         .listRowBackground(YardletPalette.surfaceContainerLow)

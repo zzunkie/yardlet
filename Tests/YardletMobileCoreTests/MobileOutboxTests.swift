@@ -9,6 +9,8 @@ private final class FakeLink: MobileOutboxLink {
     var outcomes: [MobileOutboxSendOutcome] = []
     var sent: [(mac: String, message: MobileQueuedMessage)] = []
     var holdsSends = false
+    var repeats = true
+    var repeatAsks: [String] = []
     private var parked: [CheckedContinuation<Void, Never>] = []
 
     func connect(_ mac: String, number: Int = 1, safe: Bool? = true) {
@@ -22,6 +24,11 @@ private final class FakeLink: MobileOutboxLink {
         sent.append((macID, message))
         if holdsSends { await withCheckedContinuation { parked.append($0) } }
         return outcomes.isEmpty ? .sent : outcomes.removeFirst()
+    }
+
+    func mayRepeat(_ message: MobileQueuedMessage, to macID: String) async -> Bool {
+        repeatAsks.append(message.id)
+        return repeats
     }
 
     var parkedCount: Int { parked.count }
@@ -151,6 +158,25 @@ final class MobileOutboxTests: XCTestCase {
         outbox.kick()
         await settle { self.outbox.messages.isEmpty }
         XCTAssertEqual(link.sent.map(\.message.id), ["id-1", "id-1"])
+    }
+
+    func testNoAnswerIsNotRepeatedWhileTheMacSaysASwitchWaits() async {
+        link.connect("A")
+        outbox.switchMac("A")
+        link.outcomes = [.unknown]
+        _ = await outbox.submit(macID: "A", taskID: "t", text: "once")
+        XCTAssertEqual(link.repeatAsks, [])
+        link.repeats = false
+        link.connect("A", number: 2)
+        outbox.kick()
+        await settle { self.outbox.rows(for: "t").map(\.phase) == [.unsure] }
+        XCTAssertEqual(link.sent.map(\.message.id), ["id-1"])
+        XCTAssertEqual(link.repeatAsks, ["id-1"])
+        XCTAssertEqual(store.queues["A"]?.first?.state, .unsure)
+        outbox.sendNow("id-1")
+        await settle { self.outbox.messages.isEmpty }
+        XCTAssertEqual(link.sent.count, 2)
+        XCTAssertEqual(link.repeatAsks, ["id-1"])
     }
 
     func testOlderMacMakesAnUnansweredMessageUnsureAndNeverResendsIt() async {

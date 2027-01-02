@@ -499,6 +499,58 @@
     },
     {
       "json": {
+        "harness": "codex",
+        "id": "chooseHarnessSwitch",
+        "taskId": "4C1F0E0A-2B7A-4E43-9E0B-6C5D8C0C3A11",
+        "type": "chooseHarnessSwitch"
+      },
+      "name": "chooseHarnessSwitch",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "id": "setHarnessSwitchMode",
+        "mode": "short",
+        "switchId": "5B0D0000-0000-4000-8000-000000000001-1792158000000",
+        "taskId": "4C1F0E0A-2B7A-4E43-9E0B-6C5D8C0C3A11",
+        "type": "setHarnessSwitchMode"
+      },
+      "name": "setHarnessSwitchMode",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "id": "readHarnessSwitchPreview",
+        "switchId": "5B0D0000-0000-4000-8000-000000000001-1792158000000",
+        "taskId": "4C1F0E0A-2B7A-4E43-9E0B-6C5D8C0C3A11",
+        "type": "readHarnessSwitchPreview"
+      },
+      "name": "readHarnessSwitchPreview",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "id": "cancelHarnessSwitch",
+        "switchId": "5B0D0000-0000-4000-8000-000000000001-1792158000000",
+        "taskId": "4C1F0E0A-2B7A-4E43-9E0B-6C5D8C0C3A11",
+        "type": "cancelHarnessSwitch"
+      },
+      "name": "cancelHarnessSwitch",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "action": "undo",
+        "id": "resolveHarnessSwitchDelivery",
+        "switchId": "5B0D0000-0000-4000-8000-000000000001-1792158000000",
+        "taskId": "4C1F0E0A-2B7A-4E43-9E0B-6C5D8C0C3A11",
+        "type": "resolveHarnessSwitchDelivery"
+      },
+      "name": "resolveHarnessSwitchDelivery",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
         "framesInFlight": 2,
         "id": "watchTab",
         "maxHeight": 2532,

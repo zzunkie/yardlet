@@ -3448,7 +3448,8 @@ switch controls; take a preview only when its `id` and `mode` are the ones asked
 switch: the first wins, and the other is refused with `busy` or `requestNotFound`.
 
 **Phones:** read `composerState` and `taskSettings` once after subscribing to a task when the snapshot has
-`composerExtensions` and `harnessSwitch`. `mobile-contract/fixtures/wire/harness-switch.json` holds one of each message.
+`composerExtensions` and `harnessSwitch`. `mobile-contract/fixtures/wire/harness-switch.json` holds one of each message,
+and `mobile-contract/fixtures/projection/handoff-record.json` how a preview's `text` reads as the person's words.
 
 ## 16. Push notifications
 

@@ -34,9 +34,15 @@ struct ComposerView: View {
         PhoneModel.shared.queues(for: session) && task != nil && !conversation.isGone
     }
     private var wordsOnly: Bool { images.isEmpty && files.isEmpty }
+    private var switchState: RemoteHarnessSwitchState? { session.switchState(taskID) }
+    private var queuesWords: Bool {
+        MobileHarnessSwitchRules.queuesWords(queues: queues, wordsOnly: wordsOnly,
+                                             state: session.composerStates[taskID]?.harnessSwitch)
+    }
     private var canSend: Bool {
+        if switchState?.blocksSending == true { return false }
         if editing != nil { return session.isConnected && !isSending && !trimmedDraft.isEmpty }
-        if queues && wordsOnly && !trimmedDraft.isEmpty && !isSending { return true }
+        if queuesWords && !trimmedDraft.isEmpty && !isSending { return true }
         return session.isConnected && !isSending && !files.contains { $0.state != .ready }
             && (!trimmedDraft.isEmpty || !images.isEmpty || !files.isEmpty)
     }
@@ -54,9 +60,12 @@ struct ComposerView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if !conversation.queued.isEmpty { queue }
-            if session.taskControls, let settings = session.taskSettings[taskID], !settings.isEmpty {
-                settingsRow(settings)
+            if editing == nil, let switchState {
+                HarnessSwitchHeader(session: session, taskID: taskID, state: switchState) { returned in
+                    if let text = MobileHarnessSwitchRules.returnedDraft(returned, into: draft) { draft = text }
+                }
             }
+            if showsSettingsRow { settingsRow(session.taskSettings[taskID] ?? []) }
             if editing == nil && (!images.isEmpty || !files.isEmpty) { attachmentRow }
             if editing != nil {
                 EditingBar { editing = nil }
@@ -109,7 +118,7 @@ struct ComposerView: View {
                 draft = before
             }
         }
-        .task(id: controlsUp) {
+        .task(id: CommandsReading(controlsUp: controlsUp, harness: task?.harness)) {
             if controlsUp { commands = await session.composerCommands(taskID) ?? commands }
         }
         .onChange(of: SlashCommands.query(draft) != nil) { _, typing in
@@ -343,6 +352,16 @@ struct ComposerView: View {
         }
     }
 
+    private var showsSettingsRow: Bool {
+        (session.taskControls && session.taskSettings[taskID]?.isEmpty == false) || switchState?.shownChoices.isEmpty == false
+    }
+
+    private func settingsSummary(_ settings: [RemoteSetting]) -> String {
+        let summary = TaskSettingsView.summary(settings)
+        guard switchState?.shownChoices.isEmpty == false, let harness = task?.harnessName, !harness.isEmpty else { return summary }
+        return summary.isEmpty ? harness : "\(harness) · \(summary)"
+    }
+
     private func settingsRow(_ settings: [RemoteSetting]) -> some View {
         HStack(spacing: 10) {
             if let plan = settings.first(where: { $0.role == "plan" }) {
@@ -366,7 +385,7 @@ struct ComposerView: View {
             Button(action: openSettings) {
                 HStack(spacing: 6) {
                     Image(systemName: "slider.horizontal.3")
-                    Text(TaskSettingsView.summary(settings)).lineLimit(1)
+                    Text(settingsSummary(settings)).lineLimit(1)
                     Image(systemName: "chevron.up.chevron.down").font(.caption2)
                 }
                 .font(.footnote)
@@ -445,14 +464,16 @@ struct ComposerView: View {
         let mode = isRunning ? (followUp ?? session.followUp) : nil
         let attached = images.map { RemoteImage(type: "image/jpeg", data: $0.jpeg) }
         let uploads = files.compactMap { $0.state == .ready ? $0.uploadID : nil }
-        let queuesWords = queues && wordsOnly
+        let queuesWords = self.queuesWords
+        let startsSwitch = session.holdsHarnessSwitch(taskID)
         if queuesWords && !(controlsUp && text.hasPrefix("/")) {
             draft = ""
             Task { await queue(text, followUp: mode) }
             return
         }
         isSending = true
-        let clientMessageID = messageID()
+        if startsSwitch { unanswered = nil }
+        let clientMessageID = startsSwitch ? UUID().uuidString : messageID()
         Task {
             if controlsUp, attached.isEmpty, uploads.isEmpty, text.hasPrefix("/") {
                 if commands == nil { commands = await session.composerCommands(taskID) }
@@ -480,6 +501,10 @@ struct ComposerView: View {
                 files = []
             } else if refusal?.reason == .upload {
                 uploadAgain(uploads)
+            }
+            if refusal != nil, startsSwitch {
+                unanswered = nil
+                await session.readComposerState(taskID)
             }
             isSending = false
         }
@@ -575,6 +600,11 @@ struct ComposerView: View {
         files.removeAll { $0.id == id }
         uploadNext()
     }
+}
+
+private struct CommandsReading: Equatable {
+    let controlsUp: Bool
+    let harness: String?
 }
 
 private struct UnansweredMessage {

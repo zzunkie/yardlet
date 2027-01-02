@@ -126,4 +126,40 @@ final class MobileContractProjectionTests: XCTestCase {
                            try XCTUnwrap(entry["isConfirmed"] as? Bool), name)
         }
     }
+
+    func testHandoffRecord() throws {
+        func entry(_ entry: MobileHandoffRecord.Entry) -> [String: AnyHashable] {
+            var shown: [String: AnyHashable] = ["style": entry.style.rawValue]
+            if !entry.text.isEmpty { shown["text"] = entry.text }
+            switch entry.speaker {
+            case .you?: shown["speaker"] = "you"
+            case .ai?: shown["speaker"] = "ai"
+            case .plan?: shown["speaker"] = "plan"
+            case .anotherTask?: shown["speaker"] = "anotherTask"
+            case .scheduledTask?: shown["speaker"] = "scheduledTask"
+            case let .from(name)?: shown["speaker"] = "from"; shown["from"] = name
+            case nil: break
+            }
+            switch entry.note {
+            case .nothing?: shown["note"] = "nothing"
+            case .firstRequestLeftOut?: shown["note"] = "firstRequestLeftOut"
+            case .replyBeginningLeftOut?: shown["note"] = "replyBeginningLeftOut"
+            case let .olderMessagesLeftOut(count)?: shown["note"] = "olderMessagesLeftOut"; shown["count"] = count
+            case let .olderRepliesLeftOut(count)?: shown["note"] = "olderRepliesLeftOut"; shown["count"] = count
+            case let .olderFilesLeftOut(count)?: shown["note"] = "olderFilesLeftOut"; shown["count"] = count
+            case nil: break
+            }
+            return shown
+        }
+        for test in try cases("handoff-record.json") {
+            let name = test["name"] as? String ?? "?"
+            let record = MobileHandoffRecord(try XCTUnwrap(test["text"] as? String, name))
+            let expected = try XCTUnwrap(test["expect"] as? [[String: Any]], name)
+            XCTAssertEqual(record.sections.map { $0.heading?.rawValue }, expected.map { $0["heading"] as? String }, name)
+            for (section, want) in zip(record.sections, expected) {
+                let entries = try XCTUnwrap(want["entries"] as? [[String: AnyHashable]], name)
+                XCTAssertEqual(section.entries.map(entry), entries, name)
+            }
+        }
+    }
 }
