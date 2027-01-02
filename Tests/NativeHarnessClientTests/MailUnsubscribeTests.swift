@@ -127,17 +127,75 @@ final class MailUnsubscribeTests: XCTestCase {
         XCTAssertEqual(MailReadingWords.unsubscribe(way, from: "dana@acme.example"),
                        L10n.format("An email with the subject “%2$@” goes to %1$@ from %3$@.", "leave@news.example.com", "Stop", "dana@acme.example"))
         await reading.unsubscribe(message, by: way, in: MailFixture.work.id, center)
-        XCTAssertEqual(reading.unsubscribing["m"], .done)
+        XCTAssertEqual(center.unsubscribing(from: message, in: MailFixture.work.id), .done)
         await reading.unsubscribe(message, by: way, in: MailFixture.work.id, center)
         let sent = await transport.sent
         XCTAssertEqual(sent.count, 1, "Asking twice sends one")
-        await reading.unsubscribe(MailFixture().message("n", from: MailFixture.haneul, to: [], date: .now, subject: "", text: ""),
-                                  by: way, in: MailFixture.personal.id, center)
-        XCTAssertEqual(reading.unsubscribing["n"], .failed(MailFailure.accountGone.message))
+        let other = MailFixture().message("n", from: MailFixture.haneul, to: [], date: .now, subject: "", text: "")
+        await reading.unsubscribe(other, by: way, in: MailFixture.personal.id, center)
+        XCTAssertEqual(center.unsubscribing(from: other, in: MailFixture.personal.id), .failed(MailFailure.accountGone.message))
+        XCTAssertNil(reading.missedFailure, "The message still shows it")
 
         XCTAssertFalse(MailReadingWords.offersUnsubscribe(message, me: "HANEUL@vendor.example", role: .inbox))
         XCTAssertFalse(MailReadingWords.offersUnsubscribe(message, me: "dana@acme.example", role: .spam))
         XCTAssertTrue(MailReadingWords.offersUnsubscribe(message, me: "dana@acme.example", role: .inbox))
+    }
+}
+
+@MainActor
+final class MailUnsubscribeKeptTests: XCTestCase {
+    private let fixture = MailFixture()
+    private let way = MailUnsubscribe.Way.mail(.init(to: "leave@news.example.com", subject: "Stop", body: "Please"))
+
+    private func thread(_ id: String) -> MailThread {
+        fixture.single(MailFixture.work.id, id, from: MailFixture.haneul, date: .now, subject: "News", text: "")
+    }
+
+    func testAnUnsubscribeIsRememberedAfterItsMessageIsLeftAndInEveryWindow() async throws {
+        let transport = FixtureMailTransport(account: MailFixture.work, threads: [thread("t"), thread("u")])
+        let center = MailboxCenter(defaults: nil)
+        center.setAccounts([(MailFixture.work, transport)])
+        let window = MailWindowState(), other = MailWindowState()
+        window.thread = thread("t")
+        other.thread = thread("t")
+        let message = try XCTUnwrap(window.thread?.messages.first)
+        await window.reading.unsubscribe(message, by: way, in: MailFixture.work.id, center)
+        window.thread = thread("u")
+        window.thread = thread("t")
+        XCTAssertEqual(center.unsubscribing(from: message, in: MailFixture.work.id), .done)
+        for window in [window, other] { await window.reading.unsubscribe(message, by: way, in: MailFixture.work.id, center) }
+        let sent = await transport.sent
+        XCTAssertEqual(sent.count, 1)
+        center.setAccounts([(MailFixture.personal, FixtureMailTransport(account: MailFixture.personal, threads: []))])
+        XCTAssertNil(center.unsubscribing(from: message, in: MailFixture.work.id), "An account that left keeps nothing")
+    }
+
+    func testAFailureIsToldWhenItsMessageIsNoLongerShown() async throws {
+        let center = MailboxCenter(defaults: nil), window = MailWindowState(), gate = DispatchSemaphore(value: 0)
+        window.thread = thread("t")
+        let message = try XCTUnwrap(window.thread?.messages.first)
+        let page = MailUnsubscribe.Way.oneClick(try XCTUnwrap(URL(string: "https://news.example.com/u")))
+        let request = MailUnsubscribeRequest(fetcher: PublicWebPageFetcher { _ in
+            gate.wait()
+            return false
+        })
+        func ask(leaving next: String) async {
+            let asked = Task { await window.reading.unsubscribe(message, by: page, in: MailFixture.work.id, center, request: request) }
+            while center.unsubscribing(from: message, in: MailFixture.work.id) != .sending { await Task.yield() }
+            window.thread = thread("u")
+            window.thread = thread(next)
+            gate.signal()
+            await asked.value
+        }
+        await ask(leaving: "t")
+        XCTAssertNil(window.failureNotice, "The message shows it itself")
+        await ask(leaving: "u")
+        let refusal = MailUnsubscribeRequest.refused.message
+        XCTAssertEqual(window.failureNotice,
+                       L10n.format("Unsubscribing from %@ failed", MailReadingWords.name(message.from)) + ". " + refusal)
+        XCTAssertEqual(center.unsubscribing(from: message, in: MailFixture.work.id), .failed(refusal))
+        window.closeFailureNotice()
+        XCTAssertNil(window.failureNotice)
     }
 }
 

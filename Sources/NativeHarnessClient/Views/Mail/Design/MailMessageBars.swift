@@ -69,7 +69,7 @@ struct MailUnsubscribeBar: View {
     let openLink: (URL) -> Void
 
     var body: some View {
-        switch reading.unsubscribing[message.id] {
+        switch center.unsubscribing(from: message, in: account.id) {
         case .sending?:
             MailMessageBar(systemName: "megaphone", words: L10n.string("Unsubscribing…")) {
                 DesignSpinner(size: 14, label: L10n.string("Unsubscribing…"))

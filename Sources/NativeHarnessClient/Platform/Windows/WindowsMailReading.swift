@@ -21,7 +21,7 @@ enum WindowsMailKey: Equatable {
         guard !place.isInField else { return nil }
         switch chord {
         case .letter("Z"): return !place.isWriting && place.canUndo ? .undo : nil
-        case .letter("A"): return !place.isWriting && !place.showsFile && !place.isInWords ? .pickAll : nil
+        case .letter("A"): return !place.isWriting && !place.showsFile && !place.showsFolders && !place.isInWords ? .pickAll : nil
         case WindowsKeyChord(WindowsKeyChord.escape):
             if place.showsFolders { return .closeFolders }
             return !place.showsFile && place.isPicking ? .endPicking : nil
@@ -86,7 +86,7 @@ struct WindowsMailReading: Equatable {
     var loadsPictures = false
     var keepsSender = false
     var way: MailUnsubscribe.Way?
-    var unsubscribing: MailReadingState.Unsubscribing?
+    var unsubscribing: MailboxCenter.Unsubscribing?
     var isEnclosed = false
 
     @MainActor
@@ -99,7 +99,7 @@ struct WindowsMailReading: Equatable {
                 loadsPictures: reading.loadsPictures(in: message, of: account.id, role: role, center),
                 keepsSender: center.keepsPictureSenders && MailReadingState.trustsSenders(in: role),
                 way: offers ? message.unsubscribe?.way : nil,
-                unsubscribing: reading.unsubscribing[message.id]))
+                unsubscribing: center.unsubscribing(from: message, in: account.id)))
         }, uniquingKeysWith: { first, _ in first })
     }
 }
@@ -161,13 +161,7 @@ struct WindowsMailNoticeWords: Equatable {
 
     @MainActor
     static func of(_ window: MailWindowState, in center: MailboxCenter) -> Self {
-        var failure: String?
-        if window.changeFailures > 0 {
-            let count = L10n.counted(window.changeFailures, "%lld conversation could not be changed",
-                                     "%lld conversations could not be changed")
-            failure = [count, window.changeFailureReason].compactMap(\.self).joined(separator: ". ")
-        }
-        return Self(failure: failure, undo: center.undo.toast.map { Undo(id: $0.id, words: $0.words) },
+        Self(failure: window.failureNotice, undo: center.undo.toast.map { Undo(id: $0.id, words: $0.words) },
                     isAboveReply: window.thread != nil && window.composition == nil && window.picks.keys.isEmpty
                         && window.attachments.shown == nil)
     }

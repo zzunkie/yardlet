@@ -5623,6 +5623,7 @@
 "Filter mail" = "筛选邮件";
 "%lld conversation could not be changed" = "%lld 个会话无法更改";
 "%lld conversations could not be changed" = "%lld 个会话无法更改";
+"Unsubscribing from %@ failed" = "无法取消订阅%@";
 "%lld conversation selected" = "已选择 %lld 个会话";
 "%lld conversations selected" = "已选择 %lld 个会话";
 "Put back" = "放回";

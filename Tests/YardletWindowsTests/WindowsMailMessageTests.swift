@@ -64,6 +64,56 @@ final class WindowsMailMessageTests: XCTestCase {
         let shown = WindowsMailKey.Place(showsFolders: true, isPicking: true, canUndo: true, canPrint: true, isPrinting: true)
         XCTAssertEqual(WindowsMailKey.of(escape, at: shown), .closePrint)
         for letter in ["P", "Z", "A"] as [Unicode.Scalar] { XCTAssertNil(WindowsMailKey.of(.letter(letter), at: shown)) }
+        XCTAssertEqual(WindowsMailKey.of(.letter("A"), at: .init()), .pickAll)
+        XCTAssertNil(WindowsMailKey.of(.letter("A"), at: .init(showsFolders: true)), "The list is covered by the mailboxes")
+    }
+
+    func testAnOpenSpamMessageStaysSpamWhenAnotherMailboxIsChosen() throws {
+        let center = try center(), window = MailWindowState()
+        center.setLoadsPictures(true, from: sender, in: account.id)
+        var spam = thread([message("m")])
+        spam.summary.folderIDs = ["INBOX"]
+        window.thread = spam
+        XCTAssertEqual(window.readingRole(in: center), .inbox)
+        spam.summary.folderIDs = ["SPAM"]
+        window.thread = spam
+        for mailbox in [MailboxSelection.allInboxes, .folder(accountID: account.id, folderID: "INBOX")] {
+            window.mailbox = mailbox
+            XCTAssertEqual(window.readingRole(in: center), .spam)
+        }
+        let reading = WindowsMailReading.of(spam, account: account, role: window.readingRole(in: center), in: window, center)
+        XCTAssertEqual(reading["m"], .init())
+    }
+
+    func testAFailedUnsubscribeIsKeptAndToldOnceItsMessageIsLeft() async throws {
+        let center = try center(), window = MailWindowState(), gate = DispatchSemaphore(value: 0)
+        let first = thread([message("m")]), message = first.messages[0]
+        let way = try XCTUnwrap(message.unsubscribe?.way)
+        let request = MailUnsubscribeRequest(fetcher: PublicWebPageFetcher { _ in
+            gate.wait()
+            return false
+        })
+        func ask(leaving: Bool) async {
+            window.thread = first
+            let asked = Task { await window.reading.unsubscribe(message, by: way, in: account.id, center, request: request) }
+            while center.unsubscribing(from: message, in: account.id) != .sending { await Task.yield() }
+            await window.reading.unsubscribe(message, by: way, in: account.id, center, request: request)
+            window.thread = nil
+            if !leaving { window.thread = first }
+            gate.signal()
+            await asked.value
+        }
+        await ask(leaving: false)
+        XCTAssertEqual(WindowsMailNoticeWords.of(window, in: center).failure, nil)
+        await ask(leaving: true)
+        let refusal = MailUnsubscribeRequest.refused.message
+        XCTAssertEqual(WindowsMailNoticeWords.of(window, in: center).failure,
+                       L10n.format("Unsubscribing from %@ failed", "Northwind News") + ". " + refusal)
+        window.closeFailureNotice()
+        XCTAssertNil(WindowsMailNoticeWords.of(window, in: center).failure)
+        XCTAssertEqual(center.unsubscribing(from: message, in: account.id), .failed(refusal))
+        center.setAccounts([])
+        XCTAssertNil(center.unsubscribing(from: message, in: account.id))
     }
 
     func testAMessageSaysHowItIsLeftAndThatItsImagesAreBlocked() throws {
@@ -81,7 +131,7 @@ final class WindowsMailMessageTests: XCTestCase {
         XCTAssertEqual(reading()["own"], .init(keepsSender: true))
         XCTAssertEqual(reading()["draft"], .init(keepsSender: true))
         XCTAssertEqual(reading(.spam)["new"], .init())
-        window.reading.unsubscribing["new"] = .sending
+        center.unsubscribes[account.id] = ["new": .sending]
         window.reading.picturesOnce = ["old"]
         XCTAssertEqual(reading()["new"]?.unsubscribing, .sending)
         XCTAssertEqual(reading().filter(\.value.loadsPictures).map(\.key), ["old"])

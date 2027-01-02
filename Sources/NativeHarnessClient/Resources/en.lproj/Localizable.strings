@@ -5835,6 +5835,7 @@
 "Filter mail" = "Filter mail";
 "%lld conversation could not be changed" = "%lld conversation could not be changed";
 "%lld conversations could not be changed" = "%lld conversations could not be changed";
+"Unsubscribing from %@ failed" = "Unsubscribing from %@ failed";
 "%lld conversation selected" = "%lld conversation selected";
 "%lld conversations selected" = "%lld conversations selected";
 "Put back" = "Put back";

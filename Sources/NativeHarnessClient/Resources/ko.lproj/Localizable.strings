@@ -5586,6 +5586,7 @@
 "Filter mail" = "메일 필터";
 "%lld conversation could not be changed" = "대화 %lld건을 바꾸지 못했습니다";
 "%lld conversations could not be changed" = "대화 %lld건을 바꾸지 못했습니다";
+"Unsubscribing from %@ failed" = "%@ 구독을 취소하지 못했습니다";
 "%lld conversation selected" = "대화 %lld건 선택됨";
 "%lld conversations selected" = "대화 %lld건 선택됨";
 "Put back" = "꺼내기";

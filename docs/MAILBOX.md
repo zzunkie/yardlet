@@ -336,6 +336,9 @@ stays as it is, and the phone doesn't have them yet.
     redirects that keep the `POST` (307, 308); any other answer but a success is shown as a failure, with
     **Open Page**. Mail is sent from the account itself, as a draft sent at once.
   - A web page opens in the mailbox's browser panel, where the person finishes it.
+  - `MailboxCenter.unsubscribes` remembers each request by account and message until Yardlet ends, so a message that is
+    left and opened again, or opened in a second window, doesn't ask twice. A failure of a message that is no longer
+    shown is told in the line at the foot of the window that asked.
 - **Print…** (⌘P) and **Save as PDF…** in the More menu take the thread's unfolded messages (`MailPrintDocument`), one
   after another on white paper, and not the text of folded ones. Only pictures that the message shows are fetched, up to
   200, and put into the page as data; the page itself may connect to nothing, so a blocked picture prints as its empty

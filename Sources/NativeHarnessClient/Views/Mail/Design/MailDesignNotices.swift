@@ -9,10 +9,8 @@ struct MailDesignNotices: View {
     var body: some View {
         let toast = center.undo.toast
         VStack(spacing: 8) {
-            if window.changeFailures > 0 {
-                let words = L10n.counted(window.changeFailures, "%lld conversation could not be changed", "%lld conversations could not be changed")
-                MailDesignToast(words: [words, window.changeFailureReason].compactMap { $0 }.joined(separator: ". "),
-                                action: L10n.string("Close")) { window.changeFailures = 0 }
+            if let words = window.failureNotice {
+                MailDesignToast(words: words, action: L10n.string("Close")) { window.closeFailureNotice() }.id(words)
             }
             if let toast {
                 MailDesignToast(words: toast.words, action: L10n.string("Undo")) { window.undo(in: center) }
@@ -94,7 +92,8 @@ struct MailDesignKeys: NSViewRepresentable {
             let key = MacShortcutEvent(event)
             if MacShortcut.mailUndo.matches(key), mail.composition == nil, center.undo.hasSomethingToUndo {
                 mail.undo(in: center)
-            } else if MacShortcut.mailSelectAll.matches(key), mail.composition == nil, mail.attachments.shown == nil {
+            } else if MacShortcut.mailSelectAll.matches(key), mail.composition == nil, mail.attachments.shown == nil,
+                      !mail.showsFolders {
                 mail.pickAll(in: center)
             } else if MacShortcut.mailPrint.matches(key), mail.printable != nil {
                 MailPrinting.print(mail, center)

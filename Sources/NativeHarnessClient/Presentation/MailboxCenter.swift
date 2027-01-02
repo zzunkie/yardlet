@@ -66,6 +66,7 @@ final class MailboxCenter {
     var favorites: [MailFavorite] = []
     private(set) var reach: [UUID: Reach] = [:]
     var pictureSenders: [UUID: [String]] = [:]
+    var unsubscribes: [UUID: [String: Unsubscribing]] = [:]
 
     @ObservationIgnored var pictureStore: MailPictureSendersStore
     @ObservationIgnored var loadingMore: Set<MailboxSelection> = []
@@ -184,6 +185,7 @@ final class MailboxCenter {
         failures = failures.filter { asBefore.contains($0.key) }
         folders = folders.filter { kept.contains($0.key) }
         unreadHeld = unreadHeld.filter { kept.contains($0.key) }
+        unsubscribes = unsubscribes.filter { kept.contains($0.key) }
         folderLists = folderLists.filter { $0.key.accountID.map(kept.contains) ?? false }
         inboxNextPages = inboxNextPages.filter { kept.contains($0.key) }
         folderNextPages = folderNextPages.filter { $0.key.accountID.map(kept.contains) ?? false }

@@ -22,7 +22,7 @@ final class MailNotices {
         self.center = center
         self.window = window
         self.log = log
-        failure = MailToast(L10n.string("Close")) { window.changeFailures = 0 }
+        failure = MailToast(L10n.string("Close")) { window.closeFailureNotice() }
         undo = MailToast(L10n.string("Undo"), key: "Ctrl+Z") { window.undo(in: center) }
         view.spacing = 8
         view.verticalAlignment = .bottom

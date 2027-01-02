@@ -3,20 +3,15 @@ import Observation
 
 @MainActor @Observable
 final class MailReadingState {
-    enum Unsubscribing: Equatable {
-        case sending
-        case done
-        case failed(String)
-    }
-
     var expanded: Set<String> = []
     var picturesOnce: Set<String> = []
-    var unsubscribing: [String: Unsubscribing] = [:]
+    var missedFailure: String?
+    @ObservationIgnored private var thread: MailThreadKey?
 
-    func clear() {
+    func follow(_ thread: MailThreadKey?) {
+        self.thread = thread
         if !expanded.isEmpty { expanded = [] }
         if !picturesOnce.isEmpty { picturesOnce = [] }
-        if !unsubscribing.isEmpty { unsubscribing = [:] }
     }
 
     static func last(of thread: MailThread) -> MailMessage? {
@@ -39,14 +34,10 @@ final class MailReadingState {
 
     func unsubscribe(_ message: MailMessage, by way: MailUnsubscribe.Way, in accountID: UUID, _ center: MailboxCenter,
                      request: MailUnsubscribeRequest = MailUnsubscribeRequest()) async {
-        guard unsubscribing[message.id] != .sending, unsubscribing[message.id] != .done else { return }
-        unsubscribing[message.id] = .sending
-        do {
-            try await center.unsubscribe(by: way, in: accountID, request: request)
-            unsubscribing[message.id] = .done
-        } catch {
-            unsubscribing[message.id] = .failed(MailboxCenter.failure(error).message)
-        }
+        let asked = thread
+        guard let failure = await center.unsubscribe(from: message, by: way, in: accountID, request: request), thread != asked
+        else { return }
+        missedFailure = L10n.format("Unsubscribing from %@ failed", MailReadingWords.name(message.from)) + ". " + failure.message
     }
 }
 
@@ -67,6 +58,16 @@ extension MailWindowState {
         if roles.contains(nil) { return nil }
         if let own = row.folderID(in: center) ?? thread.folderID(in: center) { return center.role(ofFolder: own, in: thread.id.accountID) }
         return roles.compactMap(\.self).filter { $0 != .trash }.min()
+    }
+
+    var failureNotice: String? {
+        guard changeFailures > 0 else { return reading.missedFailure }
+        let count = L10n.counted(changeFailures, "%lld conversation could not be changed", "%lld conversations could not be changed")
+        return [count, changeFailureReason].compactMap(\.self).joined(separator: ". ")
+    }
+
+    func closeFailureNotice() {
+        if changeFailures > 0 { changeFailures = 0 } else { reading.missedFailure = nil }
     }
 
     func blockPictures(from sender: MailAddress, in center: MailboxCenter) {
