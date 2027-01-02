@@ -255,7 +255,7 @@ struct OutlookMailTransport: MailAccountTransport {
         } else {
             .object(["contentType": .string("Text"), "content": .string(composition.body)])
         }
-        let totalAttachmentBytes = try Self.totalAttachmentBytes(of: composition)
+        let totalAttachmentBytes = Self.totalAttachmentBytes(of: composition)
         if totalAttachmentBytes > GmailAttachmentFiles.limit {
             throw GmailOutgoingMessage.Problem.attachmentsTooLarge(bytes: totalAttachmentBytes)
         }
@@ -359,12 +359,14 @@ struct OutlookMailTransport: MailAccountTransport {
     static let attachmentLimit = 3 * 1024 * 1024
     static let uploadRange = 10 * 320 * 1024
 
-    static func totalAttachmentBytes(of composition: MailComposition) throws -> Int {
+    static func totalAttachmentBytes(of composition: MailComposition) -> Int {
         var total = 0
         for url in composition.attachments + composition.inlineImages.map(\.fileURL) {
-            let file = try FileHandle.reading(url)
+            guard let file = try? FileHandle.reading(url) else { continue }
             defer { try? file.close() }
-            total += Int(try file.seekToEnd())
+            if let size = try? file.seekToEnd() {
+                total += Int(size)
+            }
         }
         return total
     }
