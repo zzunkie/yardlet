@@ -75,6 +75,7 @@ struct HarnessSwitchChoice: Equatable, Identifiable {
         case signIn
         case limit
         case notOnHost(String)
+        case fullAccess
     }
 
     var id: HarnessKind { harness }
@@ -88,6 +89,7 @@ struct HarnessSwitchChoice: Equatable, Identifiable {
         case .signIn?: L10n.string("Sign in needed")
         case .limit?: L10n.string("Limit reached")
         case let .notOnHost(host)?: L10n.format("Not on %@", host)
+        case .fullAccess?: L10n.string("Full access needed")
         case nil: nil
         }
     }

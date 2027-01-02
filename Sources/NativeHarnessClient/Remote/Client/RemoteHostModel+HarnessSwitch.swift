@@ -8,6 +8,23 @@ extension RemoteHostModel {
         showsHarnessSwitch ? composerStates[taskID]?.harnessSwitch : nil
     }
 
+    func holdsHarnessSwitch(_ taskID: String) -> Bool {
+        composerStates[taskID]?.harnessSwitch.map { $0.stage != RemoteHarnessSwitchStage.none } ?? false
+    }
+
+    func goesToSameHarness(_ request: RemoteRequest) async -> Bool {
+        guard case let .sendMessage(taskID, _, _, _, _, _) = request, offersHarnessSwitch else { return true }
+        guard await readComposerState(taskID) != nil else { return false }
+        return !holdsHarnessSwitch(taskID)
+    }
+
+    func letGoOfHarnessSwitches(isOver: Bool) {
+        for taskID in composerStates.keys where composerStates[taskID]?.harnessSwitch != nil {
+            composerStates[taskID]?.harnessSwitch = nil
+        }
+        if isOver { stopOfferingHarnessSwitch() }
+    }
+
     @discardableResult
     func switchHarness(_ taskID: String, _ action: RemoteHarnessSwitchAction) async -> RemoteResponse {
         let request = RemoteRequest.harnessSwitch(taskID: taskID, action)
@@ -29,9 +46,19 @@ extension RemoteHostModel {
         draft.text = message
     }
 
-    func readHandoff(_ taskID: String, _ action: RemoteHarnessSwitchAction) async -> RemoteHarnessSwitchPreview? {
+    func readHandoff(_ taskID: String, switchID: String, mode: String?) async -> RemoteHarnessSwitchPreview? {
+        await readHandoff(taskID, .readPreview(switchID: switchID)) { $0.id == switchID && $0.mode == mode }
+    }
+
+    func readHandoff(_ taskID: String, markID: String) async -> RemoteHarnessSwitchPreview? {
+        await readHandoff(taskID, .readMark(markID: markID)) { $0.id == markID }
+    }
+
+    private func readHandoff(_ taskID: String, _ action: RemoteHarnessSwitchAction,
+                             answers: (RemoteHarnessSwitchPreview) -> Bool) async -> RemoteHarnessSwitchPreview? {
         guard isConnected else { return nil }
         let reply = await response(to: .harnessSwitch(taskID: taskID, action))
-        return reply.ok ? reply.switchPreview : nil
+        guard reply.ok, let preview = reply.switchPreview, answers(preview) else { return nil }
+        return preview
     }
 }

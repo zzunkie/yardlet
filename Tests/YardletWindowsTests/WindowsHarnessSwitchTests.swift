@@ -15,13 +15,12 @@ final class WindowsHarnessSwitchTests: XCTestCase {
         XCTAssertEqual(before.bookmark, TranscriptReadingBookmark())
     }
 
-    private func handoff(_ stage: HarnessHandoffState.Stage, carry: HarnessSwitchCarry? = nil) -> HarnessHandoffState {
+    private func handoff(_ stage: HarnessHandoffState.Stage, carry: HarnessHandoffCarry? = nil) -> HarnessHandoffState {
         HarnessHandoffState(stage: stage, origin: .claudeCode, target: .codex, carry: carry)
     }
 
-    private var carry: HarnessSwitchCarry {
-        HarnessSwitchCarry(mode: .full, origin: .claudeCode, target: .codex, isReturn: false, returningAfter: nil,
-                           changedFiles: [], imagePaths: [])
+    private var carry: HarnessHandoffCarry {
+        HarnessHandoffCarry(mode: .full)
     }
 
     func testEachStageHasItsOwnPartAboveTheMessageBox() {

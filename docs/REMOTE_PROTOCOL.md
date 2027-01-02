@@ -3347,8 +3347,9 @@ Yardlet as a client also hides the controls while its own new design is off.
 - A stage the client does not know reads as `none`. While the stage is `planned` the task's `harness` is still the
   origin; from `prepared` on it is the target, so its model and settings (§15.23) are the target's. Read `taskSettings`
   again when a task's `harness` changes.
-- `id` names this one switch, and every request about it sends it back. It changes when another harness is chosen, so a
-  tap on an old screen never acts on a newer switch. Treat it as opaque (at most 256 bytes).
+- `id` names this one switch, and every request about it sends it back. It changes when another harness is chosen, and a
+  plan that was cancelled and made again for the same harness has a new one, so a tap on an old screen never acts on a
+  newer switch. Treat it as opaque (at most 256 bytes).
 - `isReturn: true`: the target worked on this task before and continues its own session with what it missed.
 - `carry` (absent while `planned`, and after a switch that took nothing along) counts what goes with the first message:
   `mode` (`full`, `short` or `none`; a word the client does not know reads as `full`), `userMessages`, and where they are
@@ -3358,10 +3359,12 @@ Yardlet as a client also hides the controls while its own new design is off.
   in the record.
 - `choices` is the picker's list, in the host's order. `current` is the harness the task is on, and `working` the one
   still working while a switch waits. `limits` is what is left of the account the switch would use, in percent.
-  `blocker` says why a harness cannot be chosen: `notInstalled` (not on the host), `signIn` or `limit`. Show such a row
+  `blocker` says why a harness cannot be chosen: `notInstalled` (not on the host), `signIn`, `limit` or `terminal`
+  (below). Show such a row
   disabled with its reason; a word the client does not know blocks the row too. What unblocks it is done on the
   host. `needsTerminal: true`: in this task that harness would act without asking, so a device without its Terminal
-  permission is refused (below). A client may leave out a `notInstalled` harness; Yardlet lists it only when this computer
+  permission is refused (below); the host sends that device `blocker: "terminal"` with the row, and `composerChanged`
+  (next paragraph) when its permission changes. A client may leave out a `notInstalled` harness; Yardlet lists it only when this computer
   has that harness, as "Not on" and the host's name.
 
 The state follows §15.33: a connection that subscribed to the task and read its `composerState` gets
@@ -3387,7 +3390,8 @@ device, a planned switch that starts, or a limit that changes, and reads `compos
 - `resolveHarnessSwitchDelivery` answers an `uncertain` switch: `keep` (it arrived: the task stays on the target) or
   `undo` (it did not: the task goes back to the origin). The host sends nothing again either way. `undo` answers with
   `returnedMessage`, the message's text, which the client puts in its composer when that is empty for the person to
-  send; the host's own empty composer gets it too. Ask the person which it is, and never choose for them.
+  send (only once the host saved the answer; when it could not, the conversation and the switch stay as they were); the host's own empty composer gets it too, and when that one holds something the
+  message waits in the task's queue, unsent, as one that failed. Ask the person which it is, and never choose for them.
 - `readHarnessSwitchPreview` names exactly one of `switchId` (what goes with the waiting switch) and `markId` (what went
   with an earlier one, below) and answers
   `{"re": "72", "ok": true, "switchPreview": {"id": "5B0D…", "mode": "full", "text": "…"}}`. `text` is the record as the
@@ -3399,7 +3403,9 @@ order with its other commands, and answer with the new `composerState`. The prev
 
 #### The divider
 
-The first `turn` item (§6.1) after a switch carries `switchMark`:
+The conversation a host sends holds the turns of every harness that worked on the task, also while it is on Codex, in
+the order they were made. The turns of another harness offer no fork and no edit. The first `turn` item (§6.1) after a
+switch carries `switchMark`:
 
 ```json
 {"id": "9C41…", "harness": "codex", "harnessName": "Codex", "hasHandoff": true}
@@ -3415,9 +3421,10 @@ These requests need no permission of their own, as `setTaskSetting` needs none: 
 cancel, read and answer. Choosing what acts without asking is the exception, as for every other choice in §15.28.
 `chooseHarnessSwitch` from a device without its Terminal permission is refused when the target would run without asking,
 whether it starts a new session with the level carried over or continues one of its own, and also for a harness that has no approvals
-of its own. Cancelling or undoing is refused for the same reason only when it would raise what the task may do. The host checks when the
-request arrives, again right before it prepares the switch, and for a planned one again when it starts; that one then
-waits as `failed`, and `notice` says why. The removal and permission checks of every request apply too (§15.28).
+of its own. Cancelling or undoing is refused for the same reason only when it would raise what the task may do. Codex with its own `config.toml` (`custom`) counts as acting without asking. The host checks when the
+request arrives, again right before it prepares the switch, and for a planned one again when it starts. It reads the
+device's pairing and permission anew each time, so a plan of a device that was removed, or that lost its Terminal
+permission meanwhile, does not start: it waits as `failed`, and `notice` says why. The removal and permission checks of every request apply too (§15.28).
 
 | refusal | when |
 |---|---|
@@ -3432,7 +3439,11 @@ waits as `failed`, and `notice` says why. The removal and permission checks of e
 | `badRequest` | a missing or unknown value |
 
 After any refusal, and after a connection that dropped before the answer, read `composerState` again and show what it
-says. Never send a switch request or the message again on the client's own accord.
+says. Never send a switch request or the message again on the client's own accord: the repeat of a message with its
+`clientMessageId` (§4.4) after a lost connection does not apply while a switch waits, nor when one was chosen meanwhile, so read
+`composerState` before repeating any message to a host with `harnessSwitch`. While the connection is down, show no
+switch controls; take a preview only when its `id` and `mode` are the ones asked for. Two answers to one `uncertain`
+switch: the first wins, and the other is refused with `busy` or `requestNotFound`.
 
 **Phones:** read `composerState` and `taskSettings` once after subscribing to a task when the snapshot has
 `composerExtensions` and `harnessSwitch`. `mobile-contract/fixtures/wire/harness-switch.json` holds one of each message.

@@ -1,5 +1,12 @@
 import Foundation
 
+enum HarnessSwitchSettlement: Equatable {
+    case settled
+    case busy
+    case gone
+    case notSaved
+}
+
 extension AppModel {
     func harnessSwitchWillSend(_ id: UUID, sending text: String, person: CodexComposerDraft,
                                entryID: UUID? = nil) async throws -> String? {
@@ -125,45 +132,60 @@ extension AppModel {
         let verdict = await harnessSwitchDelivery(of: record, send)
         guard let pending = store.session(record.id)?.sessionChain?.pending, pending.phase == .sent,
               pending.send?.clientMessageUUID == send.clientMessageUUID else { return nil }
-        await settleHarnessSwitch(record.id, as: verdict, restoring: restoresDraft ? send.messageText : nil)
-        return verdict
+        switch await settleHarnessSwitch(record.id, pending, as: verdict, restoring: restoresDraft ? send.messageText : nil) {
+        case .settled, .notSaved: return verdict
+        case .busy, .gone: return nil
+        }
     }
 
-    func resolveUncertainHarnessSwitch(_ id: UUID, delivered: Bool) async {
-        guard let pending = store.session(id)?.sessionChain?.pending, pending.phase == .uncertain else { return }
-        await settleHarnessSwitch(id, as: delivered ? .deliveredWithoutReply : .notDelivered,
-                                  restoring: pending.send?.messageText)
+    func resolveUncertainHarnessSwitch(_ id: UUID, delivered: Bool) async -> HarnessSwitchSettlement {
+        guard let pending = store.session(id)?.sessionChain?.pending, pending.phase == .uncertain else { return .gone }
+        let draft = composerDrafts.tasks.draft(for: id)
+        guard !draft.settlesSwitch else { return .busy }
+        draft.clearPlannedSwitch()
+        let settled = await settleHarnessSwitch(id, pending, as: delivered ? .deliveredWithoutReply : .notDelivered,
+                                                restoring: pending.send?.messageText)
+        if settled == .notSaved { draft.notice = L10n.string("Yardlet couldn't save your answer. Choose again.") }
+        return settled
     }
 
     func resolvePendingHarnessSwitches() async {
         for record in store.sessions {
             guard let pending = record.sessionChain?.pending, pending.phase == .sent, let send = pending.send else { continue }
-            await settleHarnessSwitch(record.id, as: await harnessSwitchDelivery(of: record, send), restoring: send.messageText)
+            await settleHarnessSwitch(record.id, pending, as: await harnessSwitchDelivery(of: record, send), restoring: send.messageText)
         }
     }
 
-    func settleHarnessSwitch(_ id: UUID, as verdict: SwitchDeliveryVerdict, restoring text: String?) async {
-        let send = store.session(id)?.sessionChain?.pending?.send
-        let message = text.map { text in send.flatMap { $0.messageText == text ? $0.written : nil } ?? CodexComposerDraft(text) }
+    @discardableResult
+    func settleHarnessSwitch(_ id: UUID, _ pending: PendingHarnessSwitch, as verdict: SwitchDeliveryVerdict,
+                             restoring text: String?) async -> HarnessSwitchSettlement {
+        let draft = composerDrafts.tasks.draft(for: id)
+        guard !draft.settlesSwitch else { return .busy }
+        draft.settlesSwitch = true
+        defer { draft.settlesSwitch = false }
+        let message = text.map { text in pending.send.flatMap { $0.messageText == text ? $0.written : nil } ?? CodexComposerDraft(text) }
         if verdict == .notDelivered { await detachRuntime(of: id, reason: .harnessSwitch)?.value }
-        if verdict == .notDelivered, let pending = store.session(id)?.sessionChain?.pending {
-            dropUndeliveredSwitchMessage(pending, of: id)
-        }
+        var found = false
         let updated = try? await store.changeSessionChain(id: id) { record in
-            guard var chain = record.sessionChain else { return }
+            found = record.sessionChain?.pending?.isSameSend(as: pending) == true
+            guard found, var chain = record.sessionChain else { return }
             let entry = chain.settle(verdict, at: Date())
             record.sessionChain = chain
             if verdict == .notDelivered, let entry { record.use(entry) }
         }
-        guard verdict == .notDelivered, let updated else {
+        guard verdict == .notDelivered, found, let updated else {
             scheduleFollowUpDrain(for: id)
             scheduleShellDelivery(for: id)
-            return
+            return updated == nil ? .notSaved : found ? .settled : .gone
         }
+        dropUndeliveredSwitchMessage(pending, of: id)
         forgetRuntimeState(of: id)
         followArchiveSegment(of: updated)
-        guard let message, !message.isEmpty, !followUps.queue(for: id).contains(where: { $0.draft == message }) else { return }
+        guard let message, !message.isEmpty, !followUps.queue(for: id).contains(where: { $0.draft == message }) else {
+            return .settled
+        }
         giveBack(message, to: .composer, in: id, reason: nil)
+        return .settled
     }
 
     private func dropUndeliveredSwitchMessage(_ pending: PendingHarnessSwitch, of id: UUID) {

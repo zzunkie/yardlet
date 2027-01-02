@@ -19,6 +19,7 @@ public enum RemoteHarnessSwitchBlocker {
     public static let notInstalled = "notInstalled"
     public static let signIn = "signIn"
     public static let limit = "limit"
+    public static let terminal = "terminal"
 }
 
 public struct RemoteHarnessSwitchCarry: Codable, Equatable, Sendable {
@@ -103,6 +104,14 @@ public struct RemoteHarnessSwitchState: Codable, Equatable, Sendable {
         self.failed = failed
         self.carry = carry
         self.choices = choices
+    }
+}
+
+extension RemoteHarnessSwitchState {
+    mutating func blockWhatNeedsTerminal() {
+        for index in choices.indices where choices[index].needsTerminal == true && choices[index].blocker == nil {
+            choices[index].blocker = RemoteHarnessSwitchBlocker.terminal
+        }
     }
 }
 

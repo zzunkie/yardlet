@@ -27,18 +27,20 @@ extension AppModelRemoteBridge {
                 Task { @MainActor in self?.composerMayHaveChanged(id) }
             }
         }
+        let answered = answeredComposer[id]
         answeredComposer[id] = state
+        if let answered, answered != state { changeHandler?(.composerState(id.uuidString)) }
         return state
     }
 
     private func composerMayHaveChanged(_ id: UUID) {
         watchesComposer.remove(id)
-        guard let answered = answeredComposer[id] else { return }
+        guard answeredComposer[id] != nil else { return }
         guard watched.contains(id) else {
             answeredComposer[id] = nil
             return
         }
-        if watchComposer(of: id) != answered { changeHandler?(.composerState(id.uuidString)) }
+        _ = watchComposer(of: id)
     }
 
     private static func readComposerState(session: SessionRecord, model: AppModel) -> RemoteComposerState {

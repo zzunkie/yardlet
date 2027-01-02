@@ -9,8 +9,7 @@ struct HarnessSwitchPreview: View {
     var reading: HandoffReading?
 
     @State private var choosing: HarnessSwitchContextMode?
-    @State private var words: HandoffReading.Words?
-    @State private var couldNotRead = false
+    @State private var answer: (key: String, words: HandoffReading.Words?)?
     @Environment(\.yardletInterfaceScale) private var interfaceScale
 
     var body: some View {
@@ -33,7 +32,7 @@ struct HarnessSwitchPreview: View {
             ScrollView(.vertical) {
                 Group {
                     if reading != nil, words == nil {
-                        if couldNotRead {
+                        if answer != nil, answer?.key == reading?.key {
                             line(L10n.string("This record couldn't be read."))
                         } else {
                             ProgressView().controlSize(.small).frame(maxWidth: .infinity)
@@ -61,13 +60,14 @@ struct HarnessSwitchPreview: View {
         .frame(width: 560 * interfaceScale)
         .task(id: reading?.key) {
             guard let reading else { return }
-            couldNotRead = false
+            answer = nil
             let read = await reading.read()
             guard !Task.isCancelled else { return }
-            words = read
-            couldNotRead = read == nil
+            answer = (reading.key, read)
         }
     }
+
+    private var words: HandoffReading.Words? { answer?.key == reading?.key ? answer?.words : nil }
 
     private var shownText: String { reading == nil ? text : words?.text ?? "" }
 

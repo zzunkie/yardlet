@@ -3,24 +3,25 @@ import YardletRemote
 
 extension AppModelRemoteBridge {
     func harnessSwitch(taskID: String, _ action: RemoteHarnessSwitchAction,
-                       mayElevate: Bool) async -> Result<RemoteHarnessSwitchAnswer, RemoteError> {
+                       permit: RemoteHarnessSwitchPermit) async -> Result<RemoteHarnessSwitchAnswer, RemoteError> {
         guard let model, NewDesign.isOn else { return .failure(RemoteError(.notAllowed)) }
         guard let id = session(taskID)?.id, let record = model.store.session(id), !model.store.isTemporary(id) else {
             return .failure(RemoteError(.notFound))
         }
+        let permit = HarnessSwitchPermit(permit)
         var returned: String?
         do {
             switch action {
             case let .readPreview(switchID): return Self.switchPreview(switchID, of: record)
             case let .readMark(markID): return Self.markPreview(markID, of: record)
             case let .choose(harness):
-                try await chooseSwitch(HarnessKind(rawValue: harness), for: record, in: model, mayElevate: mayElevate)
+                try await chooseSwitch(HarnessKind(rawValue: harness), for: record, in: model, permit: permit)
             case let .cancel(switchID):
-                try await cancelSwitch(switchID, of: record, in: model, mayElevate: mayElevate)
+                try await cancelSwitch(switchID, of: record, in: model, permit: permit)
             case let .setMode(mode, switchID):
                 try await setSwitchMode(mode, switchID, of: record, in: model)
             case let .resolve(decision, switchID):
-                returned = try await resolveSwitch(decision, switchID, of: record, in: model, mayElevate: mayElevate)
+                returned = try await resolveSwitch(decision, switchID, of: record, in: model, permit: permit)
             }
         } catch {
             return .failure(Self.switchRefusal(error))
@@ -29,7 +30,7 @@ extension AppModelRemoteBridge {
     }
 
     private func chooseSwitch(_ harness: HarnessKind, for record: SessionRecord, in model: AppModel,
-                              mayElevate: Bool) async throws {
+                              permit: HarnessSwitchPermit) async throws {
         if let unsettled = model.harnessSwitchUnsettled(record.id) { throw unsettled }
         guard let choice = Self.switchState(of: record, in: model).choice(of: harness) else {
             throw RemoteError(.notAllowed, "The \(HostWords.kind) doesn't offer this harness", reason: .harness)
@@ -44,17 +45,20 @@ extension AppModelRemoteBridge {
         default:
             break
         }
-        try await model.chooseHarnessForNextMessage(harness, in: record.id, mayElevate: mayElevate)
+        try await model.chooseHarnessForNextMessage(harness, in: record.id, permit: permit)
     }
 
-    private func cancelSwitch(_ switchID: String, of record: SessionRecord, in model: AppModel, mayElevate: Bool) async throws {
+    private func cancelSwitch(_ switchID: String, of record: SessionRecord, in model: AppModel, permit: HarnessSwitchPermit) async throws {
         let state = try Self.switchState(switchID, of: record, in: model)
         switch state.stage {
         case RemoteHarnessSwitchStage.planned:
             model.endPlannedHarnessSwitch(record.id)
         case RemoteHarnessSwitchStage.prepared:
-            try await model.chooseHarnessForNextMessage(HarnessKind(rawValue: state.originHarness), in: record.id,
-                                                        mayElevate: mayElevate)
+            let origin = HarnessKind(rawValue: state.originHarness)
+            try await model.checkHarnessSwitch(to: origin, in: record.id, for: permit)
+            guard let now = model.store.session(record.id) else { throw RemoteError(.notFound) }
+            _ = try Self.switchState(switchID, of: now, in: model)
+            try await model.chooseHarnessForNextMessage(origin, in: record.id)
         default:
             throw HarnessSwitchError.alreadySwitching
         }
@@ -71,20 +75,23 @@ extension AppModelRemoteBridge {
     }
 
     private func resolveSwitch(_ decision: RemoteHarnessSwitchAction.Decision, _ switchID: String, of record: SessionRecord,
-                               in model: AppModel, mayElevate: Bool) async throws -> String? {
+                               in model: AppModel, permit: HarnessSwitchPermit) async throws -> String? {
         guard let pending = record.sessionChain?.pending, pending.phase == .uncertain,
               Self.switchID(pending) == switchID else { throw RemoteError(.requestNotFound) }
-        switch decision {
-        case .keep:
-            await model.keepHarnessSwitch(record.id)
-        case .undo:
-            guard mayElevate || !model.harnessSwitchGoesBackToFullAccess(record) else { throw HarnessSwitchError.needsFullAccess }
-            await model.undoHarnessSwitch(record.id)
+        try await permit.read().check(elevates: decision == .undo && model.harnessSwitchGoesBackToFullAccess(record))
+        guard model.store.session(record.id)?.sessionChain?.pending?.isSameSend(as: pending) == true else {
+            throw RemoteError(.requestNotFound, "That switch is no longer waiting")
         }
-        guard model.store.session(record.id)?.sessionChain?.pending?.phase != .uncertain else {
-            throw RemoteError(.unavailable, "The \(HostWords.kind) couldn't save the answer")
+        let settled = switch decision {
+        case .keep: await model.keepHarnessSwitch(record.id)
+        case .undo: await model.undoHarnessSwitch(record.id)
         }
-        return decision == .undo ? pending.send?.messageText : nil
+        switch settled {
+        case .settled: return decision == .undo ? pending.send?.messageText : nil
+        case .busy: throw HarnessSwitchError.alreadySwitching
+        case .gone: throw RemoteError(.requestNotFound, "That switch is no longer waiting")
+        case .notSaved: throw RemoteError(.unavailable, "The \(HostWords.kind) couldn't save the answer", reason: .failed)
+        }
     }
 
     private static func switchState(_ switchID: String, of record: SessionRecord, in model: AppModel) throws -> RemoteHarnessSwitchState {
@@ -97,6 +104,7 @@ extension AppModelRemoteBridge {
         if let refusal = error as? RemoteError { return refusal }
         switch error as? HarnessSwitchError {
         case .needsFullAccess?: return needsTerminal
+        case .deviceRemoved?: return RemoteError(.notAllowed)
         case .busy?, .planned?, .alreadySwitching?, .deliveryUnknown?, .alreadyDelivered?:
             return RemoteError(.busy, "The task is changing on the \(HostWords.kind)", reason: .changing)
         case .sameHarness?: return RemoteError(.notAllowed, "The task already uses this harness", reason: .harness)
@@ -120,6 +128,18 @@ extension AppModelRemoteBridge {
     }
 }
 
+private extension HarnessSwitchPermit {
+    init(_ permit: RemoteHarnessSwitchPermit) {
+        self.init {
+            switch await permit.read() {
+            case .none: .none
+            case .basic: .basic
+            case .elevated: .elevated
+            }
+        }
+    }
+}
+
 extension AppModelRemoteBridge {
     static func switchID(_ pending: PendingHarnessSwitch) -> String {
         "\(pending.targetEntryID.uuidString)-\(RemoteJSON.milliseconds(pending.preparedAt))"
@@ -132,7 +152,7 @@ extension AppModelRemoteBridge {
             negotiatedImageInput: model.providerCapabilitiesBySessionID[record.id]?.acceptsImageInput)
         return RemoteHarnessSwitchState(
             stage: RemoteHarnessSwitchWire.name(of: state.stage),
-            id: record.sessionChain?.pending.map(switchID) ?? (state.stage == .planned ? "planned-\(state.target.rawValue)" : nil),
+            id: record.sessionChain?.pending.map(switchID) ?? (state.stage == .planned ? "planned-\(draft.plannedSwitchID.uuidString)" : nil),
             originHarness: state.origin.rawValue, originName: state.origin.displayName,
             targetHarness: state.target.rawValue, targetName: state.target.displayName,
             isReturn: state.isReturn ? true : nil,

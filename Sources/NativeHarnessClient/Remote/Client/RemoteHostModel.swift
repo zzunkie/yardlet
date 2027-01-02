@@ -458,6 +458,7 @@ final class RemoteHostModel: Identifiable {
             connectionFailure = reason
             terminals.disconnected(final: false)
             failPending()
+            letGoOfHarnessSwitches(isOver: false)
             connection = !isReconnectPaused && retryAt <= Date() ? .connecting : .unreachable(retryAt: isReconnectPaused ? nil : retryAt)
             if !hasSnapshot {
                 clearAttentionTasks(withdraws: false)
@@ -467,15 +468,19 @@ final class RemoteHostModel: Identifiable {
         case .revoked:
             terminals.disconnected(final: true)
             failPending()
+            letGoOfHarnessSwitches(isOver: true)
             clearAttentionTasks()
             connection = .removed
         case .stopped:
             terminals.disconnected(final: true)
             failPending()
+            letGoOfHarnessSwitches(isOver: true)
             clearAttentionTasks()
             connection = .stopped
         }
     }
+
+    func stopOfferingHarnessSwitch() { offersHarnessSwitch = false }
 
     private func handle(_ event: RemoteEvent) {
         switch event.event {

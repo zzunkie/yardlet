@@ -44,6 +44,11 @@ struct PendingHarnessSwitch: Codable, Hashable, Sendable {
     var carry: HarnessSwitchCarry?
 
     var blocksResend: Bool { phase == .deliveredWithoutReply || phase == .uncertain }
+
+    func isSameSend(as other: PendingHarnessSwitch) -> Bool {
+        targetEntryID == other.targetEntryID && preparedAt == other.preparedAt && phase == other.phase
+            && send?.clientMessageUUID == other.send?.clientMessageUUID
+    }
 }
 
 enum HarnessSwitchError: Error, Equatable, LocalizedError {
@@ -55,6 +60,7 @@ enum HarnessSwitchError: Error, Equatable, LocalizedError {
     case modeNotSaved
     case planned
     case needsFullAccess
+    case deviceRemoved
 
     var errorDescription: String? {
         switch self {
@@ -65,6 +71,7 @@ enum HarnessSwitchError: Error, Equatable, LocalizedError {
         case .alreadyDelivered: L10n.string("This message already reached the other AI.")
         case .modeNotSaved: L10n.string("Yardlet couldn't save what goes with this message, so it wasn't sent. Choose again, then send.")
         case .needsFullAccess: L10n.string("The device that asked for this switch can't choose an AI that acts without asking.")
+        case .deviceRemoved: L10n.string("The device that asked for this switch can no longer use this computer.")
         }
     }
 }

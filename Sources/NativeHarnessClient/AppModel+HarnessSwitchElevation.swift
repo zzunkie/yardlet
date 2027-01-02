@@ -4,6 +4,7 @@ extension HarnessSwitchPermissions {
     static func runsWithoutAsking(_ harness: HarnessKind, options: [String: String]) -> Bool {
         TaskPermissionLevel.level(harness: harness, options: options) == .elevated
             || PermissionStage.stage(harness: harness, options: options) == .neverAsks
+            || (harness == .codex && CodexRunLocation.restored(from: options).isElevated)
     }
 
     static func mayRunWithoutAsking(leaving origin: TaskSessionEntry, to target: HarnessKind,
@@ -19,6 +20,13 @@ extension HarnessSwitchPermissions {
 }
 
 extension AppModel {
+    func checkHarnessSwitch(to harness: HarnessKind, in id: UUID, for permit: HarnessSwitchPermit?) async throws {
+        guard let permit else { return }
+        let grant = await permit.read()
+        guard let record = store.session(id) else { return }
+        try grant.check(elevates: harnessSwitchRunsWithoutAsking(harness, in: record))
+    }
+
     func harnessSwitchRunsWithoutAsking(_ harness: HarnessKind, in record: SessionRecord) -> Bool {
         if let chain = record.sessionChain, let pending = chain.pending, pending.phase == .prepared,
            let origin = chain.entry(pending.originEntryID), origin.harness == harness {

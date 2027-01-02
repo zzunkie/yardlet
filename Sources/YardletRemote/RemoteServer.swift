@@ -137,7 +137,7 @@ public protocol RemoteBridge: AnyObject, Sendable {
     func setTaskSetting(taskID: String, setting: String, value: String, confirmed: Bool) async -> Result<[RemoteSetting], RemoteError>
     func composerState(taskID: String) async -> Result<RemoteComposerState, RemoteError>
     func composerAction(taskID: String, action: String, itemID: String?, value: String?) async -> Result<RemoteComposerState, RemoteError>
-    func harnessSwitch(taskID: String, _ action: RemoteHarnessSwitchAction, mayElevate: Bool) async -> Result<RemoteHarnessSwitchAnswer, RemoteError>
+    func harnessSwitch(taskID: String, _ action: RemoteHarnessSwitchAction, permit: RemoteHarnessSwitchPermit) async -> Result<RemoteHarnessSwitchAnswer, RemoteError>
     func composerCommands(taskID: String) async -> Result<[RemoteComposerCommand], RemoteError>
     func runComposerCommand(taskID: String, command: String, arguments: String?) async -> Result<String?, RemoteError>
     func forkTask(taskID: String, turnID: String?) async -> Result<String, RemoteError>
@@ -350,7 +350,7 @@ extension RemoteBridge {
     public func composerState(taskID: String) async -> Result<RemoteComposerState, RemoteError> { .failure(RemoteError(.notAllowed)) }
     public func composerAction(taskID: String, action: String, itemID: String?, value: String?) async -> Result<RemoteComposerState, RemoteError> { .failure(RemoteError(.notAllowed)) }
     public func harnessSwitch(taskID: String, _ action: RemoteHarnessSwitchAction,
-                              mayElevate: Bool) async -> Result<RemoteHarnessSwitchAnswer, RemoteError> {
+                              permit: RemoteHarnessSwitchPermit) async -> Result<RemoteHarnessSwitchAnswer, RemoteError> {
         .failure(RemoteError(.notAllowed))
     }
 
@@ -1148,6 +1148,7 @@ public actor RemoteServer {
         for (id, connection) in connections where connection.deviceID == deviceID && connection.followsMailCalendar {
             send(RemoteEvent(.mailCalendarChanged), to: id)
         }
+        tellHarnessSwitchPermission(of: deviceID)
         for handler in permissionObservers.values { handler(deviceID, effective) }
     }
 
@@ -1214,6 +1215,12 @@ public actor RemoteServer {
         }
         audit?.record(device: deviceID, type: "permissionReset", task: nil, result: "ok", at: now())
         return registered
+    }
+
+    func harnessSwitchGrant(of deviceID: String) -> RemoteHarnessSwitchPermit.Grant {
+        guard permissionsLoaded, permissionRequestsEnabled, !removingDeviceIDs.contains(deviceID),
+              !revokedDeviceIDs.contains(deviceID), let permissions = effectivePermissions[deviceID] else { return .none }
+        return permissions.terminal ? .elevated : .basic
     }
 
     func canContinueRequest(on id: UUID, deviceID: String?) -> Bool {
@@ -1932,7 +1939,7 @@ public actor RemoteServer {
             case let .success(state):
                 if connections[id]?.subscriptions[taskID] != nil { connections[id]?.followsSettings.insert(taskID) }
                 var response = RemoteResponse(re: envelope.id)
-                response.composerState = state
+                response.composerState = shown(state, on: id)
                 respond(response, to: id)
             case let .failure(error): respond(.failure(envelope.id, error), to: id)
             }
@@ -1944,7 +1951,7 @@ public actor RemoteServer {
                 case let .success(result): state = result; return nil
                 case let .failure(error): return error
                 }
-            } answer: { response in response.composerState = state }
+            } answer: { response in response.composerState = state.map { self.shown($0, on: id) } }
         case let .harnessSwitch(taskID, action):
             await harnessSwitch(envelope.id, request: request, taskID: taskID, action, on: id)
         case let .composerCommands(taskID):

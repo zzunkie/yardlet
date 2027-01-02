@@ -194,7 +194,8 @@ its own: "Continue with another AI" on the limit banner and limit card only open
   (`PendingHarnessSwitch.carry` is missing) offers no choice, and a choice found for it stops the send in the same
   way, also when the return's session cannot be loaded: such a switch does not start over with the whole record
   (`AppModel.harnessSwitchStartsOver`), and the task stays with the harness it came from. The count of left-out
-  messages includes the agent's replies. When the target gets Yardlet's tools, the record says how to search the rest.
+  messages counts only the person's own; replies that were left out are told once, in the record where they are missing.
+  When the target gets Yardlet's tools, the record says how to search the rest.
 - **Files and images:** files from earlier messages go by their paths. The images of the person's own last message
   (after the return point, and still readable files on disk) are attached again when the target takes images
   (`HarnessComposerInputPolicy.carriesImages`, with the image input the connected agent reported) and when something
@@ -203,7 +204,9 @@ its own: "Continue with another AI" on the limit banner and limit card only open
   go back. Staying counts it as delivered without a reply, so the same message is still refused; going back takes the
   message out of the conversation and the archive and returns it to the composer. The journal keeps the id of the
   message's entry (`PendingSwitchSend.transcriptEntryID`), so going back removes that entry and what followed it,
-  however long the new harness took to start. Neither choice sends it again
+  however long the new harness took to start. The entry goes only once the task is saved on its first harness; when that
+  fails, the conversation stays and the question is asked again. One answer settles a switch: a second one made
+  meanwhile, here or on another device, does nothing. Neither choice sends it again
   (`AppModel.keepHarnessSwitch`, `AppModel.undoHarnessSwitch`). A message that arrived without a reply is not offered
   a way back.
 - **In the conversation:** a divider marks where each harness took over or picked up again, with a read-only view of
@@ -521,7 +524,10 @@ read nothing in it, whatever mode the files inside have.
   (`ContextBundleConfiguration.hasYardletTools`); bot handoffs and other-AI seeds have none and leave it out.
   Additional ordered sections
   can be plugged into the bundle through `ContextBundleAdditionalSection` placement slots. Person messages stay
-  verbatim after `CredentialText.scrub` and are never shortened or truncated; whenever a trimmed direct person message
+  verbatim after `CredentialText.scrub` and are never shortened or truncated. In any message, a line that opens it or
+  follows a blank line and reads like the bundle's own structure (a section title, a speaker, an omission) gets one
+  leading backslash, and the preview takes it away again (`ContextBundleStructure`), so a message cannot start a
+  section or speak as someone else. Whenever a trimmed direct person message
   is at most 20 characters, the last paragraph of the immediately preceding turn's final reply is attached above it so
   short confirmations keep their referent. Only messages written directly by the person and Yardlet-verified
   `person_quotes` embedded in `TaskMessage` envelopes count as the person's own words for `Person's Instructions and

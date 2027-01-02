@@ -36,7 +36,7 @@ enum HandoffRecordReader {
         case .userInstructionsAndDecisions: instructions(part.lines)
         case .recentConversation: conversation(part.lines)
         case .changedFiles: files(part.lines)
-        case .localArchiveSearchNote, .custom, nil: pieces(.words, nil, part.lines)
+        case .localArchiveSearchNote, .custom, nil: pieces(.words, nil, part.lines, isEscaped: false)
         }
     }
 
@@ -59,7 +59,7 @@ enum HandoffRecordReader {
             guard let head else { return pieces(.words, nil, lines) }
             guard lines.first == "> Preceding agent reply:" else { return pieces(.words, sender(in: head), lines) }
             let quoted = lines.dropFirst().prefix { $0.hasPrefix(">") }
-            return pieces(.quote, L10n.string("AI"), quoted.map { $0.dropFirst($0.hasPrefix("> ") ? 2 : 1) })
+            return pieces(.quote, L10n.string("AI"), quoted.map { $0.dropFirst($0.hasPrefix("> ") ? 2 : 1) }, isEscaped: false)
                 + pieces(.words, L10n.string("You"), lines.dropFirst(1 + quoted.count))
         }
     }
@@ -73,8 +73,8 @@ enum HandoffRecordReader {
 
     private static func files(_ lines: [Substring]) -> [Piece] {
         let notes = lines.prefix { !$0.hasPrefix("- ") }
-        return pieces(.words, nil, notes)
-            + pieces(.words, nil, lines.dropFirst(notes.count).map { $0.hasPrefix("- ") ? $0.dropFirst(2) : $0 })
+        return pieces(.words, nil, notes, isEscaped: false)
+            + pieces(.words, nil, lines.dropFirst(notes.count).map { $0.hasPrefix("- ") ? $0.dropFirst(2) : $0 }, isEscaped: false)
     }
 
     private static func speaker(_ line: Substring) -> (HandoffRecord.Style, String)? {
@@ -111,7 +111,8 @@ enum HandoffRecordReader {
         return blocks
     }
 
-    private static func pieces(_ style: HandoffRecord.Style, _ speaker: String?, _ lines: some Collection<Substring>) -> [Piece] {
+    private static func pieces(_ style: HandoffRecord.Style, _ speaker: String?, _ lines: some Collection<Substring>,
+                               isEscaped: Bool = true) -> [Piece] {
         var rest = lines.drop { $0.isEmpty }
         var pieces: [Piece] = []
         if let note = rest.first.flatMap(note) {
@@ -119,7 +120,9 @@ enum HandoffRecordReader {
             rest = rest.dropFirst()
         }
         let text = rest.joined(separator: "\n").trimmingCharacters(in: .newlines)
-        if !text.isEmpty { pieces.append((style, pieces.isEmpty ? speaker : nil, text)) }
+        if !text.isEmpty {
+            pieces.append((style, pieces.isEmpty ? speaker : nil, isEscaped ? ContextBundleStructure.unescaped(text) : text))
+        }
         return pieces
     }
 

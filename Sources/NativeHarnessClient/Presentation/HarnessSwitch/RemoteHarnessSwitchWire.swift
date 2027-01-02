@@ -71,6 +71,7 @@ extension RemoteHarnessSwitchChoice {
             case .signIn?: RemoteHarnessSwitchBlocker.signIn
             case .limit?: RemoteHarnessSwitchBlocker.limit
             case .notOnHost?: RemoteHarnessSwitchBlocker.notInstalled
+            case .fullAccess?: RemoteHarnessSwitchBlocker.terminal
             case nil: nil
             }
         }
@@ -90,6 +91,7 @@ extension HarnessSwitchChoice {
         blocker = switch choice.blocker {
         case RemoteHarnessSwitchBlocker.signIn?: .signIn
         case RemoteHarnessSwitchBlocker.limit?: .limit
+        case RemoteHarnessSwitchBlocker.terminal?: .fullAccess
         case nil: nil
         default: .notOnHost(host)
         }

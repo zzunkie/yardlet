@@ -104,10 +104,6 @@ struct HarnessHandoffState: Equatable {
             notes.append(L10n.string("Conversations held separately in the terminal aren't included."))
         }
         if carry.omittedUserMessages > 0 { notes.append(Self.omittedMessages(carry.omittedUserMessages)) }
-        if carry.omittedAgentReplies > 0 {
-            notes.append(carry.agentReplies == 0 ? Self.omittedReplies(carry.omittedAgentReplies)
-                : L10n.counted(carry.agentReplies, "Only the latest AI reply is sent.", "Only the latest %lld AI replies are sent."))
-        }
         if carry.sendsImagesAsPaths {
             notes.append(L10n.string("This AI doesn't take images, so only their locations go."))
         } else if carry.attachedImages > 0 {

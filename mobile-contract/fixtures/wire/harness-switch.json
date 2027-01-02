@@ -130,7 +130,7 @@
           "harnessSwitch": {
             "choices": [],
             "failed": true,
-            "id": "planned-codex",
+            "id": "planned-7E2A0000-0000-4000-8000-000000000001",
             "originHarness": "claude-code",
             "originName": "Claude Code",
             "stage": "planned",

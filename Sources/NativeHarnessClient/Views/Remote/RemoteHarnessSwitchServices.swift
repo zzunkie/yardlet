@@ -15,7 +15,7 @@ extension HarnessSwitchServices {
             reading: { mark in
                 guard let mark else { return nil }
                 return HandoffReading(key: mark.id) {
-                    await model.readHandoff(taskID, .readMark(markID: mark.id)).map(HandoffReading.Words.init)
+                    await model.readHandoff(taskID, markID: mark.id).map(HandoffReading.Words.init)
                 }
             })
     }
@@ -40,8 +40,9 @@ extension HarnessSwitchServices {
             cancelPlan: { Task { await model.switchHarness(taskID, .cancel(switchID: switchID)) } },
             reading: { mark in
                 guard mark == nil, state.id != nil else { return nil }
-                return HandoffReading(key: "\(switchID) \(state.carry?.mode ?? "")") {
-                    await model.readHandoff(taskID, .readPreview(switchID: switchID)).map(HandoffReading.Words.init)
+                let mode = state.carry?.mode
+                return HandoffReading(key: "\(switchID) \(mode ?? "")") {
+                    await model.readHandoff(taskID, switchID: switchID, mode: mode).map(HandoffReading.Words.init)
                 }
             })
     }
