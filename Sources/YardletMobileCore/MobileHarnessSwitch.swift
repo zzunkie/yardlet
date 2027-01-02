@@ -85,6 +85,12 @@ public extension RemoteHarnessSwitchState {
         return notes
     }
 
+    func canChoose(_ choice: RemoteHarnessSwitchChoice) -> Bool {
+        guard takesChoices, choice.blocker == nil else { return false }
+        if phase == .planned { return choice.harness != targetHarness || failed == true }
+        return choice.current != true
+    }
+
     func previewMatches(_ preview: RemoteHarnessSwitchPreview) -> Bool {
         preview.id == id && preview.mode == carry?.mode
     }
@@ -106,7 +112,23 @@ public extension RemoteHarnessSwitchChoice {
     var lowestLimit: Limit? { limits?.min { $0.remainingPercent < $1.remainingPercent } }
 }
 
+public struct MobileTaskRereads: Equatable, Sendable {
+    public var settings: Bool
+    public var composer: Bool
+
+    public init(settings: Bool, composer: Bool) {
+        self.settings = settings
+        self.composer = composer
+    }
+}
+
 public enum MobileHarnessSwitchRules {
+    public static func rereads(taskControls: (was: Bool, now: Bool), composer: (was: Bool, now: Bool),
+                               hostSwitches: Bool, hasSwitchState: Bool) -> MobileTaskRereads {
+        MobileTaskRereads(settings: !taskControls.was && taskControls.now,
+                          composer: composer.now && (!composer.was || hostSwitches && !hasSwitchState))
+    }
+
     public static func asksBeforeRepeating(_ message: MobileQueuedMessage, hostSwitches: Bool) -> Bool {
         hostSwitches && message.tried
     }

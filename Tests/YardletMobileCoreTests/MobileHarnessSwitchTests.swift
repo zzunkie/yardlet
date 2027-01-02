@@ -11,10 +11,10 @@ final class MobileHarnessSwitchTests: XCTestCase {
         return try XCTUnwrap(response.composerState?.harnessSwitch, name)
     }
 
-    private func state(_ stage: String, carry: RemoteHarnessSwitchCarry? = nil, isReturn: Bool? = nil,
+    private func state(_ stage: String, carry: RemoteHarnessSwitchCarry? = nil, isReturn: Bool? = nil, failed: Bool? = nil,
                        choices: [RemoteHarnessSwitchChoice] = []) -> RemoteHarnessSwitchState {
         RemoteHarnessSwitchState(stage: stage, id: "s1", originHarness: "claude-code", originName: "Claude Code",
-                                 targetHarness: "codex", targetName: "Codex", isReturn: isReturn, carry: carry,
+                                 targetHarness: "codex", targetName: "Codex", isReturn: isReturn, failed: failed, carry: carry,
                                  choices: choices)
     }
 
@@ -56,6 +56,35 @@ final class MobileHarnessSwitchTests: XCTestCase {
         ])
         XCTAssertFalse(blocked.offersAnotherHarness)
         XCTAssertFalse(state("sending", choices: prepared.choices).offersAnotherHarness)
+    }
+
+    func testAPlannedSwitchCanBeCancelledByChoosingTheOriginAndRetriedOnlyOnceItFailed() {
+        func choices(current: String) -> [RemoteHarnessSwitchChoice] {
+            ["claude-code", "codex", "opencode", "kiro-cli"].map {
+                RemoteHarnessSwitchChoice(harness: $0, harnessName: $0, current: $0 == current ? true : nil,
+                                          blocker: $0 == "kiro-cli" ? "signIn" : nil)
+            }
+        }
+        func choosable(_ state: RemoteHarnessSwitchState) -> [String] {
+            state.choices.filter(state.canChoose).map(\.harness)
+        }
+        XCTAssertEqual(choosable(state("planned", choices: choices(current: "claude-code"))), ["claude-code", "opencode"])
+        XCTAssertEqual(choosable(state("planned", failed: true, choices: choices(current: "claude-code"))),
+                       ["claude-code", "codex", "opencode"])
+        XCTAssertEqual(choosable(state("prepared", choices: choices(current: "codex"))), ["claude-code", "opencode"])
+        XCTAssertEqual(choosable(state("none", choices: choices(current: "claude-code"))), ["codex", "opencode"])
+        for stage in ["sending", "uncertain", "deliveredWithoutReply"] {
+            XCTAssertEqual(choosable(state(stage, choices: choices(current: "codex"))), [], stage)
+        }
+    }
+
+    func testOpenTasksAreReadAgainWhenASnapshotTurnsTheirFlagsOnAfterTheyLoaded() {
+        let rereads = MobileHarnessSwitchRules.rereads
+        XCTAssertEqual(rereads((false, true), (false, true), true, false), MobileTaskRereads(settings: true, composer: true))
+        XCTAssertEqual(rereads((true, true), (true, true), true, false), MobileTaskRereads(settings: false, composer: true))
+        XCTAssertEqual(rereads((true, true), (true, true), true, true), MobileTaskRereads(settings: false, composer: false))
+        XCTAssertEqual(rereads((true, true), (true, true), false, false), MobileTaskRereads(settings: false, composer: false))
+        XCTAssertEqual(rereads((true, false), (true, false), false, false), MobileTaskRereads(settings: false, composer: false))
     }
 
     func testTheBarCountsOnlyThePersonsLeftOutMessages() {

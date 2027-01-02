@@ -158,7 +158,7 @@ struct HarnessChoicesSection: View {
                 } label: {
                     row(choice)
                 }
-                .disabled(!choice.isChoosable || !state.takesChoices || choosing != nil)
+                .disabled(!state.canChoose(choice) || choosing != nil)
             }
         } header: {
             Text("AI")
@@ -171,7 +171,8 @@ struct HarnessChoicesSection: View {
         HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(choice.harnessName)
-                    .foregroundStyle(choice.blocker == nil ? YardletPalette.onSurface : YardletPalette.onSurfaceVariant)
+                    .foregroundStyle(state.canChoose(choice) || choice.current == true ? YardletPalette.onSurface
+                                                                                        : YardletPalette.onSurfaceVariant)
                 if let detail = detail(choice) {
                     Text(detail.text).font(.footnote).foregroundStyle(detail.isWarning ? YardletPalette.warningText : YardletPalette.onSurfaceVariant)
                 }

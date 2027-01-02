@@ -146,6 +146,7 @@ final class HostSession: Identifiable {
         if let connector { Task { await connector.stop() } }
         connector = nil
         failPending()
+        harnessSwitch = false
         mailCalendarV2State = nil
         if connection != .removed { connection = .stopped }
     }
@@ -356,6 +357,7 @@ final class HostSession: Identifiable {
     }
 
     private func applyFlags(_ snapshot: RemoteResponse) {
+        let hadControls = taskControls, hadComposer = composerExtensions || harnessSwitch
         taskControls = snapshot.taskControls == true
         suggestionOptions = snapshot.suggestionOptions == true
         composerExtensions = snapshot.composerExtensions == true
@@ -365,6 +367,7 @@ final class HostSession: Identifiable {
         subtasks = snapshot.subtasks == true
         harnessSwitch = snapshot.harnessSwitch == true
         if !harnessSwitch { letGoOfHarnessSwitches() }
+        rereadOpenTasks(taskControls: (hadControls, taskControls), composer: (hadComposer, composerExtensions || harnessSwitch))
         capabilities = Capabilities(
             scheduledTasks: snapshot.scheduledTasks == true,
             hostSettings: snapshot.hostSettings == true,
@@ -933,6 +936,19 @@ final class HostSession: Identifiable {
     func mayRepeat(_ message: MobileQueuedMessage) async -> Bool {
         guard MobileHarnessSwitchRules.asksBeforeRepeating(message, hostSwitches: harnessSwitch) else { return true }
         return MobileHarnessSwitchRules.mayRepeat(after: isConnected ? await readComposerState(message.taskID) : nil)
+    }
+
+    private func rereadOpenTasks(taskControls: (was: Bool, now: Bool), composer: (was: Bool, now: Bool)) {
+        for taskID in subscribed where conversations[taskID]?.isLoaded == true {
+            let rereads = MobileHarnessSwitchRules.rereads(taskControls: taskControls, composer: composer,
+                                                           hostSwitches: harnessSwitch,
+                                                           hasSwitchState: composerStates[taskID]?.harnessSwitch != nil)
+            guard rereads.settings || rereads.composer else { continue }
+            Task {
+                if rereads.settings { await readTaskSettings(taskID) }
+                if rereads.composer { await readComposerState(taskID) }
+            }
+        }
     }
 
     private func letGoOfHarnessSwitches() {

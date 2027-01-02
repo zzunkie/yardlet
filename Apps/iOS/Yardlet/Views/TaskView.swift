@@ -331,7 +331,7 @@ struct TaskView: View {
                 } label: {
                     Label(task.pinned ? "Unpin" : "Pin", systemImage: task.pinned ? "pin.slash" : "pin")
                 }
-                if session.taskControls {
+                if session.taskControls || session.switchState(taskID)?.shownChoices.isEmpty == false {
                     Button {
                         isShowingSettings = true
                     } label: {

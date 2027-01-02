@@ -10,6 +10,11 @@ struct TaskSettingsView: View {
     @State private var refusal: String?
     @State private var asking: Asking?
 
+    private struct Preparing: Equatable {
+        let harness: String?
+        let prepares: Bool
+    }
+
     private struct Asking: Identifiable {
         let setting: RemoteSetting
         let choice: RemoteSetting.Choice
@@ -67,7 +72,8 @@ struct TaskSettingsView: View {
             } message: { asking in
                 Text(asking.confirmation.message)
             }
-            .task {
+            .task(id: Preparing(harness: session.task(taskID)?.harness,
+                                prepares: (session.taskSettings[taskID] ?? []).contains { $0.prepare == true })) {
                 if (session.taskSettings[taskID] ?? []).contains(where: { $0.prepare == true }) {
                     await session.readTaskSettings(taskID, prepare: true)
                 }

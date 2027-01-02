@@ -133,8 +133,8 @@ struct HandoffSheet: View {
         let text = preview?.text ?? ""
         let record = text.isEmpty ? nil : await Task.detached { MobileHandoffRecord(text) }.value
         guard !Task.isCancelled else { return }
-        answer = Answer(key: key, record: record,
-                        isEmpty: preview != nil && text.isEmpty, isCut: preview?.truncated == true)
+        let shown = record?.sections.isEmpty == false ? record : nil
+        answer = Answer(key: key, record: shown, isEmpty: preview != nil && shown == nil, isCut: preview?.truncated == true)
     }
 }
 

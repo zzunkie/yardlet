@@ -47,6 +47,7 @@ struct ComposerView: View {
             && (!trimmedDraft.isEmpty || !images.isEmpty || !files.isEmpty)
     }
     private var trimmedDraft: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var holdsCommands: Bool { isSending || switchState?.blocksSending == true }
     private var controlsUp: Bool { session.taskControls && session.isConnected }
     private var slashMatches: [RemoteComposerCommand] {
         guard editing == nil, controlsUp, let query = SlashCommands.query(draft), let commands else { return [] }
@@ -71,7 +72,7 @@ struct ComposerView: View {
                 EditingBar { editing = nil }
             } else if !slashMatches.isEmpty {
                 SlashList(commands: slashMatches, choose: choose)
-                    .disabled(isSending)
+                    .disabled(holdsCommands)
             }
             HStack(alignment: .bottom, spacing: 8) {
                 if editing == nil && (acceptsImages || acceptsFiles || offersCommands) { attachMenu }
@@ -185,7 +186,7 @@ struct ComposerView: View {
                 } label: {
                     Label("Slash Commands", systemImage: "slash.circle")
                 }
-                .disabled(isSending)
+                .disabled(holdsCommands)
             }
         } label: {
             Image(systemName: "plus")
@@ -379,7 +380,7 @@ struct ComposerView: View {
                     .background(YardletPalette.surfaceContainerHigh, in: Capsule())
                 }
                 .buttonStyle(.plain)
-                .disabled(!controlsUp || isSending)
+                .disabled(!controlsUp || holdsCommands)
                 .accessibilityLabel("Turn Off Plan Mode")
             }
             Button(action: openSettings) {
@@ -550,7 +551,7 @@ struct ComposerView: View {
     }
 
     private func run(_ command: String) {
-        guard !isSending else { return }
+        guard !holdsCommands else { return }
         isSending = true
         Task {
             let run = await session.runComposerCommand(taskID, name: command)
