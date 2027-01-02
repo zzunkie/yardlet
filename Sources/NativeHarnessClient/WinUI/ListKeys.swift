@@ -7,10 +7,15 @@ import WinUI
 enum ListKeys {
     static func move(in list: StackPanel, from search: TextBox? = nil) {
         moveRows(in: list)
-        search?.keyDown.addHandler { _, args in
-            guard let args, args.key == .down, let first = firstControl(in: list) else { return }
+        search?.previewKeyDown.addHandler { _, args in
+            guard let args, isPlainDown(args), let first = firstControl(in: list) else { return }
             args.handled = (try? first.focus(.keyboard)) == true
         }
+    }
+
+    static func isPlainDown(_ args: KeyRoutedEventArgs) -> Bool {
+        args.key == .down && !args.handled
+            && !ComposerKeys.isControlDown && !ComposerKeys.isShiftDown && !ComposerKeys.isAltDown
     }
 
     static func moveRows(in list: StackPanel) {
