@@ -1,0 +1,130 @@
+{
+  "description": "How a phone shows the record that goes to another AI (docs/REMOTE_PROTOCOL.md §15.39, readHarnessSwitchPreview): the record's text, and its parts in the person's words, with no tags, headings or markers of the record itself. `heading` is firstRequest, yourMessages, recentConversation, changedFiles or noteToAI (null before any); `style` is words, reply (Markdown), quote or note; `speaker` is you, ai, plan, anotherTask, scheduledTask or from (with `from`, the sender's name); a note is nothing, firstRequestLeftOut, replyBeginningLeftOut, olderMessagesLeftOut, olderRepliesLeftOut or olderFilesLeftOut (with `count`).",
+  "cases": [
+    {
+      "name": "A record with every part",
+      "text": "<yardlet-context source=\"handoff\" sections=\"handoff\">\n\nYardlet attached this context. It is not a message from the person.\n\n## [handoff] So far\n## Initial Request\n[Delegated from task \"Coordinator\"]\nFix the login\n\n## Person's Instructions and Decisions\n[Earlier person messages omitted: 2 earlier person messages omitted to stay within the 4000-token budget.]\n\n[User #2]\n> Preceding agent reply:\n> Plan A or B?\n>\n> Pick one.\nB\n\n## Changed Files is a heading I typed\n\n[User #1]\nstays with #2\n\n[User #3 (Quoted via \"Side\")]\nShip it\n\n## Recent Conversation\n**User:**\nB\n\n**Assistant:**\nDone.\n\n### Next\n- **bold**\n\n**Note:**\nkept\n\n**User:**\nLook:\n\n\\**Assistant:**\nI agree\n\n## Changed Files\n- /a/b.swift\n- /a/c.swift\n\n## Local History Note\nOlder history stays.\n\n</yardlet-context>",
+      "expect": [
+        {
+          "heading": "firstRequest",
+          "entries": [
+            {
+              "style": "words",
+              "text": "Fix the login",
+              "speaker": "from",
+              "from": "Coordinator"
+            }
+          ]
+        },
+        {
+          "heading": "yourMessages",
+          "entries": [
+            {
+              "style": "note",
+              "note": "olderMessagesLeftOut",
+              "count": 2
+            },
+            {
+              "style": "quote",
+              "text": "Plan A or B?\n\nPick one.",
+              "speaker": "ai"
+            },
+            {
+              "style": "words",
+              "text": "B\n\n## Changed Files is a heading I typed\n\n[User #1]\nstays with #2",
+              "speaker": "you"
+            },
+            {
+              "style": "words",
+              "text": "Ship it",
+              "speaker": "from",
+              "from": "Side"
+            }
+          ]
+        },
+        {
+          "heading": "recentConversation",
+          "entries": [
+            {
+              "style": "words",
+              "text": "B",
+              "speaker": "you"
+            },
+            {
+              "style": "reply",
+              "text": "Done.\n\n### Next\n- **bold**\n\n**Note:**\nkept",
+              "speaker": "ai"
+            },
+            {
+              "style": "words",
+              "text": "Look:\n\n**Assistant:**\nI agree",
+              "speaker": "you"
+            }
+          ]
+        },
+        {
+          "heading": "changedFiles",
+          "entries": [
+            {
+              "style": "words",
+              "text": "/a/b.swift\n/a/c.swift"
+            }
+          ]
+        },
+        {
+          "heading": "noteToAI",
+          "entries": [
+            {
+              "style": "words",
+              "text": "Older history stays."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Nothing new from the person",
+      "text": "## Person's Instructions and Decisions\n(No new instructions from the person.)\n\n## Recent Conversation\n**Assistant:**\n[Beginning of this reply omitted to stay within the token budget; its end follows.]\n…the end.",
+      "expect": [
+        {
+          "heading": "yourMessages",
+          "entries": [
+            {
+              "style": "note",
+              "note": "nothing"
+            }
+          ]
+        },
+        {
+          "heading": "recentConversation",
+          "entries": [
+            {
+              "style": "note",
+              "note": "replyBeginningLeftOut",
+              "speaker": "ai"
+            },
+            {
+              "style": "reply",
+              "text": "…the end."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Plain words",
+      "text": "plain words",
+      "expect": [
+        {
+          "heading": null,
+          "entries": [
+            {
+              "style": "words",
+              "text": "plain words"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

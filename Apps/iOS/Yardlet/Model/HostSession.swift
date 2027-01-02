@@ -28,6 +28,7 @@ final class HostSession: Identifiable {
     private(set) var suggestionOptions = false
     private(set) var composerExtensions = false
     private(set) var subtasks = false
+    private(set) var harnessSwitch = false
     private(set) var composerStates: [String: RemoteComposerState] = [:]
     private(set) var linkRequests: [LinkRequest] = []
     struct Capabilities: Equatable {
@@ -145,6 +146,7 @@ final class HostSession: Identifiable {
         if let connector { Task { await connector.stop() } }
         connector = nil
         failPending()
+        harnessSwitch = false
         mailCalendarV2State = nil
         if connection != .removed { connection = .stopped }
     }
@@ -187,12 +189,14 @@ final class HostSession: Identifiable {
             connection = .unreachable(retryAt: retryAt)
         case .revoked:
             failPending()
+            harnessSwitch = false
             mailCalendarV2State = nil
             connection = .removed
             if !isDemo { PushTargets.remove(hostID: id) }
             onRevoked?()
         case .stopped:
             failPending()
+            harnessSwitch = false
             mailCalendarV2State = nil
             if connection != .removed { connection = .stopped }
         }
@@ -353,6 +357,7 @@ final class HostSession: Identifiable {
     }
 
     private func applyFlags(_ snapshot: RemoteResponse) {
+        let hadControls = taskControls, hadComposer = composerExtensions || harnessSwitch
         taskControls = snapshot.taskControls == true
         suggestionOptions = snapshot.suggestionOptions == true
         composerExtensions = snapshot.composerExtensions == true
@@ -360,6 +365,9 @@ final class HostSession: Identifiable {
         taskFiles = snapshot.taskFiles == true
         nextSteps = snapshot.nextSteps == true
         subtasks = snapshot.subtasks == true
+        harnessSwitch = snapshot.harnessSwitch == true
+        if !harnessSwitch { letGoOfHarnessSwitches() }
+        rereadOpenTasks(taskControls: (hadControls, taskControls), composer: (hadComposer, composerExtensions || harnessSwitch))
         capabilities = Capabilities(
             scheduledTasks: snapshot.scheduledTasks == true,
             hostSettings: snapshot.hostSettings == true,
@@ -685,7 +693,14 @@ final class HostSession: Identifiable {
         let gone = Set(removed)
         if !gone.isEmpty { next.removeAll { gone.contains($0.id) } }
         for task in changed {
-            if let index = next.firstIndex(where: { $0.id == task.id }) { next[index] = task } else { next.append(task) }
+            if let index = next.firstIndex(where: { $0.id == task.id }) {
+                if next[index].harness != task.harness, conversations[task.id] != nil {
+                    Task { await readTaskSettings(task.id) }
+                }
+                next[index] = task
+            } else {
+                next.append(task)
+            }
         }
         next.sort { $0.lastActivityAt > $1.lastActivityAt }
         tasks = next
@@ -878,10 +893,68 @@ final class HostSession: Identifiable {
         return nil
     }
 
-    private func readComposerState(_ taskID: String) async {
-        guard composerExtensions else { return }
+    @discardableResult
+    func readComposerState(_ taskID: String) async -> RemoteComposerState? {
+        guard composerExtensions || harnessSwitch else { return nil }
         let response = await response(to: .composerState(taskID: taskID))
-        if response.ok, let state = response.composerState, conversations[taskID] != nil { composerStates[taskID] = state }
+        guard response.ok, let state = response.composerState else { return nil }
+        if conversations[taskID] != nil { composerStates[taskID] = state }
+        return state
+    }
+
+    @discardableResult
+    func switchHarness(_ taskID: String, _ action: RemoteHarnessSwitchAction) async -> RemoteResponse {
+        let reply = await response(to: .harnessSwitch(taskID: taskID, action))
+        guard reply.ok else {
+            commandError = Self.message(for: reply.error, host: name, otherwise: [
+                .requestNotFound: String(localized: "The task has changed, so this can't be done now.")
+            ])
+            if isConnected { await readComposerState(taskID) }
+            return reply
+        }
+        commandError = nil
+        if let state = reply.composerState, conversations[taskID] != nil { composerStates[taskID] = state }
+        return reply
+    }
+
+    func readSwitchPreview(_ taskID: String, switchID: String, mode: String?) async -> RemoteHarnessSwitchPreview? {
+        await readSwitchPreview(taskID, .readPreview(switchID: switchID)) { $0.id == switchID && $0.mode == mode }
+    }
+
+    func readSwitchPreview(_ taskID: String, markID: String) async -> RemoteHarnessSwitchPreview? {
+        await readSwitchPreview(taskID, .readMark(markID: markID)) { $0.id == markID }
+    }
+
+    private func readSwitchPreview(_ taskID: String, _ action: RemoteHarnessSwitchAction,
+                                   answers: (RemoteHarnessSwitchPreview) -> Bool) async -> RemoteHarnessSwitchPreview? {
+        guard isConnected, harnessSwitch else { return nil }
+        let reply = await response(to: .harnessSwitch(taskID: taskID, action))
+        guard reply.ok, let preview = reply.switchPreview, answers(preview) else { return nil }
+        return preview
+    }
+
+    func mayRepeat(_ message: MobileQueuedMessage) async -> Bool {
+        guard MobileHarnessSwitchRules.asksBeforeRepeating(message, hostSwitches: harnessSwitch) else { return true }
+        return MobileHarnessSwitchRules.mayRepeat(after: isConnected ? await readComposerState(message.taskID) : nil)
+    }
+
+    private func rereadOpenTasks(taskControls: (was: Bool, now: Bool), composer: (was: Bool, now: Bool)) {
+        for taskID in subscribed where conversations[taskID]?.isLoaded == true {
+            let rereads = MobileHarnessSwitchRules.rereads(taskControls: taskControls, composer: composer,
+                                                           hostSwitches: harnessSwitch,
+                                                           hasSwitchState: composerStates[taskID]?.harnessSwitch != nil)
+            guard rereads.settings || rereads.composer else { continue }
+            Task {
+                if rereads.settings { await readTaskSettings(taskID) }
+                if rereads.composer { await readComposerState(taskID) }
+            }
+        }
+    }
+
+    private func letGoOfHarnessSwitches() {
+        for taskID in composerStates.keys where composerStates[taskID]?.harnessSwitch != nil {
+            composerStates[taskID]?.harnessSwitch = nil
+        }
     }
 
     @discardableResult
@@ -1140,6 +1213,7 @@ final class HostSession: Identifiable {
 
     private func failPending() {
         connectionNumber += 1
+        letGoOfHarnessSwitches()
         browser.connectionEnded()
         let waiting = pending
         pending = [:]

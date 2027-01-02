@@ -8,6 +8,7 @@ struct ErrorView: View {
     let context: ItemContext
     let retryTurnID: String?
     @State private var isChoosingAccount = false
+    @State private var isChoosingAI = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -36,6 +37,10 @@ struct ErrorView: View {
                 Button("Continue with Another Account…") { isChoosingAccount = true }
                     .buttonStyle(.bordered)
             }
+            if isLimit, context.session.offersAnotherHarness(context.taskID) {
+                Button("Continue with Another AI…") { isChoosingAI = true }
+                    .buttonStyle(.bordered)
+            }
             TimelineView(.everyMinute) { timeline in
                 if resumes(at: timeline.date) {
                     Button("Resume") {
@@ -54,6 +59,9 @@ struct ErrorView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .sheet(isPresented: $isChoosingAccount) {
             AccountChooser(context: context)
+        }
+        .sheet(isPresented: $isChoosingAI) {
+            TaskSettingsView(session: context.session, taskID: context.taskID)
         }
     }
 

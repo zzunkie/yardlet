@@ -27,6 +27,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 CONTRACT = ROOT / "mobile-contract"
 IOS = ROOT / "Apps" / "iOS"
 PROTOCOL = ROOT / "Sources" / "YardletRemote" / "RemoteProtocol.swift"
+HARNESS_SWITCH = ROOT / "Sources" / "YardletRemote" / "RemoteHarnessSwitch.swift"
 IOS_CLIENT = [ROOT / "Sources" / "YardletRemote" / "RemoteHostConnection.swift"]
 THEME = IOS / "Yardlet" / "Views" / "YardletTheme.swift"
 WIDGET = IOS / "Yardlet" / "Views" / "WidgetView.swift"
@@ -169,9 +170,36 @@ def request_cases():
     return set(re.findall(r"^    case (\w+)", text[start:end], re.M))
 
 
+def switch_actions():
+    """RemoteRequest.harnessSwitch carries a RemoteHarnessSwitchAction, and each action goes out as its own wire request.
+    Returns each action's case, the pattern that writes one (its first labelled argument) and the request it sends."""
+    text = HARNESS_SWITCH.read_text(encoding="utf-8")
+    start = text.index("public enum RemoteHarnessSwitchAction")
+    block = text[start:text.index("    public var isCommand: Bool {", start)]
+    wire = {}
+    for names, request in re.findall(r'^        case ((?:\.\w+(?:, )?)+): "(\w+)"$', block, re.M):
+        for name in re.findall(r"\.(\w+)", names):
+            wire[name] = request
+    actions = {}
+    for name, parameters in re.findall(r"^    case (\w+)\((.*)\)$", block, re.M):
+        labels = [p.split(":")[0].strip() if ":" in p else None for p in parameters.split(",")]
+        if labels[0]:
+            pattern = r"\." + name + r"\(\s*" + labels[0] + r":"
+        else:
+            pattern = r"\." + name + r"\([^()]*?,\s*" + labels[1] + r":"
+        actions[name] = (pattern, wire[name])
+    return actions
+
+
+def wire_requests(cases):
+    """The requests a feature can list: RemoteRequest's cases, with harnessSwitch as the requests its actions send."""
+    return (cases - {"harnessSwitch"}) | {request for _, request in switch_actions().values()}
+
+
 def ios_requests(cases):
     """The RemoteRequest cases the iPhone app sends: each written where a request goes (a call that sends one, a
-    response awaited for one, or a value typed RemoteRequest), so a Mail action or a tab of the same name is not one."""
+    response awaited for one, or a value typed RemoteRequest), so a Mail action or a tab of the same name is not one.
+    harnessSwitch counts as the wire requests of the RemoteHarnessSwitchAction cases the app writes."""
     names = "|".join(sorted(cases, key=len, reverse=True))
     sites = [
         r"\b(?:request|send|perform)\(\s*\.(" + names + r")\b",
@@ -187,16 +215,22 @@ def ios_requests(cases):
         for pattern in sites:
             for match in re.finditer(pattern, text):
                 found.setdefault(match.group(1), set()).add(str(path.relative_to(ROOT)))
+    if found.pop("harnessSwitch", None) is not None:
+        for pattern, request in switch_actions().values():
+            for path in files:
+                if re.search(pattern, path.read_text(encoding="utf-8")):
+                    found.setdefault(request, set()).add(str(path.relative_to(ROOT)))
     return found
 
 
 def check_requests(manifest, report):
     cases = request_cases()
     used = ios_requests(cases)
+    requests = wire_requests(cases)
     listed = {}
     for feature in manifest.get("features", []):
         for request in feature.get("requests", []):
-            if request not in cases:
+            if request not in requests:
                 report.fail(f"manifest.json: {feature['id']} lists {request}, which RemoteRequest does not have")
             if request in listed:
                 report.fail(f"manifest.json: {request} is listed by {listed[request]['id']} and {feature['id']}")

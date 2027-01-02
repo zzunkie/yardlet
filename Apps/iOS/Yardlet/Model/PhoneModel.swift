@@ -509,6 +509,11 @@ extension PhoneModel: MobileOutboxLink {
         guard let session, session.id == macID else { return .notSent }
         return await session.sendQueued(message, on: connection)
     }
+
+    func mayRepeat(_ message: MobileQueuedMessage, to macID: String) async -> Bool {
+        guard let session, session.id == macID else { return false }
+        return await session.mayRepeat(message)
+    }
 }
 
 enum OutboxKey {
