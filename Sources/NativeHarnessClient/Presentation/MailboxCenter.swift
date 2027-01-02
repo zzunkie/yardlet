@@ -36,7 +36,14 @@ final class MailboxCenter {
     var threads: [MailThreadSummary] = []
     var isLoading = false
     var failures: [UUID: MailFailure] = [:]
-    var folders: [UUID: [MailFolder]] = [:]
+    var folders: [UUID: [MailFolder]] = [:] {
+        didSet {
+            for id in Set(folders.keys).union(oldValue.keys) where folders[id] != oldValue[id] {
+                folderIndex[id] = folders[id].map(MailFolderIndex.init)
+            }
+        }
+    }
+    private(set) var folderIndex: [UUID: MailFolderIndex] = [:]
     var folderLists: [MailboxSelection: [MailThreadSummary]] = [:]
     var loadingFolders: Set<MailboxSelection> = []
     var listFailures: [MailboxSelection: MailFailure] = [:]
@@ -77,6 +84,7 @@ final class MailboxCenter {
     @ObservationIgnored var watchInterval: Duration = .seconds(60)
     @ObservationIgnored let writing = MailWritingStore()
     @ObservationIgnored let undo: MailUndoStack
+    @ObservationIgnored var undoing: Task<MailChangeOutcome?, Never>?
     @ObservationIgnored private var writers: [Writer] = []
     @ObservationIgnored var readers: [Writer] = []
     @ObservationIgnored var lastChosen: MailboxSelection?
@@ -187,11 +195,11 @@ final class MailboxCenter {
 
     func folder(_ selection: MailboxSelection) -> MailFolder? {
         guard case let .folder(accountID, folderID) = selection else { return nil }
-        return folders[accountID]?.first { $0.id == folderID }
+        return folderIndex[accountID]?.byID[folderID]
     }
 
     func folder(of accountID: UUID, role: MailFolderRole) -> MailFolder? {
-        folders[accountID]?.first { $0.role == role }
+        folderIndex[accountID]?.byRole[role]
     }
 
     var unreadInInboxes: Int {

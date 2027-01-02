@@ -37,7 +37,6 @@ extension MailWindowState {
         showsFolders = false
         searchText = ""
         clearSearch()
-        renewListing()
         picks.clear()
         self.person = person
         readMail(with: address, in: center)
@@ -45,6 +44,7 @@ extension MailWindowState {
 
     func readMail(with address: String, in center: MailboxCenter) {
         searching?.cancel()
+        renewListing()
         center.noteReading(in: self)
         isSearching = true
         if searchResults == nil { searchResults = [] }

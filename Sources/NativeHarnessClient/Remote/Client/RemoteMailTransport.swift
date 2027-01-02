@@ -82,10 +82,9 @@ struct RemoteMailTransport: MailAccountTransport {
                 return MailChangeResult.Done(threadID: id, undo: nil)
             }
         }
-        let unique = threadIDs.withoutRepeats()
         var result = MailChangeResult()
-        for start in stride(from: 0, to: unique.count, by: RemoteProtocol.maxMailChangeThreads) {
-            let ids = Array(unique[start..<min(unique.count, start + RemoteProtocol.maxMailChangeThreads)])
+        for ids in Self.batches(threadIDs.withoutRepeats(), messages, most: change.movesThread ? Self.movesAtOnce
+                                                                                               : RemoteProtocol.maxMailChangeThreads) {
             do {
                 let moved = Dictionary(uniqueKeysWithValues: ids.compactMap { id in messages[id].map { (id, $0) } })
                 let call = Call(accountID: accountID, change: change, threadIDs: ids, undoes: undoes ? true : nil,
@@ -97,6 +96,24 @@ struct RemoteMailTransport: MailAccountTransport {
             }
         }
         return result
+    }
+
+    static let movesAtOnce = 250
+    static let largestChange = 512 * 1_024
+
+    static func batches(_ ids: [String], _ messages: [String: [MailMovedMessages]], most: Int) -> [[String]] {
+        var batches: [[String]] = [], batch: [String] = [], bytes = 0
+        for id in ids {
+            var size = RemoteMailWire.encode([id]).count
+            if let moved = messages[id] { size += RemoteMailWire.encode([id: moved]).count }
+            if !batch.isEmpty, batch.count == most || bytes + size > largestChange {
+                batches.append(batch)
+                (batch, bytes) = ([], 0)
+            }
+            batch.append(id)
+            bytes += size
+        }
+        return batch.isEmpty ? batches : batches + [batch]
     }
 
     func createFolder(_ name: String, under parentID: String?) async throws -> String {

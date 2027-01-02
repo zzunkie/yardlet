@@ -95,7 +95,7 @@ struct MailFolderPanelRow: View {
             Spacer(minLength: 4)
         }
         .lineLimit(1)
-        .padding(.leading, 10 + CGFloat(level) * DesignMailMetrics.panelStep)
+        .padding(.leading, 10 + CGFloat(MailFolderIndent.steps(level)) * DesignMailMetrics.panelStep)
         .frame(maxHeight: .infinity)
         .contentShape(.rect)
     }

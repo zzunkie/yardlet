@@ -100,16 +100,28 @@ extension MailboxCenter {
             return outcome
         }
         var failed: Set<MailThreadKey> = [], actions: [MailUndoAction] = []
-        var made: [UUID: Set<MailThreadChange>] = [:]
+        var made: [UUID: Set<MailThreadChange>] = [:], halfMade: [UUID: Set<MailThreadChange>] = [:]
+        var renamed: [MailThreadKey: MailThreadKey] = [:], messages: [MailThreadKey: [String: String]] = [:]
+        func note(_ done: MailChangeResult.Done, of key: MailThreadKey) {
+            let ids = (done.messages ?? []).reduce(into: [:]) { $0.merge($1.renamed) { _, new in new } }
+            if !ids.isEmpty { messages[key] = ids }
+        }
         for (part, result) in zip(run.parts, results) {
             for key in part.keys {
                 guard let done = result?.done[key.threadID] else {
                     outcome.failed[key] = result?.failed[key.threadID] ?? .unsupported
                     failed.insert(key)
+                    if let partly = result?.partly[key.threadID] {
+                        note(partly, of: key)
+                        forgetOpened(key)
+                        halfMade[part.accountID, default: []].insert(part.change)
+                    }
                     continue
                 }
+                note(done, of: key)
                 let now = MailThreadKey(accountID: part.accountID, threadID: done.threadID)
                 outcome.done[key] = now
+                if now != key { renamed[key] = now }
                 if done.isUnchanged {
                     outcome.unchanged.insert(key)
                 } else {
@@ -119,14 +131,18 @@ extension MailboxCenter {
             }
             if undoable, let result { actions += undoActions(part, result, prior: run.prior) }
         }
+        let later = failed.isEmpty ? [] : changeLog.runs(after: run)
         changeLog.finish(run, failed: failed)
-        if let before = run.before, !failed.isEmpty { restore(before, failed) }
+        if !failed.isEmpty { restore(failed, of: run, before: later) }
         run.before = nil
+        undo.rename(renamed, messages: messages)
+        if let change = run.parts.first?.change { pushUndo(change, actions) }
         if run.regroupings != regroupings {
             for accountID in Set(failed.map(\.accountID)) { await reread(accountID, arrived: []) }
         }
-        for (accountID, changes) in made { await settle(changes, in: accountID, isUndo: run.isUndo) }
-        if let change = run.parts.first?.change { pushUndo(change, actions) }
+        for accountID in Set(made.keys).union(halfMade.keys) {
+            await settle(made[accountID] ?? [], halfMade: halfMade[accountID] ?? [], in: accountID, isUndo: run.isUndo)
+        }
         return outcome
     }
 
@@ -159,6 +175,16 @@ extension MailboxCenter {
 
     @discardableResult
     func undoLast() async -> MailChangeOutcome? {
+        let earlier = undoing
+        let task = Task { [weak self] in
+            _ = await earlier?.value
+            return await self?.takeBackLast()
+        }
+        undoing = task
+        return await task.value
+    }
+
+    private func takeBackLast() async -> MailChangeOutcome? {
         guard let step = undo.takeLast() else { return nil }
         let outcome = await finish(prepare(step.actions.map { action in
             MailChangeRun.Part(accountID: action.accountID, change: action.change,
@@ -191,18 +217,21 @@ extension MailboxCenter {
             return changed.isEmpty ? [] : [MailUndoAction(accountID: accountID, change: .starred(!starred), threadIDs: changed)]
         default:
             var grouped: [MailThreadChange: MailUndoAction] = [:]
-            for key in done {
-                guard let entry = result.done[key.threadID], !entry.isUnchanged, let undo = entry.undo else { continue }
+            for key in part.keys {
+                guard let entry = result.done[key.threadID] ?? result.partly[key.threadID], !entry.isUnchanged, let undo = entry.undo else { continue }
                 grouped[undo, default: MailUndoAction(accountID: accountID, change: undo, threadIDs: [])].threadIDs.append(entry.threadID)
-                if let messages = entry.messages { grouped[undo]?.messages[entry.threadID] = messages }
+                if let messages = entry.messages {
+                    grouped[undo]?.messages[entry.threadID] = messages.map { MailMovedMessages(ids: $0.ids, origin: $0.origin) }
+                }
             }
             return grouped.values.sorted { $0.threadIDs.first ?? "" < $1.threadIDs.first ?? "" }
         }
     }
 
-    private func settle(_ changes: Set<MailThreadChange>, in accountID: UUID, isUndo: Bool) async {
-        func role(_ id: String) -> MailFolderRole? { folders[accountID]?.first { $0.id == id }?.role }
-        let toInbox = changes.contains { change in
+    private func settle(_ made: Set<MailThreadChange>, halfMade: Set<MailThreadChange>, in accountID: UUID, isUndo: Bool) async {
+        let changes = made.union(halfMade), known = folderIndex[accountID]?.byID ?? [:]
+        func role(_ id: String) -> MailFolderRole? { known[id]?.role }
+        let toInbox = !halfMade.isEmpty || changes.contains { change in
             if case let .moved(_, to) = change { return role(to) == .inbox }
             return change == .notSpam || change == .untrash
         }
@@ -211,12 +240,11 @@ extension MailboxCenter {
             return change == .notSpam || change == .untrash
         }
         if toInbox { await reread(accountID, arrived: []) }
+        var places = MailChangedPlaces()
+        places.add(made, bothEnds: isUndo)
+        places.add(halfMade, bothEnds: true)
         for selection in folderLists.keys where selection.accountID == accountID {
-            let folder = folder(selection)
-            let isTarget = restores || folder.map { folder in changes.contains { change in
-                change.arrives(at: folder.role, folder.id) || isUndo && change.leaves(folder.role, folder.id)
-            } } == true
-            if isTarget { await read(selection, keepsPages: true) }
+            if restores || folder(selection).map(places.contains) == true { await read(selection, keepsPages: true) }
         }
         if toInbox { await recount(accountID) }
     }

@@ -89,13 +89,14 @@ final class MailListDesignRenderingTests: XCTestCase {
         }
         let row = try XCTUnwrap(window.rows(in: center).first)
         XCTAssertFalse(try drop(UUID()), "Nothing is being dragged in this window")
-        _ = window.dragging.begin(window.carry([row], in: center))
+        let token = window.dragging.begin(window.carry([row], in: center))
         _ = try drop(UUID())
-        await host.settle(until: { window.dragging.held == nil })
-        try await Task.sleep(for: .milliseconds(200))
+        try await Task.sleep(for: .milliseconds(300))
         let untouched = await transport.changes
         XCTAssertTrue(untouched.isEmpty, "Another drag's token moves nothing")
-        XCTAssertTrue(try drop(window.dragging.begin(window.carry([row], in: center))))
+        XCTAssertNotNil(window.dragging.held, "Only its own token uses a drag up")
+        XCTAssertTrue(try drop(token))
+        await host.settle(until: { window.dragging.held == nil })
         try await waitUntil { await transport.place(of: row.id.threadID) == "L1" }
     }
 

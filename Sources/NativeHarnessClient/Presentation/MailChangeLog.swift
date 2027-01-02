@@ -18,7 +18,9 @@ final class MailChangeRun {
     let regroupings: Int
     let prior: [MailThreadKey: MailboxCenter.MailThreadState]
     var before: MailboxCenter.ListSnapshot?
+    fileprivate(set) var startedAt = 0
     fileprivate(set) var finishedAt: Int?
+    private var readAt: [MailChangeLog.Place: Int] = [:]
     fileprivate(set) var failed: Set<MailThreadKey> = []
 
     init(_ parts: [Part], changes: [MailThreadKey: MailThreadChange], refused: [MailThreadKey: MailFailure], isUndo: Bool,
@@ -34,8 +36,14 @@ final class MailChangeRun {
         accounts = Set(parts.map(\.accountID))
     }
 
-    func rebase(_ id: UUID, inbox: [MailThreadSummary], promotions: [MailThreadSummary]?, isSplit: Bool) {
+    func isMissing(from before: MailChangeRun, in place: MailChangeLog.Place) -> Bool {
+        finishedAt.map { $0 > before.readAt[place] ?? 0 } ?? true
+    }
+
+    func rebase(_ id: UUID, inbox: [MailThreadSummary], promotions: [MailThreadSummary]?, isSplit: Bool, asked: Int) {
         guard let before else { return }
+        readAt[.inbox(id)] = asked
+        if promotions != nil { readAt[.promotions(id)] = asked }
         let read = Set((inbox + (promotions ?? [])).map(\.id))
         func missing(_ old: [MailThreadSummary]?) -> [MailThreadSummary] {
             (old ?? []).filter { changes[$0.id] != nil && !read.contains($0.id) }
@@ -49,8 +57,9 @@ final class MailChangeRun {
         }
     }
 
-    func rebase(_ selection: MailboxSelection, _ list: [MailThreadSummary]) {
+    func rebase(_ selection: MailboxSelection, _ list: [MailThreadSummary], asked: Int) {
         guard let before else { return }
+        readAt[.folder(selection)] = asked
         let read = Set(list.map(\.id))
         let missing = (before.folderLists[selection] ?? []).filter { changes[$0.id] != nil && !read.contains($0.id) }
         self.before?.folderLists[selection] = MailListReplay.adding(missing, to: list)
@@ -61,6 +70,7 @@ final class MailChangeRun {
 final class MailChangeLog {
     enum Place: Hashable {
         case inbox(UUID)
+        case promotions(UUID)
         case folder(MailboxSelection)
     }
 
@@ -68,6 +78,7 @@ final class MailChangeLog {
     private var clock = 0
     private var readings: Set<Int> = []
     private var taken: [Place: Int] = [:]
+    private var versions: [Place: Int] = [:]
 
     func beginReading() -> Int {
         clock += 1
@@ -83,10 +94,21 @@ final class MailChangeLog {
     func takes(_ reading: Int, for place: Place) -> Bool {
         guard reading >= taken[place] ?? 0 else { return false }
         taken[place] = reading
+        versions[place, default: 0] += 1
         return true
     }
 
-    func add(_ run: MailChangeRun) { runs.append(run) }
+    func version(of place: Place) -> Int { versions[place] ?? 0 }
+
+    func add(_ run: MailChangeRun) {
+        clock += 1
+        run.startedAt = clock
+        runs.append(run)
+    }
+
+    func runs(after run: MailChangeRun) -> [MailChangeRun] {
+        runs.filter { $0.startedAt > run.startedAt && !$0.accounts.isDisjoint(with: run.accounts) }
+    }
 
     func finish(_ run: MailChangeRun, failed: Set<MailThreadKey>) {
         clock += 1
@@ -99,7 +121,7 @@ final class MailChangeLog {
                 keeping keep: (MailChangeRun, [MailThreadSummary]) -> Void) {
         for run in runs(in: id, since: reading) {
             if run.finishedAt == nil { keep(run, list.threads) }
-            list.apply(run.changes, besides: run.failed)
+            list.apply(run)
         }
     }
 
@@ -109,7 +131,8 @@ final class MailChangeLog {
 
     private func prune() {
         let oldest = readings.min() ?? .max
-        runs.removeAll { $0.finishedAt.map { $0 < oldest } ?? false }
+        let underWay = runs.lazy.filter { $0.finishedAt == nil }.map(\.startedAt).min() ?? .max
+        runs.removeAll { run in run.finishedAt.map { $0 < oldest && run.startedAt < underWay } ?? false }
     }
 }
 
@@ -138,6 +161,9 @@ struct MailListReplay {
         for thread in back { lifted[thread.id] = nil }
         threads = Self.adding(back, to: threads)
     }
+
+    @MainActor
+    mutating func apply(_ run: MailChangeRun) { apply(run.changes, besides: run.failed) }
 
     static func adding(_ more: [MailThreadSummary], to threads: [MailThreadSummary]) -> [MailThreadSummary] {
         more.isEmpty ? threads : (threads + more).sorted { $0.date > $1.date }

@@ -1,5 +1,11 @@
 import Foundation
 
+enum MailFolderIndent {
+    static let deepest = 6
+
+    static func steps(_ depth: Int) -> Int { min(depth, deepest) }
+}
+
 enum MailFolderLine: Identifiable, Equatable {
     case account(MailAccount, folded: Bool)
     case folder(MailFolder, MailAccount, depth: Int)

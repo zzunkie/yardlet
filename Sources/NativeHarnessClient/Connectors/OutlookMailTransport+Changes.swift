@@ -11,7 +11,9 @@ extension OutlookMailTransport {
     static let keptWhereTheyAre = ["sentitems", "drafts"]
 
     func change(_ threadID: String, _ change: MailThreadChange) async throws {
-        _ = try await perform(threadID, change, in: try await folderIDs(for: change))
+        do { _ = try await perform(threadID, change, in: try await folderIDs(for: change)) } catch let error as MailPartlyMoved {
+            throw error.failure
+        }
     }
 
     func change(_ threadIDs: [String], _ change: MailThreadChange) async -> MailChangeResult {
@@ -59,17 +61,29 @@ extension OutlookMailTransport {
             guard let id = message["id"]?.stringValue else { return }
             _ = try await api.patch(["me", "messages", try GraphAPI.segment(id)], body)
         }
-        let unchanged = MailChangeResult.Done(threadID: threadID, undo: nil, isUnchanged: true)
+        var moved: [String: MailMovedMessages] = [:]
+        func done(to destination: String) -> MailChangeResult.Done {
+            let groups = moved.values.sorted { ($0.ids.count, $1.origin) > ($1.ids.count, $0.origin) }
+            guard let main = groups.first(where: { $0.origin == known["inbox"] }) ?? groups.first else {
+                return MailChangeResult.Done(threadID: threadID, undo: nil, isUnchanged: true)
+            }
+            return MailChangeResult.Done(threadID: threadID, undo: .moved(from: id(destination), to: main.origin), messages: groups)
+        }
         func move(_ moving: [ToolJSON], to destination: String) async throws -> MailChangeResult.Done {
-            var moved: [String: [String]] = [:]
             for message in moving {
                 guard let messageID = message["id"]?.stringValue, let origin = message["parentFolderId"]?.stringValue else { continue }
-                moved[origin, default: []].append(try await self.move(messageID, to: destination))
+                do {
+                    let now = try await self.move(messageID, to: destination)
+                    var group = moved[origin] ?? MailMovedMessages(ids: [], origin: origin, was: [])
+                    group.ids.append(now)
+                    group.was?.append(messageID)
+                    moved[origin] = group
+                } catch {
+                    guard !moved.isEmpty else { throw error }
+                    throw MailPartlyMoved(failure: MailBatch.failure(error), done: done(to: destination))
+                }
             }
-            let groups = moved.map { MailMovedMessages(ids: $0.value, origin: $0.key) }
-                .sorted { ($0.ids.count, $1.origin) > ($1.ids.count, $0.origin) }
-            guard let main = groups.first(where: { $0.origin == known["inbox"] }) ?? groups.first else { return unchanged }
-            return MailChangeResult.Done(threadID: threadID, undo: .moved(from: id(destination), to: main.origin), messages: groups)
+            return done(to: destination)
         }
         func moveAll(to destination: String) async throws -> MailChangeResult.Done {
             guard !messages.isEmpty else { throw MailFailure.gone }
@@ -101,14 +115,12 @@ extension OutlookMailTransport {
         case .spam: return try await moveAll(to: "junkemail")
         case let .moved(from, to):
             let groups = undone ?? [MailMovedMessages(ids: inside(from).compactMap { $0["id"]?.stringValue }, origin: to)]
-            var done = unchanged
             for group in groups {
                 let wanted = Set(group.ids)
-                let moved = try await move(inside(from).filter { wanted.contains($0["id"]?.stringValue ?? "") }, to: group.origin)
-                if !moved.isUnchanged { done = moved }
+                _ = try await move(inside(from).filter { wanted.contains($0["id"]?.stringValue ?? "") }, to: group.origin)
             }
-            guard !done.isUnchanged || groups.contains(where: { !inside($0.origin).isEmpty }) else { throw MailFailure.gone }
-            return done
+            guard !moved.isEmpty || groups.contains(where: { !inside($0.origin).isEmpty }) else { throw MailFailure.gone }
+            return done(to: groups.last?.origin ?? to)
         }
     }
 

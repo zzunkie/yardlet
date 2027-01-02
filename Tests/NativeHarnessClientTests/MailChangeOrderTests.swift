@@ -96,6 +96,112 @@ final class MailChangeOrderTests: XCTestCase {
         }
     }
 
+    func testAStarThatFailsLeavesTheReadingDoneMeanwhile() async throws {
+        for (regroups, failsBoth) in [(true, false), (false, false), (false, true)] {
+            let transport = fixture(4)
+            await transport.promote(["t2", "t3"])
+            let center = try await center(transport)
+            _ = try await center.open(key(2))
+            if regroups { await center.setGroupsPromotions(false) }
+            await transport.fail(["t2"])
+            await transport.holdChanges()
+            let star = Task { await center.change([self.key(2)], .starred(true)) }
+            try await waitUntil { center.changeLog.runs.count == 1 }
+            func row() -> MailThreadSummary? { (center.threads + center.threads(for: .promotions)).first { $0.id == key(2) } }
+            if failsBoth {
+                let read = Task { await center.change([self.key(2)], .read(false)) }
+                try await waitUntil { center.changeLog.runs.count == 2 }
+                await transport.releaseChanges()
+                _ = await (star.value, read.value)
+                XCTAssertEqual([row()?.isStarred, row()?.isUnread], [false, false])
+                XCTAssertEqual(center.openedThread(key(2))?.summary.isStarred, false)
+                continue
+            }
+            await transport.fail([])
+            await transport.holdNoMoreChanges()
+            if regroups {
+                await transport.holdInbox()
+                let regrouping = Task { await center.setGroupsPromotions(true) }
+                try await waitUntilInboxWaits(transport)
+                await center.change([key(2)], .read(false))
+                await transport.releaseInbox()
+                await regrouping.value
+                XCTAssertEqual(ids(center.threads(for: .promotions)), ["t2", "t3"])
+            } else {
+                await center.change([key(2)], .read(false))
+            }
+            XCTAssertEqual([row()?.isStarred, row()?.isUnread], [true, true])
+            await transport.fail(["t2"])
+            await transport.failNextInboxRead()
+            await transport.failPromotions(true)
+            await transport.releaseChanges()
+            let outcome = await star.value
+            XCTAssertNotNil(outcome.failed[key(2)])
+            XCTAssertEqual([row()?.isStarred, row()?.isUnread], [false, true], "Only the star is taken back")
+            XCTAssertEqual(center.openedThread(key(2))?.summary.isStarred, false)
+            XCTAssertEqual(center.openedThread(key(2))?.summary.isUnread, true)
+            XCTAssertTrue(center.changeLog.runs.isEmpty)
+        }
+    }
+
+    func testAMoveDoneInTheOldListLeavesMailOpenedAgainInTheNewOne() async throws {
+        for reopens in [true, false] {
+            let transport = fixture(4)
+            let center = try await center(transport)
+            let window = MailWindowState()
+            window.searchText = "0"
+            window.runSearch(in: center)
+            try await waitUntil { window.searchResults?.count == 1 }
+            window.select(key(0), in: center)
+            try await waitUntil { window.thread != nil }
+            await transport.holdChanges()
+            window.apply(.archived, in: center)
+            window.searchText = reopens ? "Plan" : "1"
+            window.runSearch(in: center)
+            try await waitUntil { window.searchResults?.count == (reopens ? 4 : 1) && !window.isSearching }
+            if reopens { window.select(key(0), in: center) }
+            await transport.releaseChanges()
+            if reopens {
+                try await waitUntil { center.undo.canUndo }
+                try await Task.sleep(for: .milliseconds(100))
+                XCTAssertEqual(window.selection, key(0))
+                let listing = window.listing
+                window.runSearch(in: center)
+                XCTAssertGreaterThan(window.listing, listing, "The same words read again are another list")
+            } else {
+                try await waitUntil { window.selection == nil }
+            }
+        }
+    }
+
+    func testAnOlderReadingTellsOfNoNewMailAndItsNextPageIsDropped() async throws {
+        let transport = fixture(6)
+        await transport.setPageSize(2)
+        let center = try await center(transport)
+        var told: [MailThreadKey] = []
+        center.announce = { told += $0.map(\.id) }
+        await center.change([key(0)], .read(false))
+        await transport.holdInbox()
+        let old = Task { await center.reread(self.work.id, arrived: ["t0"]) }
+        try await waitUntilInboxWaits(transport)
+        let newer = await center.reread(work.id, arrived: [])
+        XCTAssertTrue(newer)
+        await transport.releaseInbox()
+        let isTaken = await old.value
+        XCTAssertFalse(isTaken, "The watch asks again rather than move on")
+        XCTAssertEqual(told, [])
+        XCTAssertFalse(center.hasUnseenMail)
+
+        await transport.holdInbox()
+        let more = Task { await center.loadMore(.allInboxes) }
+        try await waitUntilInboxWaits(transport)
+        await center.change([key(0)], .trashed)
+        await center.refresh()
+        await transport.releaseInbox()
+        await more.value
+        XCTAssertEqual(ids(center.inboxes[work.id] ?? []), ["t1", "t2", "t3", "t4"], "No page is skipped or kept from the old list")
+    }
+
     func testAnOlderReadingNeverReplacesANewerOne() async throws {
         let transport = fixture(3)
         let center = try await center(transport)

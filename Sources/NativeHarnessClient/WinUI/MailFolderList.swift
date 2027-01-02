@@ -58,7 +58,7 @@ final class MailFolderList {
     private func make(_ entry: Entry) -> FrameworkElement {
         switch entry.row {
         case let .folder(title, glyph, role, depth, count, place, detail, isChosen):
-            let button = Self.button(leading: 8 + Double(depth) * 14, height: SidebarStyle.rowHeight, isSelected: isChosen)
+            let button = Self.button(leading: 8 + Double(MailFolderIndent.steps(depth)) * 14, height: SidebarStyle.rowHeight, isSelected: isChosen)
             if isChosen { try? AutomationProperties.setItemStatus(button, L10n.string("Selected")) }
             let row = Grid()
             row.columnSpacing = 7
@@ -81,7 +81,7 @@ final class MailFolderList {
             }
             return button
         case let .fold(title, isFolded, depth):
-            let button = Self.button(leading: 6 + Double(depth) * 14, height: SidebarStyle.headerHeight)
+            let button = Self.button(leading: 6 + Double(MailFolderIndent.steps(depth)) * 14, height: SidebarStyle.headerHeight)
             let row = Grid()
             row.columnSpacing = 5
             SidebarStyle.columns(row, [SidebarStyle.sign(12, size: 8), SidebarStyle.star])

@@ -31,7 +31,7 @@ extension MailboxCenter {
             let kept = keepsPages ? folderLists[selection] ?? [] : []
             let list = Self.joined(page, to: kept, next: folderNextPages[selection])
             var replay = MailListReplay(list.threads, role: folder.role, folderID: folder.id)
-            changeLog.replay(&replay, in: accountID, since: asked) { $0.rebase(selection, $1) }
+            changeLog.replay(&replay, in: accountID, since: asked) { $0.rebase(selection, $1, asked: asked) }
             folderLists[selection] = replay.threads
             folderNextPages[selection] = list.next
             listFailures[selection] = nil
@@ -68,11 +68,17 @@ extension MailboxCenter {
     func loadMore(_ selection: MailboxSelection) async {
         guard !loadingMore.contains(selection), hasMore(selection) else { return }
         loadingMore.insert(selection)
+        defer { loadingMore.remove(selection) }
+        let replaced = await readMore(selection)
+        if !replaced.isEmpty, hasMore(selection) { await readMore(selection, only: replaced) }
+    }
+
+    @discardableResult
+    private func readMore(_ selection: MailboxSelection, only wanted: Set<UUID>? = nil) async -> Set<UUID> {
         let generation = generation, asked = changeLog.beginReading()
-        defer {
-            loadingMore.remove(selection)
-            changeLog.endReading(asked)
-        }
+        defer { changeLog.endReading(asked) }
+        var replaced: Set<UUID> = []
+        func isWanted(_ id: UUID) -> Bool { wanted?.contains(id) ?? true }
         func settled(_ page: MailPage, role: MailFolderRole, folderID: String?, in id: UUID,
                      _ list: WritableKeyPath<ListSnapshot, [MailThreadSummary]?>) -> [MailThreadSummary] {
             var replay = MailListReplay(page.threads, role: role, folderID: folderID)
@@ -84,57 +90,64 @@ extension MailboxCenter {
             return replay.threads
         }
         if selection == .promotions {
-            for (id, token) in promotionNextPages {
-                guard generation == self.generation, let transport = transports[id] else { continue }
+            for id in Array(promotionNextPages.keys) where isWanted(id) {
+                guard generation == self.generation, let token = promotionNextPages[id], let transport = transports[id] else { continue }
+                let version = changeLog.version(of: .inbox(id))
                 do {
                     let page = try await transport.inbox(.promotions, pageToken: token)
-                    guard generation == self.generation else { return }
-                    guard splitInboxes.contains(id) else { continue }
+                    guard generation == self.generation else { return [] }
+                    guard version == changeLog.version(of: .inbox(id)) else { replaced.insert(id); continue }
                     let known = Set((promotions[id] ?? []).map(\.id))
                     let more = settled(page, role: .inbox, folderID: self.folder(of: id, role: .inbox)?.id, in: id, \.promotions[id])
                     promotions[id, default: []] += more.filter { !known.contains($0.id) }
                     promotionNextPages[id] = page.nextPageToken
                 } catch {
-                    guard generation == self.generation else { return }
+                    guard generation == self.generation else { return [] }
+                    guard version == changeLog.version(of: .inbox(id)) else { replaced.insert(id); continue }
                     moreFailures[.promotions] = Self.failure(error)
                 }
             }
             merge()
-            return
+            return replaced
         }
         if let inboxAccounts = inboxAccounts(of: selection) {
-            for id in inboxAccounts where hasMoreInbox(id) {
+            for id in inboxAccounts where isWanted(id) && hasMoreInbox(id) {
                 guard generation == self.generation, let token = inboxNextPages[id], let transport = transports[id] else { continue }
-                let isSplit = splitInboxes.contains(id)
+                let version = changeLog.version(of: .inbox(id))
                 do {
-                    let page = try await transport.inbox(isSplit ? .primary : .all, pageToken: token)
-                    guard generation == self.generation else { return }
-                    guard isSplit == splitInboxes.contains(id) else { continue }
+                    let page = try await transport.inbox(splitInboxes.contains(id) ? .primary : .all, pageToken: token)
+                    guard generation == self.generation else { return [] }
+                    guard version == changeLog.version(of: .inbox(id)) else { replaced.insert(id); continue }
                     let known = Set((inboxes[id] ?? []).map(\.id))
                     let more = settled(page, role: .inbox, folderID: self.folder(of: id, role: .inbox)?.id, in: id, \.inboxes[id])
                     inboxes[id, default: []] += more.filter { !known.contains($0.id) }
                     inboxNextPages[id] = page.nextPageToken
                 } catch {
-                    guard generation == self.generation else { return }
+                    guard generation == self.generation else { return [] }
+                    guard version == changeLog.version(of: .inbox(id)) else { replaced.insert(id); continue }
                     moreInboxFailures[id] = Self.failure(error)
                 }
             }
             merge()
-            return
+            return replaced
         }
         guard let folder = folder(selection), let accountID = selection.accountID, let transport = transports[accountID],
-              let token = folderNextPages[selection] else { return }
+              let token = folderNextPages[selection] else { return [] }
+        let version = changeLog.version(of: .folder(selection))
         do {
             let page = try await transport.list(folder, pageToken: token)
-            guard generation == self.generation else { return }
+            guard generation == self.generation else { return [] }
+            guard version == changeLog.version(of: .folder(selection)) else { return [accountID] }
             let known = Set((folderLists[selection] ?? []).map(\.id))
             let more = settled(page, role: folder.role, folderID: folder.id, in: accountID, \.folderLists[selection])
             folderLists[selection, default: []] += more.filter { !known.contains($0.id) }
             folderNextPages[selection] = page.nextPageToken
         } catch {
-            guard generation == self.generation else { return }
+            guard generation == self.generation else { return [] }
+            guard version == changeLog.version(of: .folder(selection)) else { return [accountID] }
             moreFailures[selection] = Self.failure(error)
         }
+        return []
     }
 
     func refresh() async {

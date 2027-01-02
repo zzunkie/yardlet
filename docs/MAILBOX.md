@@ -117,8 +117,9 @@ On the Mac, `NewDesign.isOn` puts `MailDesignList` in this list's place. The rel
   whose mailbox isn't known is not moved, deleted or reported as spam. One the service finds already there stays listed,
   with nothing to undo.
 - A change that fails comes back only to the list it was made in. Once another list, search or person is shown, neither
-  the threads, the ones chosen nor the choice of the next one touch what is shown now. A search's results are another
-  list from the moment they arrive, not from when they were asked for.
+  the threads, the ones chosen nor the choice of the next one touch what is shown now. A search is another
+  list from the moment it is asked for, the same words again too, and once more when its results arrive. The open thread
+  is let go when its move from an earlier list is done, unless the list shown now has it or it was opened again since.
 - When the open thread leaves the list, the next one opens, or the one before it at the end.
 - **Undo** shows at the foot for the newest step's five seconds, and ⌘Z takes back step after step, unless text is being
   edited.
@@ -137,7 +138,9 @@ On the Mac, `NewDesign.isOn` puts `MailDesignList` in this list's place. The rel
   moved from. A change that finds nothing to move is done and leaves nothing to undo. Undo takes back only
   the messages that moved, each to the folder it came from (`MailMovedMessages`), so one that was in the Archive before
   the rest were archived stays there. Undo names the folders by their Graph IDs, as the folder list does. A moved message gets a new ID, so an
-  open thread is read again.
+  open thread is read again and the Undo steps before that move take the new ID too. When Graph refuses a message after
+  others of its conversation moved, the conversation counts as refused and stays listed, and an Undo step keeps what
+  moved.
 - A reply, reply to all or forward starts from Graph's own (`createReply`, `createReplyAll`,
   `createForward`), which threads it and carries a forward's files; what was written then replaces its
   fields, as text. Chosen files are added once each, a file from 3 MB through an upload session. A new draft
@@ -145,7 +148,8 @@ On the Mac, `NewDesign.isOn` puts `MailDesignList` in this list's place. The rel
   gone, so is the way to delete it, and that one stays.
 - Mailboxes are read page by page (`@odata.nextLink`) and down through every `childFolders`, each under its own parent,
   those inside Inbox, Sent Items, Drafts, Archive, Junk Email and Deleted Items too (`MailFolder.within`), at most 16
-  deep (`OutlookMailTransport.deepest`).
+  deep (`OutlookMailTransport.deepest`). Lists indent at most six steps (`MailFolderIndent`), so a deep one's name still
+  fits.
 - New mail: the inbox's delta query, begun over the last day's mail and followed to its `deltaLink`,
   every minute. Unread mail that came after the link was taken, not a draft and not in the Other inbox,
   is told. A link Graph no longer knows (410) starts again.
@@ -297,13 +301,16 @@ connector › **Mail (IMAP)**, as Apple Mail and Thunderbird add them.
   what was done: read and star only on the threads that changed, a move back to the very mailbox it came from, a
   delete or spam report back where it was (the labels on Gmail, the messages' folder on
   Graph, the IDs `COPYUID` gave on IMAP). What an undo could not take back stays as a step of its own, offered again
-  without the five seconds. Once a thread is back, the lists it left that a window has open are read again. An
+  without the five seconds. One Undo waits for the one before it, and when a move gives a thread or its messages new
+  IDs, the steps still kept follow them. Once a thread is back, the lists it left that a window has open are read again. An
   automatic change, such as marking an opened thread read, is not a step.
 - **A list read while mail changes** (`MailChangeLog`). A list that arrives from the service may be older than a change
   made while it was read: each change under way then, or done since the reading began, is made to it again before it is
   shown. What a change under way would put back if it fails is kept from that same list, so a refused thread returns to
   the inbox or the promotions it belongs in now without another reading. A reading that began before the newest one
-  shown is dropped. Threads moved from many mailboxes at once change every list in one pass.
+  shown is dropped: it tells of no new mail, and the watch asks again. A next page asked for before its list was read
+  anew is dropped as well and asked for once more from the new list. A change that fails takes back only itself: the
+  changes made to the same thread after it, done or under way, are made again to what comes back. Threads moved from many mailboxes at once change every list in one pass.
 - **Mailboxes.** Labels on Gmail (`labels`, a nested one named `Parent/Name`; renaming one renames those under it),
   folders on Graph (`mailFolders`, `childFolders`) and folders on IMAP (`CREATE`, `RENAME`, `DELETE`, named in
   modified UTF-7 under the parent's delimiter) are made, renamed and deleted; the system folders are not. A name is
@@ -486,7 +493,8 @@ let go at once, whether or not the other computer's window is open. A file that 
 change, or one held from before it, is neither sent nor kept, even when the mailbox is turned on again. An account that must be
 signed in again says so on the other computer, naming this one's Settings › Connectors. The favorites are this
 computer's: the other one shows them and its changes are saved here, each made on the list as this computer last told
-it and made again on the newer list when another computer changed it in between, so neither change is lost. A
+it. Adding or removing one is made again on the newer list when another computer changed it in between, so neither change
+is lost; a new order is refused then, and the newer list is shown. A
 favorite past the 50 is refused with a message, never dropped. Every window that follows the mailbox hears of them.
 
 ## Code
@@ -505,7 +513,7 @@ favorite past the 50 is refused with a message, never dropped. Every window that
 | `Domain/MailStreamCalls.swift`, `Platform/macOS/MacMailSocket.swift`, `Platform/Windows/WindowsMailSocket.swift` | The connections on the Mac and Windows, and ending what waits on one that closes |
 | `Presentation/Connectors/MailAccountDraft.swift`, `MailAccountWords.swift`, `Views/AppShell/MailAccountSetupPage.swift`, `WinUI/MailConnectorPage.swift` | Adding an IMAP account: what is typed and its words, and the page on the Mac and on Windows |
 | `Presentation/MailboxCenter.swift`, `Presentation/MailboxCenter+*.swift` | The app's mailbox (`MailboxCenter`): accounts and opened threads, then lists and pages, the watch, writing, changes and Undo, the lists' local state, mailboxes, and search, a file each |
-| `Presentation/MailUndoStack.swift`, `Presentation/MailChangeLog.swift` | Undo's steps and the newest one's five seconds; the changes under way or just done, made again to a list that arrives late |
+| `Presentation/MailUndoStack.swift`, `Presentation/MailChangeLog.swift`, `Presentation/MailFolderIndex.swift` | Undo's steps and the newest one's five seconds; the changes under way or just done, made again to a list that arrives late; an account's mailboxes by ID and role, and which of them a change touched |
 | `Presentation/MailWindowState.swift`, `Presentation/MailWindowState+*.swift` | A window's view of the mailbox: what it shows and chose, changes from it, writing and sending |
 | `Presentation/MailListPicks.swift`, `Presentation/MailPromotionsLine.swift`, `Presentation/MailFolderPanelLine.swift`, `Presentation/MailFavoriteStrip.swift`, `Presentation/MailFolderActions.swift`, `Presentation/MailThreadMenu.swift`, `Presentation/MailThreadOrigins.swift`, `Presentation/MailDragHold.swift` | The next design's list: several threads chosen and the filter, the promotions row, the mailbox panel's lines, favorites, what a mailbox and a thread offer, where a thread is and may go, and what a drag holds |
 | `Views/Mail/Design/` | The next design on the Mac: the list, its panel, favorites, drags, notices and keys, and the thread |

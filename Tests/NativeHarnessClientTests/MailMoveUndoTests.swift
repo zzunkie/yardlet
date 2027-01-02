@@ -27,13 +27,7 @@ final class MailMoveUndoTests: XCTestCase {
     func testUndoPutsEachMessageBackInItsOwnMailboxThroughAnotherComputer() async throws {
         let mail = GraphConversations(["plan": [("a", "F-clients"), ("b", "F-inbox"), ("c", "F-trash"), ("d", "F-sent")],
                                        "mine": [("e", "F-sent")]])
-        let host = await mail.transport(account)
-        let client = RemoteMailTransport(accountID: account.id, told: RemoteMailWire.Abilities(host.abilities, readsAttachments: false),
-                                         call: { action, data, _ in
-            let call = try RemoteMailWire.decode(RemoteMailWire.Call.self, data)
-            guard let answer = try await AppModelRemoteBridge.mail(action, call, through: host) else { throw MailFailure.unsupported }
-            return answer
-        })
+        let client = elsewhere(await mail.transport(account))
         let center = try await center(client)
         let keys = ["plan", "mine"].map { MailThreadKey(accountID: account.id, threadID: $0) }
         let trashed = await center.change(keys, .trashed)
@@ -53,6 +47,55 @@ final class MailMoveUndoTests: XCTestCase {
         let into = await client.change(["plan"], .moved(from: "F-clients", to: "F-sent"))
         XCTAssertNotNil(into.failed["plan"], "Nothing else moves into Sent")
         XCTAssertEqual(mail.places("plan")["a"], "F-clients")
+    }
+
+    func testUndoAfterUndoFollowsTheNewIDsOfTheMessages() async throws {
+        for isRemote in [false, true] {
+            let mail = GraphConversations(["plan": [("a", "F-inbox"), ("b", "F-archive"), ("c", "F-inbox")]])
+            let host = await mail.transport(account)
+            let center = try await center(isRemote ? elsewhere(host) : host)
+            let key = MailThreadKey(accountID: account.id, threadID: "plan")
+            let clients = MailboxSelection.folder(accountID: account.id, folderID: "F-clients")
+            _ = try await center.move([key], from: nil, to: clients)
+            _ = try await center.move([key], from: clients, to: .folder(accountID: account.id, folderID: "F-archive"))
+            XCTAssertEqual(mail.places("plan"), ["a": "F-archive", "b": "F-archive", "c": "F-archive"])
+            async let first = center.undoLast()
+            async let second = center.undoLast()
+            let outcomes = await [first, second]
+            XCTAssertEqual(outcomes.map { $0?.failed }, [[:], [:]])
+            XCTAssertEqual(mail.places("plan"), ["a": "F-inbox", "b": "F-archive", "c": "F-inbox"])
+            XCTAssertFalse(center.undo.canUndo)
+        }
+    }
+
+    func testAMoveRefusedHalfwayKeepsTheUndoOfWhatMoved() async throws {
+        for isRemote in [false, true] {
+            let mail = GraphConversations(["plan": [("a", "F-inbox"), ("b", "F-inbox"), ("c", "F-inbox")]])
+            let host = await mail.transport(account)
+            let center = try await center(isRemote ? elsewhere(host) : host)
+            let key = MailThreadKey(accountID: account.id, threadID: "plan")
+            mail.refuse("b")
+            let halfway = await center.change([key], .archived)
+            XCTAssertNotNil(halfway.failed[key])
+            XCTAssertEqual(mail.places("plan"), ["a": "F-archive", "b": "F-inbox", "c": "F-inbox"])
+            XCTAssertEqual(center.threads.map(\.id), [key], "The rest is still in the inbox")
+            XCTAssertEqual(center.undo.steps.map(\.count), [1])
+            mail.refuse(nil)
+            let rest = await center.change([key], .archived)
+            XCTAssertEqual(rest.failed, [:])
+            XCTAssertEqual(mail.places("plan"), ["a": "F-archive", "b": "F-archive", "c": "F-archive"])
+
+            mail.refuse("c")
+            let back = await center.undoLast()
+            XCTAssertNotNil(back?.failed[key])
+            XCTAssertEqual(mail.places("plan"), ["a": "F-archive", "b": "F-inbox", "c": "F-archive"])
+            mail.refuse(nil)
+            await center.undoLast()
+            XCTAssertEqual(mail.places("plan"), ["a": "F-archive", "b": "F-inbox", "c": "F-inbox"])
+            await center.undoLast()
+            XCTAssertEqual(mail.places("plan"), ["a": "F-inbox", "b": "F-inbox", "c": "F-inbox"])
+            XCTAssertFalse(center.undo.canUndo)
+        }
     }
 
     func testMailAlreadyThereStaysInTheSearchWithNothingToUndo() async throws {
@@ -99,6 +142,20 @@ final class MailMoveUndoTests: XCTestCase {
         XCTAssertFalse(center.undo.canUndo)
     }
 
+    private func elsewhere(_ host: OutlookMailTransport) -> RemoteMailTransport {
+        RemoteMailTransport(accountID: account.id, told: RemoteMailWire.Abilities(host.abilities, readsAttachments: false),
+                            call: { action, data, _ in
+            let call = try RemoteMailWire.decode(RemoteMailWire.Call.self, data)
+            if action == "folders" { return RemoteMailWire.encode(try await host.folders()) }
+            if action == "inbox" { return RemoteMailWire.encode(try await host.inbox(pageToken: call.pageToken)) }
+            if action == "list", let folder = call.folder {
+                return RemoteMailWire.encode(try await host.list(folder, pageToken: call.pageToken))
+            }
+            guard let answer = try await AppModelRemoteBridge.mail(action, call, through: host) else { throw MailFailure.unsupported }
+            return answer
+        })
+    }
+
     private func center(_ transport: any MailAccountTransport) async throws -> MailboxCenter {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("MailMoveUndo")))
         defaults.set(false, forKey: MailboxPreference.promotionsKey)
@@ -121,6 +178,7 @@ private final class GraphConversations: @unchecked Sendable {
     private let lock = NSLock()
     private var messages: [Message]
     private var reads: [String: Int] = [:]
+    private var refused: String?
     private static let known = ["inbox": "F-inbox", "sentitems": "F-sent", "drafts": "F-drafts", "archive": "F-archive",
                                 "junkemail": "F-junk", "deleteditems": "F-trash"]
 
@@ -134,13 +192,15 @@ private final class GraphConversations: @unchecked Sendable {
 
     func asked(_ thread: String) -> Int { lock.withLock { reads[thread] ?? 0 } }
 
+    func refuse(_ name: String?) { lock.withLock { refused = name } }
+
     func put(_ name: String, in folder: String) {
         lock.withLock { for index in messages.indices where messages[index].name == name { messages[index].folder = folder } }
     }
 
     private func move(_ id: String, to folder: String) -> String? {
         lock.withLock {
-            guard let index = messages.firstIndex(where: { $0.id == id }) else { return nil }
+            guard let index = messages.firstIndex(where: { $0.id == id && $0.name != refused }) else { return nil }
             messages[index].folder = Self.known[folder] ?? folder
             messages[index].id += "x"
             return messages[index].id

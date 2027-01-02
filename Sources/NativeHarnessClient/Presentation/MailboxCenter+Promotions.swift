@@ -39,7 +39,7 @@ extension MailboxCenter {
     @discardableResult
     func take(_ reading: MailInboxReading, for id: UUID, asked: Int) -> Bool {
         guard reading.wanted == inboxPart(for: id) else { return false }
-        guard changeLog.takes(asked, for: .inbox(id)) else { return true }
+        guard changeLog.takes(asked, for: .inbox(id)) else { return false }
         let isSplit = reading.part == .primary
         let isRegrouped = isSplit != splitInboxes.contains(id)
         if isRegrouped {
@@ -54,9 +54,9 @@ extension MailboxCenter {
         var inbox = MailListReplay(list.threads, role: .inbox, folderID: inboxID)
         var promoted = sorted.map { MailListReplay($0.threads, role: .inbox, folderID: inboxID) }
         for run in changeLog.runs(in: id, since: asked) {
-            if run.finishedAt == nil { run.rebase(id, inbox: inbox.threads, promotions: promoted?.threads, isSplit: isSplit) }
-            inbox.apply(run.changes, besides: run.failed)
-            promoted?.apply(run.changes, besides: run.failed)
+            if run.finishedAt == nil { run.rebase(id, inbox: inbox.threads, promotions: promoted?.threads, isSplit: isSplit, asked: asked) }
+            inbox.apply(run)
+            promoted?.apply(run)
         }
         inboxes[id] = inbox.threads
         inboxNextPages[id] = list.next

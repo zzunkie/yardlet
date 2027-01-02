@@ -29,6 +29,17 @@ struct MailAbilities: Codable, Hashable, Sendable {
 struct MailMovedMessages: Codable, Hashable, Sendable {
     var ids: [String]
     var origin: String
+    var was: [String]? = nil
+
+    var renamed: [String: String] {
+        guard let was, was.count == ids.count else { return [:] }
+        return Dictionary(zip(was, ids), uniquingKeysWith: { _, new in new }).filter { $0.key != $0.value }
+    }
+}
+
+struct MailPartlyMoved: Error {
+    let failure: MailFailure
+    let done: MailChangeResult.Done
 }
 
 struct MailChangeResult: Equatable, Sendable {
@@ -41,10 +52,12 @@ struct MailChangeResult: Equatable, Sendable {
 
     var done: [String: Done] = [:]
     var failed: [String: MailFailure] = [:]
+    var partly: [String: Done] = [:]
 
     mutating func merge(_ other: MailChangeResult) {
         done.merge(other.done) { _, new in new }
         failed.merge(other.failed) { _, new in new }
+        partly.merge(other.partly) { _, new in new }
     }
 
     static func failing(_ ids: [String], _ failure: MailFailure) -> MailChangeResult {
@@ -78,7 +91,9 @@ enum MailBatch {
             for await (id, outcome) in group {
                 switch outcome {
                 case let .success(done): result.done[id] = done
-                case let .failure(error): result.failed[id] = failure(error)
+                case let .failure(error):
+                    result.failed[id] = failure(error)
+                    result.partly[id] = (error as? MailPartlyMoved)?.done
                 }
                 start()
             }
@@ -88,6 +103,7 @@ enum MailBatch {
 
     static func failure(_ error: Error) -> MailFailure {
         if let failure = error as? MailFailure { return failure }
+        if let partly = error as? MailPartlyMoved { return partly.failure }
         return MailFailure(kind: .unavailable, message: error.localizedDescription)
     }
 }

@@ -28,7 +28,7 @@ extension MailboxCenter {
     func moveFavorites(fromOffsets source: IndexSet, toOffset destination: Int) async throws {
         let moving = source.sorted().filter(favorites.indices.contains).map { favorites[$0].id }
         let before = favorites.indices.contains(destination) ? favorites[destination].id : nil
-        try await editFavorites { list in
+        try await editFavorites(tries: 1) { list in
             let moved = moving.compactMap { id in list.first { $0.id == id } }
             var rest = list.filter { !moving.contains($0.id) }
             let place = before.flatMap { id in rest.firstIndex { $0.id == id } } ?? rest.count
@@ -37,13 +37,13 @@ extension MailboxCenter {
         }
     }
 
-    func editFavorites(_ edit: @MainActor ([MailFavorite]) -> [MailFavorite]) async throws {
+    func editFavorites(tries: Int = favoriteEditTries, _ edit: @MainActor ([MailFavorite]) -> [MailFavorite]) async throws {
         guard let keepsFavorites else {
             guard defaults != nil else { throw MailFailure.unsupported }
             _ = setFavorites(try Self.withinLimit(edit(favorites)), ifStill: favorites)
             return
         }
-        for _ in 0..<Self.favoriteEditTries {
+        for _ in 0..<tries {
             let base = favorites
             let answer = try await keepsFavorites(try Self.withinLimit(edit(base)), base)
             takeFavorites(answer.kept)

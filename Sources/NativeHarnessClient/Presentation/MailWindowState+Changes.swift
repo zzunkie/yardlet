@@ -78,7 +78,7 @@ extension MailWindowState {
         guard !keys.isEmpty else { return }
         failure = nil
         changeFailures = 0
-        let chosen = selection, started = listing, acted = Set(keys)
+        let chosen = selection, chosenAt = choosing, started = listing, acted = Set(keys)
         let before = rows(in: center)
         let next = chosen.flatMap { Self.neighbor(of: $0, in: before.filter { !acted.contains($0.id) || $0.id == chosen }) }?.id
         let results = NewDesign.isOn ? searchResults : nil
@@ -90,18 +90,26 @@ extension MailWindowState {
             if isSameList, change?.movesThread != false { picks.drop(outcome.done.keys) }
             let staying = outcome.unchanged.union(outcome.failed.keys)
             if isSameList, let results, let shown = searchResults, !staying.isEmpty {
-                searchResults = MailboxCenter.restoring(shown, results, staying)
+                searchResults = Self.takingBack(change, in: shown, to: results, staying)
             }
             guard let chosen, selection == chosen, acted.contains(chosen) else { return }
             if let failure = outcome.failed[chosen] {
                 self.failure = failure
             } else if !isSameList {
-                if change?.movesThread != false { select(nil, in: center) } else { thread = center.openedThread(chosen) ?? thread }
+                let isLeft = change?.movesThread != false && choosing == chosenAt && !rows(in: center).contains { $0.id == chosen }
+                if isLeft { select(nil, in: center) } else { thread = center.openedThread(chosen) ?? thread }
             } else if !rows(in: center).contains(where: { $0.id == chosen }), before.contains(where: { $0.id == chosen }) {
                 select(next, in: center)
             } else {
                 thread = center.openedThread(outcome.done[chosen] ?? chosen) ?? thread
             }
         }
+    }
+
+    private static func takingBack(_ change: MailThreadChange?, in shown: [MailThreadSummary], to results: [MailThreadSummary],
+                                   _ staying: Set<MailThreadKey>) -> [MailThreadSummary] {
+        guard let change, !change.movesThread else { return MailboxCenter.restoring(shown, results, staying) }
+        let old = Dictionary(results.filter { staying.contains($0.id) }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        return shown.map { thread in old[thread.id].map { change.takingBack(thread, to: $0) } ?? thread }
     }
 }

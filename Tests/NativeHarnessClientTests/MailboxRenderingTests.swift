@@ -443,6 +443,7 @@ actor FixtureMailTransport: MailAccountTransport {
     func renameFolder(_ folderID: String, to name: String) async throws { renamed[folderID] = name }
     func failPromotions(_ fails: Bool) { failsPromotions = fails }
     func holdChanges() { isHolding = true }
+    func holdNoMoreChanges() { isHolding = false }
     func releaseChanges() {
         isHolding = false
         held.forEach { $0.resume() }

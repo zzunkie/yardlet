@@ -231,7 +231,7 @@ struct MailFolderTree: View {
                     Text("\(count)").font(.system(size: 11.5 * scale)).foregroundStyle(.secondaryText).monospacedDigit()
                 }
             }
-            .padding(.leading, 8 + CGFloat(depth) * 14)
+            .padding(.leading, 8 + CGFloat(MailFolderIndent.steps(depth)) * 14)
             .padding(.trailing, SidebarMetrics.rowTrailingPadding)
             .frame(height: SidebarMetrics.rowHeight * scale)
             .background(isSelected ? ParityTheme.selectedFill : .clear, in: SidebarMetrics.rowShape())
@@ -257,7 +257,7 @@ struct MailFolderTree: View {
             }
             .font(.system(size: SidebarMetrics.projectHeaderFontSize * scale, weight: .semibold))
             .foregroundStyle(.secondaryText)
-            .padding(.leading, 6 + CGFloat(depth) * 14)
+            .padding(.leading, 6 + CGFloat(MailFolderIndent.steps(depth)) * 14)
             .frame(height: SidebarMetrics.projectHeaderHeight * scale)
             .contentShape(Rectangle())
         }

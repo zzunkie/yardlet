@@ -29,7 +29,7 @@ final class MailWindowState {
     @ObservationIgnored let dragging = MailDragHold<MailCarriedThreads>()
     @ObservationIgnored let draggingFavorite = MailDragHold<MailCarriedFavorite>()
     @ObservationIgnored private(set) var listing = 0
-    @ObservationIgnored private var searched: String?
+    @ObservationIgnored private(set) var choosing = 0
 
     var composition: MailComposition?
     var sendsAt: Date?
@@ -199,6 +199,7 @@ final class MailWindowState {
     }
 
     func select(_ key: MailThreadKey?, in center: MailboxCenter) {
+        choosing += 1
         guard key != selection || (key != nil && !isOpening) else { return }
         center.noteReading(in: self)
         opening?.cancel()
@@ -240,11 +241,7 @@ final class MailWindowState {
         picks.clear()
         isSearching = true
         let account = mailbox.accountID
-        let asked = "\(account?.uuidString ?? "")/\(query)"
-        if searched != asked {
-            searched = asked
-            listing += 1
-        }
+        listing += 1
         searching = Task { [weak self] in
             let found = await center.search(query, accountID: account)
             guard let self, !Task.isCancelled, self.searchText.trimmingCharacters(in: .whitespacesAndNewlines) == query else { return }
@@ -267,8 +264,7 @@ final class MailWindowState {
 
     func clearSearch() {
         searching?.cancel()
-        if searchResults != nil || searched != nil { listing += 1 }
-        searched = nil
+        if searchResults != nil || isSearching { listing += 1 }
         searchResults = nil
         searchFailures = [:]
         isSearching = false
