@@ -207,9 +207,13 @@ final class MailMessageBlock {
             : foldedHeader(message, me: state.me)
         if look.isDesign { self.name.show(state.isOpen ? state.sender : nil) }
         let name = MailText.name(message.from, me: state.me)
-        let rest = state.isOpen ? [MailText.messageTime(message.date), MailText.recipients(of: message, me: state.me)]
+        let rest = state.isOpen ? [Self.time(of: message), MailText.recipients(of: message, me: state.me)].compactMap(\.self)
             : [message.snippet, MailText.listTime(message.date), L10n.string("Collapsed")]
         try? AutomationProperties.setName(header, ([name] + rest).joined(separator: ", "))
+    }
+
+    private static func time(of message: MailMessage) -> String? {
+        message.date == .distantPast ? nil : MailText.messageTime(message.date)
     }
 
     private func openHeader(_ message: MailMessage, me: String, sender: Sender?) -> Grid {
@@ -217,7 +221,7 @@ final class MailMessageBlock {
         top.columnSpacing = 6
         SidebarStyle.columns(top, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
         let address = message.from.name == nil ? nil : ComposerParts.label(message.from.address, size: 12, weight: 400)
-        let time = ConversationStyle.steady(ComposerParts.label(MailText.messageTime(message.date), size: 12, weight: 400))
+        let time = ConversationStyle.steady(ComposerParts.label(Self.time(of: message) ?? "", size: 12, weight: 400))
         let name = ComposerParts.label(MailText.name(message.from, me: me), size: look.nameSize, color: WindowsTheme.text, weight: 600)
         var parts: [FrameworkElement] = [
             look.isDesign && sender != nil ? marking(name, address, in: top) : sharing(name, address, spacing: 6),
@@ -243,7 +247,7 @@ final class MailMessageBlock {
         let line = Grid()
         line.horizontalAlignment = .left
         SidebarStyle.columns(line, [SidebarStyle.star, SidebarStyle.auto])
-        time.text = " · " + time.text
+        if !time.text.isEmpty { time.text = " · " + time.text }
         time.verticalAlignment = .top
         line.children.append(recipients)
         try? Grid.setColumn(time, 1)

@@ -87,6 +87,7 @@ struct WindowsMailReading: Equatable {
     var keepsSender = false
     var way: MailUnsubscribe.Way?
     var unsubscribing: MailReadingState.Unsubscribing?
+    var isEnclosed = false
 
     @MainActor
     static func of(_ thread: MailThread, account: MailAccount, role: MailFolderRole?, in window: MailWindowState,
@@ -121,7 +122,9 @@ enum WindowsMailBar: Equatable {
             case nil: bars.append(.offer(way))
             }
         }
-        if hasPictures, !reading.loadsPictures { bars.append(.pictures(sender, keepsSender: reading.keepsSender)) }
+        if hasPictures, !reading.loadsPictures {
+            bars.append(reading.isEnclosed ? .blocked : .pictures(sender, keepsSender: reading.keepsSender))
+        }
         return bars
     }
 

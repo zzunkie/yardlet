@@ -24,7 +24,7 @@ final class MailPane {
         case readingAccounts
         case accountsRefused(String)
         case thread(MailThreadPane.State)
-        case attachment(MailAttachmentPane.State)
+        case attachments([MailAttachmentPane.State])
         case selection(MailSelectionPage.State)
         case opening
         case failure(String)
@@ -45,7 +45,7 @@ final class MailPane {
     private let stage = Grid()
     private let frame: SidePanelFrame
     private var thread: MailThreadPane?
-    private var attachment: MailAttachmentPane?
+    private var files: [MailAttachmentPane] = []
     private var selection: MailSelectionPage?
     private var notices: MailNotices?
     private var printing: MailPrintCover?
@@ -275,10 +275,8 @@ final class MailPane {
         }
         let files = window.attachments
         files.follow(window.thread, in: center)
-        if let item = files.shown, let position = files.position {
-            return .attachment(.init(item: item, fetch: files.fetch(of: item), index: position.index, count: position.count,
-                                     saveFailure: files.saveFailure))
-        }
+        let opened = openedFiles().compactMap(MailAttachmentPane.State.init)
+        if !opened.isEmpty { return .attachments(opened) }
         if look.isDesign {
             let picked = window.picked(in: center)
             if !picked.isEmpty {
@@ -312,10 +310,10 @@ final class MailPane {
         guard content != drawn else { return }
         drawn = content
         if case .thread = content { showPictures() }
-        if case let .attachment(state) = content { return showFile(state) }
+        if case let .attachments(states) = content { return showFiles(states) }
         if case let .thread(state) = content, let thread, thread.key == state.thread.summary.id {
             thread.show(state)
-            return closeFile()
+            return closeFiles()
         }
         if case let .selection(state) = content, let selection { return selection.show(state) }
         let hadKeyboard = hasKeyboard
@@ -327,7 +325,7 @@ final class MailPane {
             pane.takesUndo = hadKeyboard
             writing = (id, pane)
             slot.child = pane.view
-        case .attachment: break
+        case .attachments: break
         case let .selection(state):
             let page = MailSelectionPage(center: center, window: window)
             selection = page
@@ -375,32 +373,56 @@ final class MailPane {
     }
 
     private var hasKeyboard: Bool {
-        thread?.hasKeyboard == true || writing?.pane.hasKeyboard == true || attachment?.hasKeyboard == true
+        thread?.hasKeyboard == true || writing?.pane.hasKeyboard == true || files.last?.hasKeyboard == true
             || KeptKeyboard(in: slot) != nil
     }
 
-    private func showFile(_ state: MailAttachmentPane.State) {
-        if let attachment { return attachment.show(state) }
-        let hadKeyboard = hasKeyboard
-        if thread == nil || thread?.key != window.thread?.summary.id {
-            clear()
-            slot.child = stage
+    private func openedFiles() -> [MailAttachmentViewer] {
+        var opened: [MailAttachmentViewer] = [], next: MailAttachmentViewer? = window.attachments
+        while let viewer = next, viewer.position != nil {
+            opened.append(viewer)
+            next = viewer.enclosed?.viewer
         }
-        let pane = MailAttachmentPane(viewer: window.attachments, windowHandle: doors.windowHandle)
-        attachment = pane
-        pane.show(state)
-        stage.children.append(pane.view)
-        if hadKeyboard { pane.takeKeyboard() }
-        thread?.view.visibility = .collapsed
+        return opened
     }
 
-    private func closeFile() {
-        guard let pane = attachment else { return }
-        let hadKeyboard = pane.hasKeyboard
-        attachment = nil
-        thread?.view.visibility = .visible
-        if hadKeyboard, let item = pane.item { thread?.takeKeyboard(at: item) }
-        stage.children.removeAtEnd()
+    private func showFiles(_ states: [MailAttachmentPane.State]) {
+        let viewers = openedFiles()
+        if files.isEmpty, thread == nil || thread?.key != window.thread?.summary.id {
+            let hadKeyboard = hasKeyboard
+            clear()
+            slot.child = stage
+            if hadKeyboard { return open(states, viewers, takesKeyboard: true) }
+        }
+        closeFiles(to: zip(files, viewers).prefix { $0.viewer === $1 }.count)
+        for (pane, state) in zip(files, states) { pane.show(state) }
+        open(states, viewers, takesKeyboard: hasKeyboard)
+    }
+
+    private func open(_ states: [MailAttachmentPane.State], _ viewers: [MailAttachmentViewer], takesKeyboard: Bool) {
+        for (state, viewer) in zip(states, viewers).dropFirst(files.count) {
+            let pane = MailAttachmentPane(viewer: viewer, doors: .init(
+                openLink: doors.openLink, takeKey: { [weak self] in self?.take($0, isHeld: $1) ?? false },
+                windowHandle: doors.windowHandle))
+            let under = files.last?.view ?? thread?.view
+            files.append(pane)
+            pane.show(state)
+            stage.children.append(pane.view)
+            if takesKeyboard { pane.takeKeyboard() }
+            under?.visibility = .collapsed
+        }
+    }
+
+    private func closeFiles(to count: Int = 0) {
+        while files.count > count, let pane = files.popLast() {
+            let under = files.last
+            (under?.view ?? thread?.view)?.visibility = .visible
+            if pane.hasKeyboard, let item = pane.item {
+                if let under { under.takeKeyboard(at: item) } else { thread?.takeKeyboard(at: item) }
+            }
+            pane.leave()
+            stage.children.removeAtEnd()
+        }
     }
 
     private func showPictures() {
@@ -413,7 +435,8 @@ final class MailPane {
     private func clear() {
         thread?.close()
         thread = nil
-        attachment = nil
+        for pane in files { pane.leave() }
+        files = []
         selection = nil
         writing?.pane.stop()
         writing = nil

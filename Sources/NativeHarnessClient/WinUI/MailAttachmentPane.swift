@@ -10,11 +10,25 @@ final class MailAttachmentPane {
         var index: Int
         var count: Int
         var saveFailure: String?
+        var enclosed: MailEnclosedReading.Phase?
+        var opensEnclosed = false
+
+        @MainActor
+        init?(_ viewer: MailAttachmentViewer) {
+            guard let item = viewer.shown, let position = viewer.position else { return nil }
+            self.item = item
+            fetch = viewer.fetch(of: item)
+            index = position.index
+            count = position.count
+            saveFailure = viewer.saveFailure
+            enclosed = viewer.enclosed?.phase
+            opensEnclosed = viewer.opensEnclosed
+        }
     }
 
     let view = Grid()
-    private let viewer: MailAttachmentViewer
-    private let windowHandle: @MainActor () -> UInt64
+    let viewer: MailAttachmentViewer
+    private let doors: MailEnclosedPage.Doors
     private let name = ComposerParts.label("", size: 14, color: WindowsTheme.text, weight: 600)
     private let size = ComposerParts.label("", size: 12.5, weight: 400)
     private let place = ComposerParts.label("", size: 12.5, weight: 400)
@@ -31,18 +45,19 @@ final class MailAttachmentPane {
     private var savesProminently = true
     private var drawsPreview: Bool?
     private var shown: State?
-    private var drawnFetch: (item: MailAttachmentViewer.Item, fetch: MailAttachmentViewer.Fetch?)?
+    private var drawnState: State?
     private var progress: (item: MailAttachmentViewer.Item, words: TextBlock)?
     private var layout = MailFileHeader.beside
     private let content = FileContentPreview()
+    private var enclosed: MailEnclosedPage?
     private var opening: Task<Void, Never>?
     private var showsFilm = false
     private var isFocusInside = false
     private var wantsKeyboard = false
 
-    init(viewer: MailAttachmentViewer, windowHandle: @escaping @MainActor () -> UInt64) {
+    init(viewer: MailAttachmentViewer, doors: MailEnclosedPage.Doors) {
         self.viewer = viewer
-        self.windowHandle = windowHandle
+        self.doors = doors
         previous = Self.tool(ConversationStyle.Glyph.chevronLeft, L10n.string("Previous file")) { viewer.showPrevious() }
         next = Self.tool(ConversationStyle.Glyph.chevronRight, L10n.string("Next file")) { viewer.showNext() }
         close = Self.tool(ConversationStyle.Glyph.cancel, L10n.string("Close")) { viewer.close() }
@@ -71,7 +86,8 @@ final class MailAttachmentPane {
         for button in [previous, next] { ConnectorSetupParts.show(button, when: state.count > 1) }
         previous.isEnabled = state.index > 0
         next.isEnabled = state.index + 1 < state.count
-        let isNew = drawnFetch?.item != state.item || drawnFetch?.fetch != state.fetch
+        let isNew = drawnState.map { $0.item != state.item || $0.fetch != state.fetch || $0.enclosed != state.enclosed
+            || $0.opensEnclosed != state.opensEnclosed } ?? true
         if isNew { drawsPreview = nil }
         showActions(state)
         if before?.saveFailure != state.saveFailure { showFailure(state.saveFailure) }
@@ -87,6 +103,17 @@ final class MailAttachmentPane {
         say()
     }
 
+    func takeKeyboard(at item: MailAttachmentViewer.Item) {
+        if let enclosed { enclosed.takeKeyboard(at: item) } else { takeKeyboard() }
+    }
+
+    func leave() {
+        opening?.cancel()
+        opening = nil
+        enclosed?.close()
+        enclosed = nil
+    }
+
     private func say() {
         guard let shown, ScreenReader.isInFront(name) else { return }
         ScreenReader.say([shown.item.file.name, place.text].filter { !$0.isEmpty }.joined(separator: ", "), from: name)
@@ -96,7 +123,8 @@ final class MailAttachmentPane {
         var ready: URL?
         if case let .ready(url)? = state.fetch { ready = url }
         let stage = ready != nil && drawsPreview == false ? MailAttachmentStage.unsupported
-            : MailAttachmentStage(state.fetch, mimeType: state.item.file.mimeType, drawsPreview: drawsPreview)
+            : MailAttachmentStage(state.fetch, mimeType: state.item.file.mimeType, drawsPreview: drawsPreview,
+                                  readsMessages: state.opensEnclosed)
         let header = MailAttachmentHeader(stage, isNewDesign: MailLook.current.isDesign)
         ConnectorSetupParts.show(openElsewhere, when: header.opensElsewhere)
         if let ready {
@@ -235,7 +263,7 @@ final class MailAttachmentPane {
     }
 
     private func showContent(_ state: State) -> Bool {
-        drawnFetch = (state.item, state.fetch)
+        drawnState = state
         let item = state.item, words = MailAttachmentFiles.sizeText(item.file)
         let name = MailAttachmentDownload.safeName(item.file.name)
         if case let .reading(share)? = state.fetch, let progress, progress.item == item {
@@ -244,10 +272,11 @@ final class MailAttachmentPane {
         }
         progress = nil
         showsFilm = false
-        opening?.cancel()
-        opening = nil
+        leave()
         content.clear()
         switch state.fetch {
+        case .ready(let url)? where state.opensEnclosed && MailHTMLDocument.isMessage(url, mimeType: item.file.mimeType):
+            slot.child = enclosedPage(url, state.enclosed)
         case .ready(let url)?:
             let unavailable: @MainActor () -> UIElement = { [weak self] in
                 guard let self else { return Border() }
@@ -263,6 +292,8 @@ final class MailAttachmentPane {
             case .pdf?: PDFPages.view(url, name: name, home: home, unavailable: { _ in unavailable() })
             case let kind? where kind == .movie || kind == .audio:
                 FilePreviews.film(url, name: name, isSound: kind == .audio, unavailable: unavailable)
+            case nil where MailLook.current.isDesign && MailHTMLDocument.isMessage(url, mimeType: item.file.mimeType):
+                unavailable()
             default: reading(url, unavailable: unavailable)
             }
         case .asking?:
@@ -282,6 +313,23 @@ final class MailAttachmentPane {
             slot.child = Self.ring()
         }
         return true
+    }
+
+    private func enclosedPage(_ url: URL, _ phase: MailEnclosedReading.Phase?) -> UIElement {
+        guard case let .message(message)? = phase, let files = viewer.enclosed?.viewer else {
+            if phase == nil { Task { [viewer] in await viewer.readEnclosed(url) } }
+            return FilePreviews.loading()
+        }
+        var doors = doors
+        let takeKey = doors.takeKey
+        doors.takeKey = { [weak self] chord, isHeld in
+            guard chord == WindowsKeyChord(WindowsKeyChord.escape) else { return takeKey(chord, isHeld) }
+            if !isHeld { self?.viewer.close() }
+            return true
+        }
+        let page = MailEnclosedPage(message, files: files, doors: doors)
+        enclosed = page
+        return page.view
     }
 
     private func reading(_ url: URL, unavailable: @escaping @MainActor () -> UIElement) -> UIElement {
@@ -341,7 +389,7 @@ final class MailAttachmentPane {
 
     private func saveShown() {
         guard let item = shown?.item else { return }
-        MailAttachmentSaving.save(item, viewer: viewer, windowHandle: windowHandle)
+        MailAttachmentSaving.save(item, viewer: viewer, windowHandle: doors.windowHandle)
     }
 }
 
