@@ -153,12 +153,16 @@ struct HarnessChoicesSection: View {
     var body: some View {
         Section {
             ForEach(state.shownChoices, id: \.harness) { choice in
-                Button {
-                    choose(choice)
-                } label: {
+                if state.canChoose(choice) {
+                    Button {
+                        choose(choice)
+                    } label: {
+                        row(choice)
+                    }
+                    .disabled(choosing != nil)
+                } else {
                     row(choice)
                 }
-                .disabled(!state.canChoose(choice) || choosing != nil)
             }
         } header: {
             Text("AI")
@@ -168,11 +172,12 @@ struct HarnessChoicesSection: View {
     }
 
     private func row(_ choice: RemoteHarnessSwitchChoice) -> some View {
-        HStack(spacing: 10) {
+        let isSelected = state.isSelected(choice)
+        let isNormal = state.canChoose(choice) || isSelected
+        return HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(choice.harnessName)
-                    .foregroundStyle(state.canChoose(choice) || choice.current == true ? YardletPalette.onSurface
-                                                                                        : YardletPalette.onSurfaceVariant)
+                    .foregroundStyle(isNormal ? YardletPalette.onSurface : YardletPalette.onSurfaceVariant)
                 if let detail = detail(choice) {
                     Text(detail.text).font(.footnote).foregroundStyle(detail.isWarning ? YardletPalette.warningText : YardletPalette.onSurfaceVariant)
                 }
@@ -183,12 +188,14 @@ struct HarnessChoicesSection: View {
             } else if choice.working == true {
                 Text("Working").font(.caption).foregroundStyle(YardletPalette.onSurfaceVariant)
             }
-            if choice.current == true {
+            if isSelected {
                 Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(YardletPalette.onSurface)
                     .accessibilityLabel(Text("Current"))
+                    .accessibilityHidden(choice.current != true)
             }
         }
         .contentShape(Rectangle())
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 
     private func detail(_ choice: RemoteHarnessSwitchChoice) -> (text: String, isWarning: Bool)? {

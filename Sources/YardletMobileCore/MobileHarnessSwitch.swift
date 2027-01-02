@@ -35,7 +35,6 @@ public enum MobileHarnessSwitchBar: Equatable, Sendable {
 }
 
 public enum MobileHarnessSwitchNote: Equatable, Sendable {
-    case nothingGoes
     case terminalTurnsLeftOut
     case olderMessagesLeftOut(Int)
     case imagesAsPaths
@@ -73,7 +72,7 @@ public extension RemoteHarnessSwitchState {
 
     var notes: [MobileHarnessSwitchNote] {
         guard let carry else { return [] }
-        if mode == .none { return [.nothingGoes] }
+        if mode == .none { return [] }
         var notes: [MobileHarnessSwitchNote] = []
         if carry.omitsTerminalTurns == true { notes.append(.terminalTurnsLeftOut) }
         if let omitted = carry.omittedUserMessages, omitted > 0 { notes.append(.olderMessagesLeftOut(omitted)) }
@@ -89,6 +88,10 @@ public extension RemoteHarnessSwitchState {
         guard takesChoices, choice.blocker == nil else { return false }
         if phase == .planned { return choice.harness != targetHarness || failed == true }
         return choice.current != true
+    }
+
+    func isSelected(_ choice: RemoteHarnessSwitchChoice) -> Bool {
+        phase == .planned ? choice.harness == targetHarness : choice.current == true
     }
 
     func previewMatches(_ preview: RemoteHarnessSwitchPreview) -> Bool {
@@ -142,9 +145,30 @@ public enum MobileHarnessSwitchRules {
     }
 
     public static func returnedDraft(_ returned: String?, into draft: String) -> String? {
-        guard let returned, !returned.isEmpty, draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return nil
+        guard let returned, !returned.isEmpty else { return nil }
+        return draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? returned : "\(returned)\n\n\(draft)"
+    }
+
+    public static func latestUsageLimitItemID(in turns: [[RemoteItem]]) -> String? {
+        for turn in turns.reversed() {
+            if turn.contains(where: { $0.kind == .turn && $0.status == "running" }) { return nil }
+            if turn.allSatisfy(isTrailingLimitIgnored) { continue }
+            guard let limitIndex = turn.lastIndex(where: {
+                $0.kind == .error && $0.errorKind == "usageLimit" && $0.inWork != true
+            }) else { return nil }
+            let after = turn.index(after: limitIndex)
+            guard turn[after...].allSatisfy({ isTrailingLimitIgnored($0) || $0.inWork == true }) else { return nil }
+            return turn[limitIndex].id
         }
-        return returned
+        return nil
+    }
+
+    private static func isTrailingLimitIgnored(_ item: RemoteItem) -> Bool {
+        if item.queued == true { return true }
+        switch item.kind {
+        case .user: return item.sender?.kind == "backgroundTask"
+        case .turn: return item.status != "running" && item.switchMark == nil
+        default: return false
+        }
     }
 }

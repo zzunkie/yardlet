@@ -61,6 +61,34 @@ final class RemoteHarnessSwitchTests: RemoteHarnessSwitchTestCase {
         XCTAssertTrue(sends.isEmpty)
     }
 
+    func testChoosingAnotherAIUpdatesTaskSettingsToTheChosenHarness() async throws {
+        let (host, task, _) = try fixture()
+        let (client, _, close) = try await connect(to: host)
+        defer { close() }
+        let id = task.id.uuidString
+        try await open(id, in: client)
+
+        let before = await client.response(to: .taskSettings(taskID: id, prepare: false))
+        XCTAssertTrue(before.ok)
+        let claudePermission = try XCTUnwrap(before.settings?.first { $0.role == "permission" })
+        XCTAssertEqual(claudePermission.id, ClaudeLaunchOption.permissionMode)
+
+        await client.switchHarness(id, .choose(harness: HarnessKind.codex.rawValue))
+        XCTAssertNil(client.commandError)
+        let switchID = try XCTUnwrap(client.harnessSwitchState(id)?.id)
+
+        let after = await client.response(to: .taskSettings(taskID: id, prepare: false))
+        XCTAssertTrue(after.ok)
+        let codexPermission = try XCTUnwrap(after.settings?.first { $0.role == "permission" })
+        XCTAssertEqual(codexPermission.id, NewTaskModelProjection.codexPermissionID)
+        XCTAssertNotEqual(codexPermission.id, claudePermission.id)
+
+        await client.switchHarness(id, .cancel(switchID: switchID))
+        let restored = await client.response(to: .taskSettings(taskID: id, prepare: false))
+        XCTAssertTrue(restored.ok)
+        XCTAssertEqual(restored.settings?.first { $0.role == "permission" }?.id, ClaudeLaunchOption.permissionMode)
+    }
+
     func testASwitchChosenWhileTheTaskWorksWaitsAndCanBeCancelled() async throws {
         let (host, task, adapter) = try fixture()
         _ = try await host.store.changeSessionChain(id: task.id) { $0.status = .running }

@@ -17,6 +17,7 @@ actor DemoHarnessSwitch {
     private var pending: [String: Pending] = [:]
     private var moved: [String: String] = [:]
     private var marks: [String: Int] = [RemoteFixtureBridge.ID.history: 24]
+    private var overriddenSettings: [String: [String: [RemoteSetting]]] = [:]
     private var counter = 0
     private var seed: (taskID: String, stage: String)?
 
@@ -53,6 +54,7 @@ actor DemoHarnessSwitch {
     }
 
     func state(of task: RemoteTask) -> RemoteHarnessSwitchState {
+        seeded([task])
         let current = harness(of: task) ?? task.harness
         let choices = Self.names.keys.sorted().map { harness in
             RemoteHarnessSwitchChoice(
@@ -112,6 +114,32 @@ actor DemoHarnessSwitch {
             return .success(RemoteHarnessSwitchAnswer(preview: RemoteHarnessSwitchPreview(id: markID, text: Self.record(short: false))))
         }
         return .success(RemoteHarnessSwitchAnswer())
+    }
+
+    func settings(for task: RemoteTask) -> [RemoteSetting]? {
+        seeded([task])
+        guard let active = harness(of: task), active != task.harness else { return nil }
+        return overriddenSettings[task.id]?[active] ?? RemoteFixtureBridge.taskSettings(forHarness: active)
+    }
+
+    func setSetting(_ id: String, value: String, confirmed: Bool,
+                    on task: RemoteTask) -> Result<[RemoteSetting], RemoteError>? {
+        seeded([task])
+        guard let active = harness(of: task), active != task.harness else { return nil }
+        var settings = overriddenSettings[task.id]?[active] ?? RemoteFixtureBridge.taskSettings(forHarness: active)
+        guard let index = settings.firstIndex(where: { $0.id == id }), settings[index].role != "plan" else {
+            return .failure(RemoteError(.notAllowed, "The task's composer has no such setting"))
+        }
+        guard let choice = settings[index].choices.first(where: { $0.value == value }) else {
+            return .failure(RemoteError(.notAllowed, "The menu does not offer that choice now"))
+        }
+        guard choice.confirm == nil || confirmed else {
+            return .failure(RemoteError(.notAllowed, "This choice is confirmed first", reason: .confirmation, setting: id))
+        }
+        settings[index].value = value
+        settings[index].elevated = choice.confirm != nil ? true : nil
+        overriddenSettings[task.id, default: [:]][active] = settings
+        return .success(settings)
     }
 
     func sent(to taskID: String, turns: Int) {

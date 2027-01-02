@@ -108,7 +108,7 @@ final class DesignHandoffText {
         let lines = HandoffPieces.lines(of: HandoffRecord(text))
         clear()
         guard !lines.isEmpty else {
-            stack.children.append(ConversationStyle.prose(L10n.string("Nothing goes with this message."),
+            stack.children.append(ConversationStyle.prose(L10n.string("The new AI gets only this message."),
                                                           size: DesignParts.wordSize, tone: .secondary))
             return
         }

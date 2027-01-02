@@ -38,7 +38,7 @@ struct HarnessSwitchPreview: View {
                             ProgressView().controlSize(.small).frame(maxWidth: .infinity)
                         }
                     } else if shownText.isEmpty {
-                        line(L10n.string("Nothing goes with this message."))
+                        line(L10n.string("The new AI gets only this message."))
                     } else {
                         HandoffRecordView(text: shownText)
                     }

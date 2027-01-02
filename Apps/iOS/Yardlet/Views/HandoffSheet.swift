@@ -82,7 +82,7 @@ struct HandoffSheet: View {
             if let record = answer.record {
                 HandoffRecordView(record: record)
             } else if answer.isEmpty {
-                line(String(localized: "Nothing goes with this message."))
+                line(String(localized: "The new AI gets only this message."))
             } else {
                 line(String(localized: "This record couldn't be read."))
             }
