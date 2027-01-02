@@ -54,6 +54,7 @@ struct WorkSurfaceNavigation: Sendable {
     var closeTab: @MainActor @Sendable (String) -> Void
     var closeTabs: @MainActor @Sendable ([String]) -> Void = { _ in }
     var closePanel: @MainActor @Sendable () -> Void
+    var openInWindowTab: (@MainActor @Sendable () -> Void)? = nil
     var kind: WorkSurfacePanelKind = .taskSidePanel
     var browserMenu: BrowserTabMenuActions? = nil
     var newTab: WorkSurfaceNewTab? = nil
@@ -113,22 +114,39 @@ struct WorkSurfacePanelControls: View {
     @Environment(\.workSurfaceExpansion) private var expansion
     @Environment(\.workSurfaceBelowAreaHeader) private var isBelowAreaHeader
     let kind: WorkSurfacePanelKind?
+    var openInWindowTab: (@MainActor @Sendable () -> Void)? = nil
     let onClose: () -> Void
 
     var body: some View {
         HStack(spacing: 4) {
-            if let expansion {
-                ParityHeaderButton(
-                    systemName: expansion.wrappedValue ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
-                    help: L10n.string(expansion.wrappedValue ? "Restore split view" : "Expand panel")
-                ) { expansion.wrappedValue.toggle() }
-            }
-            if kind == .taskSidePanel && isBelowAreaHeader {
-                EmptyView()
-            } else if let kind {
-                ParityHeaderButton(systemName: kind.symbol, help: kind.title, shortcut: kind.shortcut, action: onClose)
+            if NewDesign.isOn {
+                if let openInWindowTab {
+                    ParityHeaderButton(
+                        systemName: "arrow.up.forward.square",
+                        help: L10n.string("Open in Window Tab"),
+                        action: openInWindowTab
+                    )
+                } else if let expansion {
+                    ParityHeaderButton(
+                        systemName: "arrow.up.forward.square",
+                        help: L10n.string("Open in Window Tab")
+                    ) { expansion.wrappedValue.toggle() }
+                }
+                ParityHeaderButton(systemName: "xmark", help: L10n.string("Close"), action: onClose)
             } else {
-                ParityHeaderButton(systemName: "xmark", help: L10n.string("Close panel"), action: onClose)
+                if let expansion {
+                    ParityHeaderButton(
+                        systemName: expansion.wrappedValue ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                        help: L10n.string(expansion.wrappedValue ? "Restore split view" : "Expand panel")
+                    ) { expansion.wrappedValue.toggle() }
+                }
+                if kind == .taskSidePanel && isBelowAreaHeader {
+                    EmptyView()
+                } else if let kind {
+                    ParityHeaderButton(systemName: kind.symbol, help: kind.title, shortcut: kind.shortcut, action: onClose)
+                } else {
+                    ParityHeaderButton(systemName: "xmark", help: L10n.string("Close panel"), action: onClose)
+                }
             }
         }
     }
@@ -215,7 +233,9 @@ struct WorkSurfaceHeader<Trailing: View>: View {
             }
             trailing().fixedSize(horizontal: true, vertical: false)
             if showsPanelControls {
-                WorkSurfacePanelControls(kind: navigation?.kind, onClose: navigation?.closePanel ?? onClose)
+                WorkSurfacePanelControls(kind: navigation?.kind,
+                                         openInWindowTab: navigation?.openInWindowTab,
+                                         onClose: navigation?.closePanel ?? onClose)
             }
         }
         .padding(.horizontal, WorkSurfaceDesign.headerInset)
@@ -369,6 +389,9 @@ private struct PanelTabStripLayout: Layout {
 
     private func widths(_ available: CGFloat?, _ subviews: Subviews) -> [CGFloat] {
         let natural = subviews.map { $0.sizeThatFits(ProposedViewSize(width: .infinity, height: nil)).width }
+        if NewDesign.isOn, subviews.count > 1 {
+            return PanelTabMetrics.designWidths(natural: natural, shown: shown, room: (available ?? .infinity) - spacing(subviews))
+        }
         return PanelTabMetrics.widths(natural: natural, shown: shown, room: (available ?? .infinity) - spacing(subviews))
     }
 }

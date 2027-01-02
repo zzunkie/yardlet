@@ -84,7 +84,7 @@ remove its line. Each capability appears once, under the area that owns it.
   - Offer to send failing CI checks to the task ([code](../Sources/NativeHarnessClient/Presentation/PullRequestAutoFix.swift))
   - Codex review targets ([code](../Sources/NativeHarnessClient/Views/CodexReviewTargetSheet.swift))
 - **Files and terminal**
-  - Files pane with image, PDF, movie and audio previews ([README](../README.md#what-it-does))
+  - Files pane with auto-save, three-way merge conflict resolution, live Markdown editing, external editors and media previews ([FILES](FILES.md))
   - Task terminal tabs, below or beside the conversation ([code](../Sources/NativeHarnessClient/Views/TerminalPane.swift))
   - Local servers a task starts, shown beside its title ([code](../Sources/NativeHarnessClient/Runtime/TaskServers.swift))
 

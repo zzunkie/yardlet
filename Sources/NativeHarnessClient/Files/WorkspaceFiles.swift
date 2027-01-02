@@ -7,10 +7,17 @@ protocol WorkspaceFiles {
     func read(_ location: WorkspaceFileLocation, in workspace: URL) async throws -> WorkspaceFileContent
     func save(path: String, text: String, expectedDigest: String, encoding: WorkspaceFileEncoding,
               in workspace: URL) async throws -> WorkspaceFileDocument
+    func saveNew(path: String, text: String, encoding: WorkspaceFileEncoding,
+                 in workspace: URL) async throws -> WorkspaceFileDocument
     func discard(_ copy: WorkspaceFileMedia)
 }
 
 extension WorkspaceFiles {
+    func saveNew(path: String, text: String, encoding: WorkspaceFileEncoding,
+                 in workspace: URL) async throws -> WorkspaceFileDocument {
+        throw WorkspaceFileError.notWritable
+    }
+
     func discard(_ copy: WorkspaceFileMedia) {}
 }
 
@@ -37,6 +44,13 @@ struct LocalWorkspaceFiles: WorkspaceFiles {
               in workspace: URL) async throws -> WorkspaceFileDocument {
         try await Task.detached(priority: .userInitiated) {
             try WorkspaceFileService.save(path: path, text: text, expectedDigest: expectedDigest, encoding: encoding, in: workspace)
+        }.value
+    }
+
+    func saveNew(path: String, text: String, encoding: WorkspaceFileEncoding,
+                 in workspace: URL) async throws -> WorkspaceFileDocument {
+        try await Task.detached(priority: .userInitiated) {
+            try WorkspaceFileService.saveAllowingCreation(path: path, text: text, encoding: encoding, in: workspace)
         }.value
     }
 }

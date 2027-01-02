@@ -44,7 +44,7 @@ enum NoteStyler {
     }
 
     static func style(_ storage: NSTextStorage, lines: [NoteLine], palette: NotePalette, caret: NSRange,
-                      hidden: NSRange?, reservations: [Reservation]) {
+                      hidden: NSRange?, reservations: [Reservation], hiddenRanges: [NSRange] = []) {
         let scale = palette.scale
         let whole = NSRange(location: 0, length: storage.length)
         storage.beginEditing()
@@ -99,9 +99,11 @@ enum NoteStyler {
             }
             if line.kind != .code, line.kind != .fence { styleInline(line.range, in: storage, palette: palette) }
         }
-        if let hidden, NSMaxRange(hidden) <= storage.length {
-            storage.addAttribute(.foregroundColor, value: NSColor.clear, range: hidden)
-            storage.removeAttribute(.strikethroughStyle, range: hidden)
+        let allHidden = (hidden.map { [$0] } ?? []) + hiddenRanges
+        for range in allHidden where NSMaxRange(range) <= storage.length {
+            storage.addAttribute(.foregroundColor, value: NSColor.clear, range: range)
+            storage.removeAttribute(.strikethroughStyle, range: range)
+            storage.removeAttribute(.backgroundColor, range: range)
         }
         for reservation in reservations where reservation.location < storage.length {
             let paragraph = (storage.string as NSString).paragraphRange(for: NSRange(location: reservation.location, length: 0))

@@ -35,5 +35,10 @@ struct RemoteFilesPane: View {
             await state.loadIndex(in: workspaceURL ?? context)
             hasLoaded = true
         }
+        .onChange(of: model.isConnected) { wasConnected, isConnected in
+            guard !wasConnected, isConnected, state.isDirty else { return }
+            let context = URL(string: "yardlet-remote://files/" + taskID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)!)!
+            Task { await state.flushOnReconnect(in: state.resolvedWorkspace ?? workspaceURL ?? context) }
+        }
     }
 }

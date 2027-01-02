@@ -65,6 +65,16 @@ final class RemoteHostFiles {
         openPanels[taskID] = OpenPanel(state: state)
     }
 
+    func flushOpenPanelsOnReconnect() {
+        openPanels = openPanels.filter { $0.value.state != nil }
+        for (taskID, entry) in openPanels {
+            guard let state = entry.state, state.isDirty else { continue }
+            let fallback = URL(string: "yardlet-remote://files/" + (taskID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? taskID))!
+            let workspace = state.resolvedWorkspace ?? fallback
+            Task { await state.flushOnReconnect(in: workspace) }
+        }
+    }
+
     func keep(_ panel: WorkspaceFilePreferences, for taskID: String) {
         let isKept = loadedPanels()[taskID]?.drafts != nil || panel.drafts != nil
         panels?[taskID] = panel.joined(with: lateDrafts[taskID])

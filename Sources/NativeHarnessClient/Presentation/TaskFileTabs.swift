@@ -49,6 +49,50 @@ final class TaskFileTabs {
         let paths = Set(panels.trailingTabs.compactMap { TaskSurfaceNavigationProjection.filePath(inTab: $0) })
         readers = readers.filter { paths.contains($0.key) || $0.value.state.hasSaves }
     }
+
+    var dirtyFilePaths: [String] {
+        var found: [String] = []
+        var seen = Set<String>()
+        for (path, reader) in readers where reader.state.isDirty || reader.state.conflict != nil {
+            if seen.insert(path).inserted { found.append(path) }
+        }
+        if let drafts = explorer.preferences.drafts {
+            for path in drafts.keys.sorted() where seen.insert(path).inserted {
+                found.append(path)
+            }
+        }
+        return found
+    }
+
+    func flushActiveTab(in workspace: URL, tabID: String?) {
+        guard let tabPath = TaskSurfaceNavigationProjection.filePath(inTab: tabID),
+              let reader = readers[tabPath]?.state else { return }
+        Task { await reader.flushAutoSaveIfEnabled(in: workspace) }
+    }
+
+    @discardableResult
+    func flushAutoSaveIfEnabled(in workspace: URL) async -> Bool {
+        var allClean = true
+        for reader in readers.values where reader.state.isDirty {
+            await reader.state.flushAutoSaveIfEnabled(in: workspace)
+            if reader.state.isDirty || reader.state.conflict != nil || reader.state.saveError != nil {
+                allClean = false
+            }
+        }
+        return allClean
+    }
+
+    @discardableResult
+    func saveAllDirty(in workspace: URL) async -> Bool {
+        var allClean = true
+        for reader in readers.values where reader.state.isDirty {
+            await reader.state.saveIfDirty(in: workspace)
+            if reader.state.isDirty || reader.state.conflict != nil || reader.state.saveError != nil {
+                allClean = false
+            }
+        }
+        return allClean
+    }
 }
 
 extension TaskWorkspaceState {

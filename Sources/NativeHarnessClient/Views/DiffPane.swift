@@ -95,6 +95,7 @@ struct DiffPane: View {
             }
             .background(NewDesign.isOn ? ParityTheme.canvas : Color(ThemeSurface.review))
         }
+        .background(NewDesign.isOn ? ParityTheme.canvas : .clear)
         .sheet(item: $rewindRequest) { request in
             if let fileRewind { FileRewindReviewSheet(request: request, actions: fileRewind) { rewindRequest = nil } }
         }
@@ -326,11 +327,23 @@ struct DiffPane: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 3) {
                 ForEach(snapshot.files) { file in
+                    let parts = FileRewindReview.nameAndFolder(file.path)
                     Button { select(file) } label: {
                         VStack(alignment: .leading, spacing: 5) {
-                            Text(file.path).font(.callout.weight(.medium))
-                                .lineLimit(2).truncationMode(.middle)
-                                .multilineTextAlignment(.leading)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(parts.name)
+                                    .font(.callout.weight(.medium))
+                                    .foregroundStyle(ParityTheme.text)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                                if let folder = parts.folder {
+                                    Text(folder)
+                                        .font(.caption)
+                                        .foregroundStyle(ParityTheme.text2)
+                                        .lineLimit(1)
+                                        .truncationMode(.head)
+                                }
+                            }
                             HStack(spacing: ParitySpace.s8) {
                                 Text(file.status).foregroundStyle(.secondaryText)
                                 Spacer(minLength: 0)
@@ -339,12 +352,11 @@ struct DiffPane: View {
                             }.font(.caption)
                         }
                         .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                        .foregroundStyle(.primary)
                         .background(selectedFile?.id == file.id ? ParityTheme.selectedFill : .clear,
                                     in: RoundedRectangle(cornerRadius: 7))
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.borderless).parityPointer()
+                    .buttonStyle(.plain).parityPointer()
                     .contextMenu { fileMenu(file) }
                     .accessibilityLabel(file.path)
                     .accessibilityValue("\(file.status), +\(file.additionCount), −\(file.deletionCount)")
