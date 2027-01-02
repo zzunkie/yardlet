@@ -209,6 +209,49 @@ final class MailChangeOrderTests: XCTestCase {
         XCTAssertEqual(center.threads.map(\.isUnread), [false, false, true, false])
     }
 
+    func testMailReadBeforeItWasLoadedIsCountedAgainWhenDone() async throws {
+        let transport = fixture(4)
+        await transport.setPageSize(2)
+        let center = try await center(transport)
+        await center.change([key(2)], .read(false))
+        await center.recount(work.id)
+        await transport.holdChanges()
+        let read = Task { await center.change([self.key(2)], .read(true)) }
+        try await waitUntil { center.changeLog.runs.count == 1 }
+        await center.recount(work.id)
+        XCTAssertEqual(center.unreadInInboxes, 1)
+        await center.loadMore(.allInboxes)
+        XCTAssertEqual(center.threads.map(\.isUnread), [false, false, false, false])
+        await transport.releaseChanges()
+        let outcome = await read.value
+        XCTAssertEqual(outcome.failed, [:])
+        try await waitUntil { center.unreadInInboxes == 0 }
+    }
+
+    func testARefusedReadingOfMailArchivedSinceAddsNothingToTheNumber() async throws {
+        let transport = fixture(2)
+        let center = try await center(transport)
+        await center.change([key(0)], .read(false))
+        await center.recount(work.id)
+        XCTAssertEqual(center.unreadInInboxes, 1)
+        await transport.holdChanges()
+        let read = Task { await center.change([self.key(0)], .read(true)) }
+        try await waitUntil { center.changeLog.runs.count == 1 }
+        await transport.holdNoMoreChanges()
+        await center.change([key(0)], .archived)
+        await center.recount(work.id)
+        XCTAssertEqual(center.unreadInInboxes, 0)
+        await transport.fail(["t0"])
+        await transport.failNextFoldersRead()
+        await transport.releaseChanges()
+        let outcome = await read.value
+        XCTAssertNotNil(outcome.failed[key(0)])
+        XCTAssertEqual(ids(center.threads), ["t1"])
+        XCTAssertEqual(center.unreadInInboxes, 0)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(center.unreadInInboxes, 0)
+    }
+
     func testStarringAndUnstarringInASearchThatBothFailLeaveItAsItWas() async throws {
         for failsBoth in [true, false] {
             let transport = fixture(2)

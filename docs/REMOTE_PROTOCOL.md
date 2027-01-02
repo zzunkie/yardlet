@@ -3254,8 +3254,9 @@ Phones and older clients may ignore the flags and the event.
   entry of `done`, tells what moved of a refused thread, so that much can be undone. To undo, the
   client sends `undo` as the `change` with `undoes: true` and, by thread, those `messages`, and only they move back.
   The client splits what it sends into calls of about 512 KiB at most, half of what a call's arguments may be, and of
-  40 threads for a move, whose answer names every message twice: conversations of 130 messages then stay under half of
-  the 8 MiB an answer may have.
+  40 threads for a move, whose answer names every message twice. For conversations of 130 messages with IDs of about
+  300 bytes that answer is about 3.2 MiB of JSON (below 4 MiB), and about 4.3 MiB as the Base64 `data` of the response,
+  which has to fit in the 8 MiB a server message may have.
   Each side ignores the fields it doesn't know: an older one undoes the conversation as a whole.
 - The host checks each call as its own window would, against the account's folders read then: `change` and
   `changeMany` (which takes 1 to 1,000 threads) a change the account can make, and a move only to one of the account's own mailboxes other than

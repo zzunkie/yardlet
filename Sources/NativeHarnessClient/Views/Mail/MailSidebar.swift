@@ -55,12 +55,11 @@ struct MailListRail: View {
                                           isSelected: isSelected) { window.select(thread.id, in: center) }
                         }
                         if rows.isEmpty { emptyLine } else if let text = MailListText.ending(in: center, window: window) { line(text) }
-                        if !rows.isEmpty, window.searchResults == nil, window.searchText.isEmpty,
-                           center.hasMore(window.mailbox) {
+                        if window.searchResults == nil, window.searchText.isEmpty, center.hasMore(window.mailbox) {
                             if center.stalledMore.contains(window.mailbox) {
                                 Button(L10n.string("Load more")) { Task { await center.loadMore(window.mailbox) } }
                                     .frame(maxWidth: .infinity, minHeight: 32)
-                            } else {
+                            } else if !rows.isEmpty {
                                 HStack { Spacer(); ProgressView().controlSize(.mini); Spacer() }
                                     .frame(height: 32)
                                     .onAppear { Task { await center.loadMore(window.mailbox) } }

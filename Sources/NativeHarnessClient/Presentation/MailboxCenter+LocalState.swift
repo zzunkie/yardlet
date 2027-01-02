@@ -53,7 +53,15 @@ extension MailboxCenter {
         if nextInboxes != inboxes { inboxes = nextInboxes }
         if nextPromotions != promotions { promotions = nextPromotions }
         if nextLists != folderLists { folderLists = nextLists }
-        addUnread(Self.sums(counts))
+        let sums = Self.sums(counts)
+        for (account, unread) in sums {
+            for (folderID, more) in unread {
+                guard let count = folderIndex[account]?.byID[folderID]?.unreadCount else { continue }
+                var excess = -(count + more)
+                Self.drop(&excess, from: &counts[folderID, default: [:]], of: account)
+            }
+        }
+        addUnread(sums)
         for (key, var thread) in opened {
             guard let change = changes[key], !change.movesThread else { continue }
             change.mark(&thread)
@@ -138,15 +146,19 @@ extension MailboxCenter {
     func takeFolders(_ list: [MailFolder], of id: UUID, asked: Int) {
         guard changeLog.takes(asked, for: .numbers(id)) else { return }
         var unread: [String: Int] = [:], isSettled = true
-        for run in changeLog.runs(in: id, since: asked) {
-            var counts = false
+        let runs = changeLog.runs(in: id, since: asked)
+        for run in runs {
+            changeLog.forgetUnread(of: run, settledBy: asked)
             for (folderID, deltas) in run.unread {
-                for (key, delta) in deltas where key.accountID == id {
-                    unread[folderID, default: 0] += delta
-                    counts = true
-                }
+                for (key, delta) in deltas where key.accountID == id { unread[folderID, default: 0] += delta }
             }
-            if counts { if run.finishedAt == nil { run.isCountedAgain.insert(id) } else { isSettled = false } }
+            let mayCount = run.parts.contains { $0.accountID == id && $0.change.changesUnread }
+            if mayCount { if run.finishedAt == nil { run.isCountedAgain.insert(id) } else { isSettled = false } }
+        }
+        for folder in list {
+            guard let count = folder.unreadCount, let more = unread[folder.id] else { continue }
+            var excess = -(count + more)
+            for run in runs where excess > 0 { Self.drop(&excess, from: &run.unread[folder.id, default: [:]], of: id) }
         }
         let now = Self.adding(unread, to: list)
         if folders[id] != now { folders[id] = now }
@@ -157,6 +169,14 @@ extension MailboxCenter {
         guard !accounts.isEmpty else { return }
         Task { [weak self] in
             for account in accounts { await self?.recount(account) }
+        }
+    }
+
+    private static func drop(_ excess: inout Int, from unread: inout [MailThreadKey: Int], of account: UUID) {
+        guard excess > 0 else { return }
+        for (key, delta) in unread where excess > 0 && delta < 0 && key.accountID == account {
+            unread[key] = nil
+            excess += delta
         }
     }
 
