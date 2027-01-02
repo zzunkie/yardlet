@@ -98,6 +98,6 @@ extension MailboxCenter {
         guard let transport = transports[accountID] else { return }
         let generation = generation
         guard let list = try? await transport.folders(), generation == self.generation else { return }
-        if folders[accountID] != list { folders[accountID] = list }
+        takeFolders(list, of: accountID)
     }
 }

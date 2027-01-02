@@ -159,7 +159,7 @@ extension MailboxCenter {
                 group.addTask { (id, try? await transport.folders()) }
             }
             for await (id, list) in group where generation == self.generation {
-                if let list { folders[id] = list }
+                if let list { takeFolders(list, of: id) }
             }
         }
         let asked = changeLog.beginReading()

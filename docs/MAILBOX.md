@@ -310,7 +310,8 @@ connector › **Mail (IMAP)**, as Apple Mail and Thunderbird add them.
   the inbox or the promotions it belongs in now without another reading. A reading that began before the newest one
   shown is dropped: it tells of no new mail, and the watch asks again. A next page asked for before its list was read
   anew is dropped as well and asked for once more from the new list. A change that fails takes back only itself: the
-  changes made to the same thread after it, done or under way, are made again to what comes back. Threads moved from many mailboxes at once change every list in one pass.
+  changes made to the same thread after it, done or under way, are made again to what comes back, and its unread
+  count comes back unless the numbers were read from the service meanwhile. Threads moved from many mailboxes at once change every list in one pass.
 - **Mailboxes.** Labels on Gmail (`labels`, a nested one named `Parent/Name`; renaming one renames those under it),
   folders on Graph (`mailFolders`, `childFolders`) and folders on IMAP (`CREATE`, `RENAME`, `DELETE`, named in
   modified UTF-7 under the parent's delimiter) are made, renamed and deleted; the system folders are not. A name is

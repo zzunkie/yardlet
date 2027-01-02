@@ -144,6 +144,24 @@ final class MailChangeOrderTests: XCTestCase {
         }
     }
 
+    func testARefusedChangeGivesTheUnreadNumberBackOnce() async throws {
+        for isRecounted in [false, true] {
+            let transport = fixture(2)
+            let center = try await center(transport)
+            await center.change([key(0)], .read(false))
+            XCTAssertEqual(center.unreadInInboxes, 1)
+            await transport.fail(["t0"])
+            await transport.holdChanges()
+            let change = Task { await center.change([self.key(0)], .trashed) }
+            try await waitUntil { center.unreadInInboxes == 0 }
+            if isRecounted { await center.recount(work.id) }
+            await transport.failNextFoldersRead()
+            await transport.releaseChanges()
+            _ = await change.value
+            XCTAssertEqual(center.unreadInInboxes, 1, "A number read from the service meanwhile already has it")
+        }
+    }
+
     func testAMoveDoneInTheOldListLeavesMailOpenedAgainInTheNewOne() async throws {
         for reopens in [true, false] {
             let transport = fixture(4)

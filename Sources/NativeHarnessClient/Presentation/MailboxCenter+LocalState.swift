@@ -78,7 +78,7 @@ extension MailboxCenter {
             }
             let now = Self.putting(replay.threads, into: current, inOrderOf: old)
             func unread(_ list: [MailThreadSummary]) -> Int { list.count { $0.isUnread && failed.contains($0.id) } }
-            if let folder { counts[account, default: [:]][folder.id, default: 0] += unread(now) - unread(current) }
+            if let folder, run.counted.contains(account) { counts[account, default: [:]][folder.id, default: 0] += unread(now) - unread(current) }
             return now
         }
         var nextInboxes = inboxes, nextPromotions = promotions, nextLists = folderLists

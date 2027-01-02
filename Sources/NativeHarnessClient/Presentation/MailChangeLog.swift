@@ -20,6 +20,7 @@ final class MailChangeRun {
     var before: MailboxCenter.ListSnapshot?
     fileprivate(set) var startedAt = 0
     fileprivate(set) var finishedAt: Int?
+    fileprivate(set) var counted: Set<UUID>
     private var readAt: [MailChangeLog.Place: Int] = [:]
     fileprivate(set) var failed: Set<MailThreadKey> = []
 
@@ -34,6 +35,7 @@ final class MailChangeRun {
         self.prior = prior
         self.before = before
         accounts = Set(parts.map(\.accountID))
+        counted = accounts
     }
 
     func isMissing(from before: MailChangeRun, in place: MailChangeLog.Place) -> Bool {
@@ -104,6 +106,10 @@ final class MailChangeLog {
         clock += 1
         run.startedAt = clock
         runs.append(run)
+    }
+
+    func recounted(_ id: UUID) {
+        for run in runs where run.finishedAt == nil { run.counted.remove(id) }
     }
 
     func runs(after run: MailChangeRun) -> [MailChangeRun] {
