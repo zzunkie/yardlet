@@ -106,8 +106,12 @@ final class MailReadingRenderingTests: XCTestCase {
                 host.settle(passes: 12)
                 heights.append(measured.height)
                 let bitmap = try host.capture().bitmap
-                let color = try XCTUnwrap(bitmap.colorAt(x: bitmap.pixelsWide / 2, y: 12)?.usingColorSpace(.sRGB))
-                XCTAssertEqual(color.brightnessComponent > 0.9, isWhite, "\(color)")
+                let row = (0..<bitmap.pixelsWide).compactMap {
+                    bitmap.colorAt(x: $0, y: 12)?.usingColorSpace(.sRGB)?.brightnessComponent
+                }
+                let bright = row.count { $0 > 0.9 }
+                XCTAssertEqual(row.count, bitmap.pixelsWide)
+                XCTAssertEqual(bright > row.count / 2, isWhite, "\(bright) of \(row.count) are bright")
             }
             XCTAssertGreaterThan(heights[1], heights[0] * 1.15, "The body follows the app's text size")
         }
