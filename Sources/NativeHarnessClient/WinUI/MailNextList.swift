@@ -37,7 +37,7 @@ final class MailNextList: MailListing {
         takeKeyboard: { [weak self] in self?.title.takeKeyboard() })
     private lazy var rows = MailNextRows(questions: questions, doors: .init(
         openInNewTab: doors.openInNewTab, openLink: openLink, drag: { [unowned self] in self.drag },
-        takeKeyboard: { [weak self] in self?.title.takeKeyboard() }), log: log)
+        takeKeyboard: { [weak self] in self?.title.takeKeyboard() }, print: doors.print), log: log)
     private lazy var panel: MailNextFolderPanel = {
         let panel = MailNextFolderPanel(questions: questions, openLink: openLink, openConnectors: doors.openConnectors)
         stage.children.append(panel.view)

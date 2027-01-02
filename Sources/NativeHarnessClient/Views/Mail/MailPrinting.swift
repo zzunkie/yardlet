@@ -37,7 +37,7 @@ enum MailPrinting {
                     try await job.load()
                     return await job.run(from: host, savingTo: url)
                 }
-                guard isSaved else { throw MailPrintJob.failure }
+                guard isSaved else { throw MailPrintDocument.failure }
             }
         }
     }
@@ -45,23 +45,15 @@ enum MailPrinting {
 
 @MainActor
 final class MailPrintJob: NSObject, WKNavigationDelegate {
-    typealias Fetch = @Sendable (URL) async -> Data?
-
-    static let parallel = 6
-    static let pictureTime: Duration = .seconds(15)
-    static let margin: CGFloat = 42
+    static let margin = CGFloat(MailPrintDocument.margin)
 
     let view: WKWebView
     private let document: MailPrintDocument
-    private let fetch: Fetch
+    private let fetch: MailPrintPictures.Fetch
     private var opened: CheckedContinuation<Void, any Error>?
     private var printed: CheckedContinuation<Bool, Never>?
 
-    static var failure: MailFailure {
-        MailFailure(kind: .unavailable, message: L10n.string("This message could not be printed."))
-    }
-
-    init(_ document: MailPrintDocument, fetch: @escaping Fetch = { await TranscriptWebImageLoader.load($0) }) {
+    init(_ document: MailPrintDocument, fetch: @escaping MailPrintPictures.Fetch = { await TranscriptWebImageLoader.load($0) }) {
         self.document = document
         self.fetch = fetch
         let configuration = WKWebViewConfiguration()
@@ -74,41 +66,16 @@ final class MailPrintJob: NSObject, WKNavigationDelegate {
     }
 
     func load() async throws {
-        guard let rules = await MailRemoteContentRules.blockingAll() else { throw Self.failure }
+        guard let rules = await MailRemoteContentRules.blockingAll() else { throw MailPrintDocument.failure }
         view.configuration.userContentController.add(rules)
-        let pictures = await Self.pictures(document.wanted, fetch: fetch)
+        let pictures = await MailPrintPictures.load(document.wanted, fetch: fetch)
         try await withCheckedThrowingContinuation { continuation in
             opened = continuation
             view.loadHTMLString(document.page, baseURL: nil)
         }
         let filled = try await view.callAsyncJavaScript(MailPrintDocument.fillScript, arguments: ["bodies": document.bodies(with: pictures)],
                                                         in: nil, contentWorld: .defaultClient) as? Int
-        guard filled == document.sections.count else { throw Self.failure }
-    }
-
-    static func pictures(_ wanted: [String], fetch: @escaping Fetch) async -> [String: String] {
-        guard !wanted.isEmpty else { return [:] }
-        return await withTaskGroup(of: (written: String, picture: String?)?.self) { group in
-            var rest = wanted[...], loaded: [String: String] = [:], running = 0
-            group.addTask {
-                try? await Task.sleep(for: pictureTime)
-                return nil
-            }
-            while running > 0 || !rest.isEmpty {
-                while running < parallel, let written = rest.popFirst() {
-                    running += 1
-                    group.addTask {
-                        guard let url = MailPrintDocument.address(written), let data = await fetch(url) else { return (written, nil) }
-                        return (written, MailPrintDocument.dataURI(data))
-                    }
-                }
-                guard let answer = await group.next(), let answer else { break }
-                running -= 1
-                loaded[answer.written] = answer.picture
-            }
-            group.cancelAll()
-            return loaded
-        }
+        guard filled == document.sections.count else { throw MailPrintDocument.failure }
     }
 
     func run(from window: NSWindow, savingTo url: URL?) async -> Bool {
@@ -156,7 +123,7 @@ final class MailPrintJob: NSObject, WKNavigationDelegate {
         finish(.failure(error))
     }
 
-    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { finish(.failure(Self.failure)) }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { finish(.failure(MailPrintDocument.failure)) }
 
     private func finish(_ result: Result<Void, any Error>) {
         opened?.resume(with: result)

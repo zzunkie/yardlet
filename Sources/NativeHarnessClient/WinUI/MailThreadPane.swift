@@ -36,6 +36,9 @@ final class MailThreadPane {
     }
 
     var takeKey: @MainActor (WindowsKeyChord, Bool) -> Bool = { _, _ in false }
+    var print: @MainActor (WindowsMailPrint.Way) -> Void = { _ in } {
+        didSet { toolset?.print = print }
+    }
     private static let blocksAtOnce = 20
 
     let view = Grid()
@@ -113,6 +116,8 @@ final class MailThreadPane {
         try? view.updateLayout()
         WindowKeyboard.give(.programmatic, to: button)
     }
+
+    func takeKeyboard() { KeyboardRest.take(in: scroller) }
 
     func close() {
         growing?.cancel()

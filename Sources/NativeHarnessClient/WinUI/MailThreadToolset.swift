@@ -15,6 +15,7 @@ final class MailThreadToolset {
     private var flyout: MailThreadFlyout?
     private var thread: MailThread?
     private var offersSpam = false
+    var print: @MainActor (WindowsMailPrint.Way) -> Void = { _ in }
 
     init(before: [MailWordButton], questions: MailFolderQuestions, openLink: @escaping @MainActor (URL) -> Void,
          openInNewTab: (@MainActor (MailThreadKey) -> Void)?) {
@@ -35,7 +36,8 @@ final class MailThreadToolset {
         }
         let flyout = MailThreadFlyout(questions: questions, move: places, doors: .init(
             threads: { [weak self] in (self?.thread?.summary).map { [$0] } ?? [] },
-            anchor: { [weak self] in self?.more.button }, openInNewTab: openInNewTab, openLink: openLink))
+            anchor: { [weak self] in self?.more.button }, openInNewTab: openInNewTab, openLink: openLink,
+            print: { [weak self] in self?.print($0) }))
         self.flyout = flyout
         more.button.flyout = flyout.menu
     }

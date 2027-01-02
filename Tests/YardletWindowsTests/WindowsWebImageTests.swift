@@ -53,6 +53,34 @@ final class WindowsWebImageTests: XCTestCase {
         try await wait { TranscriptMemoryImages.shared.data(for: memory) == nil }
     }
 
+    func testStoppingAnswersAtOnceWhileTheServerStillHangs() async throws {
+        let address = try XCTUnwrap(URL(string: "https://hanging.example/a.png"))
+        let started = DispatchSemaphore(value: 0), gate = DispatchSemaphore(value: 0), ended = DispatchSemaphore(value: 0)
+        let load = Task {
+            await WindowsWebImageFetch.load(address) { _, stop in
+                started.signal()
+                gate.wait()
+                XCTAssertTrue(stop.isOver)
+                defer { ended.signal() }
+                return Data([1])
+            }
+        }
+        await pass(started)
+        load.cancel()
+        let nothing = await load.value
+        XCTAssertNil(nothing)
+        gate.signal()
+        await pass(ended)
+
+        let late = await Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return await WindowsWebImageFetch.load(address) { _, _ in Data([1]) }
+        }.value
+        XCTAssertNil(late)
+        let data = await WindowsWebImageFetch.load(address) { _, _ in Data([1]) }
+        XCTAssertEqual(data, Data([1]))
+    }
+
     func testARealWebImageLoadsForReview() async throws {
         let environment = ProcessInfo.processInfo.environment
         guard let image = environment["YARDLET_WEB_IMAGE_QA_URL"].flatMap(URL.init(string:)),
@@ -63,6 +91,15 @@ final class WindowsWebImageTests: XCTestCase {
         XCTAssertNotNil(data.flatMap { ImagePixelSize(head: $0) }, "An image, read as one")
         let refused = await WindowsWebImageFetch.load(page)
         XCTAssertNil(refused, "A page is not an image")
+    }
+
+    private func pass(_ semaphore: DispatchSemaphore) async {
+        await withCheckedContinuation { continuation in
+            DispatchQueue.global().async {
+                semaphore.wait()
+                continuation.resume()
+            }
+        }
     }
 
     @MainActor

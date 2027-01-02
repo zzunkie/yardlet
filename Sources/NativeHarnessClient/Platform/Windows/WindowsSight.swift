@@ -235,6 +235,11 @@ final class WindowsSight {
         HWND(bitPattern: UInt(handle)).map { IsWindowEnabled($0) } == true && isOpen(handle)
     }
 
+    static func isHeld(_ handle: UInt64) -> Bool {
+        guard let window = HWND(bitPattern: UInt(handle)), IsWindow(window) else { return false }
+        return !takesPointer(handle)
+    }
+
     static func dropPlace(at place: CGPoint, own: UInt64, others: [WindowsDropWindows.Window]) -> WindowsDropWindows.Place {
         let point = POINT(x: LONG(place.x.rounded(.down)), y: LONG(place.y.rounded(.down)))
         let hit = WindowFromPoint(point).flatMap { GetAncestor($0, UINT(GA_ROOT)) }

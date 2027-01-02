@@ -10,6 +10,7 @@ final class MailNextRows {
         var openLink: @MainActor (URL) -> Void
         var drag: @MainActor () -> MailNextDrag
         var takeKeyboard: @MainActor () -> Void
+        var print: @MainActor (WindowsMailPrint.Way) -> Void
     }
 
     struct Place: Equatable {
@@ -88,7 +89,8 @@ final class MailNextRows {
             doors: .init(threads: {
                 let thread = menuThread.key.flatMap { key in window.rows(in: center).first { $0.id == key } }
                 return thread.map { window.targets(of: $0, in: center) } ?? []
-            }, anchor: { menuThread.row }, openInNewTab: doors.openInNewTab, openLink: doors.openLink))
+            }, anchor: { menuThread.row }, openInNewTab: doors.openInNewTab,
+            openLink: doors.openLink, print: doors.print))
         layOut()
         listen()
     }

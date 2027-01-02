@@ -12,6 +12,7 @@ final class MailListPane {
         var addGoogleAccounts: @MainActor () -> Void = {}
         var openConnectors: (@MainActor () -> Void)?
         var openInNewTab: (@MainActor (MailThreadKey) -> Void)?
+        var print: @MainActor (WindowsMailPrint.Way) -> Void = { _ in }
     }
 
     private struct Drawing: Equatable {

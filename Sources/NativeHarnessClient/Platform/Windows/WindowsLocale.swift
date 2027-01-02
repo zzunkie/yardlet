@@ -74,6 +74,8 @@ enum WindowsLocale {
 
     private static func systemFirstWeekday() -> Int? { firstWeekday(setting(LCTYPE(LOCALE_IFIRSTDAYOFWEEK))) }
 
+    static var paperSetting: String { setting(LCTYPE(LOCALE_IPAPERSIZE)) }
+
     private static func setting(_ type: LCTYPE) -> String {
         var buffer = [WCHAR](repeating: 0, count: 80)
         let count = GetLocaleInfoEx(nil, type, &buffer, Int32(buffer.count))

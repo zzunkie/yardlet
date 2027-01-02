@@ -31,20 +31,44 @@ enum WindowsWebImageFetch {
     private static let limit: Duration = .seconds(30)
     private static let maximumRedirects = 10
 
-    private final class Stop: @unchecked Sendable {
+    final class Stop: @unchecked Sendable {
         private let lock = NSLock()
         private var isStopped = false
+        private var waiting: CheckedContinuation<Data?, Never>?
         private let end = ContinuousClock.now + WindowsWebImageFetch.limit
 
-        func now() { lock.withLock { isStopped = true } }
         var isOver: Bool { lock.withLock { isStopped } || ContinuousClock.now > end }
+
+        func now() {
+            lock.withLock { isStopped = true }
+            answer(nil)
+        }
+
+        func answer(_ data: Data?) {
+            lock.withLock {
+                defer { waiting = nil }
+                return waiting
+            }?.resume(returning: data)
+        }
+
+        fileprivate func wait(_ continuation: CheckedContinuation<Data?, Never>) -> Bool {
+            let waits = lock.withLock {
+                if !isStopped { waiting = continuation }
+                return !isStopped
+            }
+            if !waits { continuation.resume(returning: nil) }
+            return waits
+        }
     }
 
-    static func load(_ url: URL) async -> Data? {
+    static func load(_ url: URL, by follow: @escaping @Sendable (URL, Stop) -> Data? = {
+        WindowsWebImageFetch.follow($0, until: $1)
+    }) async -> Data? {
         let stop = Stop()
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
-                WindowsThread.start("yardlet web image") { continuation.resume(returning: follow(url, until: stop)) }
+                guard stop.wait(continuation) else { return }
+                WindowsThread.start("yardlet web image") { stop.answer(follow(url, stop)) }
             }
         } onCancel: {
             stop.now()

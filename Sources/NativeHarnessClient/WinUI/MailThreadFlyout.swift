@@ -9,6 +9,7 @@ final class MailThreadFlyout {
         var anchor: @MainActor () -> FrameworkElement?
         var openInNewTab: (@MainActor (MailThreadKey) -> Void)?
         var openLink: @MainActor (URL) -> Void
+        var print: @MainActor (WindowsMailPrint.Way) -> Void
     }
 
     let menu = MenuFlyout()
@@ -37,7 +38,7 @@ final class MailThreadFlyout {
         guard let first = keys.first else { return }
         let origins = window.origins(of: threads, in: center)
         let items = MailThreadMenu.items(for: threads, in: window, center, opensTabs: doors.openInNewTab != nil)
-        for item in WindowsMailThreadMenu.offered(items) {
+        for item in items {
             switch item {
             case .rule: menu.items.append(MenuFlyoutSeparator())
             case .move: add(item) { $0.moving = origins }
@@ -46,7 +47,8 @@ final class MailThreadFlyout {
             case .openInNewTab: add(item) { $0.doors.openInNewTab?(first) }
             case .openOriginal: add(item) { $0.openOriginal(first) }
             case let .blockPictures(sender): add(item) { $0.window.blockPictures(from: sender, in: $0.center) }
-            case .print, .savePDF: continue
+            case .print: add(item) { $0.doors.print(.paper) }
+            case .savePDF: add(item) { $0.doors.print(.pdf) }
             case .notSpam, .untrash, .archive, .delete, .spam, .read, .star:
                 guard let change = item.change else { continue }
                 add(item) { $0.window.apply(change, to: keys, in: $0.center) }

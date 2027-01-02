@@ -69,7 +69,7 @@ final class MailReadingRenderingTests: XCTestCase {
         let isDone = try await first.value
         XCTAssertTrue(isDone)
         do {
-            _ = try await MailPrinting.alone { throw MailPrintJob.failure }
+            _ = try await MailPrinting.alone { throw MailPrintDocument.failure }
             XCTFail("The failure is told")
         } catch {}
         XCTAssertFalse(MailPrinting.isPrinting, "A failed one lets the next one start")

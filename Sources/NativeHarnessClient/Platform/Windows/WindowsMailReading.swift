@@ -1,7 +1,7 @@
 import Foundation
 
 enum WindowsMailKey: Equatable {
-    case undo, pickAll, closeFolders, endPicking
+    case undo, pickAll, print, closePrint, closeFolders, endPicking
 
     struct Place: Equatable {
         var isWriting = false
@@ -9,11 +9,15 @@ enum WindowsMailKey: Equatable {
         var showsFolders = false
         var isPicking = false
         var canUndo = false
+        var canPrint = false
+        var isPrinting = false
         var isInField = false
         var isInWords = false
     }
 
     static func of(_ chord: WindowsKeyChord, at place: Place) -> WindowsMailKey? {
+        if place.isPrinting { return chord == WindowsKeyChord(WindowsKeyChord.escape) ? .closePrint : nil }
+        if chord == .letter("P"), place.canPrint { return .print }
         guard !place.isInField else { return nil }
         switch chord {
         case .letter("Z"): return !place.isWriting && place.canUndo ? .undo : nil

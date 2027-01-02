@@ -48,24 +48,30 @@ final class MailPane {
     private var attachment: MailAttachmentPane?
     private var selection: MailSelectionPage?
     private var notices: MailNotices?
+    private var printing: MailPrintCover?
     private var writing: (id: UUID, pane: MailComposePane)?
     private var browser: (workspace: TaskWorkspaceState, panel: BrowserPanel)?
     private var drawn: Content?
     private var generation = 0
     private var isShown = false
+    private var isKeyboardInList = false
 
     init(center: MailboxCenter, doors: Doors, log: QAEventLog) {
         self.center = center
         self.doors = doors
         self.log = log
         let window = window
+        let printing = look.isDesign
+            ? MailPrintCover(center: center, window: window, windowHandle: doors.windowHandle, log: log) : nil
+        self.printing = printing
         list = MailLists.make(center: center, window: window, doors: .init(
             newMessage: {
                 guard let account = center.accountForNewMail(in: window.mailbox) else { return }
                 window.write(.new, account: account, center: center)
             },
             googleAccounts: doors.googleAccounts, addGoogleAccounts: doors.addGoogleAccounts,
-            openConnectors: doors.openConnectors, openInNewTab: doors.openInNewTab),
+            openConnectors: doors.openConnectors, openInNewTab: doors.openInNewTab,
+            print: { [weak printing] in printing?.start($0, fromList: true) }),
             isInSidebar: doors.sidebar != nil, openLink: doors.openLink, log: log)
         frame = SidePanelFrame(beside: columns)
         frame.preferences = { [weak self] in self?.browser?.workspace.layout ?? TaskWorkspacePreferences() }
@@ -74,6 +80,7 @@ final class MailPane {
         frame.onEnter = { [weak self] in self?.browser?.panel.takeKeyboard() }
         layOut()
         if look.isDesign { placeNotices() }
+        if let printing { place(printing) }
         followAccounts()
     }
 
@@ -83,6 +90,17 @@ final class MailPane {
         try? Grid.setColumn(notices.view, 2)
         columns.children.append(notices.view)
         self.notices = notices
+    }
+
+    private func place(_ printing: MailPrintCover) {
+        printing.behind = { [weak self] in self?.slot }
+        printing.rest = { [weak self] inList in
+            if !inList, let thread = self?.thread { thread.takeKeyboard() } else { self?.takeKeyboard() }
+        }
+        try? Grid.setColumn(printing.view, 2)
+        columns.children.append(printing.view)
+        list.view.gotFocus.addHandler { [weak self] _, _ in self?.isKeyboardInList = true }
+        list.view.lostFocus.addHandler { [weak self] _, _ in self?.isKeyboardInList = false }
     }
 
     func show() {
@@ -101,6 +119,7 @@ final class MailPane {
         generation += 1
         list.stop()
         notices?.stop()
+        printing?.close()
         if let writing, writing.id == window.composition?.id { writing.pane.takeTyped() }
         window.rest(in: center)
         clear()
@@ -189,6 +208,7 @@ final class MailPane {
         let place = WindowsMailKey.Place(
             isWriting: window.composition != nil, showsFile: window.attachments.shown != nil, showsFolders: window.showsFolders,
             isPicking: window.picks.isActive, canUndo: center.undo.hasSomethingToUndo,
+            canPrint: window.printable != nil, isPrinting: printing?.isShown == true,
             isInField: isInField, isInWords: isInWords)
         guard let key = WindowsMailKey.of(chord, at: place) else { return false }
         if !isHeld { act(on: key) }
@@ -201,6 +221,8 @@ final class MailPane {
             log.write("mail: undo")
             window.undo(in: center)
         case .pickAll: window.pickAll(in: center)
+        case .print: printing?.start(.paper, fromList: isKeyboardInList)
+        case .closePrint: printing?.close()
         case .closeFolders: window.showsFolders = false
         case .endPicking: window.picks.clear()
         }
@@ -229,14 +251,15 @@ final class MailPane {
         guard isShown else { return }
         generation += 1
         let current = generation
-        let (content, workspace) = withObservationTracking {
-            (read(), shownBrowser())
+        let (content, workspace, printable) = withObservationTracking {
+            (read(), shownBrowser(), window.printable?.summary.id)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
                 self.follow()
             }
         }
+        printing?.follow(printable)
         draw(content)
         placeBrowser(workspace)
     }
@@ -313,7 +336,10 @@ final class MailPane {
             log.write("mail: a selection is shown")
         case let .thread(state):
             let pane = MailThreadPane(center: center, window: window, doors: doors)
-            if look.isDesign { pane.takeKey = { [weak self] in self?.take($0, isHeld: $1) ?? false } }
+            if look.isDesign {
+                pane.takeKey = { [weak self] in self?.take($0, isHeld: $1) ?? false }
+                pane.print = { [weak self] in self?.printing?.start($0) }
+            }
             thread = pane
             pane.show(state)
             stage.children.append(pane.view)

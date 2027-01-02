@@ -9,6 +9,11 @@ struct MailPrintDocument: Equatable, Sendable {
     }
 
     static let pictureLimit = 200
+    static let margin = 42.0
+
+    static var failure: MailFailure {
+        MailFailure(kind: .unavailable, message: L10n.string("This message could not be printed."))
+    }
 
     let title: String
     let account: String
@@ -49,7 +54,7 @@ struct MailPrintDocument: Equatable, Sendable {
         <meta http-equiv="Content-Security-Policy" content="\(MailHTMLDocument.policy(allowsRemoteContent: false))">\
         <meta http-equiv="x-dns-prefetch-control" content="off">\
         <style>html,body{margin:0;background:#fff;color:#1d1d1f;-webkit-print-color-adjust:exact;\
-        font:12px -apple-system,BlinkMacSystemFont,sans-serif;overflow-wrap:anywhere}\
+        font:12px -apple-system,BlinkMacSystemFont,"Segoe UI","Malgun Gothic",sans-serif;overflow-wrap:anywhere}\
         h1{font-size:18px;margin:2px 0 14px}p{margin:2px 0 0;color:#6e6e73;font-size:11px}\
         section{border-top:1px solid #d2d2d7;padding:12px 0 16px}header{break-after:avoid;margin-bottom:12px}\
         </style></head><body><p>\(MailHTMLDocument.escaped(account))</p>\

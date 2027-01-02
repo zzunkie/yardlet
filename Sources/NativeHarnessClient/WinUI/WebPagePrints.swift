@@ -26,6 +26,10 @@ enum WebPagePrintWindow {
         return info["targetId"]?.stringValue
     }
 
+    static func context(_ params: String) -> String? {
+        (try? JSONDecoder().decode(JSONValue.self, from: Data(params.utf8)))?["targetInfo"]?["browserContextId"]?.stringValue
+    }
+
     static func closed(_ params: String) -> String? {
         (try? JSONDecoder().decode(JSONValue.self, from: Data(params.utf8)))?["targetId"]?.stringValue
     }
@@ -67,6 +71,9 @@ final class WebPagePrints {
 
     private static let waits: [Duration] = [60, 140, 200, 200, 200, 400].map { .milliseconds($0) }
     private static let askedLately: Duration = .seconds(10)
+    private static var leftOut: Set<String> = []
+
+    static func leaveOut(_ context: String) { leftOut.insert(context) }
 
     private(set) var windows: [String: Window] = [:]
     private let nextID: () -> Int
@@ -85,7 +92,8 @@ final class WebPagePrints {
         if event == "Target.targetDestroyed" {
             guard !windows.isEmpty, let target = WebPagePrintWindow.closed(params) else { return }
             close([target])
-        } else if let target = WebPagePrintWindow.opened(params), windows[target] == nil {
+        } else if let target = WebPagePrintWindow.opened(params), windows[target] == nil,
+                  WebPagePrintWindow.context(params).map(Self.leftOut.contains) != true {
             windows[target] = Window(id: nextID())
             Task { await name(target) }
         }
