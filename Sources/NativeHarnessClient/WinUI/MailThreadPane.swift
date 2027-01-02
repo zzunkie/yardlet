@@ -14,6 +14,8 @@ final class MailThreadPane {
         var pictures: [String: [String: URL]] = [:]
         var menu: MailThreadMenu?
         var favorites: Set<MailFavorite.ID>?
+        var expanded: Set<String> = []
+        var reading: [String: WindowsMailReading]?
     }
 
     @MainActor
@@ -61,7 +63,6 @@ final class MailThreadPane {
     private let replyBar: MailReplyBar?
     private var blocks: [String: MailMessageBlock] = [:]
     private var order: [String] = []
-    private var expanded: Set<String> = []
     private var shown: State?
     private var page: HeldPage?
     private var growing: Task<Void, Never>?
@@ -276,10 +277,10 @@ final class MailThreadPane {
             let isLast = message.id == lastID
             let block = blocks[message.id] ?? makeBlock(message.id)
             block.show(.init(message: message, me: state.account.address,
-                             isOpen: isLast || message.isDraft || expanded.contains(message.id),
+                             isOpen: isLast || message.isDraft || state.expanded.contains(message.id),
                              canFold: !isLast && !message.isDraft, readsFiles: state.readsFiles,
                              pictures: state.pictures[message.id] ?? [:],
-                             sender: sender(of: message, in: state)))
+                             sender: sender(of: message, in: state), reading: state.reading.map { $0[message.id] ?? .init() }))
             block.enableDraft(!state.isBusy)
             next[message.id] = block
             ids.append(message.id)
@@ -311,11 +312,7 @@ final class MailThreadPane {
 
     private func makeBlock(_ id: String) -> MailMessageBlock {
         MailMessageBlock(doors: .init(
-            toggle: { [weak self] in
-                guard let self, let shown = self.shown else { return }
-                self.expanded.formSymmetricDifference([id])
-                self.showMessages(shown)
-            },
+            toggle: { [window] in window.reading.expanded.formSymmetricDifference([id]) },
             sendDraft: { [weak self] in self?.withMessage(id) { $0.window.sendDraft($1, in: $2, center: $0.center) } },
             editDraft: { [weak self] in self?.withMessage(id) { $0.window.edit($1, in: $2, center: $0.center) } },
             discardDraft: { [weak self] in self?.askToDiscard(id) },
@@ -330,8 +327,29 @@ final class MailThreadPane {
                 MailAttachmentSaving.saveAll(viewer.items(of: message), viewer: viewer, windowHandle: self.doors.windowHandle)
             },
             toggleFavorite: { [questions] in questions.toggleFavorite($0) },
+            bars: .init(
+                loadOnce: { [window] in window.reading.picturesOnce.insert(id) },
+                loadAlways: { [weak self] in
+                    self?.withMessage(id) { $0.center.setLoadsPictures(true, from: $1.from, in: $2.summary.id.accountID) }
+                },
+                unsubscribe: { [weak self] way in self?.askToUnsubscribe(id, by: way) },
+                openPage: { [doors] in doors.openLink($0) }),
             page: .init(openLink: { [doors] in doors.openLink($0) }, scroll: { [weak self] in self?.wheel.turn($0) },
                         takeKey: { [weak self] in self?.takeKey($0, $1) ?? false })))
+    }
+
+    private func askToUnsubscribe(_ id: String, by way: MailUnsubscribe.Way) {
+        guard let account = shown?.account else { return }
+        guard let words = MailReadingWords.unsubscribe(way, from: account.address) else {
+            if case let .page(url) = way { doors.openLink(url) }
+            return
+        }
+        withMessage(id) { pane, message, _ in
+            AgentParts.confirm(L10n.format("Unsubscribe from %@?", MailReadingWords.name(message.from)), words,
+                               action: L10n.string("Unsubscribe"), over: pane.view) { [window = pane.window, center = pane.center] in
+                Task { await window.reading.unsubscribe(message, by: way, in: account.id, center) }
+            }
+        }
     }
 
     private func askToDiscard(_ id: String) {

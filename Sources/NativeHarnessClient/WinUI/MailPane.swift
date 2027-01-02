@@ -264,7 +264,9 @@ final class MailPane {
             }
         }
         if let thread = window.thread, let account = center.account(thread.summary.id.accountID) {
-            let role = look.isDesign ? window.role(of: thread.summary, in: center) ?? .label : window.role(in: center)
+            let own = look.isDesign ? window.readingRole(in: center) : nil
+            let listed = look.isDesign ? window.role(of: thread.summary, in: center) ?? .label : window.role(in: center)
+            let role = own.flatMap { $0.isSetAside ? $0 : nil } ?? listed
             var pictures: [String: [String: URL]] = [:]
             for item in files.items {
                 if let url = files.url(of: item), MailAttachmentFiles.showsPicture(item.file) {
@@ -275,7 +277,9 @@ final class MailPane {
             let favorites = look.isDesign && center.keepsFavoritesHere ? Set(center.favorites.map(\.id)) : nil
             return .thread(.init(thread: thread, account: account, role: role, failure: window.failure?.message ?? files.saveFailure,
                                  isBusy: window.draftInHand != nil, readsFiles: files.readsFiles, pictures: pictures,
-                                 menu: menu, favorites: favorites))
+                                 menu: menu, favorites: favorites, expanded: window.reading.expanded,
+                                 reading: look.isDesign
+                                     ? WindowsMailReading.of(thread, account: account, role: own, in: window, center) : nil))
         }
         if window.isOpening { return .opening }
         return window.failure.map { .failure($0.message) } ?? .nothing

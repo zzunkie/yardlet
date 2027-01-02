@@ -35,7 +35,7 @@ final class MailReadingState {
         picturesOnce.contains(message.id) || (Self.trustsSenders(in: role) && center.loadsPictures(from: message.from, in: accountID))
     }
 
-    static func trustsSenders(in role: MailFolderRole?) -> Bool { role != nil && role != .spam }
+    nonisolated static func trustsSenders(in role: MailFolderRole?) -> Bool { role != nil && role != .spam }
 
     func unsubscribe(_ message: MailMessage, by way: MailUnsubscribe.Way, in accountID: UUID, _ center: MailboxCenter,
                      request: MailUnsubscribeRequest = MailUnsubscribeRequest()) async {

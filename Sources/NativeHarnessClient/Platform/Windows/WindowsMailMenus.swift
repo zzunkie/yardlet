@@ -31,7 +31,7 @@ extension MailThreadMenu.Item {
         case .spam: L10n.string("Report as spam")
         case .print: L10n.string("Print…")
         case .savePDF: L10n.string("Save as PDF…")
-        case let .blockPictures(sender): L10n.format("Block Images from %@", sender.displayName)
+        case let .blockPictures(sender): L10n.format("Block Images from %@", MailReadingWords.name(sender))
         case .rule: ""
         }
     }
@@ -47,7 +47,7 @@ enum WindowsMailThreadMenu {
 
     private static func isMissing(_ item: MailThreadMenu.Item) -> Bool {
         switch item {
-        case .print, .savePDF, .blockPictures: true
+        case .print, .savePDF: true
         default: false
         }
     }

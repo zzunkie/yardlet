@@ -48,7 +48,7 @@ struct MailThreadMenu: Equatable {
 
     @MainActor
     static func items(for threads: [MailThreadSummary], in window: MailWindowState, _ center: MailboxCenter,
-                      opensTabs: Bool, offersReading: Bool = false) -> [Item] {
+                      opensTabs: Bool) -> [Item] {
         let menu = MailThreadMenu(threads, in: window, center)
         let one = threads.count == 1 ? threads[0] : nil
         var changes: [Item] = []
@@ -69,7 +69,7 @@ struct MailThreadMenu: Equatable {
             if let account, center.hasOriginal(one.id) { opens.append(.openOriginal(account.provider)) }
         }
         var prints: [Item] = [], pictures: [Item] = []
-        if offersReading, let one, let open = window.printable, open.summary.id == one.id {
+        if let one, let open = window.printable, open.summary.id == one.id {
             prints = [.print, .savePDF]
             pictures = center.pictureSenders(of: open).map(Item.blockPictures)
         }

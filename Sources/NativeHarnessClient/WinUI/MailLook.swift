@@ -53,6 +53,10 @@ struct MailLook: Equatable {
 
     static func paperPadding(isWhitePage: Bool) -> Double { isWhitePage ? 0 : 14 }
 
+    static func barFits(label: Double, actions: [Double], gap: Double, spacing: Double, in room: Double) -> Bool {
+        label + gap + actions.reduce(0, +) + spacing * Double(max(actions.count - 1, 0)) <= room
+    }
+
     static func fits(_ widths: [Double], in room: Double) -> Bool {
         let shown = widths.filter { $0 > 0 }
         return shown.reduce(0, +) + gap * Double(max(shown.count - 1, 0)) <= room

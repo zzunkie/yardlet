@@ -78,6 +78,70 @@ enum WindowsMailFileRows {
     }
 }
 
+struct WindowsMailReading: Equatable {
+    var loadsPictures = false
+    var keepsSender = false
+    var way: MailUnsubscribe.Way?
+    var unsubscribing: MailReadingState.Unsubscribing?
+
+    @MainActor
+    static func of(_ thread: MailThread, account: MailAccount, role: MailFolderRole?, in window: MailWindowState,
+                   _ center: MailboxCenter) -> [String: Self] {
+        let reading = window.reading
+        return Dictionary(reading.openMessages(of: thread).map { message in
+            let offers = MailReadingWords.offersUnsubscribe(message, me: account.address, role: role)
+            return (message.id, Self(
+                loadsPictures: reading.loadsPictures(in: message, of: account.id, role: role, center),
+                keepsSender: center.keepsPictureSenders && MailReadingState.trustsSenders(in: role),
+                way: offers ? message.unsubscribe?.way : nil,
+                unsubscribing: reading.unsubscribing[message.id]))
+        }, uniquingKeysWith: { first, _ in first })
+    }
+}
+
+enum WindowsMailBar: Equatable {
+    case offer(MailUnsubscribe.Way)
+    case sending
+    case done
+    case failed(String, MailUnsubscribe.Way)
+    case pictures(MailAddress, keepsSender: Bool)
+    case blocked
+
+    static func of(_ reading: WindowsMailReading, sender: MailAddress, hasPictures: Bool) -> [Self] {
+        var bars: [Self] = []
+        if let way = reading.way {
+            switch reading.unsubscribing {
+            case .sending?: bars.append(.sending)
+            case .done?: bars.append(.done)
+            case let .failed(reason)?: bars.append(.failed(reason, way))
+            case nil: bars.append(.offer(way))
+            }
+        }
+        if hasPictures, !reading.loadsPictures { bars.append(.pictures(sender, keepsSender: reading.keepsSender)) }
+        return bars
+    }
+
+    var words: String {
+        switch self {
+        case .offer: L10n.string("Looks like a promotion or newsletter")
+        case .sending: L10n.string("Unsubscribing…")
+        case .done: L10n.string("Unsubscribed")
+        case let .failed(reason, _): reason
+        case .pictures, .blocked: L10n.string("Images are blocked")
+        }
+    }
+
+    static func news(_ bars: [Self], after before: [Self]) -> String? {
+        bars.first { bar in
+            guard !before.contains(bar) else { return false }
+            return switch bar {
+            case .sending, .done, .failed: true
+            case .offer, .pictures, .blocked: false
+            }
+        }?.words
+    }
+}
+
 struct WindowsMailNoticeWords: Equatable {
     struct Undo: Equatable {
         let id: UUID

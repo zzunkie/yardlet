@@ -12,6 +12,7 @@ final class MailMessageBlock {
         var readsFiles = false
         var pictures: [String: URL] = [:]
         var sender: Sender?
+        var reading: WindowsMailReading?
     }
 
     struct Sender: Equatable {
@@ -27,6 +28,7 @@ final class MailMessageBlock {
         var openFile: @MainActor (Int) -> Void = { _ in }
         var saveFiles: @MainActor () -> Void = {}
         var toggleFavorite: @MainActor (MailFavorite) -> Void = { _ in }
+        var bars = MailReadingBars.Doors()
         var page: MailBodyPage.Doors
     }
 
@@ -51,10 +53,11 @@ final class MailMessageBlock {
     private var draftButtons: [Button] = []
     private var fileButtons: [Button] = []
     private var pair: (row: Grid, first: TextBlock)?
-    private lazy var star = MailSenderMarker(beside: header) { [weak self] in
+    private lazy var name = MailSenderName(beside: header) { [weak self] in
         guard let self, let person = self.drawn?.sender?.person else { return }
         self.doors.toggleFavorite(person)
     }
+    private lazy var bars = MailReadingBars(doors: doors.bars)
     private var drawn: State?
 
     init(doors: Doors) {
@@ -73,6 +76,10 @@ final class MailMessageBlock {
         var state = state
         state.message.isUnread = false
         guard state != drawn else { return }
+        if let drawn, drawn.isOpen, Self.differOnlyInReading(drawn, state) {
+            self.drawn = state
+            return showReading()
+        }
         let isNewBody = !state.isOpen || drawn?.isOpen != true || drawn?.message.html != state.message.html
             || drawn?.message.text != state.message.text
         let kept = KeptKeyboard(in: content)
@@ -84,7 +91,7 @@ final class MailMessageBlock {
         draftRow?.children.clear()
         draftRow = nil
         view.child = nil
-        let top: UIElement = look.isDesign ? star.view : header
+        let top: UIElement = look.isDesign ? name.view : header
         content.children.append(top)
         if state.isOpen { fill(state) }
         guard state.message.isDraft else {
@@ -102,6 +109,22 @@ final class MailMessageBlock {
             kept.restore(in: content, or: header)
         } else if !kept.returns(to: content) {
             KeyboardRest.take(in: view)
+        }
+    }
+
+    private static func differOnlyInReading(_ one: State, _ other: State) -> Bool {
+        var one = one
+        one.reading = other.reading
+        return one == other
+    }
+
+    private func showReading() {
+        guard let drawn, drawn.isOpen, let reading = drawn.reading else { return }
+        page?.show(images: reading.loadsPictures)
+        let hasPictures = drawn.message.html?.isEmpty == false && page?.mayHaveRemoteContent == true
+        bars.show(WindowsMailBar.of(reading, sender: drawn.message.from, hasPictures: hasPictures)) { [weak self] in
+            guard let self else { return }
+            if header.isTabStop { WindowKeyboard.give(.programmatic, to: header) } else { KeyboardRest.take(in: view) }
         }
     }
 
@@ -182,7 +205,7 @@ final class MailMessageBlock {
         header.margin = Thickness(left: -8, top: 0, right: -8, bottom: state.isOpen ? -6 : 0)
         header.content = state.isOpen ? openHeader(message, me: state.me, sender: state.sender)
             : foldedHeader(message, me: state.me)
-        if look.isDesign { star.show(state.isOpen ? state.sender : nil) }
+        if look.isDesign { self.name.show(state.isOpen ? state.sender : nil) }
         let name = MailText.name(message.from, me: state.me)
         let rest = state.isOpen ? [MailText.messageTime(message.date), MailText.recipients(of: message, me: state.me)]
             : [message.snippet, MailText.listTime(message.date), L10n.string("Collapsed")]
@@ -264,19 +287,20 @@ final class MailMessageBlock {
     }
 
     private func marking(_ name: TextBlock, _ address: TextBlock?, in top: Grid) -> Grid {
-        let row = Grid(), hole = star.hole()
+        let row = Grid()
+        self.name.follow(name)
         row.columnSpacing = 6
         row.horizontalAlignment = .left
-        SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
+        SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.star])
         name.maxWidth = Self.narrowName
-        for (column, part) in ([name, address, hole] as [FrameworkElement?]).enumerated() {
+        for (column, part) in ([name, address] as [FrameworkElement?]).enumerated() {
             guard let part else { continue }
             try? Grid.setColumn(part, Int32(column))
             row.children.append(part)
         }
         pair = (top, name)
         top.sizeChanged.addHandler { [weak self] _, _ in self?.sharePair() }
-        row.sizeChanged.addHandler { [weak self] _, _ in self?.star.place() }
+        name.sizeChanged.addHandler { [weak self] _, _ in self?.name.place() }
         return row
     }
 
@@ -314,6 +338,10 @@ final class MailMessageBlock {
         draftButtons = []
         fileButtons = []
         var parts: [FrameworkElement] = [body(of: message)]
+        if state.reading != nil {
+            parts.insert(bars.view, at: 0)
+            showReading()
+        }
         if !message.attachments.isEmpty, state.readsFiles {
             fileButtons = message.attachments.enumerated().map { index, file in
                 MailParts.attachmentButton(file, picture: state.pictures[file.id]) { [doors] in doors.openFile(index) }
@@ -361,10 +389,16 @@ final class MailMessageBlock {
             self.words = words
             return words.view
         }
-        let page = page ?? MailBodyPage(html: html, text: message.text, doors: doors.page)
+        let page = page ?? MailBodyPage(html: html, text: message.text, loadsImages: drawn?.reading?.loadsPictures ?? false,
+                                        doors: doors.page)
         self.page = page
         (page.view.parent as? StackPanel)?.children.clear()
         let body = ConnectorSetupParts.column(spacing: look.pictureGap)
+        guard drawn?.reading == nil else {
+            page.onPlain = { [weak self] in self?.showReading() }
+            body.children.append(page.view)
+            return body
+        }
         page.onPlain = { [weak self] in self?.pictureStrip?.visibility = .collapsed }
         if !page.showsRemoteContent, page.mayHaveRemoteContent {
             let strip = Grid()
@@ -375,7 +409,7 @@ final class MailMessageBlock {
             WholeWords.wrap(words)
             let showImages: @MainActor () -> Void = { [weak self] in
                 guard let self else { return }
-                self.page?.showImages()
+                self.page?.show(images: true)
                 self.hidePictureStrip()
             }
             let show: ButtonBase = look.isDesign

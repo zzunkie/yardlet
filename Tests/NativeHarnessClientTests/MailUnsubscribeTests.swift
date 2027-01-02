@@ -124,7 +124,7 @@ final class MailUnsubscribeTests: XCTestCase {
         let reading = MailReadingState()
         let message = MailFixture().message("m", from: MailFixture.haneul, to: [], date: .now, subject: "News", text: "")
         let way = MailUnsubscribe.Way.mail(.init(to: "leave@news.example.com", subject: "Stop", body: "Please"))
-        XCTAssertEqual(MailUnsubscribeBar.words(way, from: "dana@acme.example"),
+        XCTAssertEqual(MailReadingWords.unsubscribe(way, from: "dana@acme.example"),
                        L10n.format("An email with the subject “%2$@” goes to %1$@ from %3$@.", "leave@news.example.com", "Stop", "dana@acme.example"))
         await reading.unsubscribe(message, by: way, in: MailFixture.work.id, center)
         XCTAssertEqual(reading.unsubscribing["m"], .done)
@@ -135,9 +135,9 @@ final class MailUnsubscribeTests: XCTestCase {
                                   by: way, in: MailFixture.personal.id, center)
         XCTAssertEqual(reading.unsubscribing["n"], .failed(MailFailure.accountGone.message))
 
-        XCTAssertFalse(MailUnsubscribeBar.isShown(for: message, me: "HANEUL@vendor.example", role: .inbox))
-        XCTAssertFalse(MailUnsubscribeBar.isShown(for: message, me: "dana@acme.example", role: .spam))
-        XCTAssertTrue(MailUnsubscribeBar.isShown(for: message, me: "dana@acme.example", role: .inbox))
+        XCTAssertFalse(MailReadingWords.offersUnsubscribe(message, me: "HANEUL@vendor.example", role: .inbox))
+        XCTAssertFalse(MailReadingWords.offersUnsubscribe(message, me: "dana@acme.example", role: .spam))
+        XCTAssertTrue(MailReadingWords.offersUnsubscribe(message, me: "dana@acme.example", role: .inbox))
     }
 }
 

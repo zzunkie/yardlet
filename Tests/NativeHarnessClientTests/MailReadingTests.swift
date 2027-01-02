@@ -48,12 +48,10 @@ final class MailReadingTests: XCTestCase {
         let (center, window, thread) = try open([message("a", html: "<img src=\"\(pixel)\">")])
         let message = thread.messages[0], account = MailFixture.work.id
         func loads(_ role: MailFolderRole = .inbox) -> Bool { window.reading.loadsPictures(in: message, of: account, role: role, center) }
-        func items() -> [MailThreadMenu.Item] { MailThreadMenu.items(for: [thread.summary], in: window, center, opensTabs: false, offersReading: true) }
+        func items() -> [MailThreadMenu.Item] { MailThreadMenu.items(for: [thread.summary], in: window, center, opensTabs: false) }
         XCTAssertFalse(loads())
         XCTAssertTrue(items().contains(.print) && items().contains(.savePDF))
         XCTAssertFalse(items().contains(.blockPictures(news)))
-        XCTAssertFalse(MailThreadMenu.items(for: [thread.summary], in: window, center, opensTabs: false).contains(.print),
-                       "A reading side without these offers none")
         window.reading.picturesOnce.insert("a")
         XCTAssertTrue(loads())
         XCTAssertFalse(center.loadsPictures(from: news, in: account), "Once is not always")
@@ -123,7 +121,7 @@ final class MailReadingTests: XCTestCase {
             XCTAssertEqual(window.reading.loadsPictures(in: thread.messages[0], of: thread.summary.id.accountID,
                                                         role: window.readingRole(in: center), center), loads, note)
             XCTAssertEqual(try XCTUnwrap(MailPrintDocument(window, center)).wanted, loads ? [pixel] : [], note)
-            XCTAssertEqual(MailUnsubscribeBar.isShown(for: thread.messages[0], me: "me@x.example", role: window.readingRole(in: center)), loads, note)
+            XCTAssertEqual(MailReadingWords.offersUnsubscribe(thread.messages[0], me: "me@x.example", role: window.readingRole(in: center)), loads, note)
         }
         let cases: [(found: [String]?, held: [String]?, role: MailFolderRole?, loads: Bool)] = [
             (["junk"], ["junk"], .spam, false), (["junk"], nil, .spam, false), (["junk", "out"], ["junk", "out"], .spam, false),

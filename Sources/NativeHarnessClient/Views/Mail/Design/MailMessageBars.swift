@@ -46,20 +46,13 @@ struct MailPictureBar: View {
     var once: (() -> Void)?
     var always: (() -> Void)?
 
-    static let longestName = 28
-
-    static func name(_ sender: MailAddress) -> String {
-        let name = sender.displayName
-        return name.count > longestName ? name.prefix(longestName).trimmingCharacters(in: .whitespaces) + "…" : name
-    }
-
     var body: some View {
         MailMessageBar(systemName: "photo", words: L10n.string("Images are blocked")) {
             if let once {
                 Button(L10n.string("Load Images Once"), action: once).designButton(.secondary, height: DesignMetrics.small)
             }
             if let always {
-                Button(L10n.format("Always Load from %@", Self.name(sender)), action: always)
+                Button(L10n.format("Always Load from %@", MailReadingWords.name(sender)), action: always)
                     .designButton(.secondary, height: DesignMetrics.small)
                     .help(sender.address)
             }
@@ -74,10 +67,6 @@ struct MailUnsubscribeBar: View {
     let center: MailboxCenter
     let reading: MailReadingState
     let openLink: (URL) -> Void
-
-    static func isShown(for message: MailMessage, me: String, role: MailFolderRole?) -> Bool {
-        !message.isDraft && MailReadingState.trustsSenders(in: role) && message.from.address.caseInsensitiveCompare(me) != .orderedSame
-    }
 
     var body: some View {
         switch reading.unsubscribing[message.id] {
@@ -105,18 +94,10 @@ struct MailUnsubscribeBar: View {
 
     private func ask() {
         if case let .page(url) = way { return openLink(url) }
-        MailFolderDialogs.confirm(title: L10n.format("Unsubscribe from %@?", MailPictureBar.name(message.from)),
-                                  words: Self.words(way, from: account.address) ?? "", action: L10n.string("Unsubscribe"),
+        MailFolderDialogs.confirm(title: L10n.format("Unsubscribe from %@?", MailReadingWords.name(message.from)),
+                                  words: MailReadingWords.unsubscribe(way, from: account.address) ?? "", action: L10n.string("Unsubscribe"),
                                   isDestructive: false) {
             Task { await reading.unsubscribe(message, by: way, in: account.id, center) }
-        }
-    }
-
-    static func words(_ way: MailUnsubscribe.Way, from address: String) -> String? {
-        switch way {
-        case let .oneClick(url): L10n.format("A request to unsubscribe goes to %@.", url.host() ?? "")
-        case let .mail(letter): L10n.format("An email with the subject “%2$@” goes to %1$@ from %3$@.", letter.to, letter.subject, address)
-        case .page: nil
         }
     }
 }

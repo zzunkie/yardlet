@@ -22,7 +22,7 @@ final class MailBodyPage {
     private let html: String
     private let text: String
     private let slot = Grid()
-    private(set) var showsRemoteContent = false
+    private(set) var showsRemoteContent: Bool
     private var live: LiveMailPage?
     private var words: MailWords?
     private var opening: Task<Void, Never>?
@@ -30,10 +30,11 @@ final class MailBodyPage {
     private var reading: Task<Void, Never>?
     var onPlain: @MainActor () -> Void = {}
 
-    init(html: String, text: String, doors: Doors) {
+    init(html: String, text: String, loadsImages: Bool = false, doors: Doors) {
         self.html = html
         self.text = text
         self.doors = doors
+        showsRemoteContent = loadsImages
         view.background = Self.paper.brush
         let look = MailLook.current
         view.cornerRadius = ConversationStyle.corners(look.paperRadius)
@@ -58,8 +59,9 @@ final class MailBodyPage {
 
     var mayHaveRemoteContent: Bool { sheet?.hasRemoteContent ?? true }
 
-    func showImages() {
-        showsRemoteContent = true
+    func show(images: Bool) {
+        guard images != showsRemoteContent else { return }
+        showsRemoteContent = images
         read()
     }
 

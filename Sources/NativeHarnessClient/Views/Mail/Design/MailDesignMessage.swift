@@ -15,7 +15,7 @@ struct MailDesignMessage: View {
     var body: some View {
         let content = VStack(alignment: .leading, spacing: 14) {
             header
-            if MailUnsubscribeBar.isShown(for: message, me: me, role: role), let way = message.unsubscribe?.way {
+            if MailReadingWords.offersUnsubscribe(message, me: me, role: role), let way = message.unsubscribe?.way {
                 MailUnsubscribeBar(message: message, way: way, account: account, center: center, reading: reading,
                                    openLink: actions.openLink)
             }
