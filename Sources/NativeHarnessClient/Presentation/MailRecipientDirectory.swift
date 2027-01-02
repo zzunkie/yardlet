@@ -28,7 +28,51 @@ final class MailRecipientDirectory {
     }
 
     func record(_ addresses: [MailAddress], in accountID: UUID, at date: Date = .distantPast) {
-        var table = entriesByAccount[accountID] ?? [:]
+        guard !addresses.isEmpty else { return }
+        var table = entriesByAccount.removeValue(forKey: accountID) ?? [:]
+        record(addresses, into: &table, at: date)
+        if !table.isEmpty { entriesByAccount[accountID] = table }
+    }
+
+    func harvest(summaries: [MailThreadSummary]) {
+        guard !summaries.isEmpty else { return }
+        var activeAccountID: UUID?
+        var activeTable: [String: Entry] = [:]
+        func flush() {
+            if let id = activeAccountID, !activeTable.isEmpty {
+                entriesByAccount[id] = activeTable
+            }
+            activeAccountID = nil
+            activeTable = [:]
+        }
+        for summary in summaries {
+            let accountID = summary.id.accountID
+            if activeAccountID != accountID {
+                flush()
+                activeAccountID = accountID
+                activeTable = entriesByAccount.removeValue(forKey: accountID) ?? [:]
+            }
+            record(summary.senders, into: &activeTable, at: summary.date)
+            if let recipients = summary.recipients {
+                record(recipients, into: &activeTable, at: summary.date)
+            }
+        }
+        flush()
+    }
+
+    func harvest(thread: MailThread) {
+        let accountID = thread.summary.id.accountID
+        var table = entriesByAccount.removeValue(forKey: accountID) ?? [:]
+        for message in thread.messages {
+            record([message.from], into: &table, at: message.date)
+            record(message.to, into: &table, at: message.date)
+            record(message.cc, into: &table, at: message.date)
+            record(message.replyTo, into: &table, at: message.date)
+        }
+        if !table.isEmpty { entriesByAccount[accountID] = table }
+    }
+
+    private func record(_ addresses: [MailAddress], into table: inout [String: Entry], at date: Date) {
         for raw in addresses {
             let email = raw.address.trimmingCharacters(in: .whitespacesAndNewlines)
             guard email.contains("@"), !email.contains(" ") else { continue }
@@ -46,22 +90,6 @@ final class MailRecipientDirectory {
             } else {
                 table[key] = Entry(address: clean, count: 1, lastSeen: date)
             }
-        }
-        if !table.isEmpty { entriesByAccount[accountID] = table }
-    }
-
-    func harvest(summaries: [MailThreadSummary]) {
-        for summary in summaries {
-            let all = summary.senders + (summary.recipients ?? [])
-            record(all, in: summary.id.accountID, at: summary.date)
-        }
-    }
-
-    func harvest(thread: MailThread) {
-        let accountID = thread.summary.id.accountID
-        for message in thread.messages {
-            let all = [message.from] + message.to + message.cc + message.replyTo
-            record(all, in: accountID, at: message.date)
         }
     }
 

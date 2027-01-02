@@ -219,7 +219,6 @@ extension MailboxCenter {
         if merged != threads { threads = merged }
         let promoted = accounts.flatMap { promotions[$0.id] ?? [] }.sorted { $0.date > $1.date }
         if promoted != promotionThreads { promotionThreads = promoted }
-        recipientDirectory.harvest(summaries: merged)
     }
 
     func networkReturned() async {
