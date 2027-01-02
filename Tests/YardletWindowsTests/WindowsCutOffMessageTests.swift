@@ -42,6 +42,31 @@ final class WindowsCutOffMessageTests: XCTestCase {
         }
     }
 
+    func testMessagesThatWaitedGoOnInTheOrderTheyCame() async {
+        let words = ["first", "second", "third"]
+        for round in 0..<400 {
+            let works = WorkUnderWay(), work = works.begin(), stretch = works.current
+            var begun = 0, settled: [String] = []
+            let messages = words.map { one in
+                Task { @MainActor in
+                    begun += 1
+                    let succeeded = await stretch?.settled()
+                    settled.append(one)
+                    return succeeded
+                }
+            }
+            while begun < words.count { await Task.yield() }
+            works.end(work, succeeded: false)
+            let late = await stretch?.settled()
+            XCTAssertEqual(settled, words, "round \(round)")
+            XCTAssertEqual(late, false)
+            for message in messages {
+                let succeeded = await message.value
+                XCTAssertEqual(succeeded, false)
+            }
+        }
+    }
+
     func testAMessageNotYetHandedOverGoesOutItselfAfterTheRestart() {
         let disk = SavedQueues()
         let before = FollowUpQueueStore(repository: disk)

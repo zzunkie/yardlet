@@ -640,6 +640,8 @@ read nothing in it, whatever mode the files inside have.
   failed queue ("Stopped"), and another task's agent, an automatic fix or a schedule hears that the person stopped
   it (`unstartedByStop`), so that none of them sends it again. The startup error stays visible without Retry, since the
   agent has no request to continue. Messages from another task or a schedule also offer Retry and Remove, with no Edit.
+- **Messages that wait** for a settings change, or for a file that is still being added, go on in the order they came: each one
+  wakes the next (`WorkUnderWay.Stretch`). Continuations resumed one right after the other can reach the main actor in another order.
 - **Why a task lost its runtime, and what ended its turn:** `~/.yardlet/logs/task-coordination.log`, on Windows
   `%LOCALAPPDATA%\Yardlet\logs\task-coordination.log` (one JSON object a
   line, 0600, the newest half kept past 512 KiB) gets a line each time Yardlet takes a runtime off a task
