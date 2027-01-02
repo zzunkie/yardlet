@@ -20,4 +20,8 @@ struct WindowsTextScale: Equatable, Sendable {
         guard factor > 1 else { return height }
         return max(height, (size(points) * 4 / 3 + around).rounded(.up))
     }
+
+    func pageHeight(_ told: Double, atLeast lowest: Double, atMost highest: Double) -> Double {
+        min(max((told * factor).rounded(.up), lowest), highest * factor)
+    }
 }

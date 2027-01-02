@@ -28,6 +28,7 @@ final class MailBodyPage {
     private var opening: Task<Void, Never>?
     private var sheet: MailPaper?
     private var reading: Task<Void, Never>?
+    private var told: Double?
     var onPlain: @MainActor () -> Void = {}
 
     init(html: String, text: String, loadsImages: Bool = false, doors: Doors) {
@@ -49,6 +50,7 @@ final class MailBodyPage {
         view.child = slot
         try? AutomationProperties.setName(view, L10n.string("Message"))
         view.loaded.addHandler { [weak self] _, _ in self?.open() }
+        TextScale.shared.follow(self) { [weak self] in self?.fitHeight() }
         read()
     }
 
@@ -135,7 +137,13 @@ final class MailBodyPage {
     }
 
     fileprivate func fit(_ height: Double) {
-        slot.height = min(max(height, Self.shortest), Self.tallest)
+        told = height
+        fitHeight()
+    }
+
+    private func fitHeight() {
+        guard let told, live != nil else { return }
+        slot.height = TextScale.shared.value.pageHeight(told, atLeast: Self.shortest, atMost: Self.tallest)
     }
 
     fileprivate func ended(_ page: LiveMailPage) {

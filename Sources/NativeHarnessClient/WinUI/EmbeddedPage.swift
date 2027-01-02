@@ -83,6 +83,7 @@ final class EmbeddedPage {
     private var menuItems: [CoreWebView2ContextMenuItem] = []
     private var heights = EmbeddedPageHeights()
     private var nextHeight: Double?
+    private var told: Double?
     private var settling: Task<Void, Never>?
 
     init(height: Double, maximumHeight: Double, doors: Doors, load: @escaping @MainActor () async throws -> Contents) {
@@ -90,6 +91,7 @@ final class EmbeddedPage {
         self.maximumHeight = maximumHeight
         self.doors = doors
         self.load = load
+        TextScale.shared.follow(self) { [weak self] in self?.fitHeight() }
     }
 
     var isExpanded: Bool { expandedPanel != nil }
@@ -234,7 +236,13 @@ final class EmbeddedPage {
 
     private func reported(_ reported: Double) {
         guard !isExpanded else { return }
-        let height = min(max(reported.rounded(.up), Self.lowestHeight), maximumHeight)
+        told = reported
+        fitHeight()
+    }
+
+    private func fitHeight() {
+        guard !isExpanded, let told else { return }
+        let height = TextScale.shared.value.pageHeight(told, atLeast: Self.lowestHeight, atMost: maximumHeight)
         nextHeight = height == self.height ? nil : height
         guard nextHeight != nil, settling == nil else { return }
         let wait = heights.wait(at: .now)
