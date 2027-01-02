@@ -301,6 +301,54 @@ final class MailChangeOrderTests: XCTestCase {
         }
     }
 
+    func testAStarRefusedAfterARefusedReadingLeavesArchivedMailOutOfTheNumber() async throws {
+        let transport = fixture(2)
+        let center = try await center(transport)
+        await center.change([key(0)], .read(false))
+        await center.recount(work.id)
+        XCTAssertEqual(center.unreadInInboxes, 1)
+        let read = center.prepare([key(0)], .read(true)), starred = center.prepare([key(0)], .starred(true))
+        let archived = await center.change([key(0)], .archived)
+        XCTAssertEqual(archived.failed, [:])
+        XCTAssertEqual(center.unreadInInboxes, 0)
+        await transport.fail(["t0"])
+        await transport.failNextFoldersRead(5)
+        for run in [read, starred] {
+            let outcome = await center.finish(run, undoable: false)
+            XCTAssertNotNil(outcome.failed[key(0)])
+            XCTAssertEqual(center.unreadInInboxes, 0)
+        }
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(center.unreadInInboxes, 0)
+        XCTAssertEqual(ids(center.threads), ["t1"])
+    }
+
+    func testOneAccountsRecountLeavesWhatWasReadInAnother() async throws {
+        let home = MailFixture.personal
+        let transport = fixture(2), homeTransport = fixture(2, of: home)
+        let center = try await center(transport, and: [(home, homeTransport)])
+        let there = MailThreadKey(accountID: home.id, threadID: "t0")
+        await center.change([key(0), there], .read(false))
+        await center.recount(work.id)
+        await center.recount(home.id)
+        XCTAssertEqual(center.unreadInInboxes, 2)
+        func unread(_ account: MailAccount) -> Int? { center.folders[account.id]?.first { $0.role == .inbox }?.unreadCount }
+        let read = center.prepare([key(0), there], .read(true))
+        let asked = center.changeLog.beginReading()
+        let archived = await center.change([there], .archived)
+        XCTAssertEqual(archived.failed, [:])
+        await homeTransport.failNextFoldersRead(5)
+        try await take(1, from: transport, in: center)
+        center.takeFolders(try await inbox(1, from: transport), of: home.id, asked: asked)
+        center.changeLog.endReading(asked)
+        XCTAssertEqual(unread(work), 0)
+        XCTAssertEqual(unread(home), 0, "The number was asked for before the mail was archived")
+        let outcome = await center.finish(read, undoable: false)
+        XCTAssertEqual(outcome.failed, [:])
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(unread(home), 0)
+    }
+
     func testStarringAndUnstarringInASearchThatBothFailLeaveItAsItWas() async throws {
         for failsBoth in [true, false] {
             let transport = fixture(2)
@@ -460,12 +508,17 @@ final class MailChangeOrderTests: XCTestCase {
     private func place(_ id: String) -> MailboxSelection { .folder(accountID: work.id, folderID: id) }
 
     private func take(_ unread: Int, from transport: FixtureMailTransport, in center: MailboxCenter) async throws {
-        var list = try await transport.folders()
-        let inbox = try XCTUnwrap(list.firstIndex { $0.role == .inbox })
-        list[inbox].unreadCount = unread
+        let list = try await inbox(unread, from: transport)
         let asked = center.changeLog.beginReading()
         center.takeFolders(list, of: work.id, asked: asked)
         center.changeLog.endReading(asked)
+    }
+
+    private func inbox(_ unread: Int, from transport: FixtureMailTransport) async throws -> [MailFolder] {
+        var list = try await transport.folders()
+        let inbox = try XCTUnwrap(list.firstIndex { $0.role == .inbox })
+        list[inbox].unreadCount = unread
+        return list
     }
 
     private func waitUntilInboxWaits(_ transport: FixtureMailTransport) async throws {
@@ -476,19 +529,19 @@ final class MailChangeOrderTests: XCTestCase {
         XCTFail("The inbox was never asked for")
     }
 
-    private func fixture(_ count: Int, labels: [(id: String, path: String)] = [("L1", "Clients")]) -> FixtureMailTransport {
+    private func fixture(_ count: Int, of account: MailAccount = MailFixture.work, labels: [(id: String, path: String)] = [("L1", "Clients")]) -> FixtureMailTransport {
         let threads = (0..<count).map { index in
-            MailFixture().single(work.id, "t\(index)", from: MailAddress(address: "s\(index)@acme.example"),
+            MailFixture().single(account.id, "t\(index)", from: MailAddress(address: "s\(index)@acme.example"),
                                  date: .now.addingTimeInterval(-Double(index + 1) * 120), subject: "Plan \(index)", text: "Notes")
         }
-        return FixtureMailTransport(account: work, threads: threads, labels: labels, abilities: able)
+        return FixtureMailTransport(account: account, threads: threads, labels: labels, abilities: able)
     }
 
-    private func center(_ transport: FixtureMailTransport) async throws -> MailboxCenter {
+    private func center(_ transport: FixtureMailTransport, and others: [(MailAccount, any MailAccountTransport)] = []) async throws -> MailboxCenter {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("MailChangeOrder-\(UUID().uuidString)")))
         let center = MailboxCenter(defaults: defaults, toastTimer: { _, _ in {} })
         center.setEnabled(true)
-        center.setAccounts([(work, transport)])
+        center.setAccounts([(work, transport)] + others)
         await center.refresh()
         return center
     }

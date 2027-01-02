@@ -434,7 +434,7 @@ actor FixtureMailTransport: MailAccountTransport {
         self.labels = labels
     }
 
-    private var failsNextFoldersRead = false
+    private var foldersReadsToFail = 0
     private var renamed: [String: String] = [:]
     private var failsPromotions = false
     private var isHolding = false
@@ -460,11 +460,11 @@ actor FixtureMailTransport: MailAccountTransport {
         heldInbox = nil
     }
 
-    func failNextFoldersRead() { failsNextFoldersRead = true }
+    func failNextFoldersRead(_ times: Int = 1) { foldersReadsToFail = times }
 
     func folders() async throws -> [MailFolder] {
-        if failsNextFoldersRead {
-            failsNextFoldersRead = false
+        if foldersReadsToFail > 0 {
+            foldersReadsToFail -= 1
             throw MailFailure(kind: .unavailable, message: "The folders could not be read just now")
         }
         let summaries = threads.values.map(\.summary)

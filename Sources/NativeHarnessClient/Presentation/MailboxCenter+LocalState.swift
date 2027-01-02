@@ -132,7 +132,7 @@ extension MailboxCenter {
                         change.remove(next.unread[folderID]?[key] ?? 0)
                         change.add(moved)
                     }
-                    next.unread[folderID, default: [:]][key] = moved
+                    next.unread[folderID, default: [:]][key] = moved == 0 ? nil : moved
                     isUnread = now
                     if leaves { break }
                 }
@@ -148,7 +148,7 @@ extension MailboxCenter {
         var unread: [String: MailUnreadChange] = [:], isSettled = true
         let roles = Dictionary(list.map { ($0.id, $0.role) }, uniquingKeysWith: { first, _ in first })
         for run in changeLog.runs(in: id, since: asked) {
-            changeLog.forgetUnread(of: run, settledBy: asked, roles: roles)
+            changeLog.forgetUnread(of: run, in: id, settledBy: asked, roles: roles)
             for (folderID, deltas) in run.unread {
                 for (key, delta) in deltas where key.accountID == id { unread[folderID, default: .init()].add(delta) }
             }
