@@ -1054,7 +1054,12 @@ final class AppModel {
 
     func setShowsTasks(_ shows: Bool, inWindow windowID: UUID) {
         guard taskWindowIDs.contains(windowID) != shows else { return }
-        if shows { taskWindowIDs.insert(windowID) } else { taskWindowIDs.remove(windowID) }
+        if shows {
+            taskWindowIDs.insert(windowID)
+            reviewRemotePresence()
+        } else {
+            taskWindowIDs.remove(windowID)
+        }
     }
 
     func isSessionVisible(_ id: UUID) -> Bool {
@@ -4047,6 +4052,7 @@ final class AppModel {
             pullRequests.forget(session.id)
             connectorViewHosts.removeValue(forKey: session.id)
             withdrawApprovalNotifications(for: session.id)
+            endAgentScreenInput(for: session.id)
             eventsBySessionID.removeValue(forKey: session.id)
             providerActivityBySessionID.removeValue(forKey: session.id)
             transcriptBuilders.removeValue(forKey: session.id)
@@ -6781,6 +6787,7 @@ final class AppModel {
     func detachRuntime(of id: UUID, reason: RuntimeDetachReason,
                        finalCodexState: CodexTaskState? = nil) -> Task<Void, Never>? {
         withdrawApprovalNotifications(for: id)
+        endAgentScreenInput(for: id)
         if reason != .streamEnded, !isRunning(id) { fileRewindTurnDidNotStart(id) }
         let events = eventTasksBySessionID.removeValue(forKey: id)
         if reason != .streamEnded { events?.cancel() }
@@ -7873,6 +7880,7 @@ final class AppModel {
         eventsBySessionID[event.localSessionID, default: []].appendKeepingLast(event.withoutProviderData, limit: 100)
         if Self.changesTranscript(event.payload) { noteProviderActivity(event.localSessionID, at: event.timestamp) }
         noteFileActivity(event.payload, in: event.localSessionID)
+        noteAgentScreenInput(event.payload, in: event.localSessionID)
         switch event.payload {
         case let .assistantDelta(delta):
             enqueueTranscriptDelta(.answer(delta), for: event.localSessionID)
@@ -8246,7 +8254,7 @@ final class AppModel {
         case .ready, .running:
             return
         }
-        guard (await systemNotificationCenter.authorization()).isDeliverable else { return }
+        guard (await systemNotificationCenter.authorization()).isDeliverable, await alertsOnThisComputer() else { return }
         guard let current = store.sessions.first(where: { $0.id == sessionID }),
               kind.notifies(whileShown: isSessionVisible(sessionID), in: preferences) else { return }
         let identifier = "yardlet-session-\(sessionID.uuidString)-\(status.rawValue)"

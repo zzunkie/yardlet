@@ -2969,6 +2969,12 @@ actor FakeBridge: RemoteBridge {
 
     private var handler: (@Sendable (RemoteBridgeChange) -> Void)?
     private var current = FakeBridge.snapshot
+    private var shown: Set<String> = []
+    private(set) var seenElsewhere: [String] = []
+
+    func show(_ taskIDs: Set<String>) { shown = taskIDs }
+    func shownTaskIDs(among taskIDs: Set<String>) -> Set<String> { shown.intersection(taskIDs) }
+    func taskSeenElsewhere(_ taskID: String) { seenElsewhere.append(taskID) }
     private var conversations: [String: RemoteConversation] = [:]
     private var fullConversations: [String: RemoteConversation] = [:]
     private var earlier: [String: RemoteConversation] = [:]

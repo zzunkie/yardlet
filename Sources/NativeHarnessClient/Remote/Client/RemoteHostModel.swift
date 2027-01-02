@@ -182,9 +182,12 @@ final class RemoteHostModel: Identifiable {
     @ObservationIgnored private var reader: Task<Void, Never>?
     @ObservationIgnored private var pending: [String: (RemoteResponse) -> Void] = [:]
     @ObservationIgnored private var nextRequest = 0
-    @ObservationIgnored private var isPresent = false
-    @ObservationIgnored private var toldPresence: Bool?
-    @ObservationIgnored private var hostTakesPresence = false
+    @ObservationIgnored var isPresent = false
+    @ObservationIgnored var toldPresence: Bool?
+    @ObservationIgnored var hostTakesPresence = false
+    @ObservationIgnored var hostTakesPresenceStates = false
+    @ObservationIgnored var deskPresence: RemoteDeskPresence?
+    @ObservationIgnored var toldDesk: RemoteToldDesk?
     @ObservationIgnored private var outbox: Task<Void, Never>?
     @ObservationIgnored var heldRequests: Task<Void, Never>?
     @ObservationIgnored var heldRequestCount = 0
@@ -193,11 +196,11 @@ final class RemoteHostModel: Identifiable {
     @ObservationIgnored var restTimer: Task<Void, Never>?
     @ObservationIgnored var onConversationFollowed: ((String, Bool) -> Void)?
     @ObservationIgnored var deliver: @Sendable (String, RemoteRequest) async -> Bool
-    @ObservationIgnored private var viewers: [UUID: String] = [:]
+    @ObservationIgnored var viewers: [UUID: String] = [:]
     @ObservationIgnored private var presentViewers: Set<UUID> = []
-    @ObservationIgnored private var frontViewers: Set<UUID> = []
+    @ObservationIgnored var frontViewers: Set<UUID> = []
     @ObservationIgnored private var frontSelectionViewers: Set<UUID> = []
-    @ObservationIgnored private var coveredViewers: Set<UUID> = []
+    @ObservationIgnored var coveredViewers: Set<UUID> = []
     @ObservationIgnored private(set) var isReconnectPaused = false
     @ObservationIgnored private(set) var listedAt: Date?
     @ObservationIgnored private var lifecycle: Task<Void, Never>?
@@ -654,7 +657,9 @@ final class RemoteHostModel: Identifiable {
             hasSnapshot = true
             isListCurrent = true
             hostTakesPresence = response.presence == true
+            hostTakesPresenceStates = response.presenceStates == true
             toldPresence = nil
+            toldDesk = nil
             tellPresence()
             if case let .task(id) = selection, !tasks.contains(where: { $0.id == id }) { loseTask(id) }
             reviewFollowedTask()
@@ -720,6 +725,7 @@ final class RemoteHostModel: Identifiable {
         guard coveredViewers.contains(viewer) != covered else { return }
         if covered { coveredViewers.insert(viewer) } else { coveredViewers.remove(viewer) }
         if frontSelectionViewers.contains(viewer) { isWindowInFront = !frontSelectionViewers.isSubset(of: coveredViewers) }
+        tellPresence()
         reviewFollowedTask()
         reviewConversations()
         readShown()
@@ -771,6 +777,7 @@ final class RemoteHostModel: Identifiable {
         if let previous, browser.taskID == previous, !isShowingTask(previous) { browser.hide() }
         openConversation(taskID)
         reviewConversations()
+        tellPresence()
         Task { await readTaskRail(taskID) }
     }
 
@@ -778,6 +785,7 @@ final class RemoteHostModel: Identifiable {
         guard let previous = viewers.removeValue(forKey: viewer) else { return }
         stopWatchingRail(previous)
         reviewConversations()
+        tellPresence()
         guard !isShowingTask(previous) else { return }
         reviewFollowedTask()
         if browser.taskID == previous { browser.hide() }
@@ -786,12 +794,6 @@ final class RemoteHostModel: Identifiable {
     private func stopWatchingRail(_ taskID: String) {
         guard offersTaskRail, isConnected, !isShowingTask(taskID) else { return }
         requestInOrder(.taskRail(taskID: taskID, watching: false))
-    }
-
-    private func tellPresence() {
-        guard hostTakesPresence, isConnected, toldPresence != isPresent else { return }
-        toldPresence = isPresent
-        request(.presence(active: isPresent))
     }
 
     private func applyTasks(changed: [RemoteTask], removed: [String]) {
@@ -865,6 +867,9 @@ final class RemoteHostModel: Identifiable {
             event.summary = task.pendingSummary
             event.pendingKind = task.pendingKind
             event.codeField = task.codeField
+            if hostTakesPresenceStates {
+                event.alert = deskPresence?.state(at: Date()) == .active
+            }
             onAttention?(event)
         }
     }
@@ -913,7 +918,10 @@ final class RemoteHostModel: Identifiable {
         let previous = self.selection
         self.selection = selection
         if hasLostTask { hasLostTask = false }
-        defer { reviewConversations() }
+        defer {
+            reviewConversations()
+            tellPresence()
+        }
         if case let .task(previous) = previous { stopWatchingRail(previous) }
         dropRefusal(leaving: previous.taskID)
         let shownTask: String? = if case let .task(taskID) = selection { taskID } else { nil }

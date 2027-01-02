@@ -90,7 +90,15 @@ extension MailboxCenter {
             unseenThreads.formUnion(threads.map(\.id))
             noteNewMail()
         }
-        announce?(threads)
+        guard announce != nil, announcesAccount(id) else { return true }
+        guard reading.part != .primary, abilities(of: id).supportsPromotionsSplit else {
+            announce?(threads)
+            return true
+        }
+        guard let promoted = try? await transport.inbox(.promotions, pageToken: nil) else { return true }
+        let promotedIDs = Set(promoted.threads.map(\.id))
+        let primary = threads.filter { !promotedIDs.contains($0.id) }
+        if !primary.isEmpty { announce?(primary) }
         return true
     }
 

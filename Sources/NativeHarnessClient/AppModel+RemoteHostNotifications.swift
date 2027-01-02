@@ -16,6 +16,7 @@ extension AppModel {
         directory.onAttention = { [weak self] host, event in
             self?.handleRemoteHostAttention(host: host, event: event)
         }
+        directory.reportDeskPresence()
     }
 
     var remoteAttentionBadgeCount: Int {
@@ -44,7 +45,7 @@ extension AppModel {
             }
             return
         }
-        guard let taskID = event.taskId else { return }
+        guard let taskID = event.taskId, event.alert != false else { return }
         if event.state == .waiting {
             dockAttention?.announceApproval(
                 event.requestId ?? "",

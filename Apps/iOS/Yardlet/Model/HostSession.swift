@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UserNotifications
 import YardletMobileCore
 import YardletRemote
 
@@ -56,6 +57,10 @@ final class HostSession: Identifiable {
     private(set) var outputs: [String: [RemoteOutput]] = [:]
     private(set) var nextSteps = false
     private(set) var conversations: [String: ConversationState] = [:]
+    private(set) var shownTaskID: String?
+    private(set) var hostTakesPresenceStates = false
+    private(set) var isForegroundUnlocked = false
+    private var toldPhonePresence: (active: Bool, shownTaskID: String?)?
     private(set) var taskSettings: [String: [RemoteSetting]] = [:]
     private(set) var clockOffset: TimeInterval = 0
     var commandError: String?
@@ -247,6 +252,7 @@ final class HostSession: Identifiable {
             linkRequests.removeAll { $0.id == event.requestId }
         case .attention:
             if let taskID = event.taskId, PushNotice.outdates(event) { withdrawNotices { $0 == taskID } }
+            if event.alert == true, isForegroundUnlocked, event.taskId != shownTaskID { ring(event) }
         case .schedulesChanged:
             schedulesChanges += 1
         case .tabFrame, .browserTabsChanged, .tabCopied:
@@ -277,6 +283,11 @@ final class HostSession: Identifiable {
 
     private func resync() {
         linkRequests = []
+        toldPhonePresence = nil
+        if !isForegroundUnlocked {
+            toldPhonePresence = (false, nil)
+            send(.presence(active: false))
+        }
         let number = connectionNumber
         let tag = SnapshotTag()
         let markReady = { [weak self] in
@@ -296,6 +307,7 @@ final class HostSession: Identifiable {
             newTask = response.newTask
             followUp = response.followUp
             applyFlags(response)
+            tellPresence()
             if let serverTime = response.serverTime {
                 clockOffset = Double(serverTime) / 1000 - Date().timeIntervalSince1970
             }
@@ -368,6 +380,7 @@ final class HostSession: Identifiable {
         harnessSwitch = snapshot.harnessSwitch == true
         if !harnessSwitch { letGoOfHarnessSwitches() }
         rereadOpenTasks(taskControls: (hadControls, taskControls), composer: (hadComposer, composerExtensions || harnessSwitch))
+        hostTakesPresenceStates = snapshot.presenceStates == true
         capabilities = Capabilities(
             scheduledTasks: snapshot.scheduledTasks == true,
             hostSettings: snapshot.hostSettings == true,
@@ -737,6 +750,38 @@ final class HostSession: Identifiable {
         }
     }
 
+    private func ring(_ event: RemoteEvent) {
+        guard PushNotice.kind(of: event) != nil, let taskID = event.taskId else { return }
+        var event = event
+        event.macName = event.macName ?? name
+        let content = UNMutableNotificationContent()
+        PushNotice.fill(content, with: event, hostID: id)
+        let identifier = "live-\(id)-\(taskID)"
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
+    }
+
+    func setForegroundUnlocked(_ unlocked: Bool) {
+        guard isForegroundUnlocked != unlocked else { return }
+        isForegroundUnlocked = unlocked
+        tellPresence()
+    }
+
+    func leave(_ taskID: String) {
+        if shownTaskID == taskID {
+            shownTaskID = nil
+            tellPresence()
+        }
+    }
+
+    private func tellPresence() {
+        guard isConnected, hostTakesPresenceStates else { return }
+        let active = isForegroundUnlocked
+        let shown = active ? shownTaskID : nil
+        if let told = toldPhonePresence, told.active == active, told.shownTaskID == shown { return }
+        toldPhonePresence = (active, shown)
+        send(.presence(active: active, shownTaskID: shown))
+    }
+
     private func withdrawNotices(_ matching: @escaping @Sendable (_ taskID: String) -> Bool) {
         let hostID = id
         Task { await PushNotice.withdraw { $0 == hostID && matching($1) } }
@@ -807,6 +852,8 @@ final class HostSession: Identifiable {
             conversations[taskID] = conversation
             subscribe(taskID)
         }
+        shownTaskID = taskID
+        tellPresence()
         if isConnected, task(taskID)?.unread == true { send(.markRead(taskID: taskID)) }
         withdrawNotices { $0 == taskID }
         return conversation

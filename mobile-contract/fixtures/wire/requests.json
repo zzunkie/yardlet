@@ -783,6 +783,16 @@
       },
       "name": "mailCalendarV2",
       "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "active": true,
+        "id": "presence",
+        "taskId": "11111111-1111-1111-1111-111111111111",
+        "type": "presence"
+      },
+      "name": "presence",
+      "type": "RemoteRequestEnvelope"
     }
   ]
 }

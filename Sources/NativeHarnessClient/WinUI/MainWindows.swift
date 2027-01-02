@@ -288,6 +288,7 @@ final class MainWindows {
         let isActive = !active.isEmpty && !WindowsSight.shared.isAway
         model.resourceMonitor.setApplicationActive(isActive)
         model.pullRequests.setApplicationActive(isActive)
+        if isActive { model.reviewRemotePresence() }
     }
 
     func answer(closing window: MainWindow, quit: AppQuit?, tray: WindowsTrayIcon?) -> WindowsCloseToTray.Answer {

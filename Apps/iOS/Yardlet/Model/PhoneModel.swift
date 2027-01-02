@@ -113,7 +113,12 @@ final class PhoneModel {
             PushKeys.save(key, keyID: keyID, hostID: hostID)
         }
         self.session = session
+        refreshPresence()
         if isActive { session.start() }
+    }
+
+    func refreshPresence() {
+        session?.setForegroundUnlocked(isActive && !lock.isLocked)
     }
 
     func remove(_ hostID: String) async {
@@ -348,6 +353,7 @@ final class PhoneModel {
         case .active:
             isActive = true
             lock.appCameToFront()
+            refreshPresence()
             session?.reconnectNow()
             outbox.kick()
             sendHeldReplies()
@@ -362,8 +368,9 @@ final class PhoneModel {
             isActive = false
             notificationAnswer?.cancel()
             notificationAnswer = nil
-            if answerHolds.isEmpty { session?.stop() }
             lock.appWentAway()
+            refreshPresence()
+            if answerHolds.isEmpty { session?.stop() }
             if let demo, let session, session.isDemo { scheduleDemoNotice(demo, hostID: session.id) }
         default:
             break

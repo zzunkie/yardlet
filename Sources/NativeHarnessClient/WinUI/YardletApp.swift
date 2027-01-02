@@ -90,8 +90,10 @@ final class YardletApp: XamlApplication {
             WindowsAgentToolService.shared.attach(to: model)
             WindowsProblemReport.runtimeSelections = model.runtimeSelections
             AppBrowser.shared.notifications = model.systemNotificationCenter
+            WindowsDeskPresence.install()
             let remote = RemoteControlService.live(model: model)
             model.remoteControl = remote
+            model.watchShownTasksForPresence()
             let directory = RemoteHostDirectory.live()
             model.followRemoteHosts(directory)
             model.launchAtLogin = .live()

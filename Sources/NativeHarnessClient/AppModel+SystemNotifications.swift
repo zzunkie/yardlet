@@ -226,7 +226,17 @@ extension AppModel {
     func announceApproval(in sessionID: UUID, requestID: String? = nil) {
         guard let dockAttention, let session = store.sessions.first(where: { $0.id == sessionID }) else { return }
         if let requestID, pendingApproval(requestID, in: session) == nil { return }
-        dockAttention.announceApproval(requestID ?? newestPendingApproval(in: session)?.id ?? "", in: sessionID)
+        let id = requestID ?? newestPendingApproval(in: session)?.id ?? ""
+        guard remoteControl != nil else {
+            dockAttention.announceApproval(id, in: sessionID)
+            return
+        }
+        Task {
+            guard await alertsOnThisComputer(),
+                  let current = store.sessions.first(where: { $0.id == sessionID }) else { return }
+            if let requestID, pendingApproval(requestID, in: current) == nil { return }
+            dockAttention.announceApproval(id, in: sessionID)
+        }
     }
 
     func withdrawAnsweredApprovalNotifications(for sessionID: UUID) {
@@ -245,8 +255,19 @@ extension AppModel {
     }
 
     func withdrawApprovalNotifications(for sessionID: UUID) {
-        guard let delivered = approvalNotificationIDs.removeValue(forKey: sessionID), !delivered.isEmpty else { return }
-        systemNotificationCenter.removeNotifications(identifiers: Array(delivered.values).sorted())
+        var identifiers: [String] = []
+        if let delivered = approvalNotificationIDs.removeValue(forKey: sessionID) {
+            identifiers.append(contentsOf: delivered.values)
+        }
+        if let waits = browserHandoffWaits[sessionID] {
+            identifiers.append(contentsOf: waits.map(\.notice))
+        }
+        if let wait = browserWaits[sessionID] {
+            identifiers.append(Self.notice(wait))
+        }
+        if !identifiers.isEmpty {
+            systemNotificationCenter.removeNotifications(identifiers: identifiers.sorted())
+        }
         dockAttention?.forgetApprovals(in: sessionID)
     }
 

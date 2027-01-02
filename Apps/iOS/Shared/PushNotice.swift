@@ -87,6 +87,7 @@ enum PushNotice {
     static func withdraws(_ event: RemoteEvent) -> Bool {
         guard event.event == .attention, kind(of: event) == nil else { return false }
         return (event.previousState == .waiting && event.state != .waiting)
+            || (event.previousState == .unread && (event.state == .active || event.state == .idle))
             || (event.state == .unread && event.announces == false) || waitsForAnEarlierRequest(event)
     }
 

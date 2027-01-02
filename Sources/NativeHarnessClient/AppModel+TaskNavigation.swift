@@ -5,6 +5,9 @@ extension AppModel {
         guard store.sessions.contains(where: { $0.id == sessionID }) else { return }
         splits.activate(.session(sessionID))
         taskSurfaceRevealRequest += 1
+        withdrawApprovalNotifications(for: sessionID)
+        withdrawTurnEndNotifications(for: sessionID)
+        reviewRemotePresence()
     }
 
     func revealNewTask() {

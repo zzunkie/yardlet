@@ -8,6 +8,7 @@ final class NotificationSettings {
     let view = StackPanel()
     private let status: SystemNotificationSettingsModel
     private let rows: CatalogSettingRows
+    private let mail: MailNotificationSettings
     private let words = SettingsGroup.text("")
     private let open = SettingsGroup.button(L10n.string("Open Windows Settings")) { WindowsSettingsPage.notifications.open() }
     private let again = ComposerParts.iconButton(ComposerParts.Glyph.retry, name: L10n.string("Refresh notification status"),
@@ -15,11 +16,13 @@ final class NotificationSettings {
     private let place: FrameworkElement
     private var generation = 0
 
-    init(center: any SystemNotificationCenter, log: QAEventLog, context: @escaping @MainActor () -> YardletSettingsContext) {
+    init(center: any SystemNotificationCenter, log: QAEventLog, context: @escaping @MainActor () -> YardletSettingsContext,
+         mailAccounts: @escaping @MainActor () -> [MailNotificationAccount] = { [] }) {
         status = SystemNotificationSettingsModel(center: center)
         let settings = YardletSettingCatalog.all.filter {
-            $0.section == .notifications && ($0.id == YardletSetting.newMail.id || $0.isShown(in: context()))
+            $0.section == .notifications && $0.id != YardletSetting.newMail.id && $0.isShown(in: context())
         }
+        mail = MailNotificationSettings(accounts: mailAccounts, context: context)
         words.verticalAlignment = .center
         open.visibility = .collapsed
         again.margin = Thickness(left: 0, top: -4, right: -8, bottom: -4)
@@ -31,6 +34,11 @@ final class NotificationSettings {
         place = group.append(row)
         rows = CatalogSettingRows(settings, log: log, group: group, context: context)
         view.children.append(rows.view)
+        view.children.append(mail.view)
+        let summary = SettingsGroup.text(NotificationRouting.summary)
+        summary.foreground = WindowsTheme.secondaryText.brush
+        summary.margin = Thickness(left: SettingsStyle.titleLeading, top: 8, right: 0, bottom: 0)
+        view.children.append(summary)
         again.click.addHandler { [weak self] _, _ in self?.refresh() }
         rows.onSet = { setting, value in
             if setting.id == YardletSetting.notificationSound.id { WindowsNotificationSound.play(value) }
@@ -40,13 +48,17 @@ final class NotificationSettings {
     }
 
     var places: [String: FrameworkElement] {
-        rows.places.merging([WindowsSettingsSearch.windowsNotifications: place]) { first, _ in first }
+        rows.places.merging([WindowsSettingsSearch.windowsNotifications: place, YardletSetting.newMail.id: mail.view]) { first, _ in first }
     }
 
-    func refreshRows() { rows.refresh() }
+    func refreshRows() {
+        rows.refresh()
+        mail.refresh()
+    }
 
     func refresh() {
         rows.refresh()
+        mail.refresh()
         Task { await status.refresh() }
     }
 

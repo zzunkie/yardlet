@@ -992,7 +992,7 @@ public enum RemoteRequest: Equatable, Sendable {
     case workspaceFiles(taskID: String)
     case projectWorkspaceFiles(projectID: String)
     case writeFile(taskID: String, path: String, data: Data, sha256: String)
-    case presence(active: Bool)
+    case presence(active: Bool, state: RemotePresenceState? = nil, idleSeconds: Int? = nil, shownTaskID: String? = nil)
     case taskRail(taskID: String, watching: Bool = true)
     case railAction(taskID: String, action: String, targetID: String? = nil, confirmed: Bool = false)
     case taskSettings(taskID: String, prepare: Bool = false, modelsOnly: Bool = false)
@@ -1338,6 +1338,8 @@ public struct RemoteRequestEnvelope: Equatable, Sendable {
         var readCommands: Bool?
         var enabled: Bool?
         var active: Bool?
+        var state: String?
+        var idleSeconds: Int?
         var choice: String?
         var values: [String: RemoteFormValue]?
         var files: [String]?
@@ -1667,7 +1669,8 @@ public struct RemoteRequestEnvelope: Equatable, Sendable {
             request = .scheduledTasks
         case "presence":
             guard let active = wire.active else { return fail(.badRequest, "Missing active") }
-            request = .presence(active: active)
+            request = .presence(active: active, state: wire.state.flatMap(RemotePresenceState.init(rawValue:)),
+                                idleSeconds: wire.idleSeconds.map { max(0, $0) }, shownTaskID: wire.taskId)
         case "runScheduledTask":
             guard let scheduleID = required(wire.scheduleId) else { return fail(.badRequest, "Missing scheduleId") }
             request = .runScheduledTask(scheduleID: scheduleID)
@@ -2128,8 +2131,11 @@ public struct RemoteRequestEnvelope: Equatable, Sendable {
             wire.confirmed = confirmed
         case .scheduledTasks:
             break
-        case let .presence(active):
+        case let .presence(active, state, idleSeconds, shownTaskID):
             wire.active = active
+            wire.state = state?.rawValue
+            wire.idleSeconds = idleSeconds
+            wire.taskId = shownTaskID
         case let .runScheduledTask(scheduleID):
             wire.scheduleId = scheduleID
         case let .setScheduledTaskEnabled(scheduleID, enabled):
@@ -2342,6 +2348,7 @@ public struct RemoteResponse: Codable, Equatable, Sendable {
     public var sessionSchedules: [RemoteSessionSchedule]?
     public var scheduledTasks: Bool?
     public var presence: Bool?
+    public var presenceStates: Bool?
     public var clientMessageIds: Bool?
     public var clientTaskIds: Bool?
     public var quickReadMarks: Bool?
@@ -2730,6 +2737,7 @@ public struct RemoteEvent: Codable, Equatable, Sendable {
     public var pendingKind: String?
     public var codeField: RemoteHandoffCodeField?
     public var announces: Bool?
+    public var alert: Bool?
 
     public var changes: [RemoteChange]?
     public var items: [RemoteItem]?

@@ -441,6 +441,8 @@ final class RemoteControlService {
             await server.setStatusHandler { [weak self] status in
                 Task { @MainActor in self?.receive(status) }
             }
+            await server.setHostPresence { DeskPresence.shared.read() }
+            DeskPresence.shared.observe { [server] in Task { await server.reviewPresence() } }
             guard started, !Task.isCancelled else { return }
             await reloadDevices()
         }

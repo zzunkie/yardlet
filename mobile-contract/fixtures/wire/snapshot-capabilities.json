@@ -19,6 +19,7 @@
         },
         "ok": true,
         "presence": true,
+        "presenceStates": true,
         "projects": [
           {
             "canCreateTask": true,
@@ -287,6 +288,7 @@
     },
     {
       "json": {
+        "alert": true,
         "announces": true,
         "event": "attention",
         "harnessName": "Claude Code",

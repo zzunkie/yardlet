@@ -108,7 +108,7 @@ extension AppModel {
         browserWaitAnnouncements.append(notice)
 #endif
         Task {
-            guard (await systemNotificationCenter.authorization()).isDeliverable,
+            guard (await systemNotificationCenter.authorization()).isDeliverable, await alertsOnThisComputer(),
                   browserWaits[session] == wait else { return }
             await systemNotificationCenter.post(SystemNotification(
                 title: L10n.string("Waiting for you in the browser"),

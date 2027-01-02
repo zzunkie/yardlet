@@ -17,7 +17,7 @@ extension AppModel: BrowserHandoffPresenting {
                                                                             code: code))
         let shownReason = RemoteSummary.masked(reason)
         Task {
-            guard (await systemNotificationCenter.authorization()).isDeliverable,
+            guard (await systemNotificationCenter.authorization()).isDeliverable, await alertsOnThisComputer(),
                   BrowserHandoffNotices.pending.contains(notice) else { return }
             await systemNotificationCenter.post(SystemNotification(
                 title: L10n.string("The agent needs you in the browser"),

@@ -13,7 +13,8 @@ the service does not have yet is kept on disk (see "What is kept").
   every list, thread and search in every window, and removes the history cursors. A changed message being written
   is kept and comes back once the mailbox is on again (see "What is kept"). A window showing the mailbox goes back to
   its tasks. The mail connectors and their Keychain items stay; they belong to Settings › Connectors.
-- Settings › Notifications › **New mail**, on by default and shown while the mailbox is on.
+- Settings › Notifications › **New mail**, chosen for each account (Off, Favorite people only, All mail), Off by
+  default and shown while the mailbox is on.
 
 ## Accounts
 
@@ -550,7 +551,15 @@ stays as it is, and the phone doesn't have them yet.
   category, is told as a system notification through the same permission as task notifications: the
   sender (and the account with several) and the subject with its first words, or one count for more than
   three at once. Nothing is told while a window shows the mailbox and Yardlet is the active app; the Mail
-  word is marked while no window has shown what came.
+  word is marked while no window has shown what came, whatever an account's choice below.
+- Each account has its own choice in Settings › Notifications › New mail: **Off** tells nothing, **Favorite people
+  only** tells mail whose latest non-self sender is a person in the mailbox's favorites (by address, in any account),
+  and **All mail** tells all of it. A new setup starts Off. A copy that told new mail before the choice existed (the old
+  switch on, or left at its old default of on with the mailbox used) carries on with All mail once for the accounts it
+  already had, while accounts added later start Off; the old switch is removed then. Promotions and Social never ring:
+  Gmail's API leaves them out of what arrived, Outlook leaves out its Other inbox, and Gmail over IMAP reads its
+  promotions before telling, telling nothing when that read fails. Agents' `update_setting new_mail` sets every
+  account at once; `list_settings` says `per_account` while connected accounts differ.
 - Clicking a notification brings Yardlet forward and shows the thread in All inboxes.
 
 ## Ask an agent

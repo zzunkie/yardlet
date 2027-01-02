@@ -5,8 +5,9 @@ extension AppModel {
     var settingsContext: YardletSettingsContext {
         YardletSettingsContext(defaults: preferences, vault: settingsVault, remote: remoteControl, cliUpdates: cliUpdates,
                                instructions: yardletInstructions, evaluation: routingEvaluation, connections: connections,
-                               hasConnectors: connectorCenter != nil, hasUsage: true, lidHelper: lidSleepHelper,
-                               updateChecks: settingsUpdateChecks, launchAtLogin: launchAtLogin)
+                               hasConnectors: connectorCenter != nil,
+                               mailAccountIDs: connectorCenter?.mailNotificationAccounts.map(\.id) ?? [], hasUsage: true,
+                               lidHelper: lidSleepHelper, updateChecks: settingsUpdateChecks, launchAtLogin: launchAtLogin)
     }
 
     private struct SettingEntry: Encodable {

@@ -56,7 +56,22 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                             withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        completionHandler([.banner, .list, .sound, .badge])
+        let info = notification.request.content.userInfo
+        let isRemote = notification.request.trigger is UNPushNotificationTrigger
+        let hostID = info[PushNotice.hostKey] as? String
+        let taskID = info[PushNotice.taskKey] as? String
+        let done = UncheckedSendable(completionHandler)
+        Self.onMain {
+            if let session = PhoneModel.shared.session, session.isForegroundUnlocked, hostID == nil || session.id == hostID {
+                if let taskID, session.shownTaskID == taskID {
+                    return done.value([])
+                }
+                if isRemote, session.isConnected, session.hostTakesPresenceStates {
+                    return done.value([])
+                }
+            }
+            done.value([.banner, .list, .sound, .badge])
+        }
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,

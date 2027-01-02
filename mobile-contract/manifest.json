@@ -77,6 +77,8 @@
       "note": "What a tab says before it can show mail or events: fixtures/projection/mail-calendar-availability.json." },
     { "id": "connection.keepalive", "area": "connection", "requests": ["ping"], "ios": "shipped", "android": "shipped", "parity_required": true, "tracking": null,
       "note": "The iPhone app sends it through YardletRemote's RemoteHostConnection." },
+    { "id": "connection.presence", "area": "connection", "requests": ["presence"], "ios": "shipped", "android": "missing", "parity_required": true,
+      "tracking": "The iPhone app sends phone presence (foreground active state and shown task) so the host routes alerts to the device in use and withdraws them when opened; Android still relies on connection state alone." },
     { "id": "connection.alternate_relay", "area": "connection", "requests": [], "ios": "shipped", "android": "shipped", "parity_required": true, "tracking": null },
     { "id": "pairing.links", "area": "pairing", "requests": ["revealLink", "answerLink"], "ios": "shipped", "android": "shipped", "parity_required": true, "tracking": null },
     { "id": "pairing.forget_device", "area": "pairing", "requests": ["forgetDevice"], "ios": "shipped", "android": "shipped", "parity_required": true, "tracking": null },
