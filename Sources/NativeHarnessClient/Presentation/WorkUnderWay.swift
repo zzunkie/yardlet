@@ -12,15 +12,16 @@ final class WorkUnderWay {
         var hasFailed: Bool { outcome == false }
 
         func settled() async -> Bool {
-            if let outcome { return outcome }
-            return await withCheckedContinuation { waiting.append($0) }
+            if let outcome, waiting.isEmpty { return outcome }
+            let succeeded = await withCheckedContinuation { waiting.append($0) }
+            waiting.removeFirst()
+            waiting.first?.resume(returning: succeeded)
+            return succeeded
         }
 
         fileprivate func settle(_ succeeded: Bool) {
             outcome = succeeded
-            let waited = waiting
-            waiting = []
-            for wait in waited { wait.resume(returning: succeeded) }
+            waiting.first?.resume(returning: succeeded)
         }
     }
 
