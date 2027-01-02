@@ -62,7 +62,9 @@ final class ComposerDrafts {
         if loadFailed, isDirty { restore() }
         guard !loadFailed, isDirty else { return }
         isDirty = false
-        repository.save(ComposerDraftSnapshot(home: home.snapshot, tasks: tasks.snapshot)) { [weak self] saved in
+        let held = tasks.heldSwitches
+        repository.save(ComposerDraftSnapshot(home: home.snapshot, tasks: tasks.snapshot,
+                                              heldSwitches: held.isEmpty ? nil : held)) { [weak self] saved in
             guard let self else { return }
             if !saved { isDirty = true }
             storageFailure = saved ? nil : .save
@@ -73,7 +75,7 @@ final class ComposerDrafts {
         do {
             let saved = try repository.load()
             if !homeEdited { home.apply(saved.home) }
-            tasks.apply(saved.tasks, excluding: editedTasks)
+            tasks.apply(saved.tasks, holding: saved.heldSwitches ?? [:], excluding: editedTasks)
             loadFailed = false
             storageFailure = nil
             if let retainedSessionIDs {

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ComposerSessionControls: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
+    @Environment(\.harnessSwitch) private var harnessSwitch
     enum Placement {
         case leading
         case trailing
@@ -73,12 +74,18 @@ struct ComposerSessionControls: View {
                                           limit: .make(options.contextLimit, onChoose: onChoose))
         }
         if let model = options.model {
-            ComposerModelControl(menu: model.menu, onPrepare: onPrepare, prepareModels: prepareModels, onSetOption: { id, value in
-                if let choice = model.apply.choice(id: id, value: value) { onChoose(choice) }
-            }, openRequest: modelOpenRequest, isDisabled: isDisabled, registersTaskFocus: registersTaskFocus,
-               design: NewDesign.isOn ? .task(harness: options.input.harness, slot: model, onChoose: onChoose) : nil)
-            .fixedSize(horizontal: !shortensModelToFit, vertical: true)
+            modelControl(model)
+        } else if NewDesign.isOn, harnessSwitch != nil {
+            modelControl(ComposerModelSlot(menu: ComposerModelMenu(), apply: .providerOption))
         }
+    }
+
+    private func modelControl(_ model: ComposerModelSlot) -> some View {
+        ComposerModelControl(menu: model.menu, onPrepare: onPrepare, prepareModels: prepareModels, onSetOption: { id, value in
+            if let choice = model.apply.choice(id: id, value: value) { onChoose(choice) }
+        }, openRequest: modelOpenRequest, isDisabled: isDisabled, registersTaskFocus: registersTaskFocus,
+           design: NewDesign.isOn ? .task(harness: options.input.harness, slot: model, onChoose: onChoose) : nil)
+        .fixedSize(horizontal: !shortensModelToFit, vertical: true)
     }
 }
 

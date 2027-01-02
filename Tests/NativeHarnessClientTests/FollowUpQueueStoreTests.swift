@@ -82,10 +82,10 @@ final class FollowUpQueueStoreTests: XCTestCase {
         XCTAssertFalse(store.move(first, in: task, to: 1, policy: .codex))
         XCTAssertEqual(texts(store), ["first", "second"])
 
-        store.finish(first)
+        store.finish(first, in: task)
         XCTAssertFalse(store.isClaimed(first))
         XCTAssertTrue(store.claim(first))
-        store.finish(first)
+        store.finish(first, in: task)
         XCTAssertTrue(store.move(first, in: task, to: 1, policy: .codex))
         XCTAssertEqual(texts(store), ["second", "first"])
     }

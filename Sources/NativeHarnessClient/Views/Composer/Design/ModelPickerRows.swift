@@ -66,14 +66,26 @@ struct ModelPickerHarnessButton: View {
                     Text(row.harness.displayName)
                         .font(.parity(.control, weight: row.isSelected ? .medium : .regular, scale: interfaceScale))
                         .foregroundStyle(ParityTheme.text)
-                    ForEach(row.limits) { limit in
-                        Text(limit.text)
-                            .font(.parity(.caption, scale: interfaceScale).monospacedDigit())
-                            .foregroundStyle(limit.isWarning ? ParityTheme.statusWarning : ParityTheme.text2)
+                    if let note = row.note {
+                        Text(note)
+                            .font(.parity(.caption, scale: interfaceScale))
+                            .foregroundStyle(ParityTheme.statusWarning)
+                    } else {
+                        ForEach(row.limits) { limit in
+                            Text(limit.text)
+                                .font(.parity(.caption, scale: interfaceScale).monospacedDigit())
+                                .foregroundStyle(limit.isWarning ? ParityTheme.statusWarning : ParityTheme.text2)
+                        }
                     }
                 }
                 .lineLimit(1)
                 Spacer(minLength: 0)
+                if row.isNow {
+                    Text(L10n.string("Now"))
+                        .font(.parity(.caption, scale: interfaceScale))
+                        .foregroundStyle(ParityTheme.text2)
+                        .fixedSize()
+                }
             }
             .padding(.horizontal, 10)
             .frame(height: row.height * interfaceScale)

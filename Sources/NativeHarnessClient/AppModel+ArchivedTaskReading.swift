@@ -3,8 +3,24 @@ import Foundation
 extension AppModel {
     func readArchivedConversation(_ reading: ArchivedTaskReading) async {
         defer { reading.finishReading() }
-        guard reading.outcome == .reading, !isVisualFixture, let providerID = reading.session.providerSessionID
-        else { return }
+        guard reading.outcome == .reading, !isVisualFixture else { return }
+        let readsOwn = Self.readsSavedConversation(of: reading.session.harness)
+        if readsOwn, let providerID = reading.session.providerSessionID {
+            await readArchivedProviderConversation(reading, providerID: providerID)
+        }
+        await showChainedHistory(in: reading, readsOwn: readsOwn)
+    }
+
+    private func showChainedHistory(in reading: ArchivedTaskReading, readsOwn: Bool) async {
+        let session = reading.session
+        let ranges = ChainedConversation.archivedRanges(in: session.sessionChain, otherThan: readsOwn ? session.harness : nil)
+        guard !ranges.isEmpty, let items = try? await archivedConversationItems(for: session.id) else { return }
+        let archived = ChainedConversation.archivedEntries(items, in: ranges)
+        guard !archived.isEmpty else { return }
+        reading.show(session.harness == .codex ? archived : ChainedConversation.merged(archived, reading.transcript.entries))
+    }
+
+    private func readArchivedProviderConversation(_ reading: ArchivedTaskReading, providerID: String) async {
         let session = reading.session
         switch session.harness {
         case .claudeCode:

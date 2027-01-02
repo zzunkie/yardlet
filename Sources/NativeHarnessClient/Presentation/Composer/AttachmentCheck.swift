@@ -59,7 +59,7 @@ enum AttachmentCheck {
     static let largestImages = 50 * 1_048_576
     private static let platformRedraw = Mutex<Redraw?>(nil)
 
-    static func redrawsPictures(with redraw: @escaping Redraw) {
+    static func redrawsPictures(with redraw: Redraw?) {
         platformRedraw.withLock { $0 = redraw }
     }
 

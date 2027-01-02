@@ -2,6 +2,8 @@ import SwiftUI
 
 struct UsageLimitCard: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
+    @Environment(\.harnessSwitch) private var harnessSwitch
+    @Environment(\.taskKeyboardFocus) private var taskFocus
     let entryID: UUID
     let limit: HarnessRateLimit
     let isLatest: Bool
@@ -67,6 +69,12 @@ struct UsageLimitCard: View {
                         }
                     } else if let hostAccounts = notices.hostAccounts {
                         UsageLimitHostAccountMenu(load: hostAccounts, choose: notices.continueWithHostAccount)
+                    }
+                    if NewDesign.isOn, harnessSwitch != nil, let taskFocus {
+                        Button(L10n.string("Continue with another AI")) { taskFocus.move(to: .modelMenu) }
+                            .buttonStyle(.borderless)
+                            .fixedSize()
+                            .parityPointer()
                     }
                     if let resetsAt = limit.resetsAt, resetsAt > now {
                         if let setAutoContinue = notices.setAutoContinue {

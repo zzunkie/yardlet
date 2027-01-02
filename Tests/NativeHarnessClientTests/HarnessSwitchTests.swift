@@ -57,6 +57,141 @@ final class HarnessSwitchTests: XCTestCase {
         XCTAssertEqual(chain.harness(atTurnStartedAt: start.addingTimeInterval(130)), .claudeCode)
     }
 
+    @MainActor
+    func testSwitchMarksSitBeforeTheFirstTurnOfEachRangeAndKeepWhatWasSent() throws {
+        var chain = TaskSessionChain.starting(from: claudeTask(), device: TaskSessionChain.thisDevice, at: start)
+        let carry = HarnessSwitchCarry(mode: .full, origin: .claudeCode, target: .codex, isReturn: false,
+                                       returningAfter: nil, changedFiles: [], imagePaths: [])
+        _ = try chain.prepareSwitch(to: codexTarget(), workspaceURL: workspace, options: nil,
+                                    boundary: TaskArchiveBoundary(sequence: 4, itemKey: "item-4"), context: "",
+                                    device: TaskSessionChain.thisDevice, originContext: nil, at: start.addingTimeInterval(60.4))
+        chain.noteHandoff("Sent to Codex", carry: carry)
+        XCTAssertTrue(HarnessSwitchMark.marks(in: chain).isEmpty)
+        chain.noteTargetSession("codex-4")
+        chain.confirm(at: start.addingTimeInterval(60.4))
+        let back = HarnessSwitchTarget(harness: .claudeCode, runtimeExecutableURL: URL(filePath: "/tmp/claude"))
+        _ = try chain.prepareSwitch(to: back, workspaceURL: workspace, options: nil,
+                                    boundary: TaskArchiveBoundary(sequence: 9, itemKey: "item-9"), context: "",
+                                    device: TaskSessionChain.thisDevice, originContext: nil, at: start.addingTimeInterval(120))
+        chain.noteHandoff("Since then", carry: carry)
+        chain.confirm(at: start.addingTimeInterval(120))
+
+        let marks = HarnessSwitchMark.marks(in: chain)
+        XCTAssertEqual(marks.map(\.harness), [.codex, .claudeCode])
+        XCTAssertEqual(marks.map(\.isReturn), [false, true])
+        XCTAssertEqual(marks.map(\.handoff), ["Sent to Codex", "Since then"])
+        let turns: [(id: String, startedAt: Date?, isCodex: Bool)] = [
+            ("a", start.addingTimeInterval(10), false), ("b", start.addingTimeInterval(60), true),
+            ("c", start.addingTimeInterval(90), true), ("d", start.addingTimeInterval(130), false),
+        ]
+        let placed = HarnessSwitchMark.placements(marks, turns: turns)
+        XCTAssertEqual(placed.keys.sorted(), ["b", "d"])
+        XCTAssertEqual(placed["b"]?.harness, .codex)
+        XCTAssertEqual(placed["d"]?.isReturn, true)
+        for claude in [60.0, 60.2] {
+            let justBefore = HarnessSwitchMark.placements(marks, turns: [("claude", start.addingTimeInterval(claude), false),
+                                                                          ("codex", start.addingTimeInterval(61), true)])
+            XCTAssertEqual(justBefore.keys.sorted(), ["codex"], "\(claude)")
+        }
+        let shown = [ConversationTurn(id: "x", status: .completed, timing: ConversationTurnTiming(startedAt: start.addingTimeInterval(60.2)))]
+        XCTAssertEqual(HarnessSwitchMark.placements(marks, in: shown, codexTurnIDs: { ["x"] }).keys.sorted(), ["x"])
+        XCTAssertTrue(HarnessSwitchMark.placements(marks, in: shown, codexTurnIDs: { [] }).isEmpty)
+        XCTAssertEqual(ChainedConversation.codexTime(start.addingTimeInterval(60), startingAt: [start.addingTimeInterval(60.4)]),
+                       start.addingTimeInterval(60.4))
+        XCTAssertEqual(ChainedConversation.codexTime(start.addingTimeInterval(59), startingAt: [start.addingTimeInterval(60.4)]),
+                       start.addingTimeInterval(59))
+
+        var made = 0
+        var recent = RecentResults<Int, Int>()
+        for key in [1, 2, 1, 2, 1] { _ = recent.value(for: key) { made += 1; return key } }
+        XCTAssertEqual(made, 2)
+
+        let entries = [10, 60, 60.2, 90, 130].map { TranscriptEntry(createdAt: start.addingTimeInterval($0), content: .user(text: "\($0)", images: [])) }
+        let ranges = try XCTUnwrap(ChainedConversation.codexRanges(in: chain))
+        let codex = [entries[1], entries[3]]
+        let others = ChainedConversation.otherHarnessEntries(entries, codexRanges: ranges, codexIDs: Set(codex.map(\.id)))
+        XCTAssertEqual(others.map(\.id), [entries[0].id, entries[2].id, entries[4].id])
+        XCTAssertEqual(ChainedConversation.merged(others, codex).map(\.id), entries.map(\.id))
+        XCTAssertEqual(ChainedConversation.merged(entries, codex).count, entries.count)
+        let unrecorded = [entries[1], TranscriptEntry(createdAt: TranscriptEntry.unrecordedTime, content: .plan("Midway")), entries[3]]
+        XCTAssertEqual(ChainedConversation.merged([entries[0], entries[2], entries[4]], unrecorded).map(\.id),
+                       [entries[0].id, entries[1].id, unrecorded[1].id, entries[2].id, entries[3].id, entries[4].id])
+        let a = TranscriptEntry(createdAt: start.addingTimeInterval(10), content: .user(text: "A", images: []))
+        let b = TranscriptEntry(createdAt: start.addingTimeInterval(30), content: .user(text: "B", images: []))
+        let x = TranscriptEntry(createdAt: TranscriptEntry.unrecordedTime, content: .plan("X"))
+        let y = TranscriptEntry(createdAt: start.addingTimeInterval(20), content: .user(text: "Y", images: []))
+        let untimedA = TranscriptEntry(id: a.id, createdAt: TranscriptEntry.unrecordedTime, content: a.content)
+        let untimedX = TranscriptEntry(id: x.id, createdAt: TranscriptEntry.unrecordedTime, content: x.content)
+        for (others, shown, order) in [([a, x, b], [a, y, b], [a, x, y, b]), ([a, x, b], [untimedA, y, b], [untimedA, x, y, b]),
+                                       ([untimedA, untimedX, b], [a, y, b], [a, untimedX, y, b]), ([x, a, b], [], [x, a, b])] {
+            XCTAssertEqual(ChainedConversation.merged(others, shown).map(\.id), order.map(\.id))
+            guard !shown.isEmpty else { continue }
+            XCTAssertEqual(ChainedConversation.merged(shown, others).map(\.id), order.map(\.id))
+        }
+
+        let task = UUID()
+        func item(_ sequence: Int64, _ key: String, _ kind: ConversationArchiveItemKind, _ text: String) -> ConversationArchiveItem {
+            ConversationArchiveItem(sequence: sequence, taskID: task, itemKey: key, version: 1, orderKey: Double(sequence),
+                                    position: Int(sequence), kind: kind, timestamp: start.addingTimeInterval(Double(sequence)),
+                                    isFinal: true, payload: ConversationArchivePayload(text: text))
+        }
+        let asked = UUID(), answered = UUID(), later = UUID()
+        let items = [item(2, asked.uuidString, .userMessage, "Before"), item(3, answered.uuidString, .assistantMessage, "Done"),
+                     item(6, "thread\nturn\nitem", .userMessage, "In Codex"), item(7, UUID().uuidString, .toolCall, ""),
+                     item(11, later.uuidString, .userMessage, "After")]
+        let archived = ChainedConversation.archivedEntries(items, in: ChainedConversation.archivedRanges(in: chain, otherThan: .codex))
+        XCTAssertEqual(archived.map(\.id), [asked, answered, later])
+        XCTAssertEqual(ChainedConversation.archivedEntries(items, in: ranges.map { ($0, true) }).count, 1)
+        func at(_ sequence: Int64, _ seconds: Double) -> ConversationArchiveItem {
+            ConversationArchiveItem(sequence: sequence, taskID: task, itemKey: UUID().uuidString, version: 1,
+                                    orderKey: Double(sequence), position: Int(sequence), kind: .userMessage,
+                                    timestamp: start.addingTimeInterval(seconds), isFinal: true,
+                                    payload: ConversationArchivePayload(text: "\(seconds)"))
+        }
+        let opened = TaskHandoffRange(start: .start, end: nil, startedAt: start.addingTimeInterval(60.4), endedAt: nil)
+        for isCodex in [true, false] {
+            let near = ChainedConversation.archivedEntries([at(5, 60.2)], in: [(opened, isCodex)])
+            XCTAssertEqual(near.map(\.createdAt), [start.addingTimeInterval(isCodex ? 60.4 : 60.2)])
+        }
+        XCTAssertEqual(ChainedConversation.otherHarness(in: chain), .claudeCode)
+        XCTAssertEqual(HarnessSwitchMark(id: "x", harness: .claudeCode, isReturn: true, startedAt: start, handoff: "").link,
+                       L10n.string("View handoff"))
+    }
+
+    func testTheHandoffCountsLeftOutRepliesAndReattachesOnlyImagesThatAreThere() throws {
+        let image = workspace.appending(path: "shot.png")
+        let missing = workspace.appending(path: "gone.png")
+        func item(_ sequence: Int64, _ kind: ConversationArchiveItemKind, _ text: String,
+                  attachments: [ConversationArchiveAttachment]? = nil, origin: String? = nil) -> ConversationArchiveItem {
+            ConversationArchiveItem(sequence: sequence, taskID: UUID(), itemKey: "k-\(sequence)", version: 1,
+                                    orderKey: Double(sequence), position: Int(sequence), kind: kind,
+                                    timestamp: start.addingTimeInterval(Double(sequence)), isFinal: true,
+                                    payload: ConversationArchivePayload(text: text, attachments: attachments,
+                                                                        metadata: origin.map { ["origin": $0] }))
+        }
+        let long = String(repeating: "word ", count: 3_000)
+        var archive: [ConversationArchiveItem] = []
+        for index in 0..<8 {
+            archive.append(item(Int64(index * 2 + 1), .userMessage, "Ask \(index) \(long)"))
+            archive.append(item(Int64(index * 2 + 2), .assistantMessage, "Answer \(index) \(long)"))
+        }
+        let shots = [ConversationArchiveAttachment(location: image.path, mimeType: "image/png"),
+                     ConversationArchiveAttachment(location: missing.path, mimeType: "image/png")]
+        archive.append(item(17, .userMessage, "Look at these", attachments: shots))
+        let exists: (String) -> Bool = { $0 == image.path }
+        let carried = HarnessSwitchContext.carried(archive: archive, returningAfter: nil, changedFiles: [], from: .codex,
+                                                   to: .claudeCode, mode: .short, hasYardletTools: true, isImage: exists)
+        XCTAssertGreaterThan(carried.carry.omittedAgentReplies, 0)
+        XCTAssertEqual(carried.carry.omittedMessages, carried.carry.omittedUserMessages + carried.carry.omittedAgentReplies)
+        XCTAssertTrue(carried.text.contains(ContextBundleConfiguration.yardletToolsSearchNote))
+        XCTAssertEqual(carried.carry.imagePaths, [image.path])
+
+        XCTAssertEqual(HarnessSwitchContext.lastMessageImages(
+            in: archive, after: TaskArchiveBoundary(sequence: 17, itemKey: "k-17"), isFile: exists), [])
+        let scheduled = archive + [item(18, .userMessage, "Scheduled", attachments: shots, origin: "scheduled")]
+        XCTAssertEqual(HarnessSwitchContext.lastMessageImages(in: scheduled, isFile: exists), [image.path])
+    }
+
     func testUndeliveredSwitchRestoresTheOriginAndAnswerWithoutReplyBlocksResending() throws {
         var record = claudeTask()
         try switched(&record, to: codexTarget(), at: start.addingTimeInterval(60), boundary: 4, verdict: .notDelivered)

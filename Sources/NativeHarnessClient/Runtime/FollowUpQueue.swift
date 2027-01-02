@@ -553,6 +553,7 @@ final class FollowUpQueueStore {
     @ObservationIgnored var queueDidEmpty: (@MainActor (UUID) -> Void)?
     @ObservationIgnored var queueDidChange: (@MainActor (UUID) -> Void)?
     @ObservationIgnored var pauseDidEnd: (@MainActor (UUID) -> Void)?
+    @ObservationIgnored var claimDidEnd: (@MainActor (UUID) -> Void)?
 
     init(repository: any CodexQueueRepository = UserDefaultsCodexQueueRepository()) {
         self.repository = repository
@@ -599,8 +600,9 @@ final class FollowUpQueueStore {
         claimed.insert(itemID).inserted
     }
 
-    func finish(_ itemID: UUID) {
-        claimed.remove(itemID)
+    func finish(_ itemID: UUID, in sessionID: UUID) {
+        guard claimed.remove(itemID) != nil else { return }
+        claimDidEnd?(sessionID)
     }
 
     func isClaimed(_ itemID: UUID) -> Bool {
@@ -943,7 +945,11 @@ extension FollowUpDelivery {
     static func outgoing(_ draft: CodexComposerDraft, clientMessageID: String?,
                          contextualize: (CodexComposerDraft) throws -> CodexComposerDraft) rethrows -> HarnessUserInput {
         var outgoing = HarnessUserInput.projecting(draft).input
-        outgoing.text = try contextualize(CodexComposerDraft(outgoing.text)).text
+        let shaped = try contextualize(CodexComposerDraft(outgoing.text))
+        outgoing.text = shaped.text
+        for case let .localImage(url, _) in shaped.inputs where !outgoing.images.contains(where: { $0.url == url }) {
+            if let image = HarnessUserInput.ImageAttachment(url: url) { outgoing.images.append(image) }
+        }
         outgoing.clientMessageID = clientMessageID
         return outgoing
     }

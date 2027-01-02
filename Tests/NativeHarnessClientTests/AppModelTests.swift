@@ -3713,7 +3713,56 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(submissions.last?.0.text, "second")
         XCTAssertTrue(model.followUps.queue(for: session.id).isEmpty)
         XCTAssertEqual(model.store.sessions.first?.status, .waitingForApproval)
+
+        model.composerDrafts.tasks.draft(for: session.id).plannedSwitch = .claudeCode
+        await model.send("third", to: session)
+        await model.submitCodex(CodexComposerDraft(inputs: [.text("fourth")]), action: .steer, to: session)
+        let held = await adapter.codexSubmissions
+        XCTAssertEqual(held.count, 2, "Nothing joins the turn of the AI the task is leaving")
+        XCTAssertEqual(model.followUps.queue(for: session.id).map(\.draft.text), ["third", "fourth"])
+
+        await adapter.emit(.sessionStatusChanged(.ready), for: session.id, sequence: 2)
+        try await waitUntil { model.store.sessions.first?.status == .ready }
+        let idle = try XCTUnwrap(model.store.sessions.first)
+        await model.send("fifth", to: idle)
+        await model.submitCodex(CodexComposerDraft(inputs: [.text("sixth")]), action: .steer, to: idle)
+        let stillHeld = await adapter.codexSubmissions
+        XCTAssertEqual(stillHeld.count, 2, "No new turn starts on the AI the task is leaving")
+        XCTAssertEqual(model.followUps.queue(for: session.id).map(\.draft.text), ["third", "fourth", "fifth", "sixth"])
+        XCTAssertEqual(Set(model.followUps.queue(for: session.id).map(\.state)), [.pending])
+        XCTAssertNil(model.errorBySessionID[session.id])
+        XCTAssertEqual(model.store.sessions.first?.status, .ready)
         await model.shutdown()
+    }
+
+    func testACodexTurnStartedJustAsTheLastOneEndedIsUndoneWhenAnotherAIIsChosenMeanwhile() async throws {
+        for alreadyChosen in [false, true] {
+        let adapter = FakeHarnessAdapter(kind: .codex)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("NativeHarnessClientTests")))
+        let queues = SettleWatchingQueues()
+        let model = AppModel(
+            store: SessionStore(repository: InMemorySessionRepository()),
+            runtimeSelections: RuntimeSelectionStore(defaults: defaults),
+            registry: HarnessRegistry { _, _ in adapter },
+            codexQueueRepository: queues,
+            preferences: defaults
+        )
+        let created = await model.createSession(harness: .codex, workspaceURL: URL(filePath: "/tmp/steer-ended"),
+                                                runtimeExecutableURL: URL(filePath: "/tmp/codex"), title: "Ended meanwhile")
+        let session = try XCTUnwrap(created)
+        await model.send("first", to: session)
+        await adapter.emit(.sessionStatusChanged(.running), for: session.id, sequence: 1)
+        try await waitUntil { model.store.sessions.first?.status == .running }
+        await adapter.endTurnUnannounced(for: session.id)
+        let choose = { model.composerDrafts.tasks.draft(for: session.id).plannedSwitch = .claudeCode }
+        if alreadyChosen { choose() } else { queues.onSettle = choose }
+        await model.send("second", to: try XCTUnwrap(model.store.sessions.first))
+        let submissions = await adapter.codexSubmissions
+        XCTAssertEqual(submissions.count, 1, "\(alreadyChosen)")
+        XCTAssertEqual(model.followUps.queue(for: session.id).map(\.draft.text), ["second"], "\(alreadyChosen)")
+        XCTAssertEqual(model.store.sessions.first?.status, .ready, "\(alreadyChosen)")
+        await model.shutdown()
+        }
     }
 
     func testCodexInterruptPausesTheQueueUntilResume() async throws {
@@ -4954,6 +5003,10 @@ actor FakeHarnessAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresent
         activeCodexTurnIDs[session.localSessionID]
     }
 
+    func endTurnUnannounced(for localSessionID: UUID) {
+        activeCodexTurnIDs.removeValue(forKey: localSessionID)
+    }
+
     func answerablePendingServerRequestIDs(
         _ requests: [CodexPendingServerRequest],
         for session: HarnessSessionHandle
@@ -5255,5 +5308,23 @@ extension FakeHarnessAdapter: HarnessAccountPluginSwitching {
             $0.id == id ? HarnessAccountPlugin(id: $0.id, name: $0.name, marketplace: $0.marketplace,
                                                description: $0.description, isEnabled: enabled) : $0
         }
+    }
+}
+
+@MainActor
+private final class SettleWatchingQueues: CodexQueueRepository {
+    var onSettle: (() -> Void)?
+
+    nonisolated func load(for sessionID: UUID) -> [QueuedFollowUp] { [] }
+    nonisolated func save(_ queue: [QueuedFollowUp], for sessionID: UUID) {}
+    nonisolated func remove(for sessionID: UUID) {}
+    nonisolated func isPaused(for sessionID: UUID) -> Bool { false }
+    nonisolated func setPaused(_ paused: Bool, for sessionID: UUID) {}
+    nonisolated func loadShellDeliveries(for sessionID: UUID) -> [ClaudeShellDelivery] { [] }
+    nonisolated func saveShellDeliveries(_ deliveries: [ClaudeShellDelivery], for sessionID: UUID) {}
+
+    func settle() async {
+        onSettle?()
+        onSettle = nil
     }
 }

@@ -54,6 +54,10 @@ struct ComposerModelControl: View {
             guard !shown, ParityInteraction.currentEventIsKeyboard else { return }
             DispatchQueue.main.async { if !isPresented { isTriggerFocused = true } }
         }
+        .onChange(of: design?.harness) { _, _ in
+            guard NewDesign.isOn, isPresented, design?.isNewTask == false, !menu.canChoose || menu.isEmpty else { return }
+            Task { await load() }
+        }
         .onChange(of: openRequest) { _, request in
             guard let request else { return }
             open(atModels: request.list == .models)
