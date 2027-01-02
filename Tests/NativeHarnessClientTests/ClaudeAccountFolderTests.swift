@@ -355,6 +355,7 @@ import XCTest
         XCTAssertEqual(duringTurn, [providerID], "A turn is not cut off")
         try await turn(.ready)
         try await waitUntil { await adapters.resumedIDs().count == 2 }
+        try await waitUntil { !model.switchingAccounts.contains(task.id) }
         let afterTurn = await adapters.launchOptions()
         XCTAssertNil(afterTurn.last?[key])
         XCTAssertFalse(try XCTUnwrap(model.composerProviderCapabilities(for: current())).contextLimitAppliesLater)
