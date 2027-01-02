@@ -4,16 +4,11 @@ import WinUI
 
 @MainActor
 final class MailNotificationSettings {
-    private struct Shown: Equatable {
-        let accounts: [MailNotificationAccount]
-        let modes: [MailNotificationMode]
-        let fallback: MailNotificationMode
-    }
-
     let view = StackPanel()
     private let accounts: @MainActor () -> [MailNotificationAccount]
     private let context: @MainActor () -> YardletSettingsContext
-    private var shown: Shown?
+    private var shown: [MailNotificationAccount]?
+    private var pickers: [(account: UUID?, control: Button)] = []
 
     init(accounts: @escaping @MainActor () -> [MailNotificationAccount],
          context: @escaping @MainActor () -> YardletSettingsContext) {
@@ -30,13 +25,25 @@ final class MailNotificationSettings {
         }
         view.visibility = .visible
         let listed = accounts()
+        guard listed != shown else { return followModes() }
+        shown = listed
+        KeptKeyboard.keep(in: view) { draw(listed) }
+    }
+
+    private func followModes() {
         let store = MailNotificationModes(defaults: context().defaults)
-        let current = Shown(accounts: listed, modes: listed.map { store.mode(for: $0.id) }, fallback: store.fallbackMode)
-        guard current != shown else { return }
-        shown = current
+        for (account, control) in pickers {
+            let mode = account.map(store.mode(for:)) ?? store.fallbackMode
+            _ = SettingsGroup.choose(MailNotificationMode.allCases.firstIndex(of: mode), in: control)
+        }
+    }
+
+    private func draw(_ listed: [MailNotificationAccount]) {
         view.children.clear()
+        pickers = []
         let setting = YardletSetting.newMail
         let group = SettingsGroup()
+        let store = MailNotificationModes(defaults: context().defaults)
         let options = MailNotificationMode.allCases.map { (value: $0.rawValue, title: $0.title) }
         if listed.count > 1 {
             group.append(SettingsGroup.row(title: setting.title, description: setting.detail).row)
@@ -45,6 +52,7 @@ final class MailNotificationSettings {
                                                   selected: store.mode(for: account.id).rawValue) { value in
                     if let mode = MailNotificationMode(rawValue: value) { store.set(mode, for: account.id) }
                 }
+                pickers.append((account.id, picker))
                 group.append(SettingsGroup.row(title: account.address, control: picker).row)
             }
         } else {
@@ -53,6 +61,7 @@ final class MailNotificationSettings {
                 guard let mode = MailNotificationMode(rawValue: value) else { return }
                 if let account = listed.first { store.set(mode, for: account.id) } else { store.setAll(mode) }
             }
+            pickers.append((listed.first?.id, picker))
             group.append(SettingsGroup.row(title: setting.title, description: setting.detail, control: picker).row)
         }
         view.children.append(group.view)
