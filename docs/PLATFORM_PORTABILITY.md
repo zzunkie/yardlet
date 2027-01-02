@@ -1683,16 +1683,22 @@ folder> -OutDirectory <an empty folder> -SignParameters '…'` writes the signed
 and `releases.win.json`, which go on the release beside the Mac's disk images. `-Release` names the repository as the
 feed, and stops when the app was built from another commit than the one checked out, when the version isn't
 `Packaging/Info.plist`'s, when the folder isn't empty (an older package in it adds a delta to the feed), or when the app
-would lack its relay or the sign-in of GitHub, Google or Microsoft: `Packaging/GoogleOAuthClient.json` and
-`MicrosoftOAuthClient.json` aren't in the repository, so they have to be put into that checkout. When the Windows files
-have to come from a later commit than the tag, the tag stays where the Mac's and Linux's files were made, and the
-release's notes name the Windows commit. `scripts/release.sh`, which prepares the Mac's files, prints this order but does
-not do this part.
+would lack its relay or a required sign-in.
+
+Both `pack.ps1 -Release` and `release-check.yml` require built-in GitHub and Google sign-ins. `place-sign-ins.ps1`
+reads the GitHub client ID from `Packaging/Info.plist`. For Google, put `Packaging/GoogleOAuthClient.json` in the
+checkout or set `YARDLET_GOOGLE_CLIENT_ID`. The script includes Microsoft sign-in when `Packaging/MicrosoftOAuthClient.json`
+supplies a client ID or `YARDLET_MICROSOFT_CLIENT_ID` is set. Without it, people can connect Microsoft 365 with
+[their own app ID](CONNECTORS.md#your-own-microsoft-app).
+
+When the Windows files have to come from a later commit than the tag, the tag stays where the Mac's and Linux's
+files were made, and the release's notes name the Windows commit. `scripts/release.sh`, which prepares the Mac's
+files, prints this order but does not do this part.
 
 Before a release is published, `release-check.yml` compares its Windows files (`scripts/check-windows-release.py`): the
 installer, the zip and the feed are there under the names the links use, the feed names packages that are there with
 their size and checksum, the version is the release's and no test version, the installer and the zip hold the feed's
-package, and the app inside has its update feed, its relay, all three sign-ins and the commit it was built from
+package, and the app inside has its update feed, its relay, both required sign-ins and the commit it was built from
 (`commit.txt`, which `pack.ps1 -Release` puts into it). A missing signature is a warning, and so is another commit than the
 one the release's tag names. A release that carries the last Windows version again is checked with
 `-f windows_version=<that version>`.
