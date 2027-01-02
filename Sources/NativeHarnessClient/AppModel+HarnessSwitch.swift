@@ -57,6 +57,7 @@ extension AppModel {
         if base.sessionChain?.pending != nil { throw HarnessSwitchError.alreadySwitching }
         guard base.harness != target.harness else { throw HarnessSwitchError.sameHarness }
         await detachRuntime(of: current.id, reason: .harnessSwitch)?.value
+        if (try? await conversationArchive.isEnrolled(current.id)) == false { noteConversationOpened(current.id) }
         await readNativeAppTurns(of: base, replacing: base.sessionChain != current.sessionChain)
         if current.sessionChain?.pending == nil {
             await readEarlierClaudeTurns(beforeLeaving: current)

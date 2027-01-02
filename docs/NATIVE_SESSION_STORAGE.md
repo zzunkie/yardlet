@@ -184,10 +184,12 @@ its own: "Continue with another AI" on the limit banner and limit card only open
 
 - **What goes:** preparing a switch builds the handoff once and keeps it on the pending switch (`PendingHarnessSwitch.carry`,
   `HarnessSwitchCarry`) and on the target's range (`TaskHandoffRange.handoff`), so the conversation can later show what
-  was sent. Before sending, the person can view it and choose the key record, a short summary (a 4,000-token budget) or
-  nothing (`HarnessSwitchContextMode`, `AppModel.setHarnessSwitchMode`); the choice rebuilds the context from the archive
-  up to where the switch began, and a return that has to start a new session keeps it. Changing the choice is a
-  settings change (`FollowUpQueue.changeSettings`). The choice is also noted on the draft at once
+  was sent. It is built from the conversation archive; a task that was never opened on this computer, as when a paired
+  device changes its AI, enters the archive first. Before sending, the person can view it and choose the key record, a
+  short summary (a 4,000-token budget) or nothing (`HarnessSwitchContextMode`, `AppModel.setHarnessSwitchMode`); the
+  choice rebuilds the context from the archive up to where the switch began, and a return that has to start a new session
+  keeps it. Changing the choice is a settings change (`FollowUpQueue.changeSettings`). The choice is also noted on the
+  draft at once
   (`TaskComposerDraft.switchMode`), and every send applies it before shaping the message
   (`AppModel.applyChosenHarnessSwitchMode`); when it cannot be saved, the message is not sent and comes back to the
   composer with a note, so a failed save never sends the whole record. A switch prepared before the handoff was kept

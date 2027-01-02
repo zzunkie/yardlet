@@ -163,6 +163,26 @@ final class HarnessSwitchSendTests: XCTestCase {
         XCTAssertTrue(alone.first?.images.isEmpty == true)
     }
 
+    func testATaskThatWasNeverOpenedHereHandsItsConversationOver() async throws {
+        let adapter = SwitchScriptedAdapter(kind: .claudeCode)
+        let (model, record) = try fixture(origin: .cursorAgent, target: .claudeCode, switching: false, adapter: adapter)
+        model.mutateTranscript(for: record.id, publishImmediately: true) { builder in
+            builder = TranscriptBuilder(entries: [
+                TranscriptEntry(createdAt: Date().addingTimeInterval(-300), content: .user(text: "Fix the login", images: [])),
+                TranscriptEntry(createdAt: Date().addingTimeInterval(-299), content: .assistant(text: "Fixed it", isStreaming: false)),
+            ], limit: 10)
+        }
+        await model.flushConversationArchive()
+        let isKnown = try await model.conversationArchive.isEnrolled(record.id)
+        XCTAssertFalse(isKnown)
+
+        try await model.chooseHarnessForNextMessage(.claudeCode, in: record.id)
+        let pending = try XCTUnwrap(model.store.session(record.id)?.sessionChain?.pending)
+        XCTAssertTrue(pending.context.contains("Fix the login"))
+        XCTAssertTrue(pending.context.contains("Fixed it"))
+        XCTAssertEqual(pending.carry?.userMessages, 1)
+    }
+
     func testAChoiceThatCouldNotBeSavedStopsTheMessageInsteadOfSendingTheWholeRecord() async throws {
         let adapter = SwitchScriptedAdapter(kind: .grokBuild)
         let gate = SwitchSaveGate()
