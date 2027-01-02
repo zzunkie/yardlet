@@ -8,7 +8,7 @@ extension MailboxCenter {
             return folder.id
         }
         let id = try await transport.createFolder(name, under: parentID)
-        await readFolders(of: accountID)
+        await recount(accountID)
         return folders[accountID]?.first { $0.id == id }
     }
 
@@ -16,7 +16,7 @@ extension MailboxCenter {
         let (accountID, folder) = try ownFolder(selection)
         let transport = try managing(accountID)
         try await transport.renameFolder(folder.id, to: name)
-        await readFolders(of: accountID)
+        await recount(accountID)
         if self.folder(selection) == nil { forgetList(selection) }
     }
 
@@ -25,7 +25,7 @@ extension MailboxCenter {
         let transport = try managing(accountID)
         try await transport.deleteFolder(folder.id)
         forgetList(selection)
-        await readFolders(of: accountID)
+        await recount(accountID)
     }
 
     func deletion(of selection: MailboxSelection) -> MailFolderDeletion? {
@@ -92,12 +92,5 @@ extension MailboxCenter {
         listFailures[selection] = nil
         moreFailures[selection] = nil
         if lastChosen == selection { lastChosen = nil }
-    }
-
-    private func readFolders(of accountID: UUID) async {
-        guard let transport = transports[accountID] else { return }
-        let generation = generation
-        guard let list = try? await transport.folders(), generation == self.generation else { return }
-        takeFolders(list, of: accountID)
     }
 }

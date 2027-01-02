@@ -85,7 +85,7 @@ extension MailboxCenter {
                                 prior: states(of: Set(changes.keys), known: known), before: parts.isEmpty ? nil : snapshot())
         if !parts.isEmpty {
             changeLog.add(run)
-            update(changes)
+            run.unread = update(changes)
         }
         return run
     }
@@ -135,6 +135,7 @@ extension MailboxCenter {
         changeLog.finish(run, failed: failed)
         if !failed.isEmpty { restore(failed, of: run, before: later) }
         run.before = nil
+        recountLater(run.isCountedAgain.union(failed.map(\.accountID)))
         undo.rename(renamed, messages: messages)
         if let change = run.parts.first?.change { pushUndo(change, actions) }
         if run.regroupings != regroupings {

@@ -13,6 +13,7 @@ extension MailboxCenter {
 
     func load(_ selection: MailboxSelection) async {
         lastChosen = selection
+        stalledMore.remove(selection)
         await read(selection)
     }
 
@@ -31,7 +32,9 @@ extension MailboxCenter {
             let kept = keepsPages ? folderLists[selection] ?? [] : []
             let list = Self.joined(page, to: kept, next: folderNextPages[selection])
             var replay = MailListReplay(list.threads, role: folder.role, folderID: folder.id)
-            changeLog.replay(&replay, in: accountID, since: asked) { $0.rebase(selection, $1, asked: asked) }
+            changeLog.replay(&replay, in: accountID, since: asked) { run, list in
+                run.rebase(selection, list, asked: asked, besides: changeLog.settled(after: run, by: asked))
+            }
             folderLists[selection] = replay.threads
             folderNextPages[selection] = list.next
             listFailures[selection] = nil
@@ -69,12 +72,20 @@ extension MailboxCenter {
         guard !loadingMore.contains(selection), hasMore(selection) else { return }
         loadingMore.insert(selection)
         defer { loadingMore.remove(selection) }
-        let replaced = await readMore(selection)
-        if !replaced.isEmpty, hasMore(selection) { await readMore(selection, only: replaced) }
+        stalledMore.remove(selection)
+        var wanted: Set<UUID>?
+        for _ in 0..<Self.mostPageTries {
+            let replaced = await readMore(selection, only: wanted)
+            guard !replaced.isEmpty, hasMore(selection) else { return }
+            guard !Task.isCancelled else { break }
+            wanted = replaced
+        }
+        stalledMore.insert(selection)
     }
 
-    @discardableResult
-    private func readMore(_ selection: MailboxSelection, only wanted: Set<UUID>? = nil) async -> Set<UUID> {
+    static let mostPageTries = 3
+
+    private func readMore(_ selection: MailboxSelection, only wanted: Set<UUID>?) async -> Set<UUID> {
         let generation = generation, asked = changeLog.beginReading()
         defer { changeLog.endReading(asked) }
         var replaced: Set<UUID> = []
@@ -82,10 +93,10 @@ extension MailboxCenter {
         func settled(_ page: MailPage, role: MailFolderRole, folderID: String?, in id: UUID,
                      _ list: WritableKeyPath<ListSnapshot, [MailThreadSummary]?>) -> [MailThreadSummary] {
             var replay = MailListReplay(page.threads, role: role, folderID: folderID)
-            changeLog.replay(&replay, in: id, since: asked) { run, threads in
+            changeLog.replay(&replay, in: id, since: asked) { run, page in
                 guard let old = run.before?[keyPath: list] else { return }
                 let known = Set(old.map(\.id))
-                run.before?[keyPath: list] = old + threads.filter { !known.contains($0.id) }
+                run.before?[keyPath: list] = old + page.threads.filter { !known.contains($0.id) }
             }
             return replay.threads
         }
@@ -154,14 +165,16 @@ extension MailboxCenter {
         let generation = generation
         isLoading = true
         defer { if generation == self.generation { isLoading = false } }
+        let counted = changeLog.beginReading()
         await withTaskGroup(of: (UUID, [MailFolder]?).self) { group in
             for (id, transport) in transports {
                 group.addTask { (id, try? await transport.folders()) }
             }
             for await (id, list) in group where generation == self.generation {
-                if let list { takeFolders(list, of: id) }
+                if let list { takeFolders(list, of: id, asked: counted) }
             }
         }
+        changeLog.endReading(counted)
         let asked = changeLog.beginReading()
         defer { changeLog.endReading(asked) }
         await withTaskGroup(of: (UUID, Result<MailInboxReading, Error>).self) { group in

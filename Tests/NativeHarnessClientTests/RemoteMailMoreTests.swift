@@ -134,6 +134,34 @@ final class RemoteMailMoreTests: XCTestCase {
         XCTAssertLessThan(try XCTUnwrap(asked.max()), RemoteProtocol.maxMailCalendarCallBytes * 3 / 4)
     }
 
+    func testAMoveOfLongConversationsIsAnsweredBelowTheSizeAnAnswerMayHave() async throws {
+        let sizes = Sizes(), perThread = 130
+        @Sendable nonisolated func id(_ thread: String, _ index: Int, _ mark: String) -> String {
+            "\(thread)/\(index)/\(mark)/" + String(repeating: "A/", count: 100)
+        }
+        let client = RemoteMailTransport(accountID: UUID(), told: RemoteMailWire.Abilities(moving, readsAttachments: false),
+                                         call: { _, data, _ in
+            let call = try RemoteMailWire.decode(RemoteMailWire.Call.self, data)
+            var result = MailChangeResult()
+            for thread in call.threadIDs ?? [] {
+                let moved = MailMovedMessages(ids: (0..<perThread).map { id(thread, $0, "new") }, origin: "F-inbox",
+                                              was: (0..<perThread).map { id(thread, $0, "old") })
+                result.done[thread] = .init(threadID: thread, undo: .moved(from: "F-trash", to: "F-inbox"), messages: [moved])
+            }
+            let answer = RemoteMailWire.encode(RemoteMailWire.ChangeResult(result))
+            await sizes.note(answer.count)
+            return answer
+        })
+        let ids = (0..<250).map { "thread\($0)" }
+        let moved = await client.change(ids, .trashed)
+        XCTAssertEqual(moved.failed, [:])
+        XCTAssertEqual(moved.done.count, 250)
+        XCTAssertTrue(moved.done.values.allSatisfy { $0.messages?.first?.ids.count == perThread })
+        let answered = await sizes.all
+        XCTAssertGreaterThan(answered.reduce(0, +), RemoteProtocol.maxServerMessageBytes)
+        XCTAssertLessThan(try XCTUnwrap(answered.max()), RemoteProtocol.maxServerMessageBytes / 2)
+    }
+
     func testAChangeOfOneThreadIsCheckedLikeManyChanges() async throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("RemoteMailOneChange")))
         let model = AppModel(store: SessionStore(repository: InMemorySessionRepository()),

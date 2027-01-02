@@ -97,7 +97,7 @@ struct MailDesignRows: View {
 
     @ViewBuilder private func more(_ isEmpty: Bool) -> some View {
         if window.searchResults == nil, window.searchText.isEmpty, center.hasMore(window.mailbox) {
-            if window.filter.isActive {
+            if window.filter.isActive || center.stalledMore.contains(window.mailbox) {
                 Button(L10n.string("Load more")) { Task { await center.loadMore(window.mailbox) } }
                     .designButton(.quiet, height: DesignMetrics.small)
                     .frame(maxWidth: .infinity)

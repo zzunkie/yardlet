@@ -309,9 +309,14 @@ connector › **Mail (IMAP)**, as Apple Mail and Thunderbird add them.
   shown. What a change under way would put back if it fails is kept from that same list, so a refused thread returns to
   the inbox or the promotions it belongs in now without another reading. A reading that began before the newest one
   shown is dropped: it tells of no new mail, and the watch asks again. A next page asked for before its list was read
-  anew is dropped as well and asked for once more from the new list. A change that fails takes back only itself: the
-  changes made to the same thread after it, done or under way, are made again to what comes back, and its unread
-  count comes back unless the numbers were read from the service meanwhile. Threads moved from many mailboxes at once change every list in one pass.
+  anew is dropped as well and asked for again from the new list, three times at most; after that the list's foot offers
+  **Load more**. A change that fails takes back only itself: the
+  changes made to the same thread after it, done or under way, are made again to what comes back. A refused
+  star or read mark never adds a thread to a list it has left, and a refused move never brings back what another move took
+  since. Each change keeps what it took off or added to a mailbox's unread number, thread by thread: nothing for mail
+  not loaded yet. A refusal gives back just that, and numbers read from the service while changes are under way have
+  theirs added, then are read once more when those are done. A search's results are kept as the service gave them, with
+  the changes made since put on top in order (`MailResultChanges`), so refusals in any order leave what the service has. Threads moved from many mailboxes at once change every list in one pass.
 - **Mailboxes.** Labels on Gmail (`labels`, a nested one named `Parent/Name`; renaming one renames those under it),
   folders on Graph (`mailFolders`, `childFolders`) and folders on IMAP (`CREATE`, `RENAME`, `DELETE`, named in
   modified UTF-7 under the parent's delimiter) are made, renamed and deleted; the system folders are not. A name is
@@ -514,7 +519,7 @@ favorite past the 50 is refused with a message, never dropped. Every window that
 | `Domain/MailStreamCalls.swift`, `Platform/macOS/MacMailSocket.swift`, `Platform/Windows/WindowsMailSocket.swift` | The connections on the Mac and Windows, and ending what waits on one that closes |
 | `Presentation/Connectors/MailAccountDraft.swift`, `MailAccountWords.swift`, `Views/AppShell/MailAccountSetupPage.swift`, `WinUI/MailConnectorPage.swift` | Adding an IMAP account: what is typed and its words, and the page on the Mac and on Windows |
 | `Presentation/MailboxCenter.swift`, `Presentation/MailboxCenter+*.swift` | The app's mailbox (`MailboxCenter`): accounts and opened threads, then lists and pages, the watch, writing, changes and Undo, the lists' local state, mailboxes, and search, a file each |
-| `Presentation/MailUndoStack.swift`, `Presentation/MailChangeLog.swift`, `Presentation/MailFolderIndex.swift` | Undo's steps and the newest one's five seconds; the changes under way or just done, made again to a list that arrives late; an account's mailboxes by ID and role, and which of them a change touched |
+| `Presentation/MailUndoStack.swift`, `Presentation/MailChangeLog.swift`, `Presentation/MailResultChanges.swift`, `Presentation/MailFolderIndex.swift` | Undo's steps and the newest one's five seconds; the changes under way or just done, made again to a list that arrives late; the same for a search's results; an account's mailboxes by ID and role, and which of them a change touched |
 | `Presentation/MailWindowState.swift`, `Presentation/MailWindowState+*.swift` | A window's view of the mailbox: what it shows and chose, changes from it, writing and sending |
 | `Presentation/MailListPicks.swift`, `Presentation/MailPromotionsLine.swift`, `Presentation/MailFolderPanelLine.swift`, `Presentation/MailFavoriteStrip.swift`, `Presentation/MailFolderActions.swift`, `Presentation/MailThreadMenu.swift`, `Presentation/MailThreadOrigins.swift`, `Presentation/MailDragHold.swift` | The next design's list: several threads chosen and the filter, the promotions row, the mailbox panel's lines, favorites, what a mailbox and a thread offer, where a thread is and may go, and what a drag holds |
 | `Views/Mail/Design/` | The next design on the Mac: the list, its panel, favorites, drags, notices and keys, and the thread |

@@ -20,7 +20,8 @@ final class MailChangeRun {
     var before: MailboxCenter.ListSnapshot?
     fileprivate(set) var startedAt = 0
     fileprivate(set) var finishedAt: Int?
-    fileprivate(set) var counted: Set<UUID>
+    var unread: [String: [MailThreadKey: Int]] = [:]
+    var isCountedAgain: Set<UUID> = []
     private var readAt: [MailChangeLog.Place: Int] = [:]
     fileprivate(set) var failed: Set<MailThreadKey> = []
 
@@ -35,20 +36,20 @@ final class MailChangeRun {
         self.prior = prior
         self.before = before
         accounts = Set(parts.map(\.accountID))
-        counted = accounts
     }
 
     func isMissing(from before: MailChangeRun, in place: MailChangeLog.Place) -> Bool {
         finishedAt.map { $0 > before.readAt[place] ?? 0 } ?? true
     }
 
-    func rebase(_ id: UUID, inbox: [MailThreadSummary], promotions: [MailThreadSummary]?, isSplit: Bool, asked: Int) {
+    func rebase(_ id: UUID, inbox: [MailThreadSummary], promotions: [MailThreadSummary]?, isSplit: Bool, folderID: String?,
+                asked: Int, besides settled: [MailChangeRun]) {
         guard let before else { return }
         readAt[.inbox(id)] = asked
         if promotions != nil { readAt[.promotions(id)] = asked }
         let read = Set((inbox + (promotions ?? [])).map(\.id))
         func missing(_ old: [MailThreadSummary]?) -> [MailThreadSummary] {
-            (old ?? []).filter { changes[$0.id] != nil && !read.contains($0.id) }
+            lifted(from: old, besides: read, role: .inbox, folderID: folderID, settled)
         }
         let fromInbox = missing(before.inboxes[id]), fromPromotions = missing(before.promotions[id])
         self.before?.inboxes[id] = MailListReplay.adding(isSplit ? fromInbox : fromInbox + fromPromotions, to: inbox)
@@ -59,12 +60,22 @@ final class MailChangeRun {
         }
     }
 
-    func rebase(_ selection: MailboxSelection, _ list: [MailThreadSummary], asked: Int) {
+    func rebase(_ selection: MailboxSelection, _ list: MailListReplay, asked: Int, besides settled: [MailChangeRun]) {
         guard let before else { return }
         readAt[.folder(selection)] = asked
-        let read = Set(list.map(\.id))
-        let missing = (before.folderLists[selection] ?? []).filter { changes[$0.id] != nil && !read.contains($0.id) }
-        self.before?.folderLists[selection] = MailListReplay.adding(missing, to: list)
+        let missing = lifted(from: before.folderLists[selection], besides: Set(list.threads.map(\.id)), role: list.role,
+                             folderID: list.folderID, settled)
+        self.before?.folderLists[selection] = MailListReplay.adding(missing, to: list.threads)
+    }
+
+    private func lifted(from old: [MailThreadSummary]?, besides read: Set<MailThreadKey>, role: MailFolderRole?, folderID: String?,
+                        _ settled: [MailChangeRun]) -> [MailThreadSummary] {
+        var replay = MailListReplay((old ?? []).filter { thread in
+            !read.contains(thread.id) && changes[thread.id]?.leaves(role, folderID) == true
+        }, role: role, folderID: folderID)
+        guard !replay.threads.isEmpty else { return [] }
+        for run in settled { replay.apply(run) }
+        return replay.threads
     }
 }
 
@@ -74,6 +85,7 @@ final class MailChangeLog {
         case inbox(UUID)
         case promotions(UUID)
         case folder(MailboxSelection)
+        case numbers(UUID)
     }
 
     private(set) var runs: [MailChangeRun] = []
@@ -108,8 +120,12 @@ final class MailChangeLog {
         runs.append(run)
     }
 
-    func recounted(_ id: UUID) {
-        for run in runs where run.finishedAt == nil { run.counted.remove(id) }
+    func isCounted(_ run: MailChangeRun, in id: UUID) -> Bool {
+        run.finishedAt.map { $0 > taken[.numbers(id)] ?? 0 } ?? true
+    }
+
+    func settled(after run: MailChangeRun, by reading: Int) -> [MailChangeRun] {
+        runs(after: run).filter { $0.finishedAt.map { $0 <= reading } ?? false }
     }
 
     func runs(after run: MailChangeRun) -> [MailChangeRun] {
@@ -124,9 +140,9 @@ final class MailChangeLog {
     }
 
     func replay(_ list: inout MailListReplay, in id: UUID, since reading: Int,
-                keeping keep: (MailChangeRun, [MailThreadSummary]) -> Void) {
+                keeping keep: (MailChangeRun, MailListReplay) -> Void) {
         for run in runs(in: id, since: reading) {
-            if run.finishedAt == nil { keep(run, list.threads) }
+            if run.finishedAt == nil { keep(run, list) }
             list.apply(run)
         }
     }
@@ -199,6 +215,10 @@ extension MailThreadChange {
         case .spam: role == .spam
         case let .moved(_, to): folderID == to
         }
+    }
+
+    func unread(after isUnread: Bool) -> Bool {
+        if case let .read(read) = self { !read } else { isUnread }
     }
 
     func marking(_ thread: MailThreadSummary) -> MailThreadSummary {

@@ -65,9 +65,8 @@ extension MailboxCenter {
     }
 
     func readMissed(_ id: UUID) async {
-        guard !isLoading, failures[id] != nil || promotionFailures[id] != nil || folders[id] == nil, let transport = transports[id] else { return }
-        let generation = generation
-        if folders[id] == nil, let list = try? await transport.folders(), generation == self.generation { takeFolders(list, of: id) }
+        guard !isLoading, failures[id] != nil || promotionFailures[id] != nil || folders[id] == nil, transports[id] != nil else { return }
+        if folders[id] == nil { await recount(id) }
         if failures[id] != nil || promotionFailures[id] != nil { await reread(id, arrived: []) }
     }
 
@@ -97,14 +96,10 @@ extension MailboxCenter {
 
     func recount(_ id: UUID) async {
         guard let transport = transports[id] else { return }
-        let generation = generation
+        let generation = generation, asked = changeLog.beginReading()
+        defer { changeLog.endReading(asked) }
         guard let list = try? await transport.folders(), generation == self.generation else { return }
-        takeFolders(list, of: id)
-    }
-
-    func takeFolders(_ list: [MailFolder], of id: UUID) {
-        changeLog.recounted(id)
-        if folders[id] != list { folders[id] = list }
+        takeFolders(list, of: id, asked: asked)
     }
 
     private func cursor(for id: UUID) -> String? {

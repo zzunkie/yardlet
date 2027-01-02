@@ -49,6 +49,7 @@ final class MailboxCenter {
     var listFailures: [MailboxSelection: MailFailure] = [:]
     var moreFailures: [MailboxSelection: MailFailure] = [:]
     var moreInboxFailures: [UUID: MailFailure] = [:]
+    var stalledMore: Set<MailboxSelection> = []
     var hasUnseenMail = false
     @ObservationIgnored var unseenThreads: Set<MailThreadKey> = []
 
@@ -162,6 +163,7 @@ final class MailboxCenter {
         listFailures = listFailures.filter { $0.key.accountID.map(kept.contains) ?? false }
         moreFailures = [:]
         moreInboxFailures = [:]
+        stalledMore = []
         loadingFolders = []
         isLoading = false
         for key in openedOrder where !kept.contains(key.accountID) { opened[key] = nil }

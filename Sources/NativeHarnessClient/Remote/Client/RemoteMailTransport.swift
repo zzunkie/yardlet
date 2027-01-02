@@ -98,7 +98,7 @@ struct RemoteMailTransport: MailAccountTransport {
         return result
     }
 
-    static let movesAtOnce = 250
+    static let movesAtOnce = 40
     static let largestChange = 512 * 1_024
 
     static func batches(_ ids: [String], _ messages: [String: [MailMovedMessages]], most: Int) -> [[String]] {

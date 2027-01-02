@@ -81,17 +81,13 @@ extension MailWindowState {
         let chosen = selection, chosenAt = choosing, started = listing, acted = Set(keys)
         let before = rows(in: center)
         let next = chosen.flatMap { Self.neighbor(of: $0, in: before.filter { !acted.contains($0.id) || $0.id == chosen }) }?.id
-        let results = NewDesign.isOn ? searchResults : nil
-        if results != nil { reflect(change ?? .archived, on: keys) }
+        let reflected = NewDesign.isOn ? reflect(change ?? .archived, on: keys, isDone: false) : nil
         Task {
             let outcome = await work()
             note(outcome)
             let isSameList = !NewDesign.isOn || listing == started
             if isSameList, change?.movesThread != false { picks.drop(outcome.done.keys) }
-            let staying = outcome.unchanged.union(outcome.failed.keys)
-            if isSameList, let results, let shown = searchResults, !staying.isEmpty {
-                searchResults = Self.takingBack(change, in: shown, to: results, staying)
-            }
+            if let reflected { finishReflecting(reflected, besides: outcome.unchanged.union(outcome.failed.keys)) }
             guard let chosen, selection == chosen, acted.contains(chosen) else { return }
             if let failure = outcome.failed[chosen] {
                 self.failure = failure
@@ -104,12 +100,5 @@ extension MailWindowState {
                 thread = center.openedThread(outcome.done[chosen] ?? chosen) ?? thread
             }
         }
-    }
-
-    private static func takingBack(_ change: MailThreadChange?, in shown: [MailThreadSummary], to results: [MailThreadSummary],
-                                   _ staying: Set<MailThreadKey>) -> [MailThreadSummary] {
-        guard let change, !change.movesThread else { return MailboxCenter.restoring(shown, results, staying) }
-        let old = Dictionary(results.filter { staying.contains($0.id) }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        return shown.map { thread in old[thread.id].map { change.takingBack(thread, to: $0) } ?? thread }
     }
 }

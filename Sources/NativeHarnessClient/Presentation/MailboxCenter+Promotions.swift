@@ -54,7 +54,9 @@ extension MailboxCenter {
         var inbox = MailListReplay(list.threads, role: .inbox, folderID: inboxID)
         var promoted = sorted.map { MailListReplay($0.threads, role: .inbox, folderID: inboxID) }
         for run in changeLog.runs(in: id, since: asked) {
-            if run.finishedAt == nil { run.rebase(id, inbox: inbox.threads, promotions: promoted?.threads, isSplit: isSplit, asked: asked) }
+            if run.finishedAt == nil { run.rebase(id, inbox: inbox.threads, promotions: promoted?.threads, isSplit: isSplit,
+                                                     folderID: inboxID, asked: asked,
+                                                     besides: changeLog.settled(after: run, by: asked)) }
             inbox.apply(run)
             promoted?.apply(run)
         }

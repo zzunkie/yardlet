@@ -162,6 +162,101 @@ final class MailChangeOrderTests: XCTestCase {
         }
     }
 
+    func testARefusedStarOrMoveNeverBringsBackMailThatWentSince() async throws {
+        for first in [MailThreadChange.starred(true), .trashed] {
+            for isReadAgain in [true, false] {
+                let transport = fixture(3)
+                let center = try await center(transport)
+                await transport.holdChanges()
+                let refused = Task { await center.change([self.key(0)], first) }
+                try await waitUntil { center.changeLog.runs.count == 1 }
+                await transport.holdNoMoreChanges()
+                await center.change([key(0)], .archived)
+                if isReadAgain { await center.refresh() }
+                XCTAssertEqual(ids(center.threads), ["t1", "t2"])
+                await transport.fail(["t0"])
+                await transport.failNextInboxRead()
+                await transport.releaseChanges()
+                let outcome = await refused.value
+                XCTAssertNotNil(outcome.failed[key(0)])
+                XCTAssertEqual(ids(center.threads), ["t1", "t2"], "It was archived after that")
+            }
+        }
+    }
+
+    func testUnreadNumbersReadWhileMailChangesCountEachChangeOnce() async throws {
+        let transport = fixture(4)
+        await transport.setPageSize(2)
+        let center = try await center(transport)
+        await center.change([key(0)], .read(false))
+        await center.change([key(2)], .read(false))
+        await center.recount(work.id)
+        XCTAssertEqual(center.unreadInInboxes, 2)
+        await transport.holdChanges()
+        let read = Task { await center.change([self.key(0)], .read(true)) }
+        let unloaded = Task { await center.change([self.key(2)], .read(true)) }
+        try await waitUntil { center.changeLog.runs.count == 2 }
+        XCTAssertEqual(center.unreadInInboxes, 1, "Mail not loaded yet takes nothing off")
+        await center.recount(work.id)
+        XCTAssertEqual(center.unreadInInboxes, 1, "The service does not know of the change yet")
+        await center.loadMore(.allInboxes)
+        XCTAssertEqual(ids(center.threads), ["t0", "t1", "t2", "t3"])
+        await transport.fail(["t2"])
+        await transport.failNextFoldersRead()
+        await transport.releaseChanges()
+        _ = await (read.value, unloaded.value)
+        XCTAssertEqual(center.unreadInInboxes, 1, "Only what was taken off is given back")
+        XCTAssertEqual(center.threads.map(\.isUnread), [false, false, true, false])
+    }
+
+    func testStarringAndUnstarringInASearchThatBothFailLeaveItAsItWas() async throws {
+        for failsBoth in [true, false] {
+            let transport = fixture(2)
+            let center = try await center(transport)
+            let window = MailWindowState()
+            window.searchText = "0"
+            window.runSearch(in: center)
+            try await waitUntil { window.searchResults?.count == 1 }
+            await transport.holdChanges()
+            window.apply(.starred(true), to: [key(0)], in: center)
+            try await waitUntil { center.changeLog.runs.count == 1 }
+            XCTAssertEqual(window.searchResults?.first?.isStarred, true)
+            if !failsBoth { await transport.holdNoMoreChanges() }
+            window.apply(failsBoth ? .starred(false) : .read(false), to: [key(0)], in: center)
+            try await waitUntil { failsBoth ? center.changeLog.runs.count == 2 : center.undo.canUndo }
+            await transport.fail(["t0"])
+            await transport.releaseChanges()
+            try await waitUntil { center.changeLog.runs.isEmpty && window.changeFailures == 1 }
+            XCTAssertEqual(window.searchResults?.map(\.isStarred), [false])
+            XCTAssertEqual(window.searchResults?.map(\.isUnread), [!failsBoth])
+            XCTAssertEqual(center.threads.first?.isStarred, false)
+        }
+    }
+
+    func testAListReplacedAgainAndAgainIsAskedForThreeTimes() async throws {
+        for replacements in [2, 3] {
+            let transport = fixture(6)
+            await transport.setPageSize(2)
+            let center = try await center(transport)
+            await transport.holdInbox()
+            let more = Task { await center.loadMore(.allInboxes) }
+            for round in 1...replacements {
+                try await waitUntilInboxWaits(transport)
+                await center.refresh()
+                if round < replacements { await transport.holdInbox() }
+                await transport.releaseInbox()
+            }
+            await more.value
+            let isStalled = replacements == 3
+            XCTAssertEqual(center.stalledMore, isStalled ? [.allInboxes] : [])
+            XCTAssertEqual(center.threads.count, isStalled ? 2 : 4)
+            XCTAssertTrue(center.loadingMore.isEmpty)
+            await center.loadMore(.allInboxes)
+            XCTAssertTrue(center.stalledMore.isEmpty)
+            XCTAssertEqual(center.threads.count, isStalled ? 4 : 6)
+        }
+    }
+
     func testAMoveDoneInTheOldListLeavesMailOpenedAgainInTheNewOne() async throws {
         for reopens in [true, false] {
             let transport = fixture(4)

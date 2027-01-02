@@ -47,7 +47,7 @@ extension MailWindowState {
         renewListing()
         center.noteReading(in: self)
         isSearching = true
-        if searchResults == nil { searchResults = [] }
+        if searchResults == nil { setResults([]) }
         searching = Task { [weak self] in
             let found = await center.mail(with: address)
             guard let self, !Task.isCancelled, self.person?.address == address else { return }
@@ -59,23 +59,5 @@ extension MailWindowState {
         if let address = person?.address { return readMail(with: address, in: center) }
         if searchResults != nil { return runSearch(in: center) }
         Task { await center.load(mailbox) }
-    }
-
-    func reflect(_ change: MailThreadChange, on keys: [MailThreadKey]) {
-        guard let results = searchResults else { return }
-        let changed = Set(keys)
-        func edited(_ edit: (inout MailThreadSummary) -> Void) -> [MailThreadSummary] {
-            results.map { summary in
-                guard changed.contains(summary.id) else { return summary }
-                var summary = summary
-                edit(&summary)
-                return summary
-            }
-        }
-        switch change {
-        case let .read(read): searchResults = edited { $0.isUnread = !read }
-        case let .starred(starred): searchResults = edited { $0.isStarred = starred }
-        default: searchResults = results.filter { !changed.contains($0.id) }
-        }
     }
 }
