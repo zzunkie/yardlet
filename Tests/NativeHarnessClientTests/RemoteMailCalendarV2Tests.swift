@@ -767,6 +767,7 @@ final class RemoteMailCalendarV2Tests: XCTestCase {
         )))
         XCTAssertTrue(sendResp.ok, "\(String(describing: sendResp.error))")
 
+        try await waitUntil { audit.entries().contains { $0.type == "mailCalendarV2" } }
         let entries = audit.entries()
         let v2Entries = entries.filter { $0.type == "mailCalendarV2" }
         XCTAssertEqual(v2Entries.count, 1)
