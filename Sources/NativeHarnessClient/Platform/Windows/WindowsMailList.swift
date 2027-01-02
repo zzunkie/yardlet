@@ -166,7 +166,6 @@ extension MailFolderPanelLine {
         switch self {
         case .all: .allInboxes
         case .promotions: .promotions
-        case let .favorite(favorite, _, _): favorite.selection
         case let .folder(folder, account, _, _, _): .folder(accountID: account.id, folderID: folder.id)
         default: nil
         }

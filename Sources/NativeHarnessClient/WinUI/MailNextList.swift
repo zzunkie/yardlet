@@ -25,8 +25,7 @@ final class MailNextList: MailListing {
     private let openLink: @MainActor (URL) -> Void
     private let log: QAEventLog
     private let search = DesignEntry(L10n.string("Search mail"), kind: .search)
-    private let beside = Border()
-    private let covering = Grid()
+    private let stage = Grid()
     private let google = StackPanel()
     private let googleWords = SidebarStyle.label("", size: DesignParts.captionSize)
     private lazy var questions = MailFolderQuestions(center: center, window: window) { [weak self] in self?.view }
@@ -41,8 +40,7 @@ final class MailNextList: MailListing {
         takeKeyboard: { [weak self] in self?.title.takeKeyboard() }), log: log)
     private lazy var panel: MailNextFolderPanel = {
         let panel = MailNextFolderPanel(questions: questions, openLink: openLink, openConnectors: doors.openConnectors)
-        panel.view.margin = DesignParts.sides(6, 0, 6, 8)
-        covering.children.append(panel.view)
+        stage.children.append(panel.view)
         return panel
     }()
     private lazy var drag = MailNextDrag(questions: questions, doors: .init(
@@ -50,10 +48,11 @@ final class MailNextList: MailListing {
         scroll: { [weak self] in
             guard let self, self.window.showsFolders else { return false }
             return self.panel.scroll(at: $0, in: $1, seconds: $2)
-        }), log: log)
+        }, ended: { [weak self] in self?.hideRows() }), log: log)
     private var typed = ""
     private var waiting: Task<Void, Never>?
     private var drawn: Drawing?
+    private var showsPanel = false
     private var generation = 0
     private var isStopped = true
 
@@ -103,33 +102,19 @@ final class MailNextList: MailListing {
 
     private func layOut() {
         view.background = WindowsTheme.innerRail.brush
-        MailParts.rows(view, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
+        MailParts.rows(view, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
         search.view.margin = DesignParts.sides(8, 10, 8, 6)
         view.children.append(search.view)
         try? Grid.setRow(title.view, 1)
         view.children.append(title.view)
-        let listed = Grid()
-        MailParts.rows(listed, [SidebarStyle.auto, SidebarStyle.star])
-        listed.children.append(favorites.view)
-        try? Grid.setRow(rows.view, 1)
-        listed.children.append(rows.view)
-        beside.background = SidebarStyle.clear
-        try? AutomationProperties.setAccessibilityView(beside, .raw)
-        covering.children.append(beside)
-        covering.visibility = .collapsed
-        let stage = Grid()
-        stage.children.append(listed)
-        stage.children.append(covering)
-        try? Grid.setRow(stage, 2)
+        try? Grid.setRow(favorites.view, 2)
+        view.children.append(favorites.view)
+        stage.children.append(rows.view)
+        try? Grid.setRow(stage, 3)
         view.children.append(stage)
         makeGoogleNote()
-        try? Grid.setRow(google, 3)
+        try? Grid.setRow(google, 4)
         view.children.append(google)
-        listed.gotFocus.addHandler { [weak self] _, args in
-            guard let self, self.window.showsFolders, self.covering.visibility == .visible,
-                  (args?.originalSource as? WinUI.Control)?.focusState == .keyboard else { return }
-            self.window.showsFolders = false
-        }
     }
 
     private func makeGoogleNote() {
@@ -164,10 +149,6 @@ final class MailNextList: MailListing {
                 self.window.showsFolders = false
             default: break
             }
-        }
-        beside.pointerPressed.addHandler { [weak self] _, args in
-            args?.handled = true
-            self?.window.showsFolders = false
         }
     }
 
@@ -237,7 +218,7 @@ final class MailNextList: MailListing {
         title.show(next.title)
         favorites.show(next.favorites)
         showFolders(next.panel, was: last?.panel != nil)
-        rows.draw(next.rows)
+        if rows.view.visibility == .visible { rows.draw(next.rows) }
         ConnectorSetupParts.show(google, when: !next.google.isEmpty)
         if !next.google.isEmpty, next.google != last?.google {
             WholeWords.show(MailListText.missingGoogleAccounts(next.google), in: googleWords)
@@ -248,18 +229,32 @@ final class MailNextList: MailListing {
 
     private func showFolders(_ state: MailNextFolderPanel.State?, was isOpen: Bool) {
         guard let state else {
-            guard isOpen || covering.visibility == .visible else { return }
+            guard isOpen || showsPanel else { return }
             if panel.hasKeyboard { title.takeKeyboard() }
+            showsPanel = false
             panel.close()
-            covering.visibility = .collapsed
+            rows.view.opacity = 1
+            if rows.view.visibility == .collapsed {
+                rows.view.visibility = .visible
+                try? rows.view.updateLayout()
+            }
             return log.write("mail list: folders closed")
         }
         panel.show(state)
-        guard covering.visibility != .visible else { return }
-        covering.visibility = .visible
+        guard !showsPanel else { return }
+        showsPanel = true
         panel.open()
+        rows.view.opacity = 0
         log.write("mail list: folders open")
-        if TaskDrag.inWindow(of: view)?.isDragging != true { panel.takeKeyboard() }
+        guard TaskDrag.inWindow(of: view)?.isDragging != true else { return }
+        panel.takeKeyboard()
+        hideRows()
+    }
+
+    private func hideRows() {
+        guard showsPanel, rows.view.visibility == .visible else { return }
+        if KeptKeyboard(in: rows.view) != nil { panel.takeKeyboard() }
+        rows.view.visibility = .collapsed
     }
 
     private func tell(_ next: Drawing, after last: Drawing?) {
@@ -272,7 +267,7 @@ final class MailNextList: MailListing {
 
     private func target(at point: CGPoint, in root: UIElement) -> MailNextTarget? {
         if window.showsFolders, panel.contains(point, in: root) { return panel.target(at: point, in: root) }
-        return title.target(at: point, in: root) ?? (window.showsFolders ? nil : favorites.target(at: point, in: root))
+        return title.target(at: point, in: root) ?? favorites.target(at: point, in: root)
     }
 
     private func spring(_ opener: WindowsMailOpener) {

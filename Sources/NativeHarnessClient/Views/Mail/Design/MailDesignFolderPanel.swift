@@ -6,7 +6,7 @@ struct MailDesignFolderPanel: View {
     @Environment(\.yardletInterfaceScale) private var scale
 
     var body: some View {
-        let lines = MailFolderPanelLine.lines(in: center, window: window, listsFavorites: false)
+        let lines = MailFolderPanelLine.lines(in: center, window: window)
         VStack(spacing: 0) {
             if MailFolderPanelLine.offersSearch(in: center) {
                 DesignField(label: L10n.string("Find a mailbox"), text: $window.folds.query,
@@ -48,8 +48,6 @@ struct MailDesignFolderPanel: View {
             note(message)
         case .nothingFound:
             note(L10n.string("No mailboxes found"))
-        case .favoritesHeading, .favorite, .rule:
-            EmptyView()
         }
     }
 

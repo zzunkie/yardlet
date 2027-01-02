@@ -12,6 +12,8 @@ final class MailNextFolderPanel {
         var stars: Set<MailFavorite.ID>?
         var order: [UUID]
         var unable: Set<UUID>
+
+        var firstAccount: String? { order.first.map { "\($0)" } }
     }
 
     private enum Element {
@@ -26,8 +28,7 @@ final class MailNextFolderPanel {
         }
     }
 
-    let view: Grid
-    private let panel: DesignPanel
+    let view = Grid()
     private let questions: MailFolderQuestions
     private let openLink: @MainActor (URL) -> Void
     private let openConnectors: (@MainActor () -> Void)?
@@ -50,19 +51,17 @@ final class MailNextFolderPanel {
         self.openLink = openLink
         self.openConnectors = openConnectors
         dragScroll = SidebarDragScroll(in: scroller)
-        let content = Grid()
-        content.rowSpacing = 4
-        MailParts.rows(content, [SidebarStyle.auto, SidebarStyle.star])
-        content.children.append(search.view)
+        MailParts.rows(view, [SidebarStyle.auto, SidebarStyle.star])
+        search.view.margin = DesignParts.sides(8, 0, 8, 6)
+        view.children.append(search.view)
+        list.spacing = SidebarStyle.rowSpacing
+        list.margin = DesignParts.sides(6, 0, 6, 12)
         scroller.content = list
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = .disabled
         try? Grid.setRow(scroller, 1)
-        content.children.append(scroller)
-        panel = DesignPanel(.floatingPlate, content, radius: Double(DesignMailMetrics.panelRadius))
-        panel.padding = DesignParts.even(Double(DesignMenuPanelMetrics.padding))
-        view = panel.view
-        view.verticalAlignment = .top
+        view.children.append(scroller)
+        view.background = SidebarStyle.clear
         view.visibility = .collapsed
         try? AutomationProperties.setName(view, L10n.string("Mailboxes"))
         listen()
@@ -185,6 +184,7 @@ final class MailNextFolderPanel {
             fold: { [weak self] in self?.act(id) { $1.toggle(&$0.window.folds) } },
             star: { [weak self] in self?.act(id) { $0.star($1) } }))
         KeptKeyboard.name(row.button, "mailbox/\(id)")
+        if case .account = line { row.view.margin = DesignParts.sides(0, id == drawn.firstAccount ? 8 : 4, 0, 0) }
         SidePanelParts.offerMenu(on: row.view) { [weak self] in self?.fillMenu(of: id) }
         return .row(row)
     }
@@ -199,44 +199,25 @@ final class MailNextFolderPanel {
         let isChosen = line.place != nil && line.place == drawn.chosen
         switch line {
         case let .all(unread):
-            return .init(glyph: MailParts.Glyph.allInboxes, title: L10n.string("All inboxes"), count: unread, isTall: true,
-                         isChosen: isChosen)
+            return .init(glyph: MailParts.Glyph.allInboxes, title: L10n.string("All inboxes"), count: unread, isChosen: isChosen)
         case let .promotions(unread):
             return .init(glyph: "\u{E789}", title: L10n.string("Promotions & news"), count: unread, isChosen: isChosen)
-        case let .favorite(favorite, parent, unread):
-            return .init(glyph: glyph(of: favorite), title: MailFavoriteStrip.name(of: favorite, in: center), detail: parent,
-                         count: unread ?? 0)
         case let .account(account, unread, isOpen):
             return .init(tint: drawn.order.firstIndex(of: account.id) ?? 0, title: account.address, count: unread ?? 0,
-                         isTall: true, isOpen: isOpen)
+                         isOpen: isOpen)
         case let .folder(folder, account, level, parent, isOpen):
             return .init(glyph: MailParts.glyph(of: folder.role, all: false, provider: account.provider), title: folder.name,
                          detail: parent, count: folder.unreadCount ?? 0, level: level, isOpen: isOpen, foldsApart: true,
                          isChosen: isChosen,
                          star: drawn.stars.map { $0.contains(MailFavorite.folder(folder.id, of: account.id, named: folder.name).id) })
         case let .strip(_, title, isOpen):
-            return .init(glyph: "\u{E712}", title: title, level: 1, isOpen: isOpen)
-        case .favoritesHeading, .rule, .failure, .nothingFound: return nil
+            return .init(glyph: "\u{E712}", title: title, shortTitle: L10n.string("More"), level: 1, isOpen: isOpen)
+        case .failure, .nothingFound: return nil
         }
-    }
-
-    private func glyph(of favorite: MailFavorite) -> String {
-        guard favorite.kind == .folder else { return "\u{E77B}" }
-        let provider = favorite.accountID.flatMap(center.account)?.provider
-        return MailParts.glyph(of: favorite.selection.flatMap(center.folder)?.role ?? .label, all: false, provider: provider)
     }
 
     private func plain(_ line: MailFolderPanelLine, in drawn: State) -> FrameworkElement {
         switch line {
-        case .rule:
-            let rule = DesignParts.rule()
-            rule.margin = DesignParts.sides(10, 5)
-            return rule
-        case .favoritesHeading:
-            let words = ComposerParts.label(L10n.string("Favorites"), size: DesignParts.captionSize)
-            words.margin = DesignParts.sides(11, 9, 11, 3)
-            try? AutomationProperties.setHeadingLevel(words, .level3)
-            return words
         case let .failure(account, message):
             let words = note(message)
             guard drawn.unable.contains(account.id), let openConnectors else { return words }
@@ -265,7 +246,6 @@ final class MailNextFolderPanel {
     private func press(_ line: MailFolderPanelLine) {
         switch line {
         case .account, .strip: line.toggle(&window.folds)
-        case let .favorite(favorite, _, _): MailFavoriteStrip.open(favorite, in: window, center: center)
         default: if let place = line.place { window.show(place, in: center) }
         }
     }
@@ -284,12 +264,7 @@ final class MailNextFolderPanel {
             guard center.abilities(of: account.id).managesFolders else { return nil }
             menu.items.append(TaskActions.item(L10n.string("New mailbox…")) { [questions] in questions.create(in: account.id) })
             DesignMenus.dress(menu, of: .mail)
-        case let .favorite(favorite, _, _) where favorite.selection == nil:
-            menu.items.append(TaskActions.item(L10n.string("Remove from favorites")) { [questions] in
-                questions.attempt { [center = questions.center] in try await center.removeFavorite(favorite) }
-            })
-            DesignMenus.dress(menu, of: .mail)
-        case .folder, .favorite:
+        case .folder:
             if let place = line.place { questions.fill(menu, for: place, openLink: openLink) }
         default: return nil
         }

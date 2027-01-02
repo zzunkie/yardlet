@@ -36,7 +36,8 @@ final class MailThreadFlyout {
         let threads = doors.threads(), keys = threads.map(\.id)
         guard let first = keys.first else { return }
         let origins = window.origins(of: threads, in: center)
-        for item in MailThreadMenu.items(for: threads, in: window, center, opensTabs: doors.openInNewTab != nil) {
+        let items = MailThreadMenu.items(for: threads, in: window, center, opensTabs: doors.openInNewTab != nil)
+        for item in WindowsMailThreadMenu.offered(items) {
             switch item {
             case .rule: menu.items.append(MenuFlyoutSeparator())
             case .move: add(item) { $0.moving = origins }

@@ -17,6 +17,7 @@ final class MailNextDrag {
         var target: @MainActor (CGPoint, UIElement) -> MailNextTarget?
         var open: @MainActor (WindowsMailOpener) -> Void
         var scroll: @MainActor (CGPoint, UIElement, Double) -> Bool
+        var ended: @MainActor () -> Void
     }
 
     private let questions: MailFolderQuestions
@@ -66,6 +67,7 @@ final class MailNextDrag {
             return target.flatMap(spot)
         }, drop: drop, scroll: doors.scroll, ended: { [weak self] in
             self?.hold(nil)
+            doors.ended()
         })
         return .init(subject: nil, preview: .init(title: title, systemName: sign), inside: inside)
     }

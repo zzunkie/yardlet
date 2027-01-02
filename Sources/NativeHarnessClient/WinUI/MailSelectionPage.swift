@@ -88,6 +88,7 @@ final class MailSelectionPage {
 private final class MailChoiceCard {
     private static let size = DesignMailMetrics.choiceCard
     private static let side: Double = 6
+    private static let radius: Double = 16
 
     let button = Button()
     private let sign = DesignParts.sign("", size: 19)
@@ -96,7 +97,7 @@ private final class MailChoiceCard {
     init(_ action: @escaping @MainActor () -> Void) {
         let width = TextScale.shared.value.width(Double(Self.size.width), holding: Double(DesignTypeMetrics.control))
         ComposerParts.styleFlat(button, rest: WindowsTheme.cardFill.brush, pointerOver: WindowsTheme.hoverFill.brush,
-                                radius: Double(DesignMailMetrics.panelRadius))
+                                radius: Self.radius)
         DesignParts.ring(around: button)
         sign.foreground = WindowsTheme.text.brush
         sign.minHeight = 24

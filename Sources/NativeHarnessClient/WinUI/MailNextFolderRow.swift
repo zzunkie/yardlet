@@ -8,10 +8,10 @@ final class MailNextFolderRow {
         var glyph: String?
         var tint: Int?
         var title: String
+        var shortTitle: String?
         var detail: String?
         var count = 0
         var level = 0
-        var isTall = false
         var isOpen: Bool?
         var foldsApart = false
         var isChosen = false
@@ -41,37 +41,37 @@ final class MailNextFolderRow {
     private let words: TextBlock?
     private var detail: TextBlock?
     private var count: TextBlock?
-    private var check: FontIcon?
     private var chevron: Button?
     private var star: Button?
     private var isHovering = false
     private var drawn: State?
+    private var wholeWidth: Double?
 
     init(_ state: State, doors: Doors) {
         self.doors = doors
-        let size = DesignParts.wordSize
         if state.tint != nil {
-            let label = MiddleLabel("", size: size, color: WindowsTheme.text, weight: 500, offersWhole: false)
-            title = label
+            title = MiddleLabel("", size: SidebarStyle.labelFontSize, color: WindowsTheme.secondaryText, weight: 500, offersWhole: false)
             words = nil
         } else {
             title = nil
-            words = ComposerParts.label("", size: size, color: WindowsTheme.text, weight: state.isTall ? 600 : 400)
+            let label = ComposerParts.label("", size: DesignParts.wordSize, color: WindowsTheme.text, weight: 400)
+            WholeWords.wrap(label, lines: state.shortTitle == nil ? 2 : 1)
+            words = label
         }
         view.cornerRadius = ConversationStyle.corners(Self.radius)
         view.background = SidebarStyle.clear
-        view.minHeight = Double(state.isTall ? DesignMailMetrics.panelAccountRow : DesignMailMetrics.panelRow)
-        SidebarStyle.columns(view, [SidebarStyle.star] + Array(repeating: SidebarStyle.auto, count: 4))
+        view.minHeight = state.tint == nil ? Double(DesignMailMetrics.mailboxRow) : SidebarStyle.headerHeight
+        SidebarStyle.columns(view, [SidebarStyle.star] + Array(repeating: SidebarStyle.auto, count: 3))
         ComposerParts.styleFlat(button, pointerOver: SidebarStyle.clear, radius: Self.radius)
         DesignParts.ring(around: button)
         button.focusVisualMargin = DesignParts.even(0)
         button.horizontalAlignment = .stretch
         button.verticalAlignment = .stretch
-        try? Grid.setColumnSpan(button, 5)
+        try? Grid.setColumnSpan(button, 4)
         view.children.append(button)
         face.isHitTestVisible = false
         face.columnSpacing = 8
-        SidebarStyle.columns(face, [SidebarStyle.sign(18, size: 12), SidebarStyle.star, SidebarStyle.auto])
+        SidebarStyle.columns(face, [SidebarStyle.sign(18, size: Double(DesignMailMetrics.mailboxIcon)), SidebarStyle.star, SidebarStyle.auto])
         sign.horizontalAlignment = .center
         sign.verticalAlignment = .center
         face.children.append(sign)
@@ -97,8 +97,13 @@ final class MailNextFolderRow {
 
     private func hover(_ isOver: Bool) {
         isHovering = isOver
-        view.background = isOver ? WindowsTheme.hoverFill.brush : SidebarStyle.clear
+        showFill()
         showStar()
+    }
+
+    private func showFill() {
+        view.background = isChosen ? WindowsTheme.selectedFill.brush
+            : isHovering ? WindowsTheme.hoverFill.brush : SidebarStyle.clear
     }
 
     var hasKeyboard: Bool { KeptKeyboard(in: view) != nil }
@@ -110,21 +115,31 @@ final class MailNextFolderRow {
         drawn = state
         if last == nil || last?.glyph != state.glyph || last?.tint != state.tint {
             sign.child = state.tint.map { MailNextTint.dot($0) }
-                ?? state.glyph.map { ComposerParts.glyph($0, size: state.isTall ? 13 : 12) }
+                ?? state.glyph.map {
+                    ComposerParts.glyph($0, size: Double(DesignMailMetrics.mailboxIcon), color: WindowsTheme.text)
+                }
         }
-        words?.text = state.title
-        title?.show(state.title)
+        if last?.title != state.title { showTitle(state) }
         showDetail(state.detail)
         showCount(state.count)
-        showCheck(state.isChosen)
+        showFill()
         showChevron(state.isOpen, name: state.title)
-        let steps = Double(MailFolderIndent.steps(state.level))
-        face.margin = DesignParts.sides(10 + steps * Double(DesignMailMetrics.panelStep), 0, 4, 0)
+        let steps = Double(MailFolderIndent.steps(max(0, state.level - 1), upTo: MailFolderIndent.deepestInPanel))
+        face.margin = DesignParts.sides(10 + steps * Double(DesignMailMetrics.mailboxStep), 4, 4)
         showStar()
         fit()
         try? ToolTipService.setToolTip(button, [state.title, state.detail].compactMap(\.self).joined(separator: "\n"))
         try? AutomationProperties.setName(button, state.spoken)
         try? AutomationProperties.setItemStatus(button, state.isChosen ? L10n.string("Selected") : "")
+    }
+
+    private func showTitle(_ state: State) {
+        title?.show(state.title)
+        guard let words else { return }
+        WholeWords.show(state.title, in: words)
+        guard state.shortTitle != nil else { return }
+        try? words.measure(.init(width: .infinity, height: .infinity))
+        wholeWidth = Double(words.desiredSize.width)
     }
 
     private func put(_ part: FrameworkElement, at column: Int32) {
@@ -159,18 +174,6 @@ final class MailNextFolderRow {
         count?.visibility = number > 0 ? .visible : .collapsed
     }
 
-    private func showCheck(_ isChosen: Bool) {
-        if isChosen, check == nil {
-            let made = ComposerParts.glyph("\u{E73E}", size: 11, color: WindowsTheme.text)
-            made.isHitTestVisible = false
-            made.margin = DesignParts.sides(8, 0, 0)
-            try? AutomationProperties.setAccessibilityView(made, .raw)
-            put(made, at: 3)
-            check = made
-        }
-        check?.visibility = isChosen ? .visible : .collapsed
-    }
-
     private func showChevron(_ isOpen: Bool?, name: String) {
         view.padding = DesignParts.sides(0, 0, isOpen == nil ? 10 : 4, 0)
         button.margin = DesignParts.sides(0, 0, -view.padding.right, 0)
@@ -184,7 +187,7 @@ final class MailNextFolderRow {
         }
         if self.chevron == nil {
             chevron.isTabStop = false
-            put(chevron, at: 4)
+            put(chevron, at: 3)
             self.chevron = chevron
         }
         chevron.visibility = .visible
@@ -228,6 +231,9 @@ final class MailNextFolderRow {
     private func fit() {
         guard let words, let drawn, view.actualWidth > 0 else { return }
         let room = view.actualWidth - face.margin.left - 26
+        if let short = drawn.shortTitle, let wholeWidth {
+            WholeWords.show(wholeWidth > room - 26 ? short : drawn.title, in: words)
+        }
         let widest = drawn.detail == nil ? .infinity : max(40, (room * Self.titleShare).rounded())
         if words.maxWidth != widest { words.maxWidth = widest }
     }

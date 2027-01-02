@@ -32,10 +32,6 @@ enum DesignMailMetrics {
     static let chip: CGFloat = 26
     static let chipFade: CGFloat = 22
     static let promotions: CGFloat = 48
-    static let panelRadius: CGFloat = 16
-    static let panelRow: CGFloat = 27
-    static let panelAccountRow: CGFloat = 30
-    static let panelStep: CGFloat = 14
     static let mailboxRow: CGFloat = 30
     static let mailboxIcon: CGFloat = 13
     static let mailboxStep: CGFloat = 18

@@ -33,6 +33,7 @@ final class MailNextTitle {
     private let between = ComposerParts.glyph("\u{E76C}", size: 8)
     private let name = ComposerParts.label("", size: 14, color: WindowsTheme.text, weight: 600)
     private let count = ConversationStyle.steady(ComposerParts.label("", size: DesignParts.wordSize, weight: 400))
+    private let chevron = ComposerParts.glyph("\u{E70D}", size: 9)
     private let busy = Border()
     private let menu = MenuFlyout()
     private var filters: [Bool: Button] = [:]
@@ -68,7 +69,6 @@ final class MailNextTitle {
         button.click.addHandler { [weak self] _, _ in self?.window.showsFolders.toggle() }
         SidebarStyle.columns(line, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star,
                                     SidebarStyle.auto, SidebarStyle.auto])
-        let chevron = ComposerParts.glyph("\u{E70D}", size: 9)
         SidebarStyle.gap(7, after: dot)
         SidebarStyle.gap(7, before: [between, count, chevron])
         SidebarStyle.gap(7, after: between)
@@ -116,14 +116,16 @@ final class MailNextTitle {
         guard next != drawn else { return }
         let last = drawn
         drawn = next
-        if last?.title != next.title { draw(next.title) }
+        let title = next.isOpen ? WindowsMailListTitle(name: L10n.string("Mailboxes")) : next.title
+        if last.map({ $0.isOpen != next.isOpen || $0.title != next.title }) != false { draw(title) }
         if last?.isOpen != next.isOpen {
+            chevron.glyph = next.isOpen ? "\u{E70E}" : "\u{E70D}"
             try? AutomationProperties.setItemStatus(button, L10n.string(next.isOpen ? "Expanded" : "Collapsed"))
         }
         if last?.isBusy != next.isBusy {
             busy.child = next.isBusy ? DesignProgressParts.spinner(named: L10n.string("Loading mail…")) : nil
         }
-        if last?.isFiltered != next.isFiltered, !isMenuOpen { drawFilter() }
+        if last?.isFiltered != next.isFiltered || last?.isOpen != next.isOpen, !isMenuOpen { drawFilter() }
         if let write, last?.canWrite != next.canWrite { ConnectorSetupParts.enable(write, next.canWrite) }
     }
 
@@ -141,7 +143,8 @@ final class MailNextTitle {
     }
 
     private func drawFilter() {
-        guard let isOn = drawn?.isFiltered, let shown = filters[isOn], let other = filters[!isOn] else { return }
+        guard let drawn, let shown = filters[drawn.isFiltered], let other = filters[!drawn.isFiltered] else { return }
+        guard !drawn.isOpen else { return filters.values.forEach { $0.visibility = .collapsed } }
         shown.visibility = .visible
         KeptKeyboard.handOn(from: other, to: shown)
         other.visibility = .collapsed

@@ -37,6 +37,22 @@ extension MailThreadMenu.Item {
     }
 }
 
+enum WindowsMailThreadMenu {
+    static func offered(_ items: [MailThreadMenu.Item]) -> [MailThreadMenu.Item] {
+        var offered: [MailThreadMenu.Item] = []
+        for item in items where !isMissing(item) && (item != .rule || (offered.last ?? .rule) != .rule) { offered.append(item) }
+        if offered.last == .rule { offered.removeLast() }
+        return offered
+    }
+
+    private static func isMissing(_ item: MailThreadMenu.Item) -> Bool {
+        switch item {
+        case .print, .savePDF, .blockPictures: true
+        default: false
+        }
+    }
+}
+
 extension MailFolderAction {
     var title: String {
         switch self {

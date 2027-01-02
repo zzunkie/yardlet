@@ -16,9 +16,6 @@ struct MailFolderFolds: Equatable {
 enum MailFolderPanelLine: Identifiable, Equatable {
     case all(unread: Int)
     case promotions(unread: Int)
-    case favoritesHeading
-    case favorite(MailFavorite, parent: String?, unread: Int?)
-    case rule
     case account(MailAccount, unread: Int?, isOpen: Bool)
     case folder(MailFolder, MailAccount, level: Int, parent: String?, isOpen: Bool?)
     case strip(MailAccount, title: String, isOpen: Bool)
@@ -29,9 +26,6 @@ enum MailFolderPanelLine: Identifiable, Equatable {
         switch self {
         case .all: "all"
         case .promotions: "promotions"
-        case .favoritesHeading: "favorites"
-        case let .favorite(favorite, _, _): "favorite/\(favorite.id)"
-        case .rule: "rule"
         case let .account(account, _, _): "\(account.id)"
         case let .folder(folder, account, _, _, _): "\(account.id)/\(folder.id)"
         case let .strip(account, _, _): "\(account.id)//strip"
@@ -49,7 +43,7 @@ enum MailFolderPanelLine: Identifiable, Equatable {
     }
 
     @MainActor
-    static func lines(in center: MailboxCenter, window: MailWindowState, listsFavorites: Bool = true) -> [MailFolderPanelLine] {
+    static func lines(in center: MailboxCenter, window: MailWindowState) -> [MailFolderPanelLine] {
         let folds = window.folds
         let words = folds.query.trimmingCharacters(in: .whitespacesAndNewlines)
         if offersSearch(in: center), !words.isEmpty { return found(words, in: center) }
@@ -57,23 +51,10 @@ enum MailFolderPanelLine: Identifiable, Equatable {
         if center.splitsPromotions {
             lines.append(.promotions(unread: center.promotionThreads.filter(\.isUnread).count))
         }
-        if listsFavorites { lines += favorites(in: center) + [.rule] }
         for (index, account) in center.accounts.enumerated() {
             lines += section(of: account, isFirst: index == 0, in: center, window: window)
         }
         return lines
-    }
-
-    @MainActor
-    private static func favorites(in center: MailboxCenter) -> [MailFolderPanelLine] {
-        let favorites = MailFavoriteStrip.shown(in: center)
-        guard !favorites.isEmpty else { return [] }
-        return [.favoritesHeading] + favorites.map { favorite in
-            let folder = favorite.selection.flatMap(center.folder)
-            let folders = favorite.accountID.flatMap { center.folders[$0] } ?? []
-            let parent = folder.flatMap { MailFolderPath.parents(of: $0, in: folders).last }
-            return .favorite(favorite, parent: parent, unread: folder?.unreadCount)
-        }
     }
 
     @MainActor
