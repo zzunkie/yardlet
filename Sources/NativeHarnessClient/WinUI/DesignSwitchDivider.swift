@@ -11,7 +11,7 @@ enum DesignSwitchDivider {
     static func element(_ mark: HarnessSwitchMark, open: @escaping @MainActor () -> Void) -> Grid {
         let view = Grid()
         view.columnSpacing = gap
-        view.margin = DesignParts.sides(0, 6, 0, 2)
+        view.margin = DesignParts.sides(0, 6, 0, 14)
         SidebarStyle.columns(view, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.star])
         let title = ConversationStyle.prose(mark.title, size: DesignParts.captionSize, tone: .secondary, selectable: false)
         title.verticalAlignment = .center

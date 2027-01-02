@@ -35,7 +35,17 @@ final class UsageResetButton {
         if placement == .accountLimits { words.fontWeight = UWP.FontWeight(weight: 500) }
         let mark = ComposerParts.glyph(ComposerParts.Glyph.retry, size: 10.5, color: WindowsTheme.accent)
         let content: UIElement = placement == .limitCard ? words : ConversationStyle.row([mark, words], spacing: 4)
-        let button = ConversationStyle.plainButton(content, name: "") {}
+        let button: Button
+        if placement == .limitCard, NewDesign.shows(.conversation) {
+            button = Button()
+            button.content = content
+            DesignParts.dress(button, as: .plain)
+            DesignParts.shape(button, .small)
+            words.fontSize = DesignParts.wordSize
+            words.fontWeight = UWP.FontWeight(weight: 600)
+        } else {
+            button = ConversationStyle.plainButton(content, name: "") {}
+        }
         HoverHint.show(L10n.string("Use a reset to restore this account's usage limits now"), on: button)
         KeyboardRest.prepare(card)
         card.width = 360

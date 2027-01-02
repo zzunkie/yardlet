@@ -196,8 +196,7 @@ enum ConversationNotices {
                                                choose: { (now() ?? notices).continueWithHostAccount($0) }))
             }
             if source.choosesHarness {
-                let title = L10n.string("Continue with another AI")
-                actions.append(ConversationStyle.plainButton(actionWords(title), name: title, action: chooseHarness))
+                actions.append(actionButton(L10n.string("Continue with another AI"), action: chooseHarness))
             }
             if let resetsAt = source.waitsForReset {
                 if source.setsAutoContinue {
@@ -206,14 +205,20 @@ enum ConversationNotices {
             } else if limit.resetsAt != nil, source.continues {
                 actions.append(resumeButton { now()?.continueAfterReset?(entryID) })
             }
+            let isDesign = NewDesign.shows(.conversation), place = isDesign ? StackPanel() : stack
+            if isDesign {
+                place.spacing = 8
+                place.margin = DesignParts.sides(0, 7, 0, 0)
+            }
             if !actions.isEmpty {
-                stack.children.append(WrappingRow(spacing: 14, actions).view)
+                place.children.append(WrappingRow(spacing: isDesign ? 8 : 14, actions).view)
             }
             if let error = source.switchError, !error.isEmpty {
                 let words = ConversationStyle.prose(error, size: ConversationStyle.captionSize)
                 words.foreground = ConversationStyle.orange.solid.brush
-                stack.children.append(words)
+                place.children.append(words)
             }
+            if isDesign, place.children.size > 0 { words.children.append(place) }
         } else if let moving = source.movingAccount {
             stack.children.append(actionWords(moving, wraps: true))
         }
@@ -225,9 +230,20 @@ enum ConversationNotices {
     }
 
     private static func otherAccountButton(action: @escaping @MainActor () -> Void) -> Button {
-        let title = L10n.string("Continue with another account")
-        let caret = ConversationStyle.icon(ConversationStyle.Glyph.chevronDown, size: 8)
-        let label = ConversationStyle.row([actionWords(title), caret], shortening: 0, spacing: 4)
+        actionButton(L10n.string("Continue with another account"), hasMenu: true, action: action)
+    }
+
+    private static func actionButton(_ title: String, hasMenu: Bool = false, tone: ThemeColor? = nil,
+                                     action: @escaping @MainActor () -> Void) -> Button {
+        let caret = hasMenu ? ConversationStyle.icon(ConversationStyle.Glyph.chevronDown, size: 8) : nil
+        if NewDesign.shows(.conversation) {
+            let button = DesignParts.button(title, size: .small, action: action)
+            if let caret, let row = button.content as? StackPanel { row.children.append(caret) }
+            return button
+        }
+        let words = actionWords(title)
+        if let tone { words.foreground = tone.brush }
+        let label: UIElement = caret.map { ConversationStyle.row([words, $0], shortening: 0, spacing: 4) } ?? words
         return ConversationStyle.plainButton(label, name: title, action: action)
     }
 
@@ -321,8 +337,6 @@ enum ConversationNotices {
     }
 
     private static func resumeButton(_ resume: @escaping @MainActor () -> Void) -> Button {
-        let words = actionWords(L10n.string("Resume"))
-        words.foreground = WindowsTheme.accentText.brush
-        return ConversationStyle.plainButton(words, name: L10n.string("Resume"), action: resume)
+        actionButton(L10n.string("Resume"), tone: WindowsTheme.accentText, action: resume)
     }
 }

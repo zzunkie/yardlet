@@ -274,7 +274,7 @@ final class ComposerCard {
     private var reportPublicly: (@MainActor () -> Void)?
     private let limitPanel = StackPanel()
     private let limitWords = ConversationStyle.prose("", size: ConversationStyle.captionSize)
-    private let limitButtons = WrappingRow(spacing: 14)
+    private let limitButtons = WrappingRow(spacing: NewDesign.shows(.composer) ? 8 : 14)
     private var limitLine: LimitLine?
     private var limitEnd: Task<Void, Never>?
     private var limitActions: (continueElsewhere: (@MainActor () -> Void)?, switchAccount: (@MainActor () -> Void)?,
@@ -569,14 +569,19 @@ final class ComposerCard {
         WholeWords.show(next.words, in: limitWords)
         say(next.words)
         let elsewhereTitle = L10n.string("Continue with another AI")
-        let elsewhere = next.goesElsewhere ? ConversationStyle.grayButton(elsewhereTitle) { [weak self] in
+        let elsewhere = next.goesElsewhere ? Self.limitButton(elsewhereTitle) { [weak self] in
             self?.limitActions.continueElsewhere?()
         } : nil
-        let account = next.offersAccount ? ConversationStyle.grayButton(L10n.string("Switch account")) { [weak self] in
+        let account = next.offersAccount ? Self.limitButton(L10n.string("Switch account")) { [weak self] in
             self?.limitActions.switchAccount?()
         } : nil
-        let sendAnyway = ConversationStyle.grayButton(L10n.string("Send anyway")) { [weak self] in self?.limitActions.send?() }
+        let sendAnyway = Self.limitButton(L10n.string("Send anyway")) { [weak self] in self?.limitActions.send?() }
         limitButtons.fill([elsewhere, account, sendAnyway].compactMap { $0 })
+    }
+
+    private static func limitButton(_ title: String, action: @escaping @MainActor () -> Void) -> Button {
+        NewDesign.shows(.composer) ? DesignParts.button(title, size: .small, action: action)
+            : ConversationStyle.grayButton(title, action: action)
     }
 
     private func hideLimit(at end: Date) -> Task<Void, Never> {
