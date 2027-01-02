@@ -50,6 +50,10 @@ the service does not have yet is kept on disk (see "What is kept").
   computer that holds the accounts, and another computer's window reads and changes that computer's list (below,
   "From another computer"). Removing an account forgets its mailboxes there, whether the mailbox is on or off; turning
   the mailbox off for a while forgets nothing.
+- Also on disk: the senders whose images always load (`Yardlet.mailPictureSenders`, `MailPictureSendersStore`): for
+  each account up to 1,000 addresses in lower case, the oldest going first. The list stays on the computer it was made
+  on: a paired computer's window keeps its own for that computer's accounts and sends it nowhere. Removing an account
+  or the paired computer forgets it; turning the mailbox off does not.
 - An HTML message's content rule list is compiled into the temporary folder, not the person's Library.
 
 ## The sidebar
@@ -82,17 +86,21 @@ the service does not have yet is kept on disk (see "What is kept").
 
 On the Mac, `NewDesign.isOn` puts `MailDesignList` in this list's place. The released list above stays as it is.
 
-- **The title** names the mailbox shown, with the one it is nested in before it, and its unread count. Choosing it
-  unfolds the mailboxes over the list (`MailFolderPanelLine`): All inboxes, Promotions & news, the favorites, then each
-  account, the first one open. Starred, Archive, Spam and Trash share one line until it is opened, and nested mailboxes
-  stay folded except those around the mailbox shown. From 24 mailboxes on, a field at the top finds one by name.
+- **The title** names the mailbox shown, with the one it is nested in before it, and its unread count. Choosing it puts
+  the mailboxes in the list's place (`MailFolderPanelLine`), under the same title row, which then says **Mailboxes**, and
+  the favorites: All inboxes, Promotions & news, then each account, the first one open. Choosing a mailbox, the title
+  again or Escape brings the list back where it was scrolled to. Starred, Archive, Spam and Trash share one line until it
+  is opened, which says **More** when their names don't fit, and nested mailboxes stay folded except those around the
+  mailbox shown. From 24 mailboxes on, a field at the top finds one by name.
+- **A mailbox's name** takes up to two lines, and its tooltip has it whole. Mailboxes nested deeper than three steps are
+  indented by three.
 - **A mailbox's menu** holds what its account can do (`MailFolderAction`): favorite, and where the service manages
   mailboxes, New mailbox inside, Rename and Delete; Spam and Trash have Empty, or **Open in Gmail** where Gmail has no
   call for it. Deleting and emptying ask first with the count and what becomes of the mail. An account on a computer
   that reports no abilities offers none of these, and neither Delete, Move nor Report as spam on its mail.
 - **Favorites** are a strip under the title, hidden while there are none. A chip is dragged onto another, or moved by
-  its menu, to change the order. A mailbox's star is on its row in the panel; a person's is beside the sender in a
-  message. A person shows the mail received from and sent to their address in every account, newest first; this is not
+  its menu, to change the order. A mailbox is added from its menu; a person from the menu of the sender's name in a
+  message, or the thread's More menu. A person shows the mail received from and sent to their address in every account, newest first; this is not
   kept as a recent search. Renaming a mailbox here keeps its favorite, and deleting it removes the favorite.
 - **Promotions & news** takes one row over an inbox while something in it is unread, or matches the filter when one is
   on, and no row otherwise. The filter menu turns the grouping off. The lists change only once the new ones are read,
@@ -122,15 +130,18 @@ On the Mac, `NewDesign.isOn` puts `MailDesignList` in this list's place. The rel
   is let go when its move from an earlier list is done, unless the list shown now has it or it was opened again since.
 - When the open thread leaves the list, the next one opens, or the one before it at the end. While a message is being
   written or another page is shown, only one that was read already opens, so nothing is marked read unseen.
-- **Undo** shows at the foot for the newest step's five seconds, and ⌘Z takes back step after step, unless text is being
-  edited. Pressed while a change is under way, ⌘Z waits for the service and takes that change back.
+- **Undo** shows at the foot for the newest step's five seconds when the step took mail out of the list, naming the
+  subject for one thread and the count for several. Starring or marking one thread as read shows none, as the row itself
+  tells it; several at once show the count. ⌘Z takes back step after step, those too, unless text is being edited.
+  Pressed while a change is under way, ⌘Z waits for the service and takes that change back.
 - A mailbox that was deleted, and **Promotions & news** once the grouping is off, is left for all inboxes in every window
   that shows it; a renamed one stays shown under its new name.
 
 On Windows the same switch puts `MailNextList` in the place of `MailListPane`, with the same shared rules. What differs:
 
-- The mailboxes unfold under the title, so the title stays in sight and closes them too. ↑ and ↓ walk them, ← and → fold
-  and unfold, and the star shows on the row that has the keyboard.
+- The mailboxes unfold over the list under the title, with the favorites among them, so the title stays in sight and
+  closes them too. ↑ and ↓ walk them, ← and → fold and unfold, and the star shows on the row that has the keyboard.
+- A person's star is beside the sender in a message.
 - Ctrl-click and ⇧-click take ⌘-click's and ⇧-click's part. With the keyboard, Ctrl+Space adds or removes a thread, and
   once several are being chosen Space does so and ⇧Space takes the range.
 - Archive, Delete and Star under the pointer are one set of buttons for the whole list. The keyboard has them in the
@@ -303,6 +314,42 @@ connector › **Mail (IMAP)**, as Apple Mail and Thunderbird add them.
   Spam offers **Not spam** (back to the inbox) and Trash **Move out of the Trash** (`threads.untrash`)
   in Archive's place, and neither offers **Ask an agent**.
 
+### Reading in the next design
+
+On the Mac, `NewDesign.isOn` adds these to a message. The released thread stays as it is, and Windows and the phone
+don't have them yet.
+
+- **Images** stay blocked as above. The line over a message that names any offers **Load Images Once**, which holds
+  until another thread is chosen, and **Always Load from** the sender, which keeps the sender's address for that
+  account ("What is kept"). The More menu of a thread with such a sender has **Block Images from** to take it back. In
+  Spam the kept senders load nothing, and only **Load Images Once** is offered. Where the open thread is decides this, not
+  the list it was opened from (`MailWindowState.readingRole`), so spam found by a search or among a person's mail stays
+  spam, also once the search is cleared or another mailbox is chosen. A thread only partly in Spam, or whose mailbox isn't known, trusts no sender
+  either and offers no Unsubscribe.
+- **Unsubscribe** shows over a message whose sender named a way in `List-Unsubscribe` (RFC 2369), except in Spam and on
+  the account's own mail. `MailUnsubscribe` reads the header the same way for every service and takes the first of these:
+  one click (RFC 8058: `List-Unsubscribe-Post` says `List-Unsubscribe=One-Click` and an `https` address is named), then a
+  `mailto:`, then a web page. A header over 8 KB, a control character, an address of this computer or its network, and a
+  `mailto:` with any field but one recipient, a subject and a body name no way.
+  - One click and mail ask first, naming the server or the recipient, the subject and the account. One click is a
+    `POST` from this computer without cookies or a referrer, to public addresses only. It follows at most five
+    redirects that keep the `POST` (307, 308); any other answer but a success is shown as a failure, with
+    **Open Page**. Mail is sent from the account itself, as a draft sent at once.
+  - A web page opens in the mailbox's browser panel, where the person finishes it.
+- **Print…** (⌘P) and **Save as PDF…** in the More menu take the thread's unfolded messages (`MailPrintDocument`), one
+  after another on white paper, and not the text of folded ones. Only pictures that the message shows are fetched, up to
+  200, and put into the page as data; the page itself may connect to nothing, so a blocked picture prints as its empty
+  place. ⌘P does nothing while a message is written, a file is open, several threads are chosen or another print is under
+  way.
+- **Dark appearance and text size.** An HTML message keeps its own colors on white paper in both appearances, since a
+  sender's colors are chosen for white. A message without HTML follows the appearance. Both grow with the app's text
+  size.
+- **An attached message** (`.eml` or `message/rfc822`) opens in the thread's place like any other file, as a message with
+  its sender, date, text and files (`MailEnclosedMessage`). Its images are always blocked, for a kept sender too, and it
+  has no Reply, Archive, Delete, Move or Unsubscribe, since it is a file and not mail of an account. A message inside it
+  opens the same way, down to five. One past that, over 25 MB or without a header of a message offers only
+  **Open in Another App**.
+
 ## Changing mail
 
 - `MailboxCenter.change` archives, deletes, reports as spam, moves, stars or unstars, marks read or unread, marks
@@ -389,8 +436,9 @@ connector › **Mail (IMAP)**, as Apple Mail and Thunderbird add them.
   web through Quick Look too: it is listed as a file rather than a small preview and is drawn large as a picture
   (`<img>`) in that same page, where a drawing fetches nothing. Web archives and saved messages (`.webarchive`, `.mht`, `.mhtml`, `.eml`) are neither
   previewed nor drawn small by Quick Look (`MailHTMLDocument.forbidsQuickLook`, which holds HTML files and drawings as
-  well). On Windows texts, tables and Markdown
-  are shown as an agent's file is (`FileContentPreview`). A kind nothing here draws offers only **Open in Another
+  well); the Mac's next design reads an `.eml` itself ("Reading in the next design"). On Windows texts, tables and Markdown
+  (`.txt`, `.log`, `.json`, `.csv`, `.md` and source files) are shown as an agent's file is (`FileContentPreview`), and
+  Word and Excel files offer only **Open in Another App**. A kind nothing here draws offers only **Open in Another
   App**. On Windows a file that would run when opened offers **Show in File Explorer** in its place
   (`WindowsFileExplorer.openOrReveal`). A file's kind is read from its name as text only, never by asking the file
   system about the sender's name.
@@ -551,8 +599,12 @@ favorite past the 50 is refused with a message, never dropped. Every window that
 | `Presentation/MailboxCenter.swift`, `Presentation/MailboxCenter+*.swift` | The app's mailbox (`MailboxCenter`): accounts and opened threads, then lists and pages, the watch, writing, changes and Undo, the lists' local state, mailboxes, and search, a file each |
 | `Presentation/MailUndoStack.swift`, `Presentation/MailChangeLog.swift`, `Presentation/MailResultChanges.swift`, `Presentation/MailFolderIndex.swift` | Undo's steps and the newest one's five seconds; the changes under way or just done, made again to a list that arrives late; the same for a search's results; an account's mailboxes by ID and role, and which of them a change touched |
 | `Presentation/MailWindowState.swift`, `Presentation/MailWindowState+*.swift` | A window's view of the mailbox: what it shows and chose, changes from it, writing and sending |
-| `Presentation/MailListPicks.swift`, `Presentation/MailPromotionsLine.swift`, `Presentation/MailFolderPanelLine.swift`, `Presentation/MailFavoriteStrip.swift`, `Presentation/MailFolderActions.swift`, `Presentation/MailThreadMenu.swift`, `Presentation/MailThreadOrigins.swift`, `Presentation/MailDragHold.swift` | The next design's list: several threads chosen and the filter, the promotions row, the mailbox panel's lines, favorites, what a mailbox and a thread offer, where a thread is and may go, and what a drag holds |
-| `Views/Mail/Design/` | The next design on the Mac: the list, its panel, favorites, drags, notices and keys, and the thread |
+| `Presentation/MailListPicks.swift`, `Presentation/MailPromotionsLine.swift`, `Presentation/MailFolderPanelLine.swift`, `Presentation/MailFavoriteStrip.swift`, `Presentation/MailFolderActions.swift`, `Presentation/MailThreadMenu.swift`, `Presentation/MailThreadOrigins.swift`, `Presentation/MailDragHold.swift` | The next design's list: several threads chosen and the filter, the promotions row, the lines of the mailboxes, favorites, what a mailbox and a thread offer, where a thread is and may go, and what a drag holds |
+| `Domain/MailUnsubscribe.swift`, `Connectors/MailUnsubscribeRequest.swift`, `Presentation/MailboxCenter+Unsubscribe.swift` | The ways a sender names to unsubscribe; the one-click request; sending either |
+| `Domain/MailPictureSenders.swift`, `Presentation/MailboxCenter+Pictures.swift`, `Presentation/MailReadingState.swift` | The senders whose images always load; what one thread's reading holds: messages unfolded, images loaded once, and unsubscribing |
+| `Presentation/MailEnclosedMessage.swift`, `Domain/MIMEDate.swift`, `Views/Mail/Design/MailEnclosedMessageView.swift` | An attached message read as a message, and its date |
+| `Presentation/MailPrintDocument.swift`, `Views/Mail/MailPrinting.swift` | The page a thread is printed or saved from, and printing it |
+| `Views/Mail/Design/` | The next design on the Mac: the list, its mailboxes, favorites, drags, notices and keys, and the thread, its messages' lines (`MailMessageBars`) and paper (`MailMessagePaper`) |
 | `Presentation/MailText.swift`, `Presentation/MailListProjection.swift` | Names, subjects, times and the hand-off text; the folder list's lines, what a list says and a sender's mark |
 | `Presentation/MailHTMLDocument.swift` | The document and policy an HTML message is shown with, and whether it names anything on the web |
 | `Presentation/MailAttachmentViewer.swift`, `Presentation/MailFileReading.swift`, `Presentation/MailAttachmentStage.swift`, `Presentation/MailAttachmentFiles.swift`, `Connectors/MailAttachmentDownload.swift` | A window's files: reading them once, the 25 MB question, progress and cancelling, saving; one thread's reading, which a save keeps alive; the launch's preview folder and its cleanup; safe names and the download mark |
@@ -574,6 +626,10 @@ messages put back one by one, also through another computer, and mail that did n
 `IMAPMailChangesTests` (each service's changes, mailboxes, emptying, search words, `X-GM-RAW` and a lost connection),
 `MailHTMLBodyTests` (no remote content before Show images, nor from an HTML file or a drawing, whether its name or
 its type says so, with a script or an `https` picture in it),
+`MailUnsubscribeTests` (the header's forms and what is refused, the one-click request and its redirects),
+`MailReadingTests` (the senders kept and forgotten, what is printed, an attached message and its limits),
+`MailReadingRenderingTests` (a PDF that fetches no blocked picture, the paper in the dark appearance and at a larger text
+size, an attached message that fetches nothing),
 `RemoteMailMoreTests` (an older host's plain abilities, many changes in one call with what failed and an IMAP move's
 new ID through Undo, a host's checks for one thread and many, a file in parts within its limit, a read cancelled
 and a file neither sent nor held once its account is no longer read, a sign-in asked for, favorites kept on the host,

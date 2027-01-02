@@ -478,14 +478,15 @@ actor IMAPMailSession {
             html: placed.html,
             attachments: part.attachments.enumerated().compactMap { index, file in
                 if let id = file.header("Content-ID"), placed.names.contains(MailPictures.name(id)) { return nil }
-                return MailAttachment(id: "\(index)", name: file.filename ?? L10n.string("Attachment"), size: file.body.count,
+                return MailAttachment(id: "\(index)", name: file.shownName, size: file.body.count,
                                       mimeType: file.contentType)
             },
             isDraft: flags.contains("\\draft"),
             isUnread: !flags.contains("\\seen"),
             messageID: part.header("Message-ID")?.trimmingCharacters(in: .whitespaces),
             references: [part.header("References"), part.header("In-Reply-To")].compactMap { $0 }.first,
-            replyTo: addresses("Reply-To"))
+            replyTo: addresses("Reply-To"),
+            unsubscribe: MailUnsubscribe(header: part.header))
     }
 
     private static func snippet(_ text: String) -> String {

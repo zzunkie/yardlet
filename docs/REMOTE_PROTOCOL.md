@@ -3243,6 +3243,12 @@ Phones and older clients may ignore the flags and the event.
   took does (30 minutes), so a draft saved again names the same uploads. Hosts up to 0.11.37 let them go once a call
   succeeds: when a call that names an upload used before answers `notFound`, the client uploads the files again and makes
   the call once more. At most 20 files.
+- A message of `thread`'s answer may have `unsubscribe: {list, post?}`: its `List-Unsubscribe` header and
+  `List-Unsubscribe-Post`, as the sender wrote them. A host leaves it out when the header names no way the client could
+  use, an older host never sends it, and an older client ignores it. The client reads the ways itself
+  (docs/MAILBOX.md, "Reading in the next design") and trusts the host for none: a one-click request goes from the client
+  and not through the host, a page opens in the client's browser, and a mail goes out through `saveDraft` and
+  `sendDraft`. The senders whose images always load are the client's own and are not sent.
 - `abilities` names, for each account by its ID, what the host's mailbox can do with it: `movesThreads` (delete,
   report spam and move), `managesFolders`, `canEmptyFolder`, `supportsPromotionsSplit`, `searchesByConditions`,
   `folderDeletion` (`keepsMessages` or `deletesMessages`) and `readsAttachments`. A missing field is false, and a host

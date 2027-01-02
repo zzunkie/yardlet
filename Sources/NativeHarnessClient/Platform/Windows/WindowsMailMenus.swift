@@ -10,7 +10,7 @@ extension MailThreadMenu.Item {
         case let .read(isRead): .read(isRead)
         case let .star(isStarred): .starred(isStarred)
         case .spam: .spam
-        case .move, .forward, .openInNewTab, .rule, .favorite, .openOriginal: nil
+        case .move, .forward, .openInNewTab, .rule, .favorite, .openOriginal, .print, .savePDF, .blockPictures: nil
         }
     }
 
@@ -29,6 +29,9 @@ extension MailThreadMenu.Item {
         case .openInNewTab: L10n.string("Open in New Tab")
         case let .openOriginal(provider): L10n.string(provider == .outlook ? "Open in Outlook" : "Open in Gmail")
         case .spam: L10n.string("Report as spam")
+        case .print: L10n.string("Print…")
+        case .savePDF: L10n.string("Save as PDF…")
+        case let .blockPictures(sender): L10n.format("Block Images from %@", sender.displayName)
         case .rule: ""
         }
     }

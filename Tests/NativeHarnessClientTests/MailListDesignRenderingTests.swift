@@ -53,6 +53,10 @@ final class MailListDesignRenderingTests: XCTestCase {
         XCTAssertTrue(try take("\u{1B}", 53))
         XCTAssertFalse(window.picks.isActive)
         XCTAssertFalse(try take("z", 6, .command), "With nothing to undo the key goes on")
+        XCTAssertFalse(try take("p", 35, .command), "With no mail open, so does ⌘P")
+        window.select(MailThreadKey(accountID: MailFixture.work.id, threadID: "t0"), in: center)
+        await host.settle(until: { window.printable != nil })
+        XCTAssertTrue(try take("p", 35, .command))
 
         window.pickAll(in: center)
         await host.settle(until: { host.accessibilityElements().contains { $0.label == L10n.string("Archive") } })
@@ -63,6 +67,29 @@ final class MailListDesignRenderingTests: XCTestCase {
         await host.settle(until: { window.rows(in: center).count == 6 && !center.undo.canUndo })
         let places = await transport.place(of: "t3")
         XCTAssertEqual(places, "INBOX")
+    }
+
+    func testMailboxesTakeTheListsPlaceUntilOneIsChosen() async throws {
+        let (center, _) = try await open(3)
+        try await center.toggleFavorite(.folder("L1", of: MailFixture.work.id, named: "Clients"))
+        let window = MailWindowState()
+        let host = host(center, window)
+        defer { host.close() }
+        let count = { (label: String) in host.accessibilityElements().filter { $0.label == label }.count }
+        await host.settle(until: { count("Sender 0") == 1 })
+        let chip = try XCTUnwrap(host.frames(labelled: "Clients").first)
+        XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("All inboxes")))
+        await host.settle(until: { count("Clients") == 2 })
+        XCTAssertEqual(count("Sender 0"), 0, "The mail gives its place to the mailboxes")
+        XCTAssertEqual(count(L10n.string("Filter mail")), 0)
+        XCTAssertEqual(host.frames(labelled: "Clients").map(\.minY).max(), chip.minY, "The favorites stay where they were")
+        XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Mailboxes")))
+        await host.settle(until: { count("Sender 0") == 1 })
+        window.showsFolders = true
+        await host.settle(until: { count("Clients") == 2 })
+        XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.string("Mail sent")))
+        await host.settle(until: { !window.showsFolders })
+        XCTAssertEqual(window.mailbox, .folder(accountID: MailFixture.work.id, folderID: "SENT"))
     }
 
     func testADropOnAFavoriteMovesTheMailThatTheDragCarries() async throws {
@@ -115,7 +142,8 @@ final class MailListDesignRenderingTests: XCTestCase {
         for label in ["Filter mail", "Favorites", "Undo"] { XCTAssertFalse(labels.contains(L10n.string(label)), label) }
         XCTAssertFalse(labels.contains("Ana"))
         XCTAssertNil(Self.keys(in: host.hosting))
-        XCTAssertFalse(MacShortcut.offered.contains(.mailUndo) || MacShortcut.offered.contains(.mailSelectAll))
+        XCTAssertFalse(MacShortcut.offered.contains(.mailUndo) || MacShortcut.offered.contains(.mailSelectAll)
+            || MacShortcut.offered.contains(.mailPrint))
     }
 
     private func show(_ isOn: Bool) {

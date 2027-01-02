@@ -65,7 +65,9 @@ final class MailboxCenter {
     var recentSearches: [MailSearchQuery] = []
     var favorites: [MailFavorite] = []
     private(set) var reach: [UUID: Reach] = [:]
+    var pictureSenders: [UUID: [String]] = [:]
 
+    @ObservationIgnored var pictureStore: MailPictureSendersStore
     @ObservationIgnored var loadingMore: Set<MailboxSelection> = []
     @ObservationIgnored var transports: [UUID: any MailAccountTransport] = [:]
     @ObservationIgnored var opened: [MailThreadKey: MailThread] = [:]
@@ -111,6 +113,8 @@ final class MailboxCenter {
         undo = MailUndoStack(timer: toastTimer)
         recentSearches = MailRecentSearches(defaults: defaults).load()
         favorites = MailFavoritesStore(defaults: defaults).load()
+        pictureStore = MailPictureSendersStore(defaults: defaults)
+        pictureSenders = pictureStore.load()
     }
 
     func transport(for accountID: UUID) -> (any MailAccountTransport)? {
@@ -204,6 +208,7 @@ final class MailboxCenter {
         pruneCursors { $0 != accountID.uuidString }
         forgetRecentSearches(of: accountID)
         forgetFavorites(of: accountID)
+        forgetPictureSenders(of: accountID)
         if transports[accountID] != nil {
             setAccounts(accounts.compactMap { account in
                 guard account.id != accountID, let transport = transports[account.id] else { return nil }
@@ -269,6 +274,7 @@ final class MailboxCenter {
         forget()
         keepsFavorites = nil
         if !favorites.isEmpty { favorites = [] }
+        forgetPictureSenders(except: [])
     }
 
     func summary(_ key: MailThreadKey) -> MailThreadSummary? {

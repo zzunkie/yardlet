@@ -96,6 +96,8 @@ struct MailDesignKeys: NSViewRepresentable {
                 mail.undo(in: center)
             } else if MacShortcut.mailSelectAll.matches(key), mail.composition == nil, mail.attachments.shown == nil {
                 mail.pickAll(in: center)
+            } else if MacShortcut.mailPrint.matches(key), mail.printable != nil {
+                MailPrinting.print(mail, center)
             } else if MacShortcut.dismiss.matches(key), mail.showsFolders {
                 mail.showsFolders = false
             } else if MacShortcut.dismiss.matches(key), mail.attachments.shown == nil, mail.picks.isActive {

@@ -14,9 +14,10 @@ final class MailWindowState {
     var searchFailures: [UUID: MailFailure] = [:]
     var isSearching = false
     var thread: MailThread? {
-        didSet { if thread?.summary.id != oldValue?.summary.id { attachments.leave() } }
+        didSet { if thread?.summary.id != oldValue?.summary.id { attachments.leave(); reading.clear() } }
     }
     @ObservationIgnored let attachments = MailAttachmentViewer()
+    @ObservationIgnored let reading = MailReadingState()
     var isOpening = false
     var failure: MailFailure?
     var changeFailures = 0

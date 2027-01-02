@@ -302,7 +302,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   `WinUI/FilePreviews.swift`) as the Mac reads them, a part at a time, with their source one press away; a PDF's pages
   are drawn by Windows' own reader as they come into view (`WinUI/PDFPages.swift`), its header and menu offering the
   browser panel, where text can be selected and links followed, and film and sound play in Windows' player. What has
-  no preview offers the app the file belongs to and File Explorer. In both panels a line names the tasks that edited
+  no preview offers the app the file belongs to and File Explorer. A mail's attached text (`.txt`, `.log`, `.json`), table
+  (`.csv`) and Markdown are drawn by the same views (`WinUI/FileContentPreview.swift`) in the thread's place, where the
+  Mac uses Quick Look; Word and Excel files offer the app they belong to. In both panels a line names the tasks that edited
   or read the file (`FileTasks`, `WinUI/FileTasksRow.swift`) and opens one at that turn; how a tool wrote the
   path, its letters' case included, makes no difference (`FileRepositoryKey`). Side chat (`WinUI/SideChatPane.swift`),
   which Codex's `/side` opens too, draws the

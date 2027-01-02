@@ -418,6 +418,7 @@ final class RemoteHostDirectory {
         cachedSidebars[hostID] = nil
         lastLists[hostID] = nil
         if let folder = cacheRoot.flatMap({ RemoteHostCache.folder(in: $0, hostID: hostID) }) { RemoteHostCache.remove(folder) }
+        MailPictureSendersStore(defaults: .yardlet, host: hostID).save([:])
         keys.delete(hostID: hostID)
         store.remove(hostID)
         hosts = store.all()

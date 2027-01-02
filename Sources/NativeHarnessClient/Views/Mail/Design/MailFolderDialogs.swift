@@ -64,12 +64,12 @@ enum MailFolderDialogs {
         present(alert) { _ in }
     }
 
-    private static func confirm(title: String, words: String, action: String, perform: @escaping @MainActor () -> Void) {
+    static func confirm(title: String, words: String, action: String, isDestructive: Bool = true, perform: @escaping @MainActor () -> Void) {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = title
         alert.informativeText = words
-        alert.addButton(withTitle: action).hasDestructiveAction = true
+        alert.addButton(withTitle: action).hasDestructiveAction = isDestructive
         alert.addButton(withTitle: L10n.string("Cancel"))
         present(alert) { if $0 == .alertFirstButtonReturn { perform() } }
     }

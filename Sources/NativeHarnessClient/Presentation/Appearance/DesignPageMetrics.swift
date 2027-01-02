@@ -36,8 +36,13 @@ enum DesignMailMetrics {
     static let panelRow: CGFloat = 27
     static let panelAccountRow: CGFloat = 30
     static let panelStep: CGFloat = 14
+    static let mailboxRow: CGFloat = 30
+    static let mailboxIcon: CGFloat = 13
+    static let mailboxStep: CGFloat = 18
     static let moveWidth: CGFloat = 230
     static let toast: CGFloat = 40
+    static let messageBar: CGFloat = 44
+    static let messageBarRadius: CGFloat = 14
     static let toastAboveReply: CGFloat = 84
     static let choiceCard = CGSize(width: 92, height: 78)
 }

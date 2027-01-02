@@ -113,6 +113,7 @@ struct MailMessage: Identifiable, Codable, Hashable, Sendable {
     var messageID: String? = nil
     var references: String? = nil
     var replyTo: [MailAddress] = []
+    var unsubscribe: MailUnsubscribe? = nil
 }
 
 struct MailThread: Codable, Hashable, Sendable {

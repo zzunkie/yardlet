@@ -38,7 +38,8 @@ struct MailThreadMenu: Equatable {
     }
 
     enum Item: Equatable {
-        case notSpam, untrash, archive, delete, move, forward, openInNewTab, spam, rule
+        case notSpam, untrash, archive, delete, move, forward, openInNewTab, spam, rule, print, savePDF
+        case blockPictures(MailAddress)
         case read(Bool)
         case star(Bool)
         case favorite(MailFavorite, isOn: Bool)
@@ -47,7 +48,7 @@ struct MailThreadMenu: Equatable {
 
     @MainActor
     static func items(for threads: [MailThreadSummary], in window: MailWindowState, _ center: MailboxCenter,
-                      opensTabs: Bool) -> [Item] {
+                      opensTabs: Bool, offersReading: Bool = false) -> [Item] {
         let menu = MailThreadMenu(threads, in: window, center)
         let one = threads.count == 1 ? threads[0] : nil
         var changes: [Item] = []
@@ -67,8 +68,13 @@ struct MailThreadMenu: Equatable {
             if opensTabs { opens.append(.openInNewTab) }
             if let account, center.hasOriginal(one.id) { opens.append(.openOriginal(account.provider)) }
         }
+        var prints: [Item] = [], pictures: [Item] = []
+        if offersReading, let one, let open = window.printable, open.summary.id == one.id {
+            prints = [.print, .savePDF]
+            pictures = center.pictureSenders(of: open).map(Item.blockPictures)
+        }
         let forwards: [Item] = one != nil && window.composition == nil ? [.forward] : []
-        let groups = [changes, forwards, marks, opens, menu.reportsSpam ? [.spam] : []].filter { !$0.isEmpty }
+        let groups = [changes, forwards, marks, pictures, prints, opens, menu.reportsSpam ? [.spam] : []].filter { !$0.isEmpty }
         return Array(groups.joined(separator: [.rule]))
     }
 

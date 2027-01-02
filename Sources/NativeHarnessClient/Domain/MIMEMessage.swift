@@ -141,18 +141,24 @@ struct MIMEPart: Sendable {
 enum MIMEMessage {
     static let depthLimit = 32
 
-    static func parse(_ raw: Data) -> MIMEPart {
+    static let messageTypes: Set<String> = ["message/rfc822", "message/global"]
+
+    static func parse(_ raw: Data, opensEnclosed: Bool = true) -> MIMEPart {
         let bytes = [UInt8](raw)
-        return entity(bytes[...], defaultType: "text/plain", depth: 0)
+        return entity(bytes[...], defaultType: "text/plain", depth: 0, opensEnclosed: opensEnclosed)
     }
 
-    fileprivate static func entity(_ bytes: ArraySlice<UInt8>, defaultType: String, depth: Int) -> MIMEPart {
+    static func header(_ name: String, of raw: Data) -> String? {
+        value(of: name, in: MIMEHeaders.split([UInt8](raw)[...]).headers)
+    }
+
+    fileprivate static func entity(_ bytes: ArraySlice<UInt8>, defaultType: String, depth: Int, opensEnclosed: Bool) -> MIMEPart {
         let (headers, content) = MIMEHeaders.split(bytes)
-        return entity(headers: headers, content: content, defaultType: defaultType, depth: depth)
+        return entity(headers: headers, content: content, defaultType: defaultType, depth: depth, opensEnclosed: opensEnclosed)
     }
 
     fileprivate static func entity(headers: [(name: String, value: String)], content: ArraySlice<UInt8>,
-                       defaultType: String, depth: Int) -> MIMEPart {
+                       defaultType: String, depth: Int, opensEnclosed: Bool = true) -> MIMEPart {
         let type = MIMEHeaderValue(value(of: "Content-Type", in: headers) ?? "")
         let contentType = type.isMediaType ? type.value : defaultType
         let disposition = value(of: "Content-Disposition", in: headers).map(MIMEHeaderValue.init)
@@ -164,9 +170,9 @@ enum MIMEMessage {
         if depth < depthLimit, contentType.hasPrefix("multipart/"),
            case let parts = MIMEMultipart.parts(of: decoded, boundary: type.parameters["boundary"]), !parts.isEmpty {
             let childType = contentType == "multipart/digest" ? "message/rfc822" : "text/plain"
-            children = parts.map { entity($0, defaultType: childType, depth: depth + 1) }
-        } else if depth < depthLimit, contentType == "message/rfc822" || contentType == "message/global" {
-            children = [entity(decoded, defaultType: "text/plain", depth: depth + 1)]
+            children = parts.map { entity($0, defaultType: childType, depth: depth + 1, opensEnclosed: opensEnclosed) }
+        } else if depth < depthLimit, opensEnclosed || depth == 0, messageTypes.contains(contentType) {
+            children = [entity(decoded, defaultType: "text/plain", depth: depth + 1, opensEnclosed: opensEnclosed)]
             body = Data(decoded)
         } else {
             body = Data(decoded)
@@ -202,7 +208,7 @@ extension MIMEPart {
                 return
             }
             guard path != chosen.plain, path != chosen.html else { return }
-            if part.isMessage || part.filename != nil || part.disposition == "attachment" { found.append(part) }
+            if MIMEMessage.messageTypes.contains(part.contentType) || part.filename != nil || part.disposition == "attachment" { found.append(part) }
         }
         walk(self, [])
         return found
@@ -213,7 +219,15 @@ extension MIMEPart {
     }
 
     private var isMessage: Bool {
-        (contentType == "message/rfc822" || contentType == "message/global") && children.count == 1
+        MIMEMessage.messageTypes.contains(contentType) && children.count == 1
+    }
+
+    var shownName: String {
+        if let filename { return filename }
+        guard MIMEMessage.messageTypes.contains(contentType) else { return L10n.string("Attachment") }
+        let subject = (children.first?.header("Subject") ?? MIMEMessage.header("Subject", of: body)).map(MIMEWords.decode) ?? ""
+        let words = subject.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return (words.isEmpty ? L10n.string("Mail") : String(words.prefix(120))) + ".eml"
     }
 
     private func part(at path: [Int]) -> MIMEPart {

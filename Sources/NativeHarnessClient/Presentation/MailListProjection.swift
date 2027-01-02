@@ -2,8 +2,9 @@ import Foundation
 
 enum MailFolderIndent {
     static let deepest = 6
+    static let deepestInPanel = 3
 
-    static func steps(_ depth: Int) -> Int { min(depth, deepest) }
+    static func steps(_ depth: Int, upTo limit: Int = deepest) -> Int { min(depth, limit) }
 }
 
 enum MailFolderLine: Identifiable, Equatable {

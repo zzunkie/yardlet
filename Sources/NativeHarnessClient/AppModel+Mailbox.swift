@@ -60,7 +60,9 @@ extension AppModel {
         }
         defer {
             if !connectorCenter.cannotReadSavedSettings {
-                mailbox.writing.forgetAccounts(except: Set(connectorCenter.connectors.flatMap { [$0.id, $0.credentialID] }))
+                let known = Set(connectorCenter.connectors.flatMap { [$0.id, $0.credentialID] })
+                mailbox.writing.forgetAccounts(except: known)
+                mailbox.forgetPictureSenders(except: known)
             }
         }
         guard isOn else { return }

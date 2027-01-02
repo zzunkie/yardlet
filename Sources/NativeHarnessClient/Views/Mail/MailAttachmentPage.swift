@@ -6,11 +6,13 @@ struct MailAttachmentPage: View {
     var openLink: (URL) -> Void = { _ in }
     @State private var html: String?
     @State private var height: CGFloat = 0
+    @Environment(\.yardletInterfaceScale) private var scale
 
     var body: some View {
         ScrollView {
             if let html {
-                MailHTMLBody(html: html, allowsRemoteContent: false, openLink: openLink, height: $height)
+                MailHTMLBody(html: html, allowsRemoteContent: false, openLink: openLink, height: $height,
+                             zoom: NewDesign.isOn && !isDrawing ? scale : 1)
                     .frame(height: max(height, 1))
                     .padding(16)
             }

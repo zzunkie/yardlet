@@ -117,7 +117,7 @@ private struct MeasuredHTMLView: View {
     }
 }
 
-private final class PixelServer: @unchecked Sendable {
+final class PixelServer: @unchecked Sendable {
     private let listener: NWListener
     private let lock = NSLock()
     private var count = 0
