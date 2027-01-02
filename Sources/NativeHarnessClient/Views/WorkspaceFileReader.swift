@@ -11,6 +11,8 @@ struct WorkspaceFileReader: NSViewRepresentable {
     let onBookmark: (FileReadingBookmark) -> Void
     let onNavigated: (UUID) -> Void
     var onEdit: ((String) -> Void)? = nil
+    var onAttachSelection: ((String) -> Void)? = nil
+    var externalChangeRevision: UUID? = nil
     var isSaving = false
     var isVisible = true
 
@@ -69,34 +71,45 @@ struct WorkspaceFileReader: NSViewRepresentable {
         coordinator.onBookmark = onBookmark
         coordinator.document = document
         coordinator.onEdit = onEdit
+        coordinator.onAttachSelection = onAttachSelection
         if !isVisible, let window = view.window, let active = TextFinderRouting.responderView(window.firstResponder),
            active.isDescendant(of: view) {
             window.makeFirstResponder(nil)
         }
         view.isHidden = !isVisible
-        text.isEditable = isVisible && onEdit != nil && !isSaving
+        text.isEditable = isVisible && onEdit != nil
         let codeFont = context.environment.yardletCodeFont
         let font = codeFont.nsFont(ofSize: codeFont.size(fontSize))
         let themeText = context.environment.yardletColorTheme[ThemeMode(context.environment.colorScheme)].text
         text.baseTextColor = themeText?.nsColor ?? .labelColor
+        let externalChanged = externalChangeRevision != nil && coordinator.externalChangeRevision != externalChangeRevision
+            && text.documentText != document.text
+        let textOutOfSync = coordinator.documentRevision != document.revision && text.documentText != document.text
         let changed = coordinator.documentID != document.id || coordinator.font != font
-            || text.documentLength != document.utf16Length
+            || text.documentLength != document.utf16Length || externalChanged || textOutOfSync
         coordinator.isApplying = true
         if changed {
+            let swappedDocument = coordinator.documentID != document.id
             coordinator.documentID = document.id
+            coordinator.documentRevision = document.revision
+            coordinator.externalChangeRevision = externalChangeRevision
             coordinator.font = font
             coordinator.highlightID = document.highlightID
             text.show(document, font: font)
-            coordinator.undo.removeAllActions()
+            if swappedDocument { coordinator.undo.removeAllActions() }
             text.setAccessibilityLabel(document.path)
             view.gutter.document = document
             view.gutter.fontSize = font.pointSize
             view.gutter.ruleThickness = max(42, CGFloat(String(document.lineStarts.count).count) * font.pointSize * 0.65 + 18)
             view.needsLayout = true
             view.layoutSubtreeIfNeeded()
-        } else if coordinator.highlightID != document.highlightID, !document.awaitsHighlight {
-            coordinator.highlightID = document.highlightID
-            text.color(document.tokens)
+        } else {
+            coordinator.documentRevision = document.revision
+            coordinator.externalChangeRevision = externalChangeRevision
+            if coordinator.highlightID != document.highlightID, !document.awaitsHighlight {
+                coordinator.highlightID = document.highlightID
+                text.color(document.tokens)
+            }
         }
         if changed || coordinator.navigationID != navigationID {
             coordinator.navigationID = navigationID
@@ -132,15 +145,29 @@ struct WorkspaceFileReader: NSViewRepresentable {
         weak var gutter: FileLineNumberView?
         var document: WorkspaceFileDocument?
         var documentID: UUID?
+        var documentRevision: UUID?
+        var externalChangeRevision: UUID?
         var font: NSFont?
         var highlightID: UUID?
         var navigationID: UUID?
         var isApplying = false
         var onBookmark: ((FileReadingBookmark) -> Void)?
         var onEdit: ((String) -> Void)?
+        var onAttachSelection: ((String) -> Void)?
         let undo = UndoManager()
 
         func undoManager(for view: NSTextView) -> UndoManager? { undo }
+
+        func textView(_ view: NSTextView, menu: NSMenu, for event: NSEvent, at charIndex: Int) -> NSMenu? {
+            guard let onAttachSelection, let fileView = view as? WorkspaceFileTextView else { return menu }
+            let range = fileView.selectedRange()
+            guard range.length > 0 else { return menu }
+            let selected = (fileView.string as NSString).substring(with: range)
+            guard !selected.isEmpty else { return menu }
+            menu.insertItem(ActionMenuItem(L10n.string("Attach Selection to Message"), action: { onAttachSelection(selected) }), at: 0)
+            menu.insertItem(.separator(), at: 1)
+            return menu
+        }
 
         func textDidChange(_ notification: Notification) {
             guard !isApplying, !undo.isUndoing, !undo.isRedoing,

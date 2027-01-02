@@ -61,6 +61,15 @@ extension WorkspaceFileDraft {
     }
 }
 
+private enum ActiveSaveContext {
+    struct Key: Hashable, Sendable {
+        let stateID: UInt
+        let path: String
+    }
+
+    @TaskLocal static var active: Set<Key> = []
+}
+
 @MainActor @Observable
 final class WorkspaceFilesState {
     var preferences: WorkspaceFilePreferences { didSet { if preferences != oldValue { onChange?() } } }
@@ -73,9 +82,20 @@ final class WorkspaceFilesState {
     private var savingPaths: Set<String> = []
     var isSaving: Bool { document.map { savingPaths.contains($0.path) } ?? false }
     var hasSaves: Bool { !savingPaths.isEmpty }
+    var hasUnsavedDrafts: Bool { !(preferences.drafts?.isEmpty ?? true) }
+    func isSavingPath(_ path: String) -> Bool { savingPaths.contains(path) }
     private(set) var saveError: String?
+    private(set) var saveStatus: WorkspaceFileSaveStatus = .idle
+    private(set) var conflict: WorkspaceFileConflict?
+    private(set) var externalChangeRevision = UUID()
+    @ObservationIgnored var autoSaveDelay: Duration = .seconds(1)
+    @ObservationIgnored var isAutoSaveEnabled: @MainActor () -> Bool
+    @ObservationIgnored var resolveConflictAuthor: (@MainActor (String) async -> (name: String, harness: HarnessKind?)?)?
+    @ObservationIgnored private var autoSaveTask: Task<Void, Never>?
+    @ObservationIgnored private var activeWorkspace: URL?
     @ObservationIgnored private var lastingError: String?
     @ObservationIgnored private var savesAgain: Set<String> = []
+    @ObservationIgnored private var saveWaiters: [String: [CheckedContinuation<Void, Never>]] = [:]
     private(set) var indexError: String?
     private(set) var fileError: String?
     private(set) var navigationID = UUID()
@@ -96,10 +116,11 @@ final class WorkspaceFilesState {
     var isLocal: Bool { provider.isLocal }
 
     init(preferences: WorkspaceFilePreferences = .init(), provider: any WorkspaceFiles = LocalWorkspaceFiles(),
-         viewDefaults: UserDefaults = .yardlet) {
+         viewDefaults: UserDefaults = .yardlet, isAutoSaveEnabled: (@MainActor () -> Bool)? = nil) {
         self.preferences = preferences
         self.provider = provider
         self.viewDefaults = viewDefaults
+        self.isAutoSaveEnabled = isAutoSaveEnabled ?? { NewDesign.isOn && FileAutoSavePreference.isEnabled(in: viewDefaults) }
     }
 
     func selectFileView(_ view: WorkspaceFileView) {
@@ -110,18 +131,30 @@ final class WorkspaceFilesState {
     var isDirty: Bool { document.flatMap { preferences.drafts?[$0.path] } != nil }
     var canEdit: Bool { document?.isEditable == true && document?.sourceDigest != nil && !isSaving }
 
-    func edit(_ text: String) {
+    func edit(_ text: String, in workspace: URL? = nil) {
+        if let workspace { activeWorkspace = workspace }
         guard let document, document.isEditable, let digest = document.sourceDigest else { return }
+        if text.isSameText(as: document.text) { return }
         var draft = preferences.drafts?[document.path] ?? .init(text: document.text, originalText: document.text, digest: digest, encoding: document.encoding)
         draft.text = text
         keep(draft, at: document.path)
         self.document = WorkspaceFileDocument(id: document.id, path: document.path, text: text, sourceDigest: draft.digest,
                                               encoding: draft.encoding, highlight: .later(keeping: document.highlightID))
         if saveError != lastingError || !isDirty { saveError = nil }
+        if !isDirty && conflict == nil {
+            cancelAutoSave()
+            saveStatus = .idle
+        } else if let active = conflict, active.path == document.path {
+            refreshConflictForEdit(text, in: active)
+            saveStatus = .paused
+        } else {
+            saveStatus = .edited
+            scheduleAutoSave(in: workspace ?? activeWorkspace ?? resolvedWorkspace)
+        }
         highlightLater()
     }
 
-    private func keep(_ draft: WorkspaceFileDraft?, at path: String) {
+    func keep(_ draft: WorkspaceFileDraft?, at path: String) {
         var drafts = preferences.drafts ?? [:]
         drafts[path] = draft.flatMap { $0.unanswered == nil && $0.text.isSameText(as: $0.originalText) ? nil : $0 }
         preferences.drafts = drafts.isEmpty ? nil : drafts
@@ -143,56 +176,153 @@ final class WorkspaceFilesState {
     }
 
     func save(in workspace: URL) async {
-        guard let path = document?.path, preferences.drafts?[path] != nil else { return }
-        guard !savingPaths.contains(path) else { return _ = savesAgain.insert(path) }
+        guard let path = document?.path ?? preferences.selectedPath else { return }
+        await save(at: path, in: workspace)
+    }
+
+    func save(at path: String, in workspace: URL) async {
+        activeWorkspace = workspace
+        cancelAutoSave()
+        let key = ActiveSaveContext.Key(stateID: UInt(bitPattern: ObjectIdentifier(self)), path: path)
+        if savingPaths.contains(path) {
+            if preferences.drafts?[path] != nil { savesAgain.insert(path) }
+            if ActiveSaveContext.active.contains(key) { return }
+            await withCheckedContinuation { continuation in
+                saveWaiters[path, default: []].append(continuation)
+            }
+            return
+        }
+        guard preferences.drafts?[path] != nil else { return }
         savingPaths.insert(path)
-        defer { savingPaths.remove(path) }
-        repeat {
-            savesAgain.remove(path)
-            await write(path, in: workspace)
-        } while savesAgain.contains(path)
+        if document?.path == path { saveStatus = .saving }
+        defer {
+            savingPaths.remove(path)
+            let waiters = saveWaiters.removeValue(forKey: path) ?? []
+            for waiter in waiters { waiter.resume() }
+        }
+        var next = ActiveSaveContext.active
+        next.insert(key)
+        await ActiveSaveContext.$active.withValue(next) {
+            repeat {
+                savesAgain.remove(path)
+                await write(path, in: workspace)
+            } while savesAgain.contains(path)
+        }
+    }
+
+    func waitForSaves() async {
+        let active = Array(savingPaths)
+        for path in active where savingPaths.contains(path) {
+            await withCheckedContinuation { continuation in
+                saveWaiters[path, default: []].append(continuation)
+            }
+        }
     }
 
     private static let unansweredLimit = 8
+    private static let maxMergeRetries = 4
 
     private func write(_ path: String, in workspace: URL) async {
-        guard let draft = preferences.drafts?[path] else { return }
+        guard var draft = preferences.drafts?[path] else { return }
         if document?.path == path { saveError = nil }
         lastingError = nil
         saveFailures[path] = nil
-        var sent = draft
-        if let digest = draft.encoding.data(draft.text).map(WorkspaceFileService.digest) {
-            sent.unanswered = ((draft.unanswered ?? []).filter { $0 != digest } + [digest]).suffix(Self.unansweredLimit)
+        if draft.unanswered == nil, draft.text.isSameText(as: draft.originalText) {
+            keep(nil, at: path)
+            if document?.path == path {
+                conflict = nil
+                saveStatus = .saved
+            }
+            return
         }
-        keep(sent, at: path)
-        do {
-            let result = try await provider.save(path: path, text: draft.text, expectedDigest: draft.digest,
-                                                 encoding: draft.encoding, in: workspace)
-            let newer = preferences.drafts?[path].flatMap { $0.text.isSameText(as: draft.text) ? nil : $0 }
-            keep(newer?.moved(to: result), at: path)
-            if let current = self.document, current.path == path {
-                saveError = nil
-                show(preferences.drafts?[path]?.text ?? result.text, of: result, in: current)
+        var attempts = 0
+        while attempts < Self.maxMergeRetries {
+            attempts += 1
+            guard let currentDraft = preferences.drafts?[path] else {
+                if self.document?.path == path {
+                    saveError = nil
+                    if conflict?.path == path { conflict = nil }
+                    saveStatus = .saved
+                }
+                return
             }
-        } catch {
-            if case WorkspaceFileError.changedOnDisk = error, draft.unanswered != nil, await takesOwnWrite(at: path, in: workspace) {
-                return _ = savesAgain.insert(path)
+            draft = currentDraft
+            var sent = draft
+            if let digest = draft.encoding.data(draft.text).map(WorkspaceFileService.digest) {
+                sent.unanswered = ((draft.unanswered ?? []).filter { $0 != digest } + [digest]).suffix(Self.unansweredLimit)
             }
-            let isAnswered = switch error {
-            case WorkspaceFileError.unreached: false
-            case is WorkspaceFileError: true
-            default: provider.isLocal
+            keep(sent, at: path)
+            do {
+                let result = try await provider.save(path: path, text: draft.text, expectedDigest: draft.digest,
+                                                     encoding: draft.encoding, in: workspace)
+                let newer = preferences.drafts?[path].flatMap { $0.text.isSameText(as: draft.text) ? nil : $0 }
+                keep(newer?.moved(to: result), at: path)
+                if let current = self.document, current.path == path {
+                    saveError = nil
+                    if conflict?.path == path { conflict = nil }
+                    saveStatus = newer == nil ? .saved : .edited
+                    let nextText = preferences.drafts?[path]?.text ?? result.text
+                    let externallyChanged = !nextText.isSameText(as: current.text)
+                    show(nextText, of: result, in: current, externalChange: externallyChanged)
+                }
+                return
+            } catch {
+                if case WorkspaceFileError.changedOnDisk = error {
+                    if draft.unanswered != nil, await takesOwnWrite(at: path, in: workspace) {
+                        continue
+                    }
+                    let outcome = await handleChangedOnDisk(path: path, sentDraft: draft, in: workspace)
+                    switch outcome {
+                    case .retryMerged:
+                        continue
+                    case .completed, .paused:
+                        return
+                    }
+                }
+                if Self.isMissingDiskFileError(error) {
+                    let latest = preferences.drafts?[path] ?? draft
+                    let existing = conflict?.path == path ? conflict : nil
+                    let missing = WorkspaceFileConflict.missing(
+                        path: path,
+                        baseText: latest.originalText,
+                        mineText: latest.text,
+                        encoding: latest.encoding,
+                        authorName: existing?.authorName,
+                        authorHarness: existing?.authorHarness
+                    )
+                    if var kept = preferences.drafts?[path] {
+                        kept.unanswered = draft.unanswered
+                        keep(kept, at: path)
+                    }
+                    if self.document?.path == path || self.document == nil {
+                        setSaveState(status: .paused, error: WorkspaceFileError.words(for: error), conflict: missing)
+                    } else {
+                        saveFailures[path] = WorkspaceFileError.words(for: error)
+                    }
+                    return
+                }
+                let isAnswered = switch error {
+                case WorkspaceFileError.unreached: false
+                case is WorkspaceFileError: true
+                default: provider.isLocal
+                }
+                if isAnswered, var kept = preferences.drafts?[path] {
+                    kept.unanswered = draft.unanswered
+                    keep(kept, at: path)
+                }
+                if self.document?.path == path || self.document == nil {
+                    saveError = error.localizedDescription
+                    saveStatus = .paused
+                    if preferences.drafts?[path]?.text.isSameText(as: draft.text) == false { lastingError = saveError }
+                } else {
+                    saveFailures[path] = error.localizedDescription
+                }
+                return
             }
-            if isAnswered, var kept = preferences.drafts?[path] {
-                kept.unanswered = draft.unanswered
-                keep(kept, at: path)
-            }
-            if self.document?.path == path {
-                saveError = error.localizedDescription
-                if preferences.drafts?[path]?.text.isSameText(as: draft.text) == false { lastingError = saveError }
-            } else {
-                saveFailures[path] = error.localizedDescription
-            }
+        }
+        if self.document?.path == path || self.document == nil {
+            saveError = WorkspaceFileError.changedOnDisk.localizedDescription
+            saveStatus = .paused
         }
     }
 
@@ -205,10 +335,50 @@ final class WorkspaceFilesState {
         return true
     }
 
-    private func show(_ text: String, of file: WorkspaceFileDocument, in shown: WorkspaceFileDocument) {
+    func show(_ text: String, of file: WorkspaceFileDocument, in shown: WorkspaceFileDocument, externalChange: Bool = false) {
+        if externalChange { externalChangeRevision = UUID() }
         document = WorkspaceFileDocument(id: shown.id, path: shown.path, text: text, sourceDigest: file.sourceDigest,
                                          encoding: file.encoding, highlight: .later(keeping: shown.highlightID))
         highlightLater()
+    }
+
+    func setSaveState(status: WorkspaceFileSaveStatus, error: String? = nil, conflict: WorkspaceFileConflict? = nil) {
+        saveStatus = status
+        saveError = error
+        self.conflict = conflict
+    }
+
+    func setConflict(_ next: WorkspaceFileConflict?) {
+        conflict = next
+    }
+
+    func scheduleAutoSave(in workspace: URL?) {
+        cancelAutoSave()
+        guard let workspace, isAutoSaveEnabled(), conflict == nil else { return }
+        let delay = autoSaveDelay
+        autoSaveTask = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled, let self, self.isAutoSaveEnabled(), self.conflict == nil else { return }
+            await self.save(in: workspace)
+        }
+    }
+
+    func cancelAutoSave() {
+        autoSaveTask?.cancel()
+        autoSaveTask = nil
+    }
+
+    static func isMissingDiskFileError(_ error: any Error) -> Bool {
+        if case WorkspaceFileError.notAFile = error { return true }
+        let nsError = error as NSError
+        if nsError.domain == NSCocoaErrorDomain {
+            return nsError.code == CocoaError.fileReadNoSuchFile.rawValue
+                || nsError.code == CocoaError.fileNoSuchFile.rawValue
+        }
+        if nsError.domain == NSPOSIXErrorDomain {
+            return nsError.code == 2
+        }
+        return false
     }
 
     private func unsaved(_ draft: WorkspaceFileDraft, over file: WorkspaceFileDocument) -> WorkspaceFileDraft? {
@@ -230,9 +400,13 @@ final class WorkspaceFilesState {
 
     func discard(in workspace: URL) {
         guard let path = document?.path, !isSaving else { return }
+        cancelAutoSave()
         preferences.drafts?.removeValue(forKey: path)
         if preferences.drafts?.isEmpty == true { preferences.drafts = nil }
         saveError = nil
+        conflict = nil
+        saveStatus = .idle
+        externalChangeRevision = UUID()
         open(.init(relativePath: path), in: workspace, refresh: true)
     }
 
@@ -291,10 +465,16 @@ final class WorkspaceFilesState {
     }
 
     func open(_ location: WorkspaceFileLocation, in workspace: URL, refresh: Bool = false) {
+        activeWorkspace = workspace
+        cancelAutoSave()
         preferences.selectedPath = location.relativePath
         requestedLocation = location
         navigationID = UUID()
         fileError = nil
+        if document?.path != location.relativePath {
+            conflict = nil
+            saveStatus = .idle
+        }
         if location.line != nil || location.column != nil { fileView = .source }
         else if document?.path != location.relativePath {
             fileView = WorkspaceFilePreviewKind(path: location.relativePath)?.preferredView(in: viewDefaults) ?? .source
@@ -309,7 +489,9 @@ final class WorkspaceFilesState {
         isLoading = true
         let draft = preferences.drafts?[location.relativePath]
         let provider = provider
-        let editable = !provider.isLocal || !location.isOutsideWorkspace
+        let outsideAllowed = location.isOutsideWorkspace && provider.isLocal
+            && WorkspaceFileEditPolicy.allowsOutsideEditing(of: WorkspaceFileLocation.url(for: location.relativePath, in: workspace))
+        let editable = !provider.isLocal || !location.isOutsideWorkspace || outsideAllowed
         loadTask = Task { [weak self] in
             do {
                 let content = try await provider.read(location, in: workspace)
@@ -433,12 +615,15 @@ final class WorkspaceFilesState {
     }
 
     func showPicker() {
+        cancelAutoSave()
         loadTask?.cancel()
         loadID = UUID()
         preferences.selectedPath = nil
         document = nil
         media = nil
         fileError = nil
+        conflict = nil
+        saveStatus = .idle
         isLoading = false
     }
 

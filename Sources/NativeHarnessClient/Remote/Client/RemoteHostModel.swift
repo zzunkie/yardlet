@@ -458,6 +458,7 @@ final class RemoteHostModel: Identifiable {
             lastPath = path
             connection = .connected(path)
             resync()
+            files.flushOpenPanelsOnReconnect()
         case let .waiting(retryAt, reason):
             connectionFailure = reason
             terminals.disconnected(final: false)

@@ -340,6 +340,7 @@ current.
 | [DESIGN_SYSTEM](DESIGN_SYSTEM.md) | Tokens, semantic colors, component contracts, reference measurements and Mac shortcuts |
 | [EXTERNAL_AGENT_BRIDGE](EXTERNAL_AGENT_BRIDGE.md) | `yardlet-mcp --external-client`: local agents outside Yardlet reading tasks and delegating with approval |
 | [FILE_REWIND](FILE_REWIND.md) | Turn snapshots and file rewind: which route a harness takes, what a turn records, preview, rewind, reapply, storage and limits |
+| [FILES](FILES.md) | Files pane: auto-save, three-way merge conflict resolution, live Markdown editing, external editors and side-panel tab chrome |
 | [LINUX_HOST](LINUX_HOST.md) | The headless Linux host, `yardlet host` |
 | [MAILBOX](MAILBOX.md) | The mailbox over connected Gmail, Outlook and IMAP accounts |
 | [NATIVE_SESSION_STORAGE](NATIVE_SESSION_STORAGE.md) | Task identity, storage scope, what Yardlet reads from each harness and what it stores |

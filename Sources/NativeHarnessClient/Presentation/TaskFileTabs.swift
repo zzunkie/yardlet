@@ -9,27 +9,38 @@ final class TaskFileTabs {
 
     let explorer: WorkspaceFilesState
     private var readers: [String: Reader] = [:]
+    private var closingPaths: Set<String> = []
 
-    init(preferences: WorkspaceFilePreferences = .init()) {
-        explorer = WorkspaceFilesState(preferences: preferences)
+    init(preferences: WorkspaceFilePreferences = .init(), provider: any WorkspaceFiles = LocalWorkspaceFiles(),
+         isAutoSaveEnabled: (@MainActor () -> Bool)? = nil) {
+        explorer = WorkspaceFilesState(preferences: preferences, provider: provider, isAutoSaveEnabled: isAutoSaveEnabled)
     }
 
     func hasReader(for tabPath: String, in workspace: URL) -> Bool { readers[tabPath]?.workspace == workspace }
 
     func reader(for tabPath: String, in workspace: URL) -> WorkspaceFilesState {
-        if let cached = readers[tabPath], cached.workspace == workspace { return cached.state }
+        if let cached = readers[tabPath], cached.workspace == workspace {
+            closingPaths.remove(tabPath)
+            return cached.state
+        }
         let url = WorkspaceFileLocation.url(for: tabPath, in: workspace)
         return reader(for: tabPath, at: WorkspaceFilePlace(url, in: workspace), in: workspace)
     }
 
     func reader(for tabPath: String, at place: WorkspaceFilePlace, in workspace: URL) -> WorkspaceFilesState {
-        if let cached = readers[tabPath], cached.workspace == workspace { return cached.state }
+        if let cached = readers[tabPath], cached.workspace == workspace {
+            closingPaths.remove(tabPath)
+            return cached.state
+        }
+        closingPaths.remove(tabPath)
         let path = if case let .file(location, _) = place { location.relativePath } else { tabPath }
         var preferences = WorkspaceFilePreferences(selectedPath: path)
         let saved = explorer.preferences
         preferences.bookmarks[path] = saved.bookmarks[tabPath] ?? saved.bookmarks[path]
         if let draft = saved.drafts?[tabPath] ?? saved.drafts?[path] { preferences.drafts = [path: draft] }
-        let state = WorkspaceFilesState(preferences: preferences)
+        let state = WorkspaceFilesState(preferences: preferences, provider: explorer.provider,
+                                        isAutoSaveEnabled: explorer.isAutoSaveEnabled)
+        state.autoSaveDelay = explorer.autoSaveDelay
         readers[tabPath] = Reader(workspace: workspace, state: state)
         state.onChange = { [weak self, weak state] in
             guard let self, let state, readers[tabPath]?.state === state else { return }
@@ -46,8 +57,103 @@ final class TaskFileTabs {
     }
 
     func releaseClosedReaders(in panels: TaskSurfaceNavigationProjection.PanelState) {
-        let paths = Set(panels.trailingTabs.compactMap { TaskSurfaceNavigationProjection.filePath(inTab: $0) })
-        readers = readers.filter { paths.contains($0.key) || $0.value.state.hasSaves }
+        let openPaths = Set(panels.trailingTabs.compactMap { TaskSurfaceNavigationProjection.filePath(inTab: $0) })
+        closingPaths.subtract(openPaths)
+        for (tabPath, entry) in readers where !openPaths.contains(tabPath) {
+            let state = entry.state
+            if state.hasSaves {
+                closingPaths.insert(tabPath)
+                Task { [weak self, weak state] in
+                    guard let self, let state else { return }
+                    await state.waitForSaves()
+                    self.pruneReleasedReader(for: tabPath, matching: state)
+                }
+            } else if state.hasUnsavedDrafts, state.conflict == nil, state.isAutoSaveEnabled() {
+                closingPaths.insert(tabPath)
+                let workspace = entry.workspace
+                Task { [weak self, weak state] in
+                    guard let self, let state else { return }
+                    await state.flushAutoSaveIfEnabled(in: workspace)
+                    self.pruneReleasedReader(for: tabPath, matching: state)
+                }
+            } else {
+                readers.removeValue(forKey: tabPath)
+                closingPaths.remove(tabPath)
+            }
+        }
+    }
+
+    private func pruneReleasedReader(for tabPath: String, matching state: WorkspaceFilesState) {
+        guard closingPaths.contains(tabPath), readers[tabPath]?.state === state, !state.hasSaves else { return }
+        if state.conflict == nil {
+            readers.removeValue(forKey: tabPath)
+            closingPaths.remove(tabPath)
+        }
+    }
+
+    var dirtyFilePaths: [String] {
+        var found: [String] = []
+        var seen = Set<String>()
+        for (path, reader) in readers where reader.state.hasUnsavedDrafts || reader.state.conflict != nil || reader.state.hasSaves {
+            if seen.insert(path).inserted { found.append(path) }
+        }
+        if let drafts = explorer.preferences.drafts {
+            for path in drafts.keys.sorted() where seen.insert(path).inserted {
+                found.append(path)
+            }
+        }
+        return found
+    }
+
+    func flushActiveTab(in workspace: URL, tabID: String?) {
+        guard let tabPath = TaskSurfaceNavigationProjection.filePath(inTab: tabID),
+              let reader = readers[tabPath]?.state else { return }
+        Task { await reader.flushAutoSaveIfEnabled(in: workspace) }
+    }
+
+    @discardableResult
+    func flushAutoSaveIfEnabled(in workspace: URL) async -> Bool {
+        await saveDirtyFiles(in: workspace, onlyWhenAutoSaveEnabled: true)
+    }
+
+    @discardableResult
+    func saveAllDirty(in workspace: URL) async -> Bool {
+        await saveDirtyFiles(in: workspace, onlyWhenAutoSaveEnabled: false)
+    }
+
+    private func saveDirtyFiles(in workspace: URL, onlyWhenAutoSaveEnabled: Bool) async -> Bool {
+        var allClean = true
+        let targetPaths = dirtyFilePaths
+        for path in targetPaths {
+            if let existing = readers[path]?.state {
+                if onlyWhenAutoSaveEnabled {
+                    await existing.flushAutoSaveIfEnabled(in: workspace)
+                } else {
+                    await existing.saveIfDirty(in: workspace)
+                }
+                if existing.hasUnsavedDrafts || existing.conflict != nil || existing.saveError != nil {
+                    allClean = false
+                }
+            } else {
+                if onlyWhenAutoSaveEnabled && !explorer.isAutoSaveEnabled() {
+                    allClean = false
+                    continue
+                }
+                let state = reader(for: path, in: workspace)
+                if onlyWhenAutoSaveEnabled {
+                    await state.flushAutoSaveIfEnabled(in: workspace)
+                } else {
+                    await state.saveIfDirty(in: workspace)
+                }
+                if state.hasUnsavedDrafts || state.conflict != nil || state.saveError != nil {
+                    allClean = false
+                } else {
+                    readers.removeValue(forKey: path)
+                    closingPaths.remove(path)
+                }
+            }
+        }
+        return allClean && dirtyFilePaths.isEmpty
     }
 }
 

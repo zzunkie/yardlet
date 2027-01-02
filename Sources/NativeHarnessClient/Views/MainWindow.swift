@@ -2640,6 +2640,7 @@ struct MainWindow: View {
                         } else {
                             VStack(spacing: 0) {
                                 windowItemContent
+                                    .environment(\.openWindowItemInNewTab, WindowItemNewTabAction(open: openInNewTab))
                                     .onGeometryChange(for: CGSize.self) { $0.size } action: { contentSize = $0 }
                                     .environment(\.taskWindowHeight, windowSize.height > 0 ? windowSize.height : nil)
                             }

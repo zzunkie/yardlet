@@ -14,6 +14,7 @@ struct TaskDetail: View {
     @AppStorage(SimulatorPreference.key) private var simulatorSwitch = true
     @AppStorage(AntigravityLiveSteer.preferenceKey) private var antigravitySteerSwitch = false
     @Environment(\.taskAreaHeader) private var areaHeader
+    @Environment(\.openWindowItemInNewTab) private var openWindowItemInNewTab
     var conversationOnly = false
     var sideChat: AnyView? = nil
     var onOpenSideChat: (() -> Void)? = nil
@@ -47,6 +48,14 @@ struct TaskDetail: View {
     @State private var subtaskErrors: [String: String] = [:]
     @State private var stoppingTerminalIDs: Set<String> = []
     @State private var dockedWaits: [DockedRequestWait] = []
+    @State private var pendingUnsavedSend: PendingUnsavedSend?
+    @State private var isSavingUnsavedForSend = false
+
+    private struct PendingUnsavedSend {
+        let dirtyPaths: [String]
+        let send: @MainActor () -> Void
+        let cancel: @MainActor () -> Void
+    }
 
     private var entries: [TranscriptEntry] { transcript.read().entries }
 
@@ -141,8 +150,25 @@ struct TaskDetail: View {
                     } else if let key = TaskSurfaceNavigationProjection.browserKey(inTab: panelState.trailingSurfaceID) {
                         browserTabPane(key)
                     } else if let tab = workspaceState.shownFileTab {
-                        TaskFilesPane(workspaceURL: session.workspaceURL, workspace: workspaceState, tab: tab,
-                                      onClose: { closeSidePanelTab(tab.id) }, openInBrowser: openInTaskBrowser)
+                        TaskFilesPane(
+                            workspaceURL: session.workspaceURL,
+                            workspace: workspaceState,
+                            tab: tab,
+                            transcript: transcript,
+                            codexTaskState: codexTaskState,
+                            defaultAuthor: (session.harness.displayName, session.harness),
+                            onClose: { closeSidePanelTab(tab.id) },
+                            openInBrowser: openInTaskBrowser,
+                            onAttachFile: { url in
+                                composerDraft.attachments.append(.mention(name: url.lastPathComponent, path: url))
+                                workspaceState.keyboardFocus.move(to: .chat)
+                            },
+                            onAttachSelection: { selection, fileName in
+                                TerminalSelectionText.attach(selection, from: fileName, to: composerDraft)
+                                workspaceState.keyboardFocus.move(to: .chat)
+                            },
+                            onOpenChanges: { openSurface(.diff) }
+                        )
                     } else if let id = panelState.trailingSurfaceID,
                               let key = TaskSurfaceNavigationProjection.simulatorKey(inTab: id) {
                         if offersSimulator, let simulatorPanel {
@@ -172,6 +198,9 @@ struct TaskDetail: View {
                 }
                     .padding(.top, areaHeader?.height ?? 0)
             }
+        }
+        .onChange(of: panelState.trailingSurfaceID) { previous, _ in
+            workspaceState.fileTabs.flushActiveTab(in: session.workspaceURL, tabID: previous)
         }
         .onChange(of: offersSimulator, initial: true) { _, offers in
             let ids = panelState.trailingTabs.filter { TaskSurfaceNavigationProjection.simulatorKey(inTab: $0) != nil }
@@ -294,6 +323,40 @@ struct TaskDetail: View {
                 TaskObservationScope { codexStatusPanel(codexStatus) }.clearOfFloatingPanel()
             }
 
+            if let pending = pendingUnsavedSend {
+                UnsavedFilesComposerBanner(
+                    filePaths: pending.dirtyPaths,
+                    isSaving: isSavingUnsavedForSend,
+                    onSaveAndSend: {
+                        guard !isSavingUnsavedForSend else { return }
+                        isSavingUnsavedForSend = true
+                        Task {
+                            let ok = await workspaceState.fileTabs.saveAllDirty(in: session.workspaceURL)
+                            isSavingUnsavedForSend = false
+                            if ok {
+                                let send = pending.send
+                                pendingUnsavedSend = nil
+                                send()
+                            } else if let firstDirty = workspaceState.fileTabs.dirtyFilePaths.first {
+                                openDirtyFileTab(firstDirty)
+                            }
+                        }
+                    },
+                    onSendAnyway: {
+                        let send = pending.send
+                        pendingUnsavedSend = nil
+                        send()
+                    },
+                    onCancel: {
+                        let cancel = pending.cancel
+                        pendingUnsavedSend = nil
+                        cancel()
+                    }
+                )
+                .attachedAboveComposer()
+                .clearOfFloatingPanel()
+            }
+
             TaskTranscriptView(transcript) { transcript in
                 let backgroundTasks = BackgroundTasksProjection(
                     entries: transcript.railEntries, includesAgents: !railLists(.agents),
@@ -370,18 +433,35 @@ struct TaskDetail: View {
         let send = composerActions.send
         actions.send = { input in
             editingDraft = nil
-            send(input)
+            gateUnsavedFilesBeforeSend(
+                perform: { send(input) },
+                restoreOnCancel: {
+                    if composerDraft.text.isEmpty, !input.text.isEmpty {
+                        composerDraft.text = input.text
+                    }
+                }
+            )
         }
         actions.submitCodex = composerActions.submitCodex.map { submit in
             { draft, action in
                 editingDraft = nil
-                submit(draft, action)
+                gateUnsavedFilesBeforeSend(
+                    perform: { submit(draft, action) },
+                    restoreOnCancel: { restoreDraft(draft) }
+                )
             }
         }
         actions.submitFollowUp = composerActions.submitFollowUp.map { submit in
             { input, action in
                 editingDraft = nil
-                submit(input, action)
+                gateUnsavedFilesBeforeSend(
+                    perform: { submit(input, action) },
+                    restoreOnCancel: {
+                        if composerDraft.text.isEmpty, !input.text.isEmpty {
+                            composerDraft.text = input.text
+                        }
+                    }
+                )
             }
         }
         actions.editQueued = composerActions.editQueued.map { edit in
@@ -392,6 +472,41 @@ struct TaskDetail: View {
             }
         }
         return actions
+    }
+
+    private func gateUnsavedFilesBeforeSend(
+        perform: @escaping @MainActor () -> Void,
+        restoreOnCancel: @escaping @MainActor () -> Void
+    ) {
+        guard NewDesign.isOn else {
+            perform()
+            return
+        }
+        let dirty = workspaceState.fileTabs.dirtyFilePaths
+        guard !dirty.isEmpty else {
+            perform()
+            return
+        }
+        if FileAutoSavePreference.isEnabled() {
+            Task {
+                let ok = await workspaceState.fileTabs.flushAutoSaveIfEnabled(in: session.workspaceURL)
+                if ok {
+                    perform()
+                } else {
+                    restoreOnCancel()
+                    if let first = workspaceState.fileTabs.dirtyFilePaths.first {
+                        openDirtyFileTab(first)
+                    }
+                }
+            }
+        } else {
+            pendingUnsavedSend = PendingUnsavedSend(dirtyPaths: dirty, send: perform, cancel: restoreOnCancel)
+        }
+    }
+
+    private func openDirtyFileTab(_ path: String) {
+        let url = WorkspaceFileLocation.url(for: path, in: session.workspaceURL)
+        _ = workspaceState.openFileTab(url, in: session.workspaceURL)
     }
 
     private func codexStatusPanel(_ status: CodexStatusPanelState) -> some View {
@@ -882,6 +997,10 @@ struct TaskDetail: View {
     private var sidePanelNavigation: WorkSurfaceNavigation {
         let filePaths = workspaceState.openFilePaths
         let tasks = sidePanelTasks
+        var openInWindowTab: (@MainActor @Sendable () -> Void)?
+        if canOpenActiveSidePanelInWindowTab {
+            openInWindowTab = { openActiveSidePanelInWindowTab() }
+        }
         return WorkSurfaceNavigation(
             tabs: panelState.trailingTabs.compactMap { id in
                 if let taskID = TaskSurfaceNavigationProjection.taskID(inTab: id) {
@@ -899,9 +1018,30 @@ struct TaskDetail: View {
             closeTab: { id in closeSidePanelTab(id) },
             closeTabs: { ids in closeSidePanelTabs(ids) },
             closePanel: closeTrailingSurface,
+            openInWindowTab: openInWindowTab,
             browserMenu: .make(for: workspaceState),
             owner: session.id
         )
+    }
+
+    private var canOpenActiveSidePanelInWindowTab: Bool {
+        guard openWindowItemInNewTab != nil, let activeID = panelState.trailingSurfaceID else { return false }
+        if TaskSurfaceNavigationProjection.taskID(inTab: activeID) != nil { return true }
+        if activeID == "sideChat", workspaceState.sideChatSessionID != nil { return true }
+        return false
+    }
+
+    private func openActiveSidePanelInWindowTab() {
+        guard let activeID = panelState.trailingSurfaceID, let openWindowItemInNewTab else { return }
+        if let taskID = TaskSurfaceNavigationProjection.taskID(inTab: activeID) {
+            closeSidePanelTab(activeID)
+            openWindowItemInNewTab.open(.session(taskID))
+            return
+        }
+        if activeID == "sideChat", let sideChatID = workspaceState.sideChatSessionID {
+            closeSidePanelTab(activeID)
+            openWindowItemInNewTab.open(.session(sideChatID))
+        }
     }
 
     private var sidePanelChoices: [WorkSurfaceTab] {

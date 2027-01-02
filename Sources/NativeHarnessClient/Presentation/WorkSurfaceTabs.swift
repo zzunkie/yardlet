@@ -151,6 +151,19 @@ enum PanelTabMetrics {
         return widths
     }
 
+    static func designWidths(natural: [CGFloat], shown: Int, room: CGFloat) -> [CGFloat] {
+        let capped = natural.map { min(maxWidth, $0) }
+        guard capped.indices.contains(shown) else { return widths(natural: natural, shown: shown, room: room) }
+        if room.isFinite, capped.reduce(0, +) <= room, room >= 520 {
+            return capped
+        }
+        var result = Array(repeating: markWidth, count: capped.count)
+        let othersTotal = markWidth * CGFloat(max(0, capped.count - 1))
+        let availableForShown = room.isFinite ? max(shownFloor, room - othersTotal) : capped[shown]
+        result[shown] = min(capped[shown], max(shownFloor, availableForShown))
+        return result
+    }
+
     static func offset(revealing shown: Int, widths: [CGFloat], from offset: CGFloat, room: CGFloat) -> CGFloat {
         guard widths.indices.contains(shown) else { return offset }
         let start = widths[..<shown].reduce(0) { $0 + $1 + spacing }

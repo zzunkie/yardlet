@@ -8,4 +8,8 @@ enum WorkspaceFileReplacement {
                         authorize: () throws -> Void = {}) throws {
         throw WorkspaceFileError.notWritable
     }
+
+    static func create(path: String, in root: URL, with data: Data, maximumBytes: Int) throws {
+        throw WorkspaceFileError.notWritable
+    }
 }

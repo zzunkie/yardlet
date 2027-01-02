@@ -50,6 +50,64 @@ enum WorkspaceFileReplacement {
         guard renameat(parent, temporary, parent, name) == 0 else { throw WorkspaceFileError.notWritable }
     }
 
+    static func create(path: String, in root: URL, with data: Data, maximumBytes: Int) throws {
+        guard data.count <= maximumBytes else { throw WorkspaceFileError.tooLarge }
+        let parts = path.split(separator: "/").map(String.init)
+        guard let name = parts.last,
+              parts.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." && !$0.contains("/") }) else {
+            throw WorkspaceFileError.outsideWorkspace
+        }
+        var parent = open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        guard parent >= 0 else {
+            throw errno == ELOOP ? WorkspaceFileError.outsideWorkspace : WorkspaceFileError.notWritable
+        }
+        defer { close(parent) }
+        for part in parts.dropLast() {
+            let flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
+            var next = openat(parent, part, flags)
+            if next < 0, errno == ENOENT {
+                if mkdirat(parent, part, 0o755) != 0, errno != EEXIST {
+                    throw WorkspaceFileError.notWritable
+                }
+                next = openat(parent, part, flags)
+            }
+            guard next >= 0 else {
+                throw errno == ELOOP ? WorkspaceFileError.outsideWorkspace : WorkspaceFileError.notWritable
+            }
+            close(parent)
+            parent = next
+        }
+        let output = openat(parent, name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o644)
+        guard output >= 0 else {
+            let failure = errno
+            if failure == EEXIST {
+                var existing = stat()
+                if fstatat(parent, name, &existing, AT_SYMLINK_NOFOLLOW) == 0,
+                   existing.st_mode & S_IFMT == S_IFLNK {
+                    throw WorkspaceFileError.outsideWorkspace
+                }
+                throw WorkspaceFileError.changedOnDisk
+            }
+            if failure == ELOOP { throw WorkspaceFileError.outsideWorkspace }
+            throw WorkspaceFileError.notWritable
+        }
+        var committed = false
+        defer {
+            close(output)
+            if !committed { unlinkat(parent, name, 0) }
+        }
+        try data.withUnsafeBytes { bytes in
+            var offset = 0
+            while offset < bytes.count {
+                let written = write(output, bytes.baseAddress!.advanced(by: offset), bytes.count - offset)
+                guard written > 0 else { throw WorkspaceFileError.notWritable }
+                offset += written
+            }
+        }
+        guard fsync(output) == 0 else { throw WorkspaceFileError.notWritable }
+        committed = true
+    }
+
     private static func keepMetadata(of source: Int32, _ original: stat, on output: Int32) -> Bool {
         #if canImport(Darwin)
         guard fcopyfile(source, output, nil, copyfile_flags_t(COPYFILE_METADATA)) == 0, futimens(output, nil) == 0 else {

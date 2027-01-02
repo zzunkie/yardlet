@@ -135,9 +135,11 @@ final class NoteTextView: NSTextView {
             palette.onAccent.setStroke()
             tick.stroke()
         } else {
+            let strokeWidth = DesignMarkMetrics.border
+            let outline = NSBezierPath(roundedRect: box.insetBy(dx: strokeWidth / 2, dy: strokeWidth / 2), xRadius: 4, yRadius: 4)
+            outline.lineWidth = strokeWidth
             palette.line.setStroke()
-            path.lineWidth = 1.2
-            NSBezierPath(roundedRect: box.insetBy(dx: 0.6, dy: 0.6), xRadius: 4, yRadius: 4).stroke()
+            outline.stroke()
         }
     }
 
