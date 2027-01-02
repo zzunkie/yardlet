@@ -21,8 +21,102 @@ enum HarnessBotProcessPlans {
         case .antigravityCLI:
             return antigravity(home: home, toolServer: toolServer, withoutTools: policy.withoutTools,
                                readsOnly: policy.readsOnly)
+        case .grokBuild where policy.withoutTools:
+            return grokToolFree(home: home)
+        case .openCode where policy.withoutTools:
+            return openCodeToolFree(home: home)
+        case .kimiCode where policy.withoutTools:
+            return kimiToolFree(home: home)
+        case .kiroCLI where policy.withoutTools:
+            return kiroToolFree(home: home)
+        case .museCode where policy.withoutTools:
+            return museToolFree(home: home)
+        case .cursorAgent where policy.withoutTools:
+            return cursorToolFree(home: home)
+        case .pi where policy.withoutTools:
+            return piToolFree(home: home)
         default: return nil
         }
+    }
+
+    static let sharedModelHosts = [
+        "api.openai.com", "chatgpt.com", "auth.openai.com",
+        "api.anthropic.com", "claude.ai", "console.anthropic.com",
+        "generativelanguage.googleapis.com", "oauth2.googleapis.com", "www.googleapis.com",
+        "api.x.ai", "accounts.x.ai",
+        "openrouter.ai", "api.openrouter.ai",
+        "api.groq.com", "api.mistral.ai", "api.deepseek.com",
+        "api.moonshot.ai", "api.moonshot.cn",
+        "*.amazonaws.com",
+    ]
+
+    static func grokToolFree(home: URL) -> HarnessBotProcessPlan {
+        let config = """
+        [permission]
+        default = "deny"
+        """
+        return HarnessBotProcessPlan(
+            arguments: ["--no-memory", "--disable-web-search", "--no-subagents", "--sandbox"],
+            files: [".grok/config.toml": config],
+            locked: [".grok/config.toml"],
+            egress: ["api.x.ai", "x.ai", "accounts.x.ai", "console.x.ai", "*.x.ai"].map { BotEgressRule(host: $0) }
+        )
+    }
+
+    static func openCodeToolFree(home: URL) -> HarnessBotProcessPlan {
+        let config = text(.object([
+            "permission": .object([
+                "bash": .string("deny"),
+                "edit": .string("deny"),
+                "write": .string("deny"),
+                "webfetch": .string("deny"),
+                "websearch": .string("deny"),
+                "task": .string("deny"),
+                "mcp": .string("deny"),
+            ]),
+            "mcp": .object([:]),
+        ]))
+        return HarnessBotProcessPlan(
+            environment: ["OPENCODE_CONFIG": home.appending(path: "opencode.json").path(percentEncoded: false)],
+            files: ["opencode.json": config],
+            locked: ["opencode.json"],
+            egress: (sharedModelHosts + ["opencode.ai", "*.opencode.ai"]).map { BotEgressRule(host: $0) }
+        )
+    }
+
+    static func kimiToolFree(home: URL) -> HarnessBotProcessPlan {
+        HarnessBotProcessPlan(
+            egress: ["api.moonshot.ai", "api.moonshot.cn", "kimi.com", "api.kimi.com", "auth.kimi.com", "*.kimi.com"]
+                .map { BotEgressRule(host: $0) }
+        )
+    }
+
+    static func kiroToolFree(home: URL) -> HarnessBotProcessPlan {
+        HarnessBotProcessPlan(
+            egress: ["*.amazonaws.com", "aws.amazon.com", "kiro.dev", "*.kiro.dev"].map { BotEgressRule(host: $0) }
+        )
+    }
+
+    static func museToolFree(home: URL) -> HarnessBotProcessPlan {
+        HarnessBotProcessPlan(
+            arguments: ["--sandbox-network", "restricted"],
+            egress: (sharedModelHosts + ["*.meta.com", "*.facebook.com"]).map { BotEgressRule(host: $0) }
+        )
+    }
+
+    static func cursorToolFree(home: URL) -> HarnessBotProcessPlan {
+        HarnessBotProcessPlan(
+            arguments: ["--sandbox", "enabled"],
+            egress: ["*.cursor.sh", "*.cursor.com", "api2.cursor.sh", "api3.cursor.sh", "api4.cursor.sh"]
+                .map { BotEgressRule(host: $0) }
+        )
+    }
+
+    static func piToolFree(home: URL) -> HarnessBotProcessPlan {
+        HarnessBotProcessPlan(
+            arguments: ["--no-builtin-tools", "--no-extensions", "--no-skills", "--no-session"],
+            egress: sharedModelHosts.map { BotEgressRule(host: $0) }
+        )
     }
 
     static func needsFence(_ kind: HarnessKind) -> Bool {

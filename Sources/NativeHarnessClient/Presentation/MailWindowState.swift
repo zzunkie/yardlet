@@ -33,7 +33,12 @@ final class MailWindowState {
     @ObservationIgnored private(set) var choosing = 0
     @ObservationIgnored private var resultChanges: MailResultChanges?
 
-    var composition: MailComposition?
+    var composition: MailComposition? {
+        didSet {
+            if composition?.id != oldValue?.id { aiDraft.clear() }
+        }
+    }
+    @ObservationIgnored let aiDraft = MailAIDraftState()
     var sendsAt: Date?
     var isSending = false
     var isSaving = false
@@ -196,6 +201,7 @@ final class MailWindowState {
         picks.clear()
         filter = MailListFilter()
         composition = nil
+        aiDraft.clear()
         sendsAt = nil
         isSending = false
         writingFailure = nil

@@ -19,7 +19,8 @@ struct MailContent: View {
 
     var body: some View {
         Group {
-            if window.composition != nil {
+            if let composition = window.composition,
+               !(NewDesign.isOn && composition.prefersInline(for: window.thread)) {
                 MailComposeView(center: center, window: window)
             } else if let shown = window.attachments.shown {
                 MailAttachmentPreview(viewer: window.attachments, item: shown, openLink: actions.openLink)
@@ -28,7 +29,7 @@ struct MailContent: View {
             } else if center.accounts.isEmpty {
                 noAccounts
             } else if NewDesign.isOn, let thread = window.thread, let account = center.account(thread.summary.id.accountID) {
-                MailDesignThread(thread: thread, account: account, center: center, reading: window.reading,
+                MailDesignThread(thread: thread, account: account, center: center, window: window, reading: window.reading,
                                  role: window.readingRole(in: center),
                                  failure: window.failure?.message, actions: actions)
                     .id(thread.summary.id)

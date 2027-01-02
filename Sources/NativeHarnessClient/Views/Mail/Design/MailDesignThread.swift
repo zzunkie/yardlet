@@ -4,6 +4,7 @@ struct MailDesignThread: View {
     let thread: MailThread
     let account: MailAccount
     let center: MailboxCenter
+    @Bindable var window: MailWindowState
     let reading: MailReadingState
     var role: MailFolderRole? = .inbox
     var failure: String?
@@ -11,6 +12,10 @@ struct MailDesignThread: View {
     @Environment(\.yardletInterfaceScale) private var scale
 
     static let readingWidth: CGFloat = DesignMailMetrics.column
+
+    private var showsInlineReply: Bool {
+        window.composition?.prefersInline(for: thread) == true
+    }
 
     var body: some View {
         ScrollView {
@@ -80,7 +85,15 @@ struct MailDesignThread: View {
     }
 
     @ViewBuilder private var replyBar: some View {
-        if let last = thread.messages.last(where: { !$0.isDraft }) {
+        if showsInlineReply {
+            MailDesignInlineReply(center: center, window: window, thread: thread)
+                .frame(maxWidth: 668)
+                .padding(.horizontal, 14)
+                .padding(.bottom, 14)
+                .padding(.top, 22)
+                .frame(maxWidth: .infinity)
+                .background { DesignBarFade() }
+        } else if let last = thread.messages.last(where: { !$0.isDraft }) {
             let replyAll = last.to.count + last.cc.count > 1
             ViewThatFits(in: .horizontal) {
                 replyRow(last, showsTrigger: true, replyAll: replyAll, iconsOnly: false)
@@ -116,7 +129,14 @@ struct MailDesignThread: View {
                 Spacer(minLength: 0)
             }
             if role?.isSetAside != true {
-                Button(L10n.string("Ask an agent")) { actions.askAgent(thread) }.designButton(.secondary)
+                if !center.availableDraftAgents().isEmpty {
+                    Button(L10n.string("Ask an agent to draft")) {
+                        window.openAIDraftPrompt(for: thread, in: center)
+                    }
+                    .designButton(.secondary)
+                } else {
+                    Button(L10n.string("Ask an agent")) { actions.askAgent(thread) }.designButton(.secondary)
+                }
             }
             if iconsOnly {
                 DesignIconButton(systemName: "arrowshape.turn.up.right", help: L10n.string("Mail forward"),

@@ -210,8 +210,16 @@ struct GmailMailTransport: MailAccountTransport {
         message.bcc = try GmailOutgoingMessage.validated(MailComposition.recipients(composition.bcc))
         message.subject = composition.subject
         message.body = composition.body
+        if let html = composition.htmlBody.map(MailRichText.sanitizeHTML), !html.isEmpty {
+            message.htmlBody = html
+        }
         message.inReplyTo = composition.inReplyTo
         message.references = composition.references
+        message.inlineImages = try composition.inlineImages.map { image in
+            let data = try Data(contentsOf: image.fileURL)
+            return GmailOutgoingMessage.InlineImage(contentID: image.contentID, filename: image.filename,
+                                                    mimeType: image.mimeType, data: data)
+        }
         message.attachments = try composition.attachments.map { try GmailAttachmentFiles.attachment($0) }
         if let forwarded = composition.forwardedMessageID { message.attachments += try await files(of: forwarded) }
         if composition.keepsDraftFiles, let id = composition.draftID,
@@ -220,11 +228,12 @@ struct GmailMailTransport: MailAccountTransport {
             message.attachments += composition.originals(among: try await files(of: current), named: \.filename)
         }
         let bytes = message.attachments.reduce(0) { $0 + $1.data.count }
+            + message.inlineImages.reduce(0) { $0 + $1.data.count }
         guard bytes <= GmailAttachmentFiles.limit else { throw GmailOutgoingMessage.Problem.attachmentsTooLarge(bytes: bytes) }
         var draft: [String: ToolJSON] = [:]
         if let thread = composition.threadID { draft["threadId"] = .string(try GmailAPI.segment(thread)) }
         let answer: ToolJSON
-        if message.attachments.isEmpty {
+        if message.attachments.isEmpty && message.inlineImages.isEmpty {
             draft["raw"] = .string(message.raw)
             if let id = composition.draftID {
                 answer = try await api.put("users/me/drafts/\(try GmailAPI.segment(id))", .object(["message": .object(draft)]))
@@ -382,6 +391,14 @@ struct GmailMailTransport: MailAccountTransport {
                 senders.append(sender)
             }
         }
+        var recipients: [MailAddress] = []
+        for message in sent.reversed() {
+            for recipient in message.addresses("To") where !recipients.contains(where: {
+                $0.address.caseInsensitiveCompare(recipient.address) == .orderedSame
+            }) {
+                recipients.append(recipient)
+            }
+        }
         let labels = Set(messages.flatMap(\.labelIds))
         return MailThreadSummary(
             id: MailThreadKey(accountID: account.id, threadID: threadID),
@@ -394,7 +411,8 @@ struct GmailMailTransport: MailAccountTransport {
             isStarred: labels.contains("STARRED"),
             hasAttachments: messages.contains { $0.json["payload"]?["mimeType"]?.stringValue?.lowercased() == "multipart/mixed" },
             hasDraft: labels.contains("DRAFT"),
-            folderIDs: labels.filter(GmailMovePlan.isFolder).sorted())
+            folderIDs: labels.filter(GmailMovePlan.isFolder).sorted(),
+            recipients: recipients.isEmpty ? nil : recipients)
     }
 
     static func message(_ message: GmailMessage) -> MailMessage? {

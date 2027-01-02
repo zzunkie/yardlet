@@ -72,6 +72,12 @@ struct OutlookMailTransport: MailAccountTransport {
                 $0.address.caseInsensitiveCompare(sender.address) == .orderedSame
             }) { senders.append(sender) }
         }
+        var recipients: [MailAddress] = []
+        for message in sent {
+            for recipient in people(message["toRecipients"]) where !recipients.contains(where: {
+                $0.address.caseInsensitiveCompare(recipient.address) == .orderedSame
+            }) { recipients.append(recipient) }
+        }
         let places = Set(messages.compactMap { $0["parentFolderId"]?.stringValue })
         return MailThreadSummary(
             id: MailThreadKey(accountID: account.id, threadID: conversation),
@@ -84,7 +90,8 @@ struct OutlookMailTransport: MailAccountTransport {
             isStarred: messages.contains { $0["flag"]?["flagStatus"]?.stringValue == "flagged" },
             hasAttachments: messages.contains { $0["hasAttachments"] == .bool(true) },
             hasDraft: messages.contains { $0["isDraft"] == .bool(true) },
-            folderIDs: places.isEmpty ? nil : places.sorted())
+            folderIDs: places.isEmpty ? nil : places.sorted(),
+            recipients: recipients.isEmpty ? nil : recipients)
     }
 
     func thread(_ threadID: String) async throws -> MailThread {
@@ -242,9 +249,15 @@ struct OutlookMailTransport: MailAccountTransport {
     }
 
     func saveDraft(_ composition: MailComposition) async throws -> String {
+        let sanitizedHTML = composition.htmlBody.map(MailRichText.sanitizeHTML).flatMap { $0.isEmpty ? nil : $0 }
+        let bodyPayload: ToolJSON = if let sanitizedHTML {
+            .object(["contentType": .string("HTML"), "content": .string(sanitizedHTML)])
+        } else {
+            .object(["contentType": .string("Text"), "content": .string(composition.body)])
+        }
         var fields: [String: ToolJSON] = [
             "subject": .string(composition.subject),
-            "body": .object(["contentType": .string("Text"), "content": .string(composition.body)]),
+            "body": bodyPayload,
             "toRecipients": Self.recipients(composition.to),
             "ccRecipients": Self.recipients(composition.cc),
             "bccRecipients": Self.recipients(composition.bcc),
@@ -279,15 +292,25 @@ struct OutlookMailTransport: MailAccountTransport {
             guard let id = created["id"]?.stringValue else { throw GraphAPI.Failure.unreadableAnswer }
             draftID = id
         }
-        let changes = Self.fileChanges(composition, held: isNew ? [] : try await heldFiles(of: draftID))
+        let existingFiles = isNew ? [] : try await listing(of: draftID, fields: "id,name,size,contentType,isInline,contentId,lastModifiedDateTime")
+        let heldAttachments = Self.attachments(
+            existingFiles.map { ($0, Self.date($0["lastModifiedDateTime"]) ?? .distantPast) }.sorted { $0.1 < $1.1 }.map(\.0))
+        let changes = Self.fileChanges(composition, held: heldAttachments)
         for id in changes.remove {
             try await api.delete(["me", "messages", try GraphAPI.segment(draftID), "attachments", try GraphAPI.segment(id)])
         }
+        let existingInlineCIDs = Set(existingFiles.filter { $0["isInline"] == .bool(true) }
+            .compactMap { $0["contentId"]?.stringValue.map(MailPictures.name) })
+        let addedInline = composition.inlineImages.filter { !existingInlineCIDs.contains(MailPictures.name($0.contentID)) }
         guard isNew else {
             try await Self.attach(changes.add, to: draftID, api: api)
+            try await Self.attachInline(addedInline, to: draftID, api: api)
             return draftID
         }
-        try await finishing(draftID) { try await Self.attach(changes.add, to: draftID, api: api) }
+        try await finishing(draftID) {
+            try await Self.attach(changes.add, to: draftID, api: api)
+            try await Self.attachInline(addedInline, to: draftID, api: api)
+        }
         return draftID
     }
 
@@ -359,6 +382,25 @@ struct OutlookMailTransport: MailAccountTransport {
                 await api.cancelUpload(upload)
                 throw error
             }
+        }
+    }
+
+    static func attachInline(_ images: [MailInlineImage], to messageID: String, api: GraphAPI) async throws {
+        guard !images.isEmpty else { return }
+        let attachments = ["me", "messages", try GraphAPI.segment(messageID), "attachments"]
+        for image in images {
+            let data = try Data(contentsOf: image.fileURL)
+            guard data.count < attachmentLimit else {
+                throw GmailOutgoingMessage.Problem.attachmentsTooLarge(bytes: data.count)
+            }
+            _ = try await api.post(attachments, .object([
+                "@odata.type": .string("#microsoft.graph.fileAttachment"),
+                "name": .string(MailRichText.sanitizedFilename(image.filename)),
+                "contentType": .string(MailRichText.sanitizedMIMEType(image.mimeType)),
+                "contentBytes": .string(data.base64EncodedString()),
+                "isInline": .bool(true),
+                "contentId": .string(MailRichText.sanitizedContentID(image.contentID)),
+            ]))
         }
     }
 

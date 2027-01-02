@@ -2454,6 +2454,25 @@ final class ConnectorCenter: ConnectorToolProviding {
     }
 
 
+    func searchConnectedContacts(matching query: String, limit: Int = 12) -> [MailAddress] {
+        let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let store = environment.macData,
+              connectors.contains(where: { $0.localService == .appleContacts && $0.status == .connected && isOn($0.id) }),
+              store.access(.contacts) == .granted,
+              let contacts = try? store.contacts(matching: trimmed, limit: limit) else { return [] }
+        return contacts.flatMap { contact -> [MailAddress] in
+            let full = [contact.givenName, contact.familyName].map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }.joined(separator: " ")
+            let name = full.isEmpty ? contact.organization : full
+            return contact.emails.compactMap { entry in
+                let email = entry.value.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard email.contains("@"), !email.contains(" ") else { return nil }
+                return MailAddress(name: name, address: email)
+            }
+        }
+    }
+
     func mailAccounts() -> [(MailAccount, any MailAccountTransport)] {
         connectors.compactMap { record in
             guard let address = record.account, let service = record.localService else { return nil }

@@ -1,6 +1,6 @@
 import Foundation
 
-actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
+actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessBotSessionConfiguring {
     nonisolated let kind: HarnessKind
 
     private let executableURL: URL
@@ -25,11 +25,14 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
     private var trustRequestsBySessionID: [UUID: String] = [:]
     private var streamedSessionIDs: Set<UUID> = []
     private var trustedRunSessionIDs: Set<UUID> = []
+    private var botFenceByLocalSessionID: [UUID: HarnessBotProcessFence] = [:]
+    private let botFencing: any BotProcessFencing
 
     init(
         kind: HarnessKind,
         executableURL: URL,
-        cursorChatTimeout: Duration = .seconds(30)
+        cursorChatTimeout: Duration = .seconds(30),
+        botFencing: any BotProcessFencing = BotProcessFences.current
     ) {
         guard let flavor = StructuredHeadlessFlavor(harness: kind) else {
             preconditionFailure("Unsupported structured headless harness: \(kind.rawValue)")
@@ -39,6 +42,17 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
         self.flavor = flavor
         self.projector = StructuredHeadlessEventProjector(flavor: flavor)
         self.cursorChatTimeout = cursorChatTimeout
+        self.botFencing = botFencing
+    }
+
+    func setBotSessionPolicy(_ policy: HarnessBotSessionPolicy, for localSessionID: UUID) -> Bool {
+        guard handles[localSessionID] == nil else { return false }
+        botFenceByLocalSessionID.removeValue(forKey: localSessionID)?.stop()
+        guard policy.restricts else { return true }
+        guard let fence = HarnessBotProcessFence(kind: kind, policy: policy, fencing: botFencing), fence.isAvailable
+        else { return false }
+        botFenceByLocalSessionID[localSessionID] = fence
+        return true
     }
 
     func probeRuntime() async throws -> HarnessRuntimeDescriptor {
@@ -75,7 +89,7 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
 
     func createSession(_ request: CreateHarnessSessionRequest) async throws
         -> HarnessSessionHandle {
-        let providerSessionID = try await createCursorChat(in: request.workspaceURL)
+        let providerSessionID = try await createCursorChat(in: request.workspaceURL, localSessionID: request.localSessionID)
         let handle = HarnessSessionHandle(
             harness: kind,
             localSessionID: request.localSessionID,
@@ -153,17 +167,13 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
         let stderrPipe = Pipe.childOutput()
         let providerSessionID = handles[session.localSessionID]?.providerSessionID
             ?? session.providerSessionID
-        process.executableURL = executableURL
-        process.currentDirectoryURL = session.workspaceURL
-        process.arguments = flavor.arguments(
+        let rawArguments = flavor.arguments(
             prompt: prompt,
             providerSessionID: providerSessionID,
             options: optionsByLocalSessionID[session.localSessionID] ?? .init(),
             trustsWorkspace: trustsWorkspace
         )
-        process.standardOutput = stdoutPipe
-        process.standardError = stderrPipe
-        process.environment = RuntimeProcessEnvironment.values(
+        let rawEnvironment = RuntimeProcessEnvironment.values(
             executableURL: executableURL,
             overrides: [
                 "NO_COLOR": "1",
@@ -171,6 +181,24 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
                 "GIT_PAGER": "cat"
             ]
         )
+        if let fence = botFenceByLocalSessionID[session.localSessionID] {
+            let wrapped = try fence.wrap(BotProcessLaunch(
+                executable: executableURL.nativePath,
+                arguments: rawArguments,
+                environment: rawEnvironment,
+                workspace: session.workspaceURL.standardizedFileURL.nativePath
+            ))
+            process.executableURL = URL(filePath: wrapped.executable)
+            process.arguments = wrapped.arguments
+            process.environment = wrapped.environment
+        } else {
+            process.executableURL = executableURL
+            process.arguments = rawArguments
+            process.environment = rawEnvironment
+        }
+        process.currentDirectoryURL = session.workspaceURL
+        process.standardOutput = stdoutPipe
+        process.standardError = stderrPipe
 
         let exit = try ProcessExit(running: process, asAgent: true)
         let chunks = stdoutPipe.fileHandleForReading.chunks(until: exit)
@@ -338,6 +366,7 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
         stderrBySessionID.removeValue(forKey: session.localSessionID)
         lastWordsBySessionID.removeValue(forKey: session.localSessionID)
         interruptedSessionIDs.remove(session.localSessionID)
+        botFenceByLocalSessionID.removeValue(forKey: session.localSessionID)?.stop()
         activitiesBySessionID.removeValue(forKey: session.localSessionID)
         optionsByLocalSessionID.removeValue(forKey: session.localSessionID)
         modelChoicesByLocalSessionID.removeValue(forKey: session.localSessionID)
@@ -490,16 +519,11 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
         case timedOut
     }
 
-    private func createCursorChat(in workspaceURL: URL) async throws -> String {
+    private func createCursorChat(in workspaceURL: URL, localSessionID: UUID? = nil) async throws -> String {
         await LoginShellPath.ready()
         let process = Process()
         let pipe = Pipe.childOutput()
-        process.executableURL = executableURL
-        process.currentDirectoryURL = workspaceURL.standardizedFileURL
-        process.arguments = ["create-chat"]
-        process.standardOutput = pipe
-        process.standardError = pipe
-        process.environment = RuntimeProcessEnvironment.values(
+        let rawEnvironment = RuntimeProcessEnvironment.values(
             executableURL: executableURL,
             overrides: [
                 "NO_COLOR": "1",
@@ -507,6 +531,24 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
                 "GIT_PAGER": "cat"
             ]
         )
+        if let localSessionID, let fence = botFenceByLocalSessionID[localSessionID] {
+            let wrapped = try fence.wrap(BotProcessLaunch(
+                executable: executableURL.nativePath,
+                arguments: ["create-chat"],
+                environment: rawEnvironment,
+                workspace: workspaceURL.standardizedFileURL.nativePath
+            ))
+            process.executableURL = URL(filePath: wrapped.executable)
+            process.arguments = wrapped.arguments
+            process.environment = wrapped.environment
+        } else {
+            process.executableURL = executableURL
+            process.arguments = ["create-chat"]
+            process.environment = rawEnvironment
+        }
+        process.currentDirectoryURL = workspaceURL.standardizedFileURL
+        process.standardOutput = pipe
+        process.standardError = pipe
 
         let exit = try ProcessExit(running: process, asAgent: true)
         let chunks = pipe.fileHandleForReading.chunks(until: exit)

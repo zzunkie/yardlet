@@ -5,9 +5,18 @@ extension MailWindowState {
                center: MailboxCenter) {
         guard !isLeaving else { return }
         keepAsDraft(in: center)
-        let started = message.flatMap { message in thread.map { MailComposition.answering(message, in: $0, as: kind, from: account) } }
+        var started = message.flatMap { message in thread.map { MailComposition.answering(message, in: $0, as: kind, from: account) } }
             ?? MailComposition(accountID: account.id)
+        started = MailSignatureFormatter.applying(center.signature(for: account.id), to: started)
         open(started, in: center)
+    }
+
+    func switchAccount(to accountID: UUID, in center: MailboxCenter) {
+        guard var current = composition, current.draftID == nil, current.accountID != accountID, !isLeaving else { return }
+        current.accountID = accountID
+        current = MailSignatureFormatter.applying(center.signature(for: accountID), to: current)
+        composition = current
+        center.prepareRecipientSuggestions(for: accountID)
     }
 
     func open(_ started: MailComposition, in center: MailboxCenter) {
@@ -21,6 +30,7 @@ extension MailWindowState {
         writingFailure = failure
         composition = started
         center.follow(self)
+        center.prepareRecipientSuggestions(for: started.accountID)
     }
 
     func resume(in center: MailboxCenter, draft: MailComposition? = nil) {

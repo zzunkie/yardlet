@@ -3236,8 +3236,11 @@ Phones and older clients may ignore the flags and the event.
 | `draftID` | `{accountID, messageID}` | `{value}`: the draft a thread's draft message is |
 | `changeCursor`, `changes` | `{accountID}`, or with `cursor` | `{value}` where the history stands now, or what arrived after `cursor` |
 
-- A draft's `composition` is what is written without its files: recipients, subject, words, the thread and message it
-  answers or forwards, and whether the draft's own files stay. Its new files are this device's finished uploads (§15.20),
+- A draft's `composition` is what is written without its files: recipients, subject, words, optional sanitized
+  `htmlBody`, optional `inlineImages` (`[{contentID, filename, mimeType, fileIndex}]`, where `fileIndex` points into
+  `files`), the thread and message it answers or forwards, and whether the draft's own files stay. Older clients omit
+  `htmlBody` and `inlineImages`, and older hosts ignore them; the host sanitizes `htmlBody` again before saving. Its
+  new files are this device's finished uploads (§15.20),
   named in `files` by upload ID, which the host attaches as the upload's own file under its own name; no path of the
   client or the host travels. They are claimed for the call and wait for the next one afterwards, as an upload no message
   took does (30 minutes), so a draft saved again names the same uploads. Hosts up to 0.11.37 let them go once a call

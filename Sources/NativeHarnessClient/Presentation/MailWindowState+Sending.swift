@@ -6,6 +6,7 @@ extension MailWindowState {
         composition = nil
         writingFailure = nil
         center.writing.forget(current.id)
+        MailAttachmentStaging.removeStaged(of: current)
         let previous = lastSave
         let isSaved = !isChanged(current)
         Task {
@@ -73,6 +74,7 @@ extension MailWindowState {
                     throw MailFailure.draftGone
                 }
                 center.writing.forget(current.id)
+                MailAttachmentStaging.removeStaged(of: current)
                 guard !Task.isCancelled else { return }
                 if self.composition?.id == current.id { self.composition = nil }
                 self.follow(current, to: place, in: center, before: before)

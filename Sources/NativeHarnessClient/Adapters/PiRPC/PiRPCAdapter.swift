@@ -1,7 +1,8 @@
 import Foundation
 
 actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspaceRootsConfiguring,
-    HarnessHistoryFreeSessionConfiguring, HarnessYardletInstructionsConfiguring, HarnessAgentToolConfiguring {
+    HarnessHistoryFreeSessionConfiguring, HarnessYardletInstructionsConfiguring, HarnessAgentToolConfiguring,
+    HarnessBotSessionConfiguring {
     private struct PermissionContext: Sendable {
         let localSessionID: UUID
         let providerRequestID: String
@@ -30,6 +31,9 @@ actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspac
     private var agentToolExtensionByLocalSessionID: [UUID: URL] = [:]
     private let environmentOverrides: [String: String]
     private var historyFreeSessionIDs = Set<UUID>()
+    private var botPolicyByLocalSessionID: [UUID: HarnessBotSessionPolicy] = [:]
+    private var botFenceByLocalSessionID: [UUID: HarnessBotProcessFence] = [:]
+    private let botFencing: any BotProcessFencing
     private let stopAnswerLimit: Duration
     private var stopLimits: [UUID: Task<Void, Never>] = [:]
 
@@ -43,13 +47,15 @@ actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspac
         launchArguments: [String]? = nil,
         environmentOverrides: [String: String] = [:],
         transportFactory: (@Sendable (UUID) -> any PiRPCTransport)? = nil,
-        stopAnswerLimit: Duration = .seconds(30)
+        stopAnswerLimit: Duration = .seconds(30),
+        botFencing: any BotProcessFencing = BotProcessFences.current
     ) {
         let executableURL = executableURL.standardizedFileURL
         self.kind = kind
         self.executableURL = executableURL
         self.environmentOverrides = environmentOverrides
         self.stopAnswerLimit = stopAnswerLimit
+        self.botFencing = botFencing
         self.launchArguments = launchArguments
             ?? HarnessCatalog.descriptor(for: kind)?.launchArguments
             ?? ["--mode", "rpc"]
@@ -74,7 +80,23 @@ actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspac
         agentToolServerByLocalSessionID[localSessionID] = server
     }
 
+    func setBotSessionPolicy(_ policy: HarnessBotSessionPolicy, for localSessionID: UUID) -> Bool {
+        guard handles[localSessionID] == nil, transports[localSessionID] == nil else { return false }
+        botFenceByLocalSessionID.removeValue(forKey: localSessionID)?.stop()
+        guard policy.restricts else {
+            botPolicyByLocalSessionID.removeValue(forKey: localSessionID)
+            return true
+        }
+        guard policy.withoutTools else { return false }
+        botPolicyByLocalSessionID[localSessionID] = policy
+        if let fence = HarnessBotProcessFence(kind: kind, policy: policy, fencing: botFencing), fence.isAvailable {
+            botFenceByLocalSessionID[localSessionID] = fence
+        }
+        return true
+    }
+
     func agentToolArguments(for localSessionID: UUID) -> [String] {
+        guard botPolicyByLocalSessionID[localSessionID]?.withoutTools != true else { return [] }
         guard let server = agentToolServerByLocalSessionID[localSessionID],
               let file = try? server.writePiExtension(for: localSessionID) else { return [] }
         agentToolExtensionByLocalSessionID[localSessionID] = file
@@ -98,10 +120,18 @@ actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspac
     }
 
     func launchArguments(for localSessionID: UUID) -> [String] {
-        launchArguments + HarnessWorkspaceRootLaunchArguments.arguments(
+        let isToolFree = botPolicyByLocalSessionID[localSessionID]?.withoutTools == true
+        let hasFence = botFenceByLocalSessionID[localSessionID] != nil
+        var arguments = launchArguments + HarnessWorkspaceRootLaunchArguments.arguments(
             for: additionalRootsByLocalSessionID[localSessionID] ?? [],
             harness: kind
-        ) + (historyFreeSessionIDs.contains(localSessionID) ? Self.historyFreeArguments(for: kind) ?? [] : [])
+        )
+        if isToolFree && !hasFence {
+            arguments += ["--no-builtin-tools", "--no-extensions", "--no-skills", "--no-session"]
+        } else if historyFreeSessionIDs.contains(localSessionID), !hasFence {
+            arguments += Self.historyFreeArguments(for: kind) ?? []
+        }
+        return arguments
     }
 
     func keepNoHistory(for localSessionID: UUID) -> Bool {
@@ -426,6 +456,11 @@ actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspac
         await detach(localSessionID: session.localSessionID)
     }
 
+    private func botLaunchWrap(for localSessionID: UUID) -> (@Sendable (BotProcessLaunch) throws -> BotFencedLaunch)? {
+        guard let fence = botFenceByLocalSessionID[localSessionID] else { return nil }
+        return { try fence.wrap($0) }
+    }
+
     private func start(
         transport: any PiRPCTransport,
         localSessionID: UUID,
@@ -437,7 +472,8 @@ actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspac
                 arguments: launchArguments(for: localSessionID)
                     + agentToolArguments(for: localSessionID)
                     + instructionArguments(for: localSessionID, workspaceURL: workspaceURL),
-                workspaceURL: workspaceURL
+                workspaceURL: workspaceURL,
+                wrap: botLaunchWrap(for: localSessionID)
             )
         )
         let stream = await transport.messages()
@@ -711,6 +747,8 @@ actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspac
         additionalRootsByLocalSessionID.removeValue(forKey: localSessionID)
         yardletInstructionsByLocalSessionID.removeValue(forKey: localSessionID)
         historyFreeSessionIDs.remove(localSessionID)
+        botPolicyByLocalSessionID.removeValue(forKey: localSessionID)
+        botFenceByLocalSessionID.removeValue(forKey: localSessionID)?.stop()
         forgetAgentToolServer(for: localSessionID)
         eventChannel.finish(localSessionID)
         await ended.stop()
@@ -733,6 +771,8 @@ actor PiRPCAdapter: HarnessAdapter, ProviderCapabilityProviding, HarnessWorkspac
         if let transport = transports.removeValue(forKey: localSessionID) {
             await transport.stop()
         }
+        botPolicyByLocalSessionID.removeValue(forKey: localSessionID)
+        botFenceByLocalSessionID.removeValue(forKey: localSessionID)?.stop()
     }
 
     private func takeRequestID(prefix: String) -> String {

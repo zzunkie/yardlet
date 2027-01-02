@@ -14,6 +14,9 @@ struct MailComposition: Codable, Equatable, Sendable {
     var bcc: String
     var subject: String
     var body: String
+    var htmlBody: String? = nil
+    var inlineImages: [MailInlineImage] = []
+    var appliedSignature: String? = nil
     var replyToMessageID: String?
     var inReplyTo: String?
     var references: String?
@@ -24,7 +27,8 @@ struct MailComposition: Codable, Equatable, Sendable {
     var savedFiles: [URL]?
 
     init(accountID: UUID, kind: Kind = .new, threadID: String? = nil, draftID: String? = nil, to: String = "",
-         cc: String = "", bcc: String = "", subject: String = "", body: String = "", inReplyTo: String? = nil,
+         cc: String = "", bcc: String = "", subject: String = "", body: String = "", htmlBody: String? = nil,
+         inlineImages: [MailInlineImage] = [], appliedSignature: String? = nil, inReplyTo: String? = nil,
          references: String? = nil, attachments: [URL] = [], forwardedMessageID: String? = nil) {
         self.accountID = accountID
         self.kind = kind
@@ -35,17 +39,51 @@ struct MailComposition: Codable, Equatable, Sendable {
         self.bcc = bcc
         self.subject = subject
         self.body = body
+        self.htmlBody = htmlBody
+        self.inlineImages = inlineImages
+        self.appliedSignature = appliedSignature
         self.inReplyTo = inReplyTo
         self.references = references
         self.attachments = attachments
         self.forwardedMessageID = forwardedMessageID
     }
 
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        accountID = try container.decode(UUID.self, forKey: .accountID)
+        kind = try container.decode(Kind.self, forKey: .kind)
+        threadID = try container.decodeIfPresent(String.self, forKey: .threadID)
+        draftID = try container.decodeIfPresent(String.self, forKey: .draftID)
+        to = try container.decode(String.self, forKey: .to)
+        cc = try container.decode(String.self, forKey: .cc)
+        bcc = try container.decode(String.self, forKey: .bcc)
+        subject = try container.decode(String.self, forKey: .subject)
+        body = try container.decode(String.self, forKey: .body)
+        htmlBody = try container.decodeIfPresent(String.self, forKey: .htmlBody)
+        inlineImages = try container.decodeIfPresent([MailInlineImage].self, forKey: .inlineImages) ?? []
+        appliedSignature = try container.decodeIfPresent(String.self, forKey: .appliedSignature)
+        replyToMessageID = try container.decodeIfPresent(String.self, forKey: .replyToMessageID)
+        inReplyTo = try container.decodeIfPresent(String.self, forKey: .inReplyTo)
+        references = try container.decodeIfPresent(String.self, forKey: .references)
+        attachments = try container.decodeIfPresent([URL].self, forKey: .attachments) ?? []
+        forwardedMessageID = try container.decodeIfPresent(String.self, forKey: .forwardedMessageID)
+        keepsDraftFiles = try container.decodeIfPresent(Bool.self, forKey: .keepsDraftFiles) ?? false
+        originalFiles = try container.decodeIfPresent([String].self, forKey: .originalFiles)
+        savedFiles = try container.decodeIfPresent([URL].self, forKey: .savedFiles)
+    }
+
     var content: [String] {
-        [accountID.uuidString, to, cc, bcc, subject, body] + attachments.map(\.path)
+        [accountID.uuidString, to, cc, bcc, subject, body, htmlBody ?? ""]
+            + attachments.map(\.path)
+            + inlineImages.map { "\($0.contentID):\($0.fileURL.path)" }
     }
 
     var threadKey: MailThreadKey? { threadID.map { MailThreadKey(accountID: accountID, threadID: $0) } }
+
+    func prefersInline(for thread: MailThread?) -> Bool {
+        (kind == .reply || kind == .replyAll) && thread != nil && thread?.summary.id == threadKey
+    }
 
     var carriesFiles: Bool { keepsDraftFiles || forwardedMessageID != nil }
 

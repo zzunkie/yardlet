@@ -153,7 +153,8 @@ struct RemoteMailTransport: MailAccountTransport {
 
     func saveDraft(_ composition: MailComposition) async throws -> String {
         let arguments = Call(accountID: accountID, composition: RemoteMailWire.Composition(composition))
-        let answer = try await call("saveDraft", RemoteMailWire.encode(arguments), composition.attachments)
+        let uploads = composition.attachments + composition.inlineImages.map(\.fileURL)
+        let answer = try await call("saveDraft", RemoteMailWire.encode(arguments), uploads)
         return try decode(RemoteMailWire.Value.self, answer).value
     }
 

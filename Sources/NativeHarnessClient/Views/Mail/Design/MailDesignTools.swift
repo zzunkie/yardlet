@@ -64,7 +64,7 @@ struct MailDesignTools: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            if let composition = window.composition {
+            if let composition = window.composition, !composition.prefersInline(for: window.thread) {
                 composeTools(composition)
             } else if window.picks.keys.isEmpty, window.attachments.shown == nil, let thread = window.thread, let account = center.account(thread.summary.id.accountID) {
                 threadTools(thread, account: account)
@@ -163,8 +163,7 @@ enum MailAttachmentPicker {
         panel.canChooseDirectories = false
         panel.begin { response in
             guard response == .OK else { return }
-            let chosen = window.composition?.attachments ?? []
-            window.composition?.attachments = chosen + panel.urls.filter { !chosen.contains($0) }
+            window.attachFiles(panel.urls)
         }
     }
 }
