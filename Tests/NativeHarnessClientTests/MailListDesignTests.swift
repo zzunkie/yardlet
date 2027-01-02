@@ -212,7 +212,7 @@ final class MailListDesignTests: XCTestCase {
                 window.move([step.1], to: place("L1"), in: center)
             }
             try await waitUntil { center.undo.steps.count == index + 1 }
-            XCTAssertNotNil(center.undo.toast)
+            XCTAssertEqual(center.undo.toast != nil, step.0?.movesThread ?? true)
         }
         for left in (0..<steps.count).reversed() {
             window.undo(in: center)

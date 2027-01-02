@@ -12,7 +12,7 @@ struct MailDesignListTitle: View {
             Button { window.showsFolders.toggle() } label: { title }
                 .buttonStyle(.plain)
                 .parityPointer()
-                .accessibilityLabel(name)
+                .accessibilityLabel(window.showsFolders ? L10n.string("Mailboxes") : name)
                 .accessibilityValue(L10n.string(window.showsFolders ? "Expanded" : "Collapsed"))
                 .accessibilityHint(L10n.string("Mailboxes"))
                 .mailSpringOpens(window) { window.showsFolders = true }
@@ -20,7 +20,7 @@ struct MailDesignListTitle: View {
             if center.isLoading || window.isSearching || center.loadingFolders.contains(window.mailbox) {
                 DesignSpinner(size: 12, label: L10n.string("Loading mail…"))
             }
-            filter
+            if !window.showsFolders { filter }
         }
         .padding(.leading, SidebarMetrics.rowInset + 13)
         .padding(.trailing, SidebarMetrics.rowInset + 6)
@@ -52,27 +52,37 @@ struct MailDesignListTitle: View {
 
     private var title: some View {
         HStack(spacing: 7) {
-            if let account, center.accounts.count > 1 {
-                Circle().fill(MailAccountTint.color(of: account.id, in: center, colorScheme)).frame(width: 8, height: 8)
-                    .help(account.address)
+            if window.showsFolders {
+                Text(L10n.string("Mailboxes")).fontWeight(.semibold).foregroundStyle(ParityTheme.text)
+            } else {
+                place
             }
-            if let folder, let account, let parent = MailFolderPath.parents(of: folder, in: center.folders[account.id] ?? []).last {
-                Text(parent).foregroundStyle(ParityTheme.text2).layoutPriority(-1)
-                Image(systemName: "chevron.right").font(.system(size: 8 * scale, weight: .bold)).foregroundStyle(ParityTheme.text2)
-            }
-            Text(name).fontWeight(.semibold).foregroundStyle(ParityTheme.text)
-            if let count {
-                Text("\(count)")
-                    .font(.parity(.control, scale: scale).monospacedDigit())
-                    .foregroundStyle(ParityTheme.text2)
-                    .fixedSize()
-            }
-            Image(systemName: "chevron.down").font(.system(size: 9 * scale, weight: .bold)).foregroundStyle(ParityTheme.text2)
+            Image(systemName: window.showsFolders ? "chevron.up" : "chevron.down")
+                .font(.system(size: 9 * scale, weight: .bold))
+                .foregroundStyle(ParityTheme.text2)
         }
         .font(.parity(.body, scale: scale))
         .lineLimit(1)
         .frame(height: DesignMailMetrics.listTitle * scale)
         .contentShape(.rect)
+    }
+
+    @ViewBuilder private var place: some View {
+        if let account, center.accounts.count > 1 {
+            Circle().fill(MailAccountTint.color(of: account.id, in: center, colorScheme)).frame(width: 8, height: 8)
+                .help(account.address)
+        }
+        if let folder, let account, let parent = MailFolderPath.parents(of: folder, in: center.folders[account.id] ?? []).last {
+            Text(parent).foregroundStyle(ParityTheme.text2).layoutPriority(-1)
+            Image(systemName: "chevron.right").font(.system(size: 8 * scale, weight: .bold)).foregroundStyle(ParityTheme.text2)
+        }
+        Text(name).fontWeight(.semibold).foregroundStyle(ParityTheme.text)
+        if let count {
+            Text("\(count)")
+                .font(.parity(.control, scale: scale).monospacedDigit())
+                .foregroundStyle(ParityTheme.text2)
+                .fixedSize()
+        }
     }
 
     private var filter: some View {

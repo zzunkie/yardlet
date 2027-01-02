@@ -25,27 +25,22 @@ struct MailDesignList: View {
                     guard !Task.isCancelled else { return }
                     search()
                 }
+            MailDesignListTitle(center: center, window: window) {
+                onRefresh()
+                window.reload(in: center)
+            }
+            MailDesignFavorites(center: center, window: window)
             ZStack(alignment: .top) {
-                VStack(spacing: 0) {
-                    MailDesignListTitle(center: center, window: window) {
-                        onRefresh()
-                        window.reload(in: center)
-                    }
-                    MailDesignFavorites(center: center, window: window)
-                    ScrollView {
-                        MailDesignRows(center: center, window: window)
-                            .padding(.horizontal, SidebarMetrics.rowInset + 2)
-                            .padding(.bottom, 12)
-                    }
-                }
-                if window.showsFolders {
-                    Color.clear.contentShape(.rect)
-                        .onTapGesture { window.showsFolders = false }
-                        .accessibilityHidden(true)
-                    MailDesignFolderPanel(center: center, window: window)
+                ScrollView {
+                    MailDesignRows(center: center, window: window)
                         .padding(.horizontal, SidebarMetrics.rowInset + 2)
-                        .padding(.bottom, 8)
-                        .transition(.opacity)
+                        .padding(.bottom, 12)
+                }
+                .opacity(window.showsFolders ? 0 : 1)
+                .allowsHitTesting(!window.showsFolders)
+                .accessibilityHidden(window.showsFolders)
+                if window.showsFolders {
+                    MailDesignFolderPanel(center: center, window: window).transition(.opacity)
                 }
             }
             .animation(ParityMotion.quick(reduceMotion: reduceMotion), value: window.showsFolders)

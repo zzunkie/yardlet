@@ -32,9 +32,15 @@ struct MailUndoStep: Identifiable, Equatable {
     var change: MailThreadChange
     var count: Int
     var actions: [MailUndoAction]
+    var subject: String? = nil
+
+    static let longestSubject = 40
+
+    var isTold: Bool { change.movesThread || count > 1 }
 
     var words: String {
-        switch change {
+        if count == 1, let subject, let words = Self.words(change, of: Self.shortened(subject)) { return words }
+        return switch change {
         case .archived: L10n.counted(count, "%lld conversation archived", "%lld conversations archived")
         case .trashed: L10n.counted(count, "%lld conversation moved to the Trash", "%lld conversations moved to the Trash")
         case .spam: L10n.counted(count, "%lld conversation reported as spam", "%lld conversations reported as spam")
@@ -45,6 +51,24 @@ struct MailUndoStep: Identifiable, Equatable {
         case .read(false): L10n.counted(count, "%lld conversation marked as unread", "%lld conversations marked as unread")
         case .notSpam: L10n.counted(count, "%lld conversation moved to the inbox", "%lld conversations moved to the inbox")
         case .untrash: L10n.counted(count, "%lld conversation moved out of the Trash", "%lld conversations moved out of the Trash")
+        }
+    }
+
+    private static func shortened(_ subject: String) -> String {
+        let subject = MailText.subject(subject)
+        guard subject.count > longestSubject else { return subject }
+        return subject.prefix(longestSubject).trimmingCharacters(in: .whitespaces) + "…"
+    }
+
+    private static func words(_ change: MailThreadChange, of subject: String) -> String? {
+        switch change {
+        case .archived: L10n.format("“%@” archived", subject)
+        case .trashed: L10n.format("“%@” moved to the Trash", subject)
+        case .spam: L10n.format("“%@” reported as spam", subject)
+        case .moved: L10n.format("“%@” moved", subject)
+        case .notSpam: L10n.format("“%@” moved to the inbox", subject)
+        case .untrash: L10n.format("“%@” moved out of the Trash", subject)
+        case .starred, .read: nil
         }
     }
 }
@@ -90,7 +114,7 @@ final class MailUndoStack {
 
     func push(_ step: MailUndoStep) {
         keep(step)
-        show(step)
+        if step.isTold { show(step) } else { dismissToast() }
     }
 
     func putBack(_ step: MailUndoStep) {

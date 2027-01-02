@@ -3,19 +3,28 @@ import SwiftUI
 struct MailDesignMessage: View {
     let message: MailMessage
     let thread: MailThread
-    let me: String
+    let account: MailAccount
+    let role: MailFolderRole?
+    let center: MailboxCenter
+    let reading: MailReadingState
     let actions: MailActions
     var fold: (() -> Void)?
     @Environment(\.yardletInterfaceScale) private var scale
     @Environment(\.mailAttachmentViewer) private var attachments
-    @Environment(\.colorScheme) private var colorScheme
-    @State private var htmlHeight: CGFloat = 40
-    @State private var showsRemoteContent = false
 
     var body: some View {
         let content = VStack(alignment: .leading, spacing: 14) {
             header
-            messageBody
+            if MailUnsubscribeBar.isShown(for: message, me: me, role: role), let way = message.unsubscribe?.way {
+                MailUnsubscribeBar(message: message, way: way, account: account, center: center, reading: reading,
+                                   openLink: actions.openLink)
+            }
+            if !loadsPictures, let html = message.html, MailHTMLDocument.hasRemoteContent(html) {
+                MailPictureBar(sender: message.from, once: { reading.picturesOnce.insert(message.id) },
+                               always: center.keepsPictureSenders && MailReadingState.trustsSenders(in: role)
+                                   ? { center.setLoadsPictures(true, from: message.from, in: account.id) } : nil)
+            }
+            MailMessagePaper(message: message, loadsPictures: loadsPictures, openLink: actions.openLink)
             if !message.attachments.isEmpty, let attachments {
                 MailAttachmentList(message: message, viewer: attachments)
             }
@@ -50,15 +59,12 @@ struct MailDesignMessage: View {
             MailDesignSenderBadge(address: message.from)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(MailText.name(message.from, me: me))
-                        .font(.parity(.control, weight: .semibold, scale: scale))
-                        .foregroundStyle(ParityTheme.text)
+                    MailSenderName(address: message.from, me: me)
                     if message.from.name != nil {
                         Text(message.from.address)
                             .font(.parity(.caption, scale: scale))
                             .foregroundStyle(ParityTheme.text2)
                     }
-                    MailSenderStar(address: message.from, me: me)
                     Spacer(minLength: 8)
                     if message.isDraft {
                         Text(L10n.string("Draft"))
@@ -77,56 +83,9 @@ struct MailDesignMessage: View {
         .onTapGesture { fold?() }
     }
 
-    @ViewBuilder private var messageBody: some View {
-        if let html = message.html, !html.isEmpty {
-            VStack(alignment: .leading, spacing: 10) {
-                if !showsRemoteContent, MailHTMLDocument.hasRemoteContent(html) {
-                    HStack(alignment: .center, spacing: 8) {
-                        Image(systemName: "photo").foregroundStyle(ParityTheme.text2).accessibilityHidden(true)
-                        Text(L10n.string("Images in this message are not loaded, so its sender cannot tell it was read."))
-                            .foregroundStyle(ParityTheme.text2)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 4)
-                        Button(L10n.string("Show images")) { showsRemoteContent = true }
-                            .designButton(.secondary, height: 24)
-                    }
-                    .font(.parity(.caption, scale: scale))
-                }
-                let paper = RoundedRectangle(cornerRadius: ParityRadius.row, style: .continuous)
-                MailHTMLBody(html: html, fallbackText: message.text, allowsRemoteContent: showsRemoteContent,
-                             openLink: actions.openLink, height: $htmlHeight)
-                    .frame(height: htmlHeight)
-                    .padding(colorScheme == .dark ? 14 : 0)
-                    .background(Color.white, in: paper)
-                    .clipShape(paper)
-            }
-        } else {
-            Text(message.text)
-                .font(.parity(.body, scale: scale))
-                .lineSpacing(5)
-                .foregroundStyle(ParityTheme.text)
-                .textSelection(.enabled)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-}
+    private var me: String { account.address }
 
-struct MailSenderStar: View {
-    let address: MailAddress
-    let me: String
-    @Environment(\.mailbox) private var mailbox
-
-    var body: some View {
-        if let mailbox, mailbox.keepsFavoritesHere, address.address.caseInsensitiveCompare(me) != .orderedSame,
-           let person = MailFavorite.person(address.address, named: address.name).checked {
-            let isOn = mailbox.isFavorite(person)
-            DesignIconButton(systemName: isOn ? "star.fill" : "star",
-                             help: L10n.string(isOn ? "Remove from favorites" : "Add to favorites"), size: 20) {
-                MailFolderDialogs.attempt { try await mailbox.toggleFavorite(person) }
-            }
-        }
-    }
+    private var loadsPictures: Bool { reading.loadsPictures(in: message, of: account.id, role: role, center) }
 }
 
 struct MailDesignFoldedMessage: View {

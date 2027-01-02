@@ -81,8 +81,12 @@ extension MailboxCenter {
             }
             if !part.keys.isEmpty { parts.append(part) }
         }
+        let subject = changes.count == 1 ? changes.keys.first.flatMap { key in
+            known.first { $0.id == key }?.subject ?? self.subject(of: key)
+        } : nil
         let run = MailChangeRun(parts, changes: changes, refused: refused, isUndo: isUndo, generation: generation, regroupings: regroupings,
                                 prior: states(of: Set(changes.keys), known: known), before: parts.isEmpty ? nil : snapshot())
+        run.subject = subject
         if !parts.isEmpty {
             changeLog.add(run)
             run.unread = update(changes)
@@ -139,7 +143,7 @@ extension MailboxCenter {
         run.before = nil
         recountLater(run.isCountedAgain.union(failed.map(\.accountID)))
         undo.rename(renamed, messages: messages)
-        if let change = run.parts.first?.change { pushUndo(change, actions) }
+        if let change = run.parts.first?.change { pushUndo(change, actions, subject: run.subject) }
         if run.regroupings != regroupings {
             for accountID in Set(failed.map(\.accountID)) { await reread(accountID, arrived: []) }
         }
@@ -171,9 +175,9 @@ extension MailboxCenter {
         }
     }
 
-    private func pushUndo(_ change: MailThreadChange, _ actions: [MailUndoAction]) {
+    private func pushUndo(_ change: MailThreadChange, _ actions: [MailUndoAction], subject: String?) {
         guard !actions.isEmpty else { return }
-        undo.push(MailUndoStep(change: change, count: actions.reduce(0) { $0 + $1.threadIDs.count }, actions: actions))
+        undo.push(MailUndoStep(change: change, count: actions.reduce(0) { $0 + $1.threadIDs.count }, actions: actions, subject: subject))
     }
 
     @discardableResult
@@ -203,7 +207,7 @@ extension MailboxCenter {
             return action.threadIDs.isEmpty ? nil : action
         }
         if !left.isEmpty {
-            undo.putBack(MailUndoStep(change: step.change, count: left.reduce(0) { $0 + $1.threadIDs.count }, actions: left))
+            undo.putBack(MailUndoStep(change: step.change, count: left.reduce(0) { $0 + $1.threadIDs.count }, actions: left, subject: step.subject))
         }
         return outcome
     }

@@ -61,12 +61,19 @@ extension MailThreadSummary {
     }
 }
 
+extension MailboxCenter {
+    func role(ofFolder folderID: String, in accountID: UUID) -> MailFolderRole? {
+        if let folder = folder(.folder(accountID: accountID, folderID: folderID)) { return folder.role }
+        guard account(accountID)?.provider == .gmail else { return nil }
+        return [MailFolderRole.inbox, .trash, .spam, .archive].first { $0.defaultID(for: .gmail) == folderID } ?? .label
+    }
+}
+
 extension MailWindowState {
     func role(of thread: MailThreadSummary, in center: MailboxCenter) -> MailFolderRole? {
         guard searchResults != nil else { return role(in: center) }
         guard let folderID = placed(thread).folderID(in: center) else { return nil }
-        if let folder = center.folder(.folder(accountID: thread.id.accountID, folderID: folderID)) { return folder.role }
-        return [MailFolderRole.inbox, .trash, .spam, .archive].first { $0.defaultID(for: .gmail) == folderID } ?? .label
+        return center.role(ofFolder: folderID, in: thread.id.accountID) ?? .label
     }
 
     func origins(of threads: [MailThreadSummary], in center: MailboxCenter) -> MailOrigins {
@@ -94,7 +101,7 @@ extension MailWindowState {
         return threads.filter { MailThreadMenu.fits(change, role: role(of: $0, in: center)) }
     }
 
-    private func placed(_ thread: MailThreadSummary) -> MailThreadSummary {
+    func placed(_ thread: MailThreadSummary) -> MailThreadSummary {
         guard thread.id == selection, let listed = searchResults?.first(where: { $0.id == thread.id }),
               listed.folderIDs != nil else { return thread }
         return listed

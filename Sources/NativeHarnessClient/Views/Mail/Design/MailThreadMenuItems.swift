@@ -8,7 +8,7 @@ struct MailThreadMenuItems: View {
     @Environment(\.openMailLink) private var openLink
 
     var body: some View {
-        let items = MailThreadMenu.items(for: threads, in: window, center, opensTabs: openInNewTab != nil)
+        let items = MailThreadMenu.items(for: threads, in: window, center, opensTabs: openInNewTab != nil, offersReading: true)
         ForEach(Array(items.enumerated()), id: \.offset) { _, item in row(item) }
     }
 
@@ -34,6 +34,10 @@ struct MailThreadMenuItems: View {
             Button(L10n.string(provider == .outlook ? "Open in Outlook" : "Open in Gmail")) { openOriginal() }
         case .spam: button("Report as spam", .spam)
         case .rule: Divider()
+        case .print: Button(L10n.string("Print…")) { MailPrinting.print(window, center) }
+        case .savePDF: Button(L10n.string("Save as PDF…")) { MailPrinting.savePDF(window, center) }
+        case let .blockPictures(sender):
+            Button(L10n.format("Block Images from %@", MailPictureBar.name(sender))) { window.blockPictures(from: sender, in: center) }
         }
     }
 

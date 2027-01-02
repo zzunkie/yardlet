@@ -19,6 +19,7 @@ extension RemoteHostModel {
         let missed = missedMail
         missedMail = false
         takeHostFavorites(read.favorites)
+        mailbox.forgetPictureSenders(except: Set(read.accounts.map(\.id)))
         let told = read.accounts.map { read.abilities?[$0.id.uuidString] }
         let held = read.accounts.map { (mailbox.transport(for: $0.id) as? RemoteMailTransport)?.told }
         if read.accounts != mailbox.accounts || told != held {

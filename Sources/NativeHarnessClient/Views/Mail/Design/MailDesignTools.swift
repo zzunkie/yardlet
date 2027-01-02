@@ -66,7 +66,7 @@ struct MailDesignTools: View {
         HStack(spacing: 8) {
             if let composition = window.composition {
                 composeTools(composition)
-            } else if window.picks.keys.isEmpty, let thread = window.thread, let account = center.account(thread.summary.id.accountID) {
+            } else if window.picks.keys.isEmpty, window.attachments.shown == nil, let thread = window.thread, let account = center.account(thread.summary.id.accountID) {
                 threadTools(thread, account: account)
             }
         }

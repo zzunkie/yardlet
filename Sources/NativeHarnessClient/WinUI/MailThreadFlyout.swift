@@ -44,6 +44,7 @@ final class MailThreadFlyout {
             case let .favorite(person, _): add(item) { $0.questions.toggleFavorite(person) }
             case .openInNewTab: add(item) { $0.doors.openInNewTab?(first) }
             case .openOriginal: add(item) { $0.openOriginal(first) }
+            case .print, .savePDF, .blockPictures: continue
             case .notSpam, .untrash, .archive, .delete, .spam, .read, .star:
                 guard let change = item.change else { continue }
                 add(item) { $0.window.apply(change, to: keys, in: $0.center) }

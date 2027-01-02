@@ -417,7 +417,8 @@ struct GmailMailTransport: MailAccountTransport {
             isUnread: message.labelIds.contains("UNREAD"),
             messageID: message.header("Message-ID"),
             references: message.header("References"),
-            replyTo: message.addresses("Reply-To"))
+            replyTo: message.addresses("Reply-To"),
+            unsubscribe: MailUnsubscribe(header: message.header))
     }
 }
 

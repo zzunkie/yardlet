@@ -11,9 +11,18 @@ struct MailAttachmentPreview: View {
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
+        if let inner = viewer.enclosed?.viewer, let shown = inner.shown {
+            AnyView(MailAttachmentPreview(viewer: inner, item: shown, openLink: openLink))
+        } else {
+            preview
+        }
+    }
+
+    private var preview: some View {
         let url = viewer.url(of: item)
-        let stage = MailAttachmentStage(viewer.fetch(of: item), mimeType: item.file.mimeType, drawsPreview: drawsPreview)
-        VStack(spacing: 0) {
+        let stage = MailAttachmentStage(viewer.fetch(of: item), mimeType: item.file.mimeType, drawsPreview: drawsPreview,
+                                        readsMessages: viewer.opensEnclosed)
+        return        VStack(spacing: 0) {
             header(MailAttachmentHeader(stage, isNewDesign: NewDesign.isOn))
             if let failure = viewer.saveFailure {
                 Text(failure)
@@ -27,6 +36,7 @@ struct MailAttachmentPreview: View {
             HStack(spacing: 14) {
                 turn(previous: true)
                 content(stage)
+                    .environment(\.mailAttachmentViewer, viewer.enclosed?.viewer)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 turn(previous: false)
             }
@@ -38,6 +48,9 @@ struct MailAttachmentPreview: View {
         .task(id: url) {
             drawsPreview = nil
             guard let url else { return }
+            if viewer.opensEnclosed, MailHTMLDocument.isMessage(url, mimeType: item.file.mimeType) {
+                await viewer.readEnclosed(url)
+            }
             guard WorkspaceFileMedia(url) == nil, !MailHTMLDocument.forbidsQuickLook(url, mimeType: item.file.mimeType) else {
                 drawsPreview = false
                 return
@@ -92,6 +105,12 @@ struct MailAttachmentPreview: View {
         case .page(let url):
             MailAttachmentPage(url: url, openLink: openLink)
                 .clipShape(RoundedRectangle(cornerRadius: ParityRadius.surface, style: .continuous))
+        case .message:
+            if case let .message(message)? = viewer.enclosed?.phase {
+                MailEnclosedMessageView(enclosed: message, openLink: openLink)
+            } else {
+                DesignSpinner(size: 16, label: L10n.string("In progress"))
+            }
         case .quickLook(let url):
             MailQuickLook(url: url)
                 .clipShape(RoundedRectangle(cornerRadius: ParityRadius.surface, style: .continuous))

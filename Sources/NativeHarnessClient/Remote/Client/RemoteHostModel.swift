@@ -224,6 +224,7 @@ final class RemoteHostModel: Identifiable {
         browser.hostName = host.name
         browser.send = { [weak self] request, onResponse in self?.requestInOrder(request, onResponse: onResponse) }
         mailbox.writing.restore(from: cache?.folder)
+        mailbox.keepPictureSenders(in: MailPictureSendersStore(defaults: .yardlet, host: id))
         mailbox.readAccountsAgain = { [weak self] in self?.readAccountsAgain() }
         calendar.readAccountsAgain = { [weak self] in self?.readAccountsAgain() }
     }

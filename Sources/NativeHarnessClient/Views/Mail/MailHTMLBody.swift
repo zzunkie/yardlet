@@ -8,6 +8,7 @@ struct MailHTMLBody: NSViewRepresentable {
     let allowsRemoteContent: Bool
     let openLink: (URL) -> Void
     @Binding var height: CGFloat
+    var zoom: CGFloat = 1
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -20,13 +21,23 @@ struct MailHTMLBody: NSViewRepresentable {
         let view = MailWebView(frame: .zero, configuration: configuration)
         view.navigationDelegate = context.coordinator
         view.appearance = NSAppearance(named: .aqua)
-        context.coordinator.load(into: view)
+        view.pageZoom = zoom
+        let coordinator = context.coordinator
+        view.onWidth = { [weak view, weak coordinator] in
+            guard NewDesign.isOn, let view else { return }
+            coordinator?.measure(view)
+        }
+        coordinator.load(into: view)
         return view
     }
 
     func updateNSView(_ view: MailWebView, context: Context) {
         let coordinator = context.coordinator
         coordinator.parent = self
+        if view.pageZoom != zoom {
+            view.pageZoom = zoom
+            coordinator.measure(view)
+        }
         if coordinator.loadedHTML != html || coordinator.loadedRemote != allowsRemoteContent {
             coordinator.load(into: view)
         }
@@ -37,10 +48,12 @@ struct MailHTMLBody: NSViewRepresentable {
         var parent: MailHTMLBody
         private(set) var loadedHTML: String?
         private(set) var loadedRemote = false
+        private var isLoaded = false
 
         init(_ parent: MailHTMLBody) { self.parent = parent }
 
         func load(into view: WKWebView) {
+            isLoaded = false
             loadedHTML = parent.html
             loadedRemote = parent.allowsRemoteContent
             let html = parent.html
@@ -73,9 +86,16 @@ struct MailHTMLBody: NSViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            webView.evaluateJavaScript("document.documentElement.scrollHeight", in: nil, in: .defaultClient) { [weak self] result in
+            isLoaded = true
+            measure(webView)
+        }
+
+        func measure(_ webView: WKWebView) {
+            guard isLoaded else { return }
+            let zoom = webView.pageZoom
+            webView.evaluateJavaScript(MailHTMLDocument.heightScript, in: nil, in: .defaultClient) { [weak self] result in
                 guard let self, case let .success(value) = result, let height = (value as? NSNumber)?.doubleValue else { return }
-                let fitted = CGFloat(height).rounded(.up)
+                let fitted = (CGFloat(height) * zoom).rounded(.up)
                 if abs(self.parent.height - fitted) > 0.5 { self.parent.height = fitted }
             }
         }
@@ -83,6 +103,14 @@ struct MailHTMLBody: NSViewRepresentable {
 }
 
 final class MailWebView: WKWebView {
+    var onWidth: (() -> Void)?
+
+    override func setFrameSize(_ size: NSSize) {
+        let changed = abs(size.width - frame.width) > 0.5
+        super.setFrameSize(size)
+        if changed { onWidth?() }
+    }
+
     override func scrollWheel(with event: NSEvent) {
         nextResponder?.scrollWheel(with: event)
     }

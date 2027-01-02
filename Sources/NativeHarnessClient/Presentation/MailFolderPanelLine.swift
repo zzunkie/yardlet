@@ -49,7 +49,7 @@ enum MailFolderPanelLine: Identifiable, Equatable {
     }
 
     @MainActor
-    static func lines(in center: MailboxCenter, window: MailWindowState) -> [MailFolderPanelLine] {
+    static func lines(in center: MailboxCenter, window: MailWindowState, listsFavorites: Bool = true) -> [MailFolderPanelLine] {
         let folds = window.folds
         let words = folds.query.trimmingCharacters(in: .whitespacesAndNewlines)
         if offersSearch(in: center), !words.isEmpty { return found(words, in: center) }
@@ -57,21 +57,23 @@ enum MailFolderPanelLine: Identifiable, Equatable {
         if center.splitsPromotions {
             lines.append(.promotions(unread: center.promotionThreads.filter(\.isUnread).count))
         }
-        let favorites = MailFavoriteStrip.shown(in: center)
-        if !favorites.isEmpty {
-            lines.append(.favoritesHeading)
-            lines += favorites.map { favorite in
-                let folder = favorite.selection.flatMap(center.folder)
-                let folders = favorite.accountID.flatMap { center.folders[$0] } ?? []
-                let parent = folder.flatMap { MailFolderPath.parents(of: $0, in: folders).last }
-                return .favorite(favorite, parent: parent, unread: folder?.unreadCount)
-            }
-        }
-        lines.append(.rule)
+        if listsFavorites { lines += favorites(in: center) + [.rule] }
         for (index, account) in center.accounts.enumerated() {
             lines += section(of: account, isFirst: index == 0, in: center, window: window)
         }
         return lines
+    }
+
+    @MainActor
+    private static func favorites(in center: MailboxCenter) -> [MailFolderPanelLine] {
+        let favorites = MailFavoriteStrip.shown(in: center)
+        guard !favorites.isEmpty else { return [] }
+        return [.favoritesHeading] + favorites.map { favorite in
+            let folder = favorite.selection.flatMap(center.folder)
+            let folders = favorite.accountID.flatMap { center.folders[$0] } ?? []
+            let parent = folder.flatMap { MailFolderPath.parents(of: $0, in: folders).last }
+            return .favorite(favorite, parent: parent, unread: folder?.unreadCount)
+        }
     }
 
     @MainActor

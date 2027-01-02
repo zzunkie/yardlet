@@ -29,7 +29,7 @@ final class MacShortcutTests: XCTestCase {
         let controls: [(String, String)] = [
             ("Composer", "↩ ⌘↩ ⇧↩ ⎋ ⌘↩ → ⇥ ⌘V ⌫ ↑ ↓"),
             ("Terminal", "⇧⌘L"), ("Simulator", "⇧⌘H ⌘L ⌘W"),
-            ("Images", "⌘C ← → ⎋ ⌘= ⌘- ⌘0 ⌘Z"), ("Mail", "⌘↩ ⌘Z ⌘A"), ("Bots", "⌘↩"),
+            ("Images", "⌘C ← → ⎋ ⌘= ⌘- ⌘0 ⌘Z"), ("Mail", "⌘↩ ⌘Z ⌘A ⌘P"), ("Bots", "⌘↩"),
             ("Command palette", "↑ ↓ ↩ ⎋"), ("Focused list", "↑ ↓ ↩ Space"), ("Focused control", "← →"),
             ("Home", "⇥ ⇧⇥"), ("Address field", "↓ ↑ ⇥ ⇧⇥ ⇧⌦"), ("Find bar", "⇧↩"),
             ("Dialog", "↩"), ("Dialog or menu", "⎋"), ("Select model", "1 2 3 4 5 6 7 8 9"),

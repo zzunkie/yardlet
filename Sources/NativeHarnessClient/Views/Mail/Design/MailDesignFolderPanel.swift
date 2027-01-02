@@ -6,76 +6,58 @@ struct MailDesignFolderPanel: View {
     @Environment(\.yardletInterfaceScale) private var scale
 
     var body: some View {
-        let lines = MailFolderPanelLine.lines(in: center, window: window)
-        VStack(spacing: 4) {
+        let lines = MailFolderPanelLine.lines(in: center, window: window, listsFavorites: false)
+        VStack(spacing: 0) {
             if MailFolderPanelLine.offersSearch(in: center) {
                 DesignField(label: L10n.string("Find a mailbox"), text: $window.folds.query,
                             prompt: L10n.string("Find a mailbox"), kind: .search)
+                    .padding(.horizontal, SidebarMetrics.rowInset + 4)
+                    .padding(.bottom, 6)
             }
-            ViewThatFits(in: .vertical) {
-                rows(lines)
-                ScrollView { rows(lines) }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: SidebarMetrics.rowSpacing) {
+                    ForEach(lines) { line in row(line) }
+                }
+                .padding(.horizontal, SidebarMetrics.rowInset + 2)
+                .padding(.bottom, 12)
             }
         }
-        .padding(DesignMenuPanelMetrics.padding)
-        .designFloatingPlate(DesignMailMetrics.panelRadius)
+        .onExitCommand { window.showsFolders = false }
         .onDisappear { window.folds.query = "" }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(L10n.string("Mailboxes"))
     }
 
-    private func rows(_ lines: [MailFolderPanelLine]) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(lines) { line in row(line) }
-        }
-    }
-
     @ViewBuilder private func row(_ line: MailFolderPanelLine) -> some View {
         switch line {
         case let .all(unread):
-            MailFolderPanelRow(systemName: "tray.2", title: L10n.string("All inboxes"), count: unread, isTall: true,
+            MailFolderPanelRow(systemName: "tray.2", title: L10n.string("All inboxes"), count: unread,
                                isChosen: isChosen(.allInboxes)) { window.show(.allInboxes, in: center) }
         case let .promotions(unread):
             MailFolderPanelRow(systemName: "megaphone", title: L10n.string("Promotions & news"), count: unread,
                                isChosen: isChosen(.promotions)) { window.show(.promotions, in: center) }
-        case .favoritesHeading:
-            Text(L10n.string("Favorites"))
-                .font(.parity(.caption, weight: .medium, scale: scale))
-                .foregroundStyle(ParityTheme.text2)
-                .padding(.leading, 11).padding(.top, 9).padding(.bottom, 3)
-                .accessibilityAddTraits(.isHeader)
-        case let .favorite(favorite, parent, unread):
-            let row = MailFolderPanelRow(systemName: symbol(of: favorite), title: MailFavoriteStrip.name(of: favorite, in: center),
-                                         detail: parent, count: unread) { MailFavoriteStrip.open(favorite, in: window, center: center) }
-            if let place = favorite.selection {
-                row.modifier(MailFolderPlace(place: place, center: center, window: window))
-            } else {
-                row.contextMenu {
-                    Button(L10n.string("Remove from favorites")) {
-                        MailFolderDialogs.attempt { try await center.removeFavorite(favorite) }
-                    }
-                }
-            }
-        case .rule:
-            DesignRule().padding(.vertical, 5).padding(.horizontal, 10)
         case let .account(account, unread, isOpen):
             accountRow(account, unread: unread, isOpen: isOpen)
         case let .folder(folder, account, level, parent, isOpen):
             folderRow(folder, account, level: level, parent: parent, isOpen: isOpen)
         case let .strip(account, title, isOpen):
-            MailFolderPanelRow(systemName: "ellipsis", title: title, level: 1, isOpen: isOpen) { toggleStrip(account.id) }
+            MailFolderPanelRow(systemName: "ellipsis", title: title, shortTitle: L10n.string("More"), level: 1,
+                               isOpen: isOpen) { toggleStrip(account.id) }
                 .mailSpringOpens(window) { window.folds.openStrips.insert(account.id) }
         case let .failure(_, message):
             note(message)
         case .nothingFound:
             note(L10n.string("No mailboxes found"))
+        case .favoritesHeading, .favorite, .rule:
+            EmptyView()
         }
     }
 
     private func accountRow(_ account: MailAccount, unread: Int?, isOpen: Bool) -> some View {
         let toggle = { window.folds.toggledAccounts.formSymmetricDifference([account.id]) }
         return MailFolderPanelRow(tint: MailAccountTintSource(id: account.id, center: center), title: account.address, count: unread,
-                                  isTall: true, isOpen: isOpen, action: toggle)
+                                  isOpen: isOpen, action: toggle)
+            .padding(.top, account.id == center.accounts.first?.id ? SidebarMetrics.groupBottomSpacing : SidebarMetrics.projectHeaderTopSpacing)
             .contextMenu {
                 if center.abilities(of: account.id).managesFolders {
                     Button(L10n.string("New mailbox…")) {
@@ -104,13 +86,6 @@ struct MailDesignFolderPanel: View {
 
     private func toggleStrip(_ id: UUID) { window.folds.openStrips.formSymmetricDifference([id]) }
 
-    private func symbol(of favorite: MailFavorite) -> String {
-        guard favorite.kind == .folder else { return "person" }
-        let folder = favorite.selection.flatMap(center.folder)
-        let isGmail = favorite.accountID.flatMap(center.account)?.provider == .gmail
-        return folder?.role == .label && !isGmail ? "folder" : MailFolderIcon.name(folder?.role ?? .label, all: false)
-    }
-
     private func note(_ text: String) -> some View {
         Text(text)
             .font(.parity(.caption, scale: scale))
@@ -130,7 +105,9 @@ private struct MailFolderPlace: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .background(isOver ? ParityTheme.selectedFill : .clear, in: .rect(cornerRadius: 9, style: .continuous))
+            .overlay {
+                if isOver { SidebarMetrics.rowShape().strokeBorder(ParityTheme.text, lineWidth: 1.5).allowsHitTesting(false) }
+            }
             .contextMenu { MailFolderMenuItems(place: place, center: center, window: window,
                                                openLink: openLink?.open ?? { OutsideBrowser.open($0) }) }
             .onDrop(of: [.yardletMailReference], delegate: MailFolderDrop(place: place, center: center, window: window, isOver: $isOver))

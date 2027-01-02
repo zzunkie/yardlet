@@ -3,10 +3,11 @@ import SwiftUI
 struct MailDesignThread: View {
     let thread: MailThread
     let account: MailAccount
-    var role: MailFolderRole = .inbox
+    let center: MailboxCenter
+    let reading: MailReadingState
+    var role: MailFolderRole? = .inbox
     var failure: String?
     let actions: MailActions
-    @State private var expanded: Set<String> = []
     @Environment(\.yardletInterfaceScale) private var scale
 
     static let readingWidth: CGFloat = DesignMailMetrics.column
@@ -14,7 +15,7 @@ struct MailDesignThread: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                if role.isSetAside { setAsideNote }
+                if role?.isSetAside == true { setAsideNote }
                 if let failure {
                     Text(failure)
                         .font(.parity(.caption, scale: scale))
@@ -36,13 +37,16 @@ struct MailDesignThread: View {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(thread.messages.enumerated()), id: \.element.id) { index, message in
                         if index > 0 { DesignRule() }
-                        let isLast = message.id == lastMessageID
-                        if isLast || expanded.contains(message.id) || message.isDraft {
-                            MailDesignMessage(message: message, thread: thread, me: account.address, actions: actions,
-                                              fold: isLast || message.isDraft ? nil : { expanded.remove(message.id) })
+                        let isLast = message.id == MailReadingState.last(of: thread)?.id
+                        if reading.isOpen(message, in: thread) {
+                            MailDesignMessage(message: message, thread: thread, account: account, role: role, center: center, reading: reading,
+                                              actions: actions,
+                                              fold: isLast || message.isDraft ? nil : { reading.expanded.remove(message.id) })
                                 .padding(.vertical, 14)
                         } else {
-                            MailDesignFoldedMessage(message: message, me: account.address) { expanded.insert(message.id) }
+                            MailDesignFoldedMessage(message: message, me: account.address) {
+                                reading.expanded.insert(message.id)
+                            }
                         }
                     }
                 }
@@ -55,10 +59,6 @@ struct MailDesignThread: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) { replyBar }
         .background(ParityTheme.canvas)
-    }
-
-    private var lastMessageID: String? {
-        thread.messages.last { !$0.isDraft }?.id ?? thread.messages.last?.id
     }
 
     private var setAsideNote: some View {
@@ -115,7 +115,7 @@ struct MailDesignThread: View {
             } else {
                 Spacer(minLength: 0)
             }
-            if !role.isSetAside {
+            if role?.isSetAside != true {
                 Button(L10n.string("Ask an agent")) { actions.askAgent(thread) }.designButton(.secondary)
             }
             if iconsOnly {

@@ -18,6 +18,7 @@ final class MailChangeRun {
     let regroupings: Int
     let prior: [MailThreadKey: MailboxCenter.MailThreadState]
     var before: MailboxCenter.ListSnapshot?
+    var subject: String?
     fileprivate(set) var startedAt = 0
     fileprivate(set) var finishedAt: Int?
     var unread: [String: [MailThreadKey: Int]] = [:]

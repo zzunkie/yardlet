@@ -38,6 +38,8 @@ final class MailAttachmentViewer {
     private(set) var fetches: [Item: Fetch] = [:]
     private(set) var saveFailure: String?
     private(set) var readsFiles = false
+    private(set) var enclosed: MailEnclosedReading?
+    let depth: Int
 
     @ObservationIgnored private var reading: MailFileReading?
     @ObservationIgnored private var waiting: [Item] = []
@@ -46,7 +48,7 @@ final class MailAttachmentViewer {
 
     static let parallelPictures = 2
 
-    init() {}
+    init(depth: Int = 0) { self.depth = depth }
 
     isolated deinit { reading?.leave() }
 
@@ -54,8 +56,16 @@ final class MailAttachmentViewer {
         let key = thread?.summary.id
         if key != self.thread { leave() }
         guard let thread, let key else { return }
-        self.thread = key
-        let transport = center.transport(for: key.accountID)
+        list(thread, through: center.transport(for: key.accountID))
+    }
+
+    func follow(_ message: MailEnclosedMessage) {
+        leave()
+        list(message.thread, through: message.transport)
+    }
+
+    private func list(_ thread: MailThread, through transport: (any MailAccountTransport)?) {
+        self.thread = thread.summary.id
         if let reading { reading.transport = transport } else { reading = MailFileReading(transport) }
         let reads = transport?.readsAttachments == true
         if reads != readsFiles { readsFiles = reads }
@@ -65,11 +75,15 @@ final class MailAttachmentViewer {
         if listed != items || listed.map(\.file) != items.map(\.file) { items = listed }
         if let shown {
             let fresh = items.first { $0 == shown }
-            if fresh?.file != shown.file { self.shown = fresh }
+            if fresh?.file != shown.file {
+                self.shown = fresh
+                leaveEnclosed()
+            }
         }
     }
 
     func leave() {
+        leaveEnclosed()
         reading?.leave()
         reading = nil
         waiting = []
@@ -85,12 +99,32 @@ final class MailAttachmentViewer {
 
     func show(_ item: Item) {
         guard items.contains(item) else { return }
+        if item != shown { leaveEnclosed() }
         shown = item
         saveFailure = nil
         read(item)
     }
 
-    func close() { shown = nil }
+    func close() {
+        leaveEnclosed()
+        shown = nil
+    }
+
+    var opensEnclosed: Bool {
+        NewDesign.isOn && depth < MailEnclosedMessage.depthLimit && enclosed?.phase != .unreadable
+    }
+
+    func readEnclosed(_ url: URL) async {
+        guard let shown, enclosed?.item != shown else { return }
+        let reading = MailEnclosedReading(shown, depth: depth + 1)
+        enclosed = reading
+        await reading.read(url)
+    }
+
+    private func leaveEnclosed() {
+        enclosed?.leave()
+        enclosed = nil
+    }
 
     var position: (index: Int, count: Int)? {
         guard let shown else { return nil }

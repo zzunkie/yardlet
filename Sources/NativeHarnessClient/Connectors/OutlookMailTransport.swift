@@ -89,7 +89,7 @@ struct OutlookMailTransport: MailAccountTransport {
 
     func thread(_ threadID: String) async throws -> MailThread {
         let messages = try await conversation(threadID, fields: Self.listFields + ",ccRecipients,bccRecipients,replyTo,"
-            + "internetMessageId,createdDateTime,body", html: true)
+            + "internetMessageId,internetMessageHeaders,createdDateTime,body", html: true)
         guard let summary = Self.summary(conversation: threadID, messages: Array(messages.reversed()), account: account) else {
             throw MailFailure(kind: .unavailable, message: L10n.string("This message could not be read"))
         }
@@ -208,7 +208,9 @@ struct OutlookMailTransport: MailAccountTransport {
             guard listsInline || file["isInline"] != .bool(true), let id = file["id"]?.stringValue, !shown.contains(id)
             else { return nil }
             return MailAttachment(id: id, name: file["name"]?.stringValue ?? "", size: integer(file["size"]) ?? 0,
-                                  mimeType: file["contentType"]?.stringValue ?? "application/octet-stream")
+                                  mimeType: file["contentType"]?.stringValue
+                                    ?? (file["@odata.type"] == .string("#microsoft.graph.itemAttachment") ? "message/rfc822"
+                                        : "application/octet-stream"))
         }
     }
 
@@ -230,7 +232,12 @@ struct OutlookMailTransport: MailAccountTransport {
             isDraft: isDraft,
             isUnread: json["isRead"] == .bool(false),
             messageID: json["internetMessageId"]?.stringValue,
-            replyTo: people(json["replyTo"]))
+            replyTo: people(json["replyTo"]),
+            unsubscribe: MailUnsubscribe(header: { name in
+                json["internetMessageHeaders"]?.arrayValue?.first {
+                    $0["name"]?.stringValue?.caseInsensitiveCompare(name) == .orderedSame
+                }?["value"]?.stringValue
+            }))
         return (message, json["hasAttachments"] == .bool(true), id)
     }
 
