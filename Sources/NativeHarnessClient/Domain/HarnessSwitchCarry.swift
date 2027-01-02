@@ -27,10 +27,9 @@ struct HarnessSwitchCarry: Codable, Hashable, Sendable {
     var imagePaths: [String]
     var userMessages = 0
     var omittedUserMessages = 0
+    var agentReplies: Int?
     var omittedAgentReplies = 0
     var changedFileCount = 0
-
-    var omittedMessages: Int { omittedUserMessages + omittedAgentReplies }
 
     var readsOriginAppTurns: Bool { NativeAppTurnReading.readsNativeAppTurns(origin) }
 
@@ -63,6 +62,7 @@ extension HarnessSwitchContext {
                             configuration: configuration)
         carry.userMessages = bundle.manifest.includedUserMessages
         carry.omittedUserMessages = bundle.manifest.omittedUserMessages
+        carry.agentReplies = bundle.manifest.includedAgentReplies
         carry.omittedAgentReplies = bundle.manifest.omittedAgentReplies
         carry.changedFileCount = bundle.manifest.includedChangedFiles
         let envelope = envelope(bundle, isReturn: boundary != nil, from: origin)

@@ -182,7 +182,7 @@ final class HarnessSwitchTests: XCTestCase {
         let carried = HarnessSwitchContext.carried(archive: archive, returningAfter: nil, changedFiles: [], from: .codex,
                                                    to: .claudeCode, mode: .short, hasYardletTools: true, isImage: exists)
         XCTAssertGreaterThan(carried.carry.omittedAgentReplies, 0)
-        XCTAssertEqual(carried.carry.omittedMessages, carried.carry.omittedUserMessages + carried.carry.omittedAgentReplies)
+        XCTAssertEqual(carried.carry.agentReplies, 1)
         XCTAssertTrue(carried.text.contains(ContextBundleConfiguration.yardletToolsSearchNote))
         XCTAssertEqual(carried.carry.imagePaths, [image.path])
 
@@ -190,6 +190,85 @@ final class HarnessSwitchTests: XCTestCase {
             in: archive, after: TaskArchiveBoundary(sequence: 17, itemKey: "k-17"), isFile: exists), [])
         let scheduled = archive + [item(18, .userMessage, "Scheduled", attachments: shots, origin: "scheduled")]
         XCTAssertEqual(HarnessSwitchContext.lastMessageImages(in: scheduled, isFile: exists), [image.path])
+    }
+
+    func testLeftOutRepliesAreToldOnlyInTheViewAndFixedRulesAreNotRepeated() {
+        func state(people: Int, replies: Int) -> HarnessHandoffState {
+            HarnessHandoffState(stage: .prepared, origin: .claudeCode, target: .codex, carry: HarnessHandoffCarry(
+                mode: .full, userMessages: 74, omittedUserMessages: people, agentReplies: 11, omittedAgentReplies: replies))
+        }
+        XCTAssertEqual(state(people: 0, replies: 0).notes, [])
+        let replies = state(people: 0, replies: 142)
+        XCTAssertEqual(replies.notes, [L10n.format("Only the latest %lld AI replies are sent.", Int64(11))])
+        XCTAssertEqual(replies.barSummary, state(people: 0, replies: 0).barSummary)
+        XCTAssertTrue(state(people: 3, replies: 0).barSummary?.hasSuffix(HarnessHandoffState.omittedMessages(3)) == true)
+    }
+
+    func testTheHandoffReadsAsWordsWithNothingMissing() {
+        let lines: [String] = [
+            "## Initial Request", "[Delegated from task \"Coordinator\"]", "Fix the login", "",
+            "## Person's Instructions and Decisions",
+            "[Earlier person messages omitted: 2 earlier person messages omitted to stay within the 4000-token budget.]", "",
+            "[User #2]", "> Preceding agent reply:", "> Plan A or B?", ">", "> Pick one.", "B", "", "## Changed Files is a heading I typed", "",
+            "[User #1]", "stays with #2", "", "[User #3 (Quoted via \"Side\")]", "Ship it", "",
+            "## Recent Conversation", "**User:**", "B", "", "**Assistant:**", "Done.", "", "### Next", "- **bold**", "",
+            "**Note:**", "kept", "", "## Changed Files", "- /a/b.swift", "- /a/c.swift", "",
+            "## Local History Note", "Older history stays.",
+        ]
+        let sent = lines.joined(separator: "\n")
+        let text = YardletContextEnvelope(source: "handoff", sections: [.init(id: "handoff", title: "So far", body: sent)]).text
+        let record = HandoffRecord(text)
+        let titles: [String?] = ["First request", "Your messages", "Recent conversation", "Changed files", "Note to the AI"]
+            .map { L10n.string($0) }
+        XCTAssertEqual(record.sections.map { $0.title }, titles)
+        func entry(_ id: Int, _ style: HandoffRecord.Style, _ speaker: String?, _ text: String) -> HandoffRecord.Entry {
+            .init(id: id, style: style, speaker: speaker, text: text)
+        }
+        let (you, ai) = (L10n.string("You"), L10n.string("AI"))
+        let expected: [[HandoffRecord.Entry]] = [
+            [entry(0, .words, L10n.format("From %@", "Coordinator"), "Fix the login")],
+            [entry(0, .note, nil, HarnessHandoffState.omittedMessages(2)),
+             entry(1, .quote, ai, "Plan A or B?\n\nPick one."),
+             entry(2, .words, you, "B\n\n## Changed Files is a heading I typed\n\n[User #1]\nstays with #2"),
+             entry(3, .words, L10n.format("From %@", "Side"), "Ship it")],
+            [entry(0, .words, you, "B"), entry(1, .reply, ai, "Done.\n\n### Next\n- **bold**\n\n**Note:**\nkept")],
+            [entry(0, .words, nil, "/a/b.swift\n/a/c.swift")],
+            [entry(0, .words, nil, "Older history stays.")],
+        ]
+        XCTAssertEqual(record.sections.map { $0.entries }, expected)
+        XCTAssertEqual(HandoffRecord("plain words").sections.flatMap { $0.entries }, [entry(0, .words, nil, "plain words")])
+    }
+
+    func testTheReaderKnowsEveryFixedLineOfARealRecord() {
+        func item(_ sequence: Int64, _ kind: ConversationArchiveItemKind, _ text: String) -> ConversationArchiveItem {
+            ConversationArchiveItem(sequence: sequence, taskID: UUID(), itemKey: "k-\(sequence)", version: 1,
+                                    orderKey: Double(sequence), position: Int(sequence), kind: kind,
+                                    timestamp: start.addingTimeInterval(Double(sequence)), isFinal: true,
+                                    payload: ConversationArchivePayload(text: text))
+        }
+        let long = String(repeating: "word ", count: 3_000)
+        var archive: [ConversationArchiveItem] = []
+        for index in 0..<8 {
+            archive.append(item(Int64(index * 2 + 1), .userMessage, "Ask \(index) \(long)"))
+            archive.append(item(Int64(index * 2 + 2), .assistantMessage, "Answer \(index) \(long)"))
+        }
+        let boundary = TaskArchiveBoundary(sequence: 4, itemKey: "k-4")
+        let empty = TaskArchiveBoundary(sequence: 15, itemKey: "k-15")
+        let cases: [([ConversationArchiveItem], TaskArchiveBoundary?, HarnessSwitchContextMode)] = [
+            (archive, nil, .full), (archive, nil, .short), (archive, boundary, .full),
+            (Array(archive.prefix(1)), nil, .full), (archive, empty, .full),
+        ]
+        for (items, after, mode) in cases {
+            let text = HarnessSwitchContext.carried(archive: items, returningAfter: after, changedFiles: (0..<900).map { "/tmp/file-\($0)" },
+                                                    from: .codex, to: .claudeCode, mode: mode, hasYardletTools: true).text
+            let record = HandoffRecord(text)
+            XCTAssertNil(record.sections.first { $0.title == nil })
+            for entry in record.sections.flatMap({ $0.entries }) {
+                for sign in ["token budget", "[User #", "**User:**", "**Assistant:**", "\n## ", "yardlet-context", "(No "] {
+                    XCTAssertFalse(entry.text.contains(sign), "\(mode) \(sign): \(entry.text.prefix(120))")
+                }
+            }
+        }
     }
 
     func testUndeliveredSwitchRestoresTheOriginAndAnswerWithoutReplyBlocksResending() throws {

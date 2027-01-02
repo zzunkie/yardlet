@@ -28,24 +28,23 @@ struct HarnessSwitchPreview: View {
                     .disabled(choosing != nil)
             }
             ScrollView(.vertical) {
-                Text(text.isEmpty ? L10n.string("Nothing goes with this message.") : text)
-                    .font(.system(size: 11.5 * interfaceScale, design: .monospaced))
-                    .foregroundStyle(text.isEmpty ? ParityTheme.text2 : ParityTheme.text)
-                    .lineSpacing(2)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(12)
+                Group {
+                    if text.isEmpty {
+                        Text(L10n.string("Nothing goes with this message."))
+                            .font(.parity(.control, scale: interfaceScale))
+                            .foregroundStyle(ParityTheme.text2)
+                    } else {
+                        HandoffRecordView(text: text)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(14)
             }
             .frame(height: 300 * interfaceScale)
             .background(ParityTheme.well, in: .rect(cornerRadius: 10, style: .continuous))
             if !notes.isEmpty {
                 VStack(alignment: .leading, spacing: 5) {
-                    ForEach(notes, id: \.self) { note in
-                        HStack(alignment: .firstTextBaseline, spacing: 6) {
-                            Image(systemName: "info.circle").accessibilityHidden(true)
-                            Text(note).fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
+                    ForEach(notes, id: \.self) { Text($0).fixedSize(horizontal: false, vertical: true) }
                 }
                 .font(.parity(.caption, scale: interfaceScale))
                 .foregroundStyle(ParityTheme.text2)
@@ -84,6 +83,6 @@ struct HarnessSwitchDivider: View {
             DesignRule()
         }
         .padding(.top, 6)
-        .padding(.bottom, 2)
+        .padding(.bottom, 14)
     }
 }

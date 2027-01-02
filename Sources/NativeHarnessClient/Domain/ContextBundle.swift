@@ -2577,6 +2577,23 @@ enum ContextBundleBuilder {
     private static let interveningInstructionsTitle = "Intervening Instructions and Decisions"
     private static let interveningConversationTitle = "Intervening Conversation"
 
+    static let emptyBodies: Set<String> = [
+        "(No initial user request recorded.)",
+        "(No new instructions from the person.)",
+        "(No additional instructions beyond the initial request.)",
+        "(No direct person instructions recorded.)",
+        "(No agent replies yet.)",
+        "(None)",
+    ]
+
+    static func titles(of kind: ContextBundleSectionKind) -> [String] {
+        switch kind {
+        case .userInstructionsAndDecisions: [kind.defaultTitle, interveningInstructionsTitle]
+        case .recentConversation: [kind.defaultTitle, interveningConversationTitle]
+        case .initialRequest, .changedFiles, .localArchiveSearchNote, .custom: [kind.defaultTitle]
+        }
+    }
+
     private static func tail(of text: String, maxTokens: Int) -> String {
         guard ContextBundleTokenEstimator.estimate(text) > maxTokens else { return text }
         var low = 0
