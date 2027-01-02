@@ -6,6 +6,8 @@ struct HarnessSwitchMark: Equatable, Identifiable {
     let isReturn: Bool
     let startedAt: Date
     let handoff: String?
+    var isReadOnDemand = false
+    var hasHandoff: Bool?
 
     var title: String {
         isReturn ? L10n.format("%@ again from here", harness.displayName) : L10n.format("%@ from here", harness.displayName)
@@ -16,7 +18,7 @@ struct HarnessSwitchMark: Equatable, Identifiable {
     }
 
     var link: String {
-        isReturn && handoff?.isEmpty != true ? L10n.string("Only what happened since") : L10n.string("View handoff")
+        isReturn && (hasHandoff ?? (handoff?.isEmpty != true)) ? L10n.string("Only what happened since") : L10n.string("View handoff")
     }
 
     static func marks(in chain: TaskSessionChain?) -> [HarnessSwitchMark] {
@@ -72,6 +74,7 @@ struct HarnessSwitchChoice: Equatable, Identifiable {
     enum Blocker: Equatable {
         case signIn
         case limit
+        case notOnHost(String)
     }
 
     var id: HarnessKind { harness }
@@ -84,6 +87,7 @@ struct HarnessSwitchChoice: Equatable, Identifiable {
         switch blocker {
         case .signIn?: L10n.string("Sign in needed")
         case .limit?: L10n.string("Limit reached")
+        case let .notOnHost(host)?: L10n.format("Not on %@", host)
         case nil: nil
         }
     }
@@ -215,4 +219,8 @@ struct ChainedConversationTurns {
                 turns: TranscriptTurns(others), harness: harness, codexStarts: ranges.map(\.startedAt)))
         }.value
     }
+}
+
+extension ConversationPresentation {
+    func isDrawn(for harness: HarnessKind) -> Bool { self.harness == harness }
 }

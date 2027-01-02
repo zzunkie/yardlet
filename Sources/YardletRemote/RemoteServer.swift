@@ -137,6 +137,7 @@ public protocol RemoteBridge: AnyObject, Sendable {
     func setTaskSetting(taskID: String, setting: String, value: String, confirmed: Bool) async -> Result<[RemoteSetting], RemoteError>
     func composerState(taskID: String) async -> Result<RemoteComposerState, RemoteError>
     func composerAction(taskID: String, action: String, itemID: String?, value: String?) async -> Result<RemoteComposerState, RemoteError>
+    func harnessSwitch(taskID: String, _ action: RemoteHarnessSwitchAction, mayElevate: Bool) async -> Result<RemoteHarnessSwitchAnswer, RemoteError>
     func composerCommands(taskID: String) async -> Result<[RemoteComposerCommand], RemoteError>
     func runComposerCommand(taskID: String, command: String, arguments: String?) async -> Result<String?, RemoteError>
     func forkTask(taskID: String, turnID: String?) async -> Result<String, RemoteError>
@@ -348,6 +349,11 @@ extension RemoteBridge {
 
     public func composerState(taskID: String) async -> Result<RemoteComposerState, RemoteError> { .failure(RemoteError(.notAllowed)) }
     public func composerAction(taskID: String, action: String, itemID: String?, value: String?) async -> Result<RemoteComposerState, RemoteError> { .failure(RemoteError(.notAllowed)) }
+    public func harnessSwitch(taskID: String, _ action: RemoteHarnessSwitchAction,
+                              mayElevate: Bool) async -> Result<RemoteHarnessSwitchAnswer, RemoteError> {
+        .failure(RemoteError(.notAllowed))
+    }
+
     public func composerCommands(taskID: String) async -> Result<[RemoteComposerCommand], RemoteError> {
         .failure(RemoteError(.unavailable))
     }
@@ -1939,6 +1945,8 @@ public actor RemoteServer {
                 case let .failure(error): return error
                 }
             } answer: { response in response.composerState = state }
+        case let .harnessSwitch(taskID, action):
+            await harnessSwitch(envelope.id, request: request, taskID: taskID, action, on: id)
         case let .composerCommands(taskID):
             switch await bridge.composerCommands(taskID: taskID) {
             case let .success(commands):
@@ -2298,6 +2306,7 @@ public actor RemoteServer {
             response.hostMail = published?.hostMail == true ? true : nil
             response.mailCalendarV2 = published?.mailCalendarV2 == true ? true : nil
             response.suggestionOptions = published?.suggestionOptions == true ? true : nil
+            response.harnessSwitch = published?.harnessSwitch == true ? true : nil
             response.serverTime = RemoteJSON.milliseconds(now())
             respond(response, to: id)
             connections[id]?.receivesTaskEvents = true
@@ -2429,7 +2438,7 @@ public actor RemoteServer {
                       result: error?.code.rawValue ?? "resent", reason: error?.reason?.rawValue, at: now())
     }
 
-    private func command(
+    func command(
         _ requestID: String, request: RemoteRequest, on id: UUID,
         perform: () async -> RemoteError?, answer: (inout RemoteResponse) -> Void = { _ in }
     ) async {

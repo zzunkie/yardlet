@@ -757,6 +757,7 @@ struct NativeHarnessClientApp: App {
                     if !TaskResourceUsageWindow.bringMainWindowForward() { TaskResourceUsageWindow.reopenMainWindow?() }
                 })
                 .imageViewerHost()
+                .environment(\.harnessesOnThisComputer, Set(model.runtimeSelections.newTaskDescriptors.map(\.id)))
                 .environment(\.yardletFeedbackSurface, .remoteTask)
                 .environment(\.yardletSendFeedback, sendFeedback)
             }

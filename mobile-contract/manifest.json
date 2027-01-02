@@ -64,6 +64,8 @@
       "note": "Both render show_widget under widget-policy.json." },
     { "id": "conversation.find", "area": "conversation", "requests": [], "ios": "missing", "android": "shipped", "parity_required": true,
       "tracking": "Android finds words in the open conversation (ui/conversation/ConversationSearch.kt); the iPhone app has no find in a conversation yet." },
+    { "id": "conversation.harness_switch", "area": "conversation", "requests": [], "ios": "missing", "android": "missing", "parity_required": true,
+      "tracking": "The Mac takes moving a task to another AI from a phone (docs/REMOTE_PROTOCOL.md §15.39, fixtures/wire/harness-switch.json); neither phone app offers it yet." },
     { "id": "files.outputs", "area": "files", "requests": ["taskOutputs", "readFile"], "ios": "shipped", "android": "shipped", "parity_required": true, "tracking": null },
     { "id": "browser.tabs", "area": "browser", "requests": ["watchTab", "unwatchTab", "tabFrameAck", "tabInput", "openTab", "closeTab", "answerTabPermission"], "ios": "shipped", "android": "shipped", "parity_required": true, "tracking": null },
     { "id": "browser.viewport_mode", "area": "browser", "requests": [], "ios": "shipped", "android": "shipped", "parity_required": true, "tracking": null },

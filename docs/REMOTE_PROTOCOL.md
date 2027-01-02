@@ -483,6 +483,7 @@ Unknown kinds: skip them. Text fields are capped (`truncated: true` when cut).
   the items' own times. `foldsWork`: the Mac folds this turn's `inWork` items. `workCount`: how many.
 - While running: `progress` `thinking` (no visible output yet) or `reconnecting` with `progressText`
   (the provider retrying its stream, in its words).
+- `switchMark`: another AI took the task over with this turn (§15.39).
 
 ### 6.2 `user`
 
@@ -662,7 +663,7 @@ reason words the refusal by its `code`.
 | `harness` | the Mac does not offer the harness now (§15.16), or none can start a task |
 | `setting` | a setting, or a value of it, the Mac's menus do not offer now (§15.16) |
 | `confirmation` | a choice the Mac asks to confirm, sent without `confirmed` (§15.16) |
-| `terminal` | the device's Terminal permission is off: a terminal, or a choice that lets an agent act without asking (§15.28) |
+| `terminal` | the device's Terminal permission is off: a terminal, or a choice that lets an agent act without asking (§15.28, §15.39) |
 | `fileWrites` | the device's Write files permission is off: a Review change (§15.26), a save from the Files panel (§15.27) or a file restore (§15.31) |
 | `mailCalendar` | the device's Mail and Calendar permission is off: a call of the host's calendar or mailbox (§15.38) |
 | `fileChanged` | the file is no longer the one the client read: it changed on the Mac since (§15.27) |
@@ -2525,8 +2526,8 @@ permissions, Full access) is refused with `notAllowed` and reason `terminal` rat
 whose new-task choice the Mac's own screen holds starts on the harness's default, as one that names none does
 (§15.16). `answerApproval` with `allowForSession` and a `chooseAnswer` choice that allows beyond the one call (for
 the session, or as a `standing` rule, §15.19) are refused the same way, as are `runScheduledTask` and resuming
-(`setScheduledTaskEnabled` with `enabled: true`) a schedule whose new task starts in such a permission. The
-permission is read when each request arrives.
+(`setScheduledTaskEnabled` with `enabled: true`) a schedule whose new task starts in such a permission. Moving a task to
+another AI that would act without asking is refused as well (§15.39). The permission is read when each request arrives.
 
 This covers what the device chooses, not what the person already chose on the Mac. A device without `terminal`
 still sends messages to any listed task, including one already running without asking, answers its requests with a
@@ -2841,6 +2842,7 @@ composer with hosts that omit it. Existing requests and optional fields remain r
   optional `notice` (≤ 2,000 characters): what the Mac's composer for the task says under its text
   in the Mac's words, such as why a message stayed unsent or a command such as Compact failed. A message, command or
   edit the Mac takes from another device clears it, as sending from its own composer does.
+  From a host with `harnessSwitch`, it also carries the task's switch to another AI (§15.39).
   Connector credentials, server configuration and environment values never travel. The desktop draws the local
   connector menu and accepts the next-message suggestion with Tab.
   A meaningful state change emits `taskSettingsChanged` with optional `composerChanged: true`; that flag
@@ -3304,6 +3306,137 @@ Phones and older clients may ignore the flags and the event.
   history was read up to stays in memory. The window follows new mail as the host's mailbox does, through `changes`,
   to mark the sidebar's Mail and the home's unread mail, and posts no notification of it: the host tells its own.
 
+### 15.39 Moving a task to another AI
+
+A task can move to another harness and keep its conversation (docs/NATIVE_SESSION_STORAGE.md, "Choosing another AI and
+what goes with it"). The choice is made in the model picker, the next message starts the other harness, and the host
+opens that harness's session, since the task and its folder are there. A client never opens a session of its own, and
+nothing here moves a task to another computer.
+
+The optional snapshot flag `harnessSwitch: true` says the host takes these requests. A host without it (an older
+Yardlet, or one whose new design is off) also sends none of the fields below, and a client then shows no switch
+controls at all. A client that does not know the flag ignores it and the fields; its other requests are unchanged.
+Yardlet as a client also hides the controls while its own new design is off.
+
+#### The state
+
+`composerState` (§15.33) carries `harnessSwitch` for every task that is not a side chat:
+
+```json
+{"stage": "prepared", "id": "5B0D…-1792158000000",
+ "originHarness": "claude-code", "originName": "Claude Code", "targetHarness": "codex", "targetName": "Codex",
+ "carry": {"mode": "full", "userMessages": 12, "agentReplies": 9, "omittedAgentReplies": 3, "changedFiles": 4},
+ "choices": [
+   {"harness": "claude-code", "harnessName": "Claude Code", "working": true,
+    "limits": [{"name": "5-hour limit", "remainingPercent": 0}]},
+   {"harness": "codex", "harnessName": "Codex", "current": true,
+    "limits": [{"name": "Weekly limit", "remainingPercent": 71.5}]},
+   {"harness": "opencode", "harnessName": "OpenCode", "needsTerminal": true},
+   {"harness": "grok-build", "harnessName": "Grok Build", "blocker": "notInstalled"}]}
+```
+
+| `stage` | what it means, and what the client offers |
+|---|---|
+| `none` | no switch waits. `id` is absent, and origin and target are both the task's harness |
+| `planned` | chosen while the task works or waits for an answer. It is prepared once the task settles; queued messages wait for it. Offer Cancel. `failed: true`: it could not be prepared, and the composer state's `notice` says why; it waits until the person chooses again or cancels |
+| `prepared` | the next message goes to `targetHarness`. Offer Cancel, the preview and what goes along |
+| `sending` | that first message is on its way, or the host is checking whether it arrived. Offer nothing |
+| `uncertain` | the host cannot tell whether the message arrived. Nothing is sent until the person answers with `resolveHarnessSwitchDelivery` |
+| `deliveredWithoutReply` | the message arrived and no reply came. The host does not send it again; the next, different message continues on `targetHarness` |
+
+- A stage the client does not know reads as `none`. While the stage is `planned` the task's `harness` is still the
+  origin; from `prepared` on it is the target, so its model and settings (§15.23) are the target's. Read `taskSettings`
+  again when a task's `harness` changes.
+- `id` names this one switch, and every request about it sends it back. It changes when another harness is chosen, so a
+  tap on an old screen never acts on a newer switch. Treat it as opaque (at most 256 bytes).
+- `isReturn: true`: the target worked on this task before and continues its own session with what it missed.
+- `carry` (absent while `planned`, and after a switch that took nothing along) counts what goes with the first message:
+  `mode` (`full`, `short` or `none`; a word the client does not know reads as `full`), `userMessages`, and where they are
+  not zero `omittedUserMessages`, `agentReplies`, `omittedAgentReplies`, `changedFiles` and `attachedImages`. An
+  `omitted` count is what stayed out of the record for its length. `imagesAsPaths: true`: the target takes no pictures, so their paths go
+  instead. `omitsTerminalTurns: true`: turns the person made in the origin's own app could not be read, so they are not
+  in the record.
+- `choices` is the picker's list, in the host's order. `current` is the harness the task is on, and `working` the one
+  still working while a switch waits. `limits` is what is left of the account the switch would use, in percent.
+  `blocker` says why a harness cannot be chosen: `notInstalled` (not on the host), `signIn` or `limit`. Show such a row
+  disabled with its reason; a word the client does not know blocks the row too. What unblocks it is done on the
+  host. `needsTerminal: true`: in this task that harness would act without asking, so a device without its Terminal
+  permission is refused (below). A client may leave out a `notInstalled` harness; Yardlet lists it only when this computer
+  has that harness, as "Not on" and the host's name.
+
+The state follows §15.33: a connection that subscribed to the task and read its `composerState` gets
+`taskSettingsChanged` with `composerChanged: true` when it changes by any path, such as the host's own picker, another
+device, a planned switch that starts, or a limit that changes, and reads `composerState` again.
+
+#### The requests
+
+```json
+{"id": "70", "type": "chooseHarnessSwitch", "taskId": "4C1F…", "harness": "codex"}
+{"id": "71", "type": "setHarnessSwitchMode", "taskId": "4C1F…", "switchId": "5B0D…-1792158000000", "mode": "short"}
+{"id": "72", "type": "readHarnessSwitchPreview", "taskId": "4C1F…", "switchId": "5B0D…-1792158000000"}
+{"id": "73", "type": "cancelHarnessSwitch", "taskId": "4C1F…", "switchId": "5B0D…-1792158000000"}
+{"id": "74", "type": "resolveHarnessSwitchDelivery", "taskId": "4C1F…", "switchId": "5B0D…-1792158000000", "action": "undo"}
+```
+
+- `chooseHarnessSwitch` does what choosing the row on the host does: it prepares the switch, or plans it while the task
+  works. Choosing the harness the task came from cancels a switch nothing was sent for. It starts no turn: the next
+  `sendMessage` (§4) does.
+- `cancelHarnessSwitch` lets go of a `planned` or `prepared` switch, and the task is as it was before.
+- `setHarnessSwitchMode` sets what goes along with a `prepared` switch: `full` (the key record), `short` (a short
+  summary) or `none`. The host builds the record again.
+- `resolveHarnessSwitchDelivery` answers an `uncertain` switch: `keep` (it arrived: the task stays on the target) or
+  `undo` (it did not: the task goes back to the origin). The host sends nothing again either way. `undo` answers with
+  `returnedMessage`, the message's text, which the client puts in its composer when that is empty for the person to
+  send; the host's own empty composer gets it too. Ask the person which it is, and never choose for them.
+- `readHarnessSwitchPreview` names exactly one of `switchId` (what goes with the waiting switch) and `markId` (what went
+  with an earlier one, below) and answers
+  `{"re": "72", "ok": true, "switchPreview": {"id": "5B0D…", "mode": "full", "text": "…"}}`. `text` is the record as the
+  target gets it, at most 1,048,576 bytes of UTF-8 and cut between characters with `truncated: true`. It never comes with the
+  state or the conversation: ask when the person opens it. An empty `text` means nothing goes along. An earlier switch's has no `mode`.
+
+The four others are commands (audited by type, task and device, never with the record or a message), run in the task's
+order with its other commands, and answer with the new `composerState`. The preview is a read and does not wait for them.
+
+#### The divider
+
+The first `turn` item (§6.1) after a switch carries `switchMark`:
+
+```json
+{"id": "9C41…", "harness": "codex", "harnessName": "Codex", "hasHandoff": true}
+```
+
+Draw a divider above that turn that names the harness that took over; `isReturn: true` says it came back to one that
+worked here before. With `hasHandoff`, opening the divider reads the record with `markId`. Earlier items keep their
+places and IDs across a switch.
+
+#### Permission and refusals
+
+These requests need no permission of their own, as `setTaskSetting` needs none: a Basic device (§15.28) can choose,
+cancel, read and answer. Choosing what acts without asking is the exception, as for every other choice in §15.28.
+`chooseHarnessSwitch` from a device without its Terminal permission is refused when the target would run without asking,
+whether it starts a new session with the level carried over or continues one of its own, and also for a harness that has no approvals
+of its own. Cancelling or undoing is refused for the same reason only when it would raise what the task may do. The host checks when the
+request arrives, again right before it prepares the switch, and for a planned one again when it starts; that one then
+waits as `failed`, and `notice` says why. The removal and permission checks of every request apply too (§15.28).
+
+| refusal | when |
+|---|---|
+| `notAllowed` | the host does not offer switching now |
+| `notAllowed`, reason `harness` | the harness is not on the host, is not offered, or is the one the task is on |
+| `notAllowed`, reason `signIn` | the harness needs a sign-in on the host |
+| `notAllowed`, reason `account` | its account has no limit left |
+| `notAllowed`, reason `terminal` | it would act without asking, and the device's Terminal permission is off |
+| `busy`, reason `changing` | the task is changing: another switch starts, or the last one is not settled |
+| `requestNotFound` | `switchId` or `markId` names nothing that is there now: read `composerState` again |
+| `unavailable`, reason `failed` | the host tried and could not; `message` says why in its words |
+| `badRequest` | a missing or unknown value |
+
+After any refusal, and after a connection that dropped before the answer, read `composerState` again and show what it
+says. Never send a switch request or the message again on the client's own accord.
+
+**Phones:** read `composerState` and `taskSettings` once after subscribing to a task when the snapshot has
+`composerExtensions` and `harnessSwitch`. `mobile-contract/fixtures/wire/harness-switch.json` holds one of each message.
+
 ## 16. Push notifications
 
 The Mac pushes to a device that registered (§15.6) and **has no open v2 connection**, for these
@@ -3472,7 +3605,9 @@ connect on their own at launch and after sleep unless the person turns that off 
   there for the window's link handler. The tab strip uses the same `WorkSurfaceHeader` as other side panels.
   With `taskRail`, the rail reads the host's additional facts and the composer shows its context ring (§15.34).
   Task connector switches, file mentions, extended commands, queue controls and next-message suggestions use
-  the shared composer views when the host offers §15.33. New tasks also offer host account choices and confirmed
+  the shared composer views when the host offers §15.33. From a host with `harnessSwitch` (§15.39), the model picker
+  lists the host's harnesses, and the switch bar, the preview, the question about an unsettled first message and the
+  conversation's dividers are the local views; what only the host can fix, such as a sign-in, shows as a disabled row. New tasks also offer host account choices and confirmed
   elevated permissions. With `hostSettings` (§15.36), `⌘,`, the app menu's `Settings…` and the host footer open
   the host's Settings sheet in the remote window (`SettingsCenterView` showing General, Yardlet Instructions,
   CLI Updates and Usage, editable with the device's `settings` permission and read-only otherwise).

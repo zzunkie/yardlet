@@ -54,6 +54,7 @@ enum HarnessSwitchError: Error, Equatable, LocalizedError {
     case alreadyDelivered
     case modeNotSaved
     case planned
+    case needsFullAccess
 
     var errorDescription: String? {
         switch self {
@@ -63,6 +64,7 @@ enum HarnessSwitchError: Error, Equatable, LocalizedError {
             L10n.string("Yardlet is still checking whether the last message reached the other AI.")
         case .alreadyDelivered: L10n.string("This message already reached the other AI.")
         case .modeNotSaved: L10n.string("Yardlet couldn't save what goes with this message, so it wasn't sent. Choose again, then send.")
+        case .needsFullAccess: L10n.string("The device that asked for this switch can't choose an AI that acts without asking.")
         }
     }
 }

@@ -73,7 +73,7 @@ struct ConversationTimeline: View {
         let context = itemContext(presentation, dockedPlanTurnID: planTurnID)
         let _ = NewDesign.isOn ? marks.update(rows: turns) : ()
         let switchMarks = harnessSwitch.map { services in
-            HarnessSwitchMark.placements(services.marks, in: loaded.rows.turns.turns, codexTurnIDs: codexTurnIDs)
+            services.placed ?? HarnessSwitchMark.placements(services.marks, in: loaded.rows.turns.turns, codexTurnIDs: codexTurnIDs)
         } ?? [:]
         let latestRequestID = latestRequest.id(
             firstTurnID: whole.turns.first?.id, latestTurnID: railTurns.last?.id,

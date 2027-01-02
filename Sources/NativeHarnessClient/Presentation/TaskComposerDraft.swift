@@ -43,6 +43,7 @@ final class TaskComposerDraft {
     var nextMessageSuggestion: String?
     var plannedSwitch: HarnessKind? { didSet { if plannedSwitch != oldValue, plannedSwitchFailed { onChange?() } } }
     var startsPlannedSwitch = false
+    @ObservationIgnored var plannedSwitchMayElevate = true
     var plannedSwitchFailed = false { didSet { if plannedSwitchFailed != oldValue { onChange?() } } }
     @ObservationIgnored var untakenSwitchSend: String?
     @ObservationIgnored var dropsFailedSwitch: Bool?
@@ -50,6 +51,7 @@ final class TaskComposerDraft {
     func clearPlannedSwitch() {
         plannedSwitchFailed = false
         plannedSwitch = nil
+        plannedSwitchMayElevate = true
     }
     var switchMode: HarnessSwitchContextMode?
     @ObservationIgnored var onChange: (() -> Void)?

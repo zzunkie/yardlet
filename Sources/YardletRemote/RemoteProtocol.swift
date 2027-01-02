@@ -273,6 +273,7 @@ public struct RemoteSnapshot: Equatable, Sendable {
     public var hostMail: Bool = false
     public var mailCalendarV2: Bool = false
     public var suggestionOptions: Bool = false
+    public var harnessSwitch: Bool = false
 
     public init(projects: [RemoteProject] = [], tasks: [RemoteTask] = [], newestRequestIDs: [String: String] = [:],
                 requestSummaries: [String: String] = [:], newTask: RemoteNewTask? = nil,
@@ -447,6 +448,7 @@ public struct RemoteItem: Codable, Equatable, Sendable {
     public var schedule: RemoteScheduleCreation?
     public var limit: RemoteLimit?
     public var body: RemoteConversationBody?
+    public var switchMark: RemoteHarnessSwitchMark?
 
     public init(id: String, turnId: String, kind: Kind) {
         self.id = id
@@ -997,6 +999,7 @@ public enum RemoteRequest: Equatable, Sendable {
     case setTaskSetting(taskID: String, setting: String, value: String, confirmed: Bool = false)
     case composerState(taskID: String)
     case composerAction(taskID: String, action: String, itemID: String?, value: String?)
+    case harnessSwitch(taskID: String, RemoteHarnessSwitchAction)
     case composerCommands(taskID: String)
     case runComposerCommand(taskID: String, command: String, arguments: String? = nil)
     case editMessage(taskID: String, turnID: String, text: String)
@@ -1115,6 +1118,7 @@ public enum RemoteRequest: Equatable, Sendable {
         case .setTaskSetting: "setTaskSetting"
         case .composerState: "composerState"
         case .composerAction: "composerAction"
+        case let .harnessSwitch(_, action): action.type
         case .composerCommands: "composerCommands"
         case .runComposerCommand: "runComposerCommand"
         case .editMessage: "editMessage"
@@ -1151,7 +1155,7 @@ public enum RemoteRequest: Equatable, Sendable {
         case .usageReset, .useUsageReset: nil
         case .openOriginalConversation, .taskAccounts, .projectAction, .archivedTasks, .taskAction: nil
         case .scheduledTaskOptions, .saveScheduledTask, .deleteScheduledTasks: nil
-        case .readReview, .workspaceFiles, .projectWorkspaceFiles, .composerState, .composerAction: nil
+        case .readReview, .workspaceFiles, .projectWorkspaceFiles, .composerState, .composerAction, .harnessSwitch: nil
         case let .fileRewind(_, action, _, _, _): action == .restore ? .fileWrites : nil
         case .writeReview: .fileWrites
         case .writeFile: .fileWrites
@@ -1190,7 +1194,7 @@ public enum RemoteRequest: Equatable, Sendable {
              let .actOnQueued(id, _, _), let .answerHandoff(id, _, _), let .fillCode(id, _, _, _), let .chooseAnswer(id, _, _, _, _),
              let .readReview(id, _), let .writeReview(id, _, _), let .workspaceFiles(id), let .taskOutputs(id), let .readFile(id, _, _),
              let .writeFile(id, _, _, _), let .taskSettings(id, _, _), let .setTaskSetting(id, _, _, _),
-             let .composerState(id), let .composerAction(id, _, _, _), let .composerCommands(id), let .runComposerCommand(id, _, _), let .editMessage(id, _, _), let .forkTask(id, _, _),
+             let .composerState(id), let .composerAction(id, _, _, _), let .harnessSwitch(id, _), let .composerCommands(id), let .runComposerCommand(id, _, _), let .editMessage(id, _, _), let .forkTask(id, _, _),
              let .watchTab(id, _, _, _, _, _, _), let .unwatchTab(id),
              let .tabFrameAck(id, _, _), let .tabInput(id, _, _), let .openTab(id, _, _), let .closeTab(id, _),
              let .answerTabPermission(id, _, _, _), let .takeTabControl(id, _), let .cancelTabPrint(id, _), let .openTerminal(id, _, _, _, _, _), let .terminalInput(id, _, _), let .terminalResize(id, _, _, _),
@@ -1253,6 +1257,7 @@ public enum RemoteRequest: Equatable, Sendable {
         case let .mailCalendarV2(v2): v2.action.isCommand
         case .nextStep: true
         case .useUsageReset: true
+        case let .harnessSwitch(_, action): action.isCommand
         case let .subtask(_, _, stop): stop
         case let .fileRewind(_, action, _, _, _): action == .restore
         case .writeReview: true
@@ -1385,6 +1390,9 @@ public struct RemoteRequestEnvelope: Equatable, Sendable {
         var sha256: String?
         var connectorSetup: RemoteConnectorSetupRequest?
         var mailCalendarV2: RemoteMailCalendarV2Request?
+        var mode: String?
+        var switchId: String?
+        var markId: String?
     }
 
     private struct WireImage: Codable {
@@ -1431,7 +1439,8 @@ public struct RemoteRequestEnvelope: Equatable, Sendable {
             ("turnId", wire.turnId, RemoteProtocol.maxProviderIDBytes),
             ("tabId", wire.tabId, RemoteProtocol.maxOwnIDBytes), ("terminalId", wire.terminalId, RemoteProtocol.maxOwnIDBytes),
             ("harness", wire.harness, RemoteProtocol.maxOwnIDBytes), ("targetId", wire.targetId, RemoteProtocol.maxProviderIDBytes),
-            ("clientMessageId", wire.clientMessageId, RemoteProtocol.maxOwnIDBytes)
+            ("clientMessageId", wire.clientMessageId, RemoteProtocol.maxOwnIDBytes),
+            ("switchId", wire.switchId, RemoteProtocol.maxProviderIDBytes), ("markId", wire.markId, RemoteProtocol.maxProviderIDBytes)
         ]
         if let long = identifiers.first(where: { ($0.value?.utf8.count ?? 0) > $0.limit }) {
             return fail(.badRequest, "\(long.name) is too long")
@@ -1736,6 +1745,13 @@ public struct RemoteRequestEnvelope: Equatable, Sendable {
                 return fail(.badRequest, "Invalid composer action")
             }
             request = .composerAction(taskID: taskID, action: action, itemID: wire.itemId, value: wire.value)
+        case let type where RemoteHarnessSwitchAction.types.contains(type):
+            guard let taskID = required(wire.taskId) else { return fail(.badRequest, "Missing taskId") }
+            switch RemoteHarnessSwitchAction.decode(type: type, harness: wire.harness, mode: wire.mode, switchID: wire.switchId,
+                                                    markID: wire.markId, action: wire.action) {
+            case let .success(action): request = .harnessSwitch(taskID: taskID, action)
+            case let .failure(error): return fail(error.code, error.message)
+            }
         case "taskSettings", "composerCommands", "forkTask":
             guard let taskID = required(wire.taskId) else { return fail(.badRequest, "Missing taskId") }
             switch type {
@@ -2164,6 +2180,9 @@ public struct RemoteRequestEnvelope: Equatable, Sendable {
             wire.action = action
             wire.itemId = itemID
             wire.value = value
+        case let .harnessSwitch(taskID, action):
+            wire.taskId = taskID
+            (wire.harness, wire.mode, wire.switchId, wire.markId, wire.action) = action.fields
         case let .composerCommands(taskID):
             wire.taskId = taskID
         case let .runComposerCommand(taskID, command, arguments):
@@ -2353,6 +2372,9 @@ public struct RemoteResponse: Codable, Equatable, Sendable {
     public var commands: [RemoteComposerCommand]?
     public var composerExtensions: Bool?
     public var composerState: RemoteComposerState?
+    public var harnessSwitch: Bool?
+    public var switchPreview: RemoteHarnessSwitchPreview?
+    public var returnedMessage: String?
     public var subtasks: Bool?
     public var subtask: RemoteSubtaskTranscript?
     public var taskNotices: Bool?
@@ -2837,10 +2859,13 @@ public struct RemoteComposerState: Codable, Equatable, Sendable {
     public var connectors: [RemoteComposerConnector]?
     public var toolListFollowsNextTurn: Bool
     public var notice: String?
+    public var harnessSwitch: RemoteHarnessSwitchState?
     public init(nextMessageSuggestion: String? = nil, queuePaused: Bool = false,
-                connectors: [RemoteComposerConnector]? = nil, toolListFollowsNextTurn: Bool = false, notice: String? = nil) {
+                connectors: [RemoteComposerConnector]? = nil, toolListFollowsNextTurn: Bool = false, notice: String? = nil,
+                harnessSwitch: RemoteHarnessSwitchState? = nil) {
         self.nextMessageSuggestion = nextMessageSuggestion; self.queuePaused = queuePaused
         self.connectors = connectors; self.toolListFollowsNextTurn = toolListFollowsNextTurn
         self.notice = notice
+        self.harnessSwitch = harnessSwitch
     }
 }

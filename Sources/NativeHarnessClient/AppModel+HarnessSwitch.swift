@@ -2,7 +2,7 @@ import Foundation
 
 extension AppModel {
     @discardableResult
-    func switchHarness(of source: SessionRecord, to target: HarnessSwitchTarget,
+    func switchHarness(of source: SessionRecord, to target: HarnessSwitchTarget, mayElevate: Bool = true,
                        while keeps: (() -> Bool)? = nil) async throws -> SessionRecord {
         guard let current = store.session(source.id), !store.isTemporary(current.id) else { throw HarnessSwitchError.busy }
         let wanted = { keeps?() ?? true }
@@ -11,7 +11,7 @@ extension AppModel {
            chain.entry(pending.originEntryID)?.harness == target.harness {
             return try await cancelHarnessSwitch(of: current.id, while: wanted) ?? current
         }
-        guard let switched = try await prepareSwitch(of: current, to: target, while: wanted) else {
+        guard let switched = try await prepareSwitch(of: current, to: target, mayElevate: mayElevate, while: wanted) else {
             return store.session(current.id) ?? current
         }
         guard wanted() else { return try await undoSwitch(back: current) }
@@ -50,7 +50,7 @@ extension AppModel {
         return record
     }
 
-    private func prepareSwitch(of current: SessionRecord, to target: HarnessSwitchTarget,
+    private func prepareSwitch(of current: SessionRecord, to target: HarnessSwitchTarget, mayElevate: Bool,
                                while wanted: () -> Bool) async throws -> SessionRecord? {
         guard isIdleForHarnessSwitch(current) else { throw HarnessSwitchError.busy }
         let base = Self.withoutPreparedSwitch(current)
@@ -75,6 +75,11 @@ extension AppModel {
         if let entry = chain.returnEntry(for: target, device: TaskSessionChain.thisDevice),
            await nativeSessionIsGone(entry, workspaceURL: origin.workspaceURL) {
             chain.markSessionGone(entry.id)
+        }
+        if !mayElevate, let leaving = chain.activeEntry, HarnessSwitchPermissions.mayRunWithoutAsking(
+            leaving: leaving, to: target.harness,
+            returningTo: chain.returnEntry(for: target, device: TaskSessionChain.thisDevice)) {
+            throw HarnessSwitchError.needsFullAccess
         }
         try await prepare(&chain, of: origin, to: target, archive: archive, at: now)
         guard let unchanged = store.session(latest.id), unchanged.harness == latest.harness,

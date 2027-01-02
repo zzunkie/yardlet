@@ -11,6 +11,7 @@ struct RemoteComposer: View {
     @Binding var queuedEdit: RemoteQueuedEdit?
     @AppStorage(SendShortcut.preferenceKey) private var sendShortcut = SendShortcut.return
     @FocusState private var isFocused: Bool
+    @Environment(\.harnessSwitch) private var harnessSwitch
     @State private var isSending = false
     @State private var showsFollowUpMenu = false
     @State private var menu: Menu?
@@ -83,6 +84,9 @@ struct RemoteComposer: View {
                     Spacer()
                     Button(L10n.string("Cancel")) { cancelQueueEdit() }.buttonStyle(.borderless)
                 }.font(.caption).padding(.horizontal, 15).padding(.top, 9)
+            }
+            if let harnessSwitch {
+                HarnessSwitchComposerHeader(services: harnessSwitch)
             }
             if composerState?.queuePaused == true {
                 ComposerQueuePausedRow { act("resume") }

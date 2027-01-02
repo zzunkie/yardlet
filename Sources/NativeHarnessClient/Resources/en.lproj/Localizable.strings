@@ -5868,3 +5868,7 @@
 "%lld older changed files were left out." = "%lld older changed files were left out.";
 "Only the latest AI reply is sent." = "Only the latest AI reply is sent.";
 "Only the latest %lld AI replies are sent." = "Only the latest %lld AI replies are sent.";
+"Not on %@" = "Not on %@";
+"This record couldn't be read." = "This record couldn't be read.";
+"Only the first part is shown here." = "Only the first part is shown here.";
+"The device that asked for this switch can't choose an AI that acts without asking." = "The device that asked for this switch can't choose an AI that acts without asking.";

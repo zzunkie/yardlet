@@ -40,16 +40,17 @@ extension AppModel {
                                    runtimeExecutableURL: selected)
     }
 
-    func chooseHarnessForNextMessage(_ harness: HarnessKind, in id: UUID) async throws {
+    func chooseHarnessForNextMessage(_ harness: HarnessKind, in id: UUID, mayElevate: Bool = true) async throws {
         guard let record = store.session(id) else { return }
+        guard mayElevate || !harnessSwitchRunsWithoutAsking(harness, in: record) else { throw HarnessSwitchError.needsFullAccess }
         guard composerDrafts.tasks.existingDraft(for: id)?.startsPlannedSwitch == true else {
-            return try await chooseNextHarness(harness, in: id)
+            return try await chooseNextHarness(harness, in: id, mayElevate: mayElevate)
         }
         guard record.harness == harness else { throw HarnessSwitchError.busy }
         endPlannedHarnessSwitch(id)
     }
 
-    private func chooseNextHarness(_ harness: HarnessKind, in id: UUID) async throws {
+    private func chooseNextHarness(_ harness: HarnessKind, in id: UUID, mayElevate: Bool) async throws {
         guard store.session(id) != nil else { return }
         let draft = composerDrafts.tasks.draft(for: id)
         let retries = draft.plannedSwitchFailed && !draft.startsPlannedSwitch
@@ -68,14 +69,15 @@ extension AppModel {
         do {
             try await retakeHarnessSwitchSend(id)
             guard let record = store.session(id) else { return }
-            try await choose(harness, for: record, draft: draft)
+            try await choose(harness, for: record, draft: draft, mayElevate: mayElevate)
         } catch {
             if draft.plannedSwitch != nil { draft.plannedSwitchFailed = true }
             throw error
         }
     }
 
-    private func choose(_ harness: HarnessKind, for record: SessionRecord, draft: TaskComposerDraft) async throws {
+    private func choose(_ harness: HarnessKind, for record: SessionRecord, draft: TaskComposerDraft,
+                        mayElevate: Bool) async throws {
         let id = record.id
         let keeps: (() -> Bool)? = draft.dropsFailedSwitch != nil ? { draft.dropsFailedSwitch == false }
             : draft.plannedSwitch == harness ? { draft.plannedSwitch == harness } : nil
@@ -101,11 +103,12 @@ extension AppModel {
         guard let target = harnessSwitchTarget(harness, for: record) else { throw HarnessSwitchError.busy }
         guard isIdleForHarnessSwitch(record) else {
             if draft.plannedSwitchFailed { throw HarnessSwitchError.busy }
+            draft.plannedSwitchMayElevate = mayElevate || (draft.plannedSwitch == harness && draft.plannedSwitchMayElevate)
             draft.plannedSwitch = harness
             scheduleShellDelivery(for: id)
             return
         }
-        try await switchHarness(of: record, to: target, while: keeps)
+        try await switchHarness(of: record, to: target, mayElevate: mayElevate, while: keeps)
         if let keeps, !keeps() {
             if draft.dropsFailedSwitch == true { letGoOfPlannedSwitch(id) }
             return
@@ -159,7 +162,7 @@ extension AppModel {
     private func startPlannedHarnessSwitch(in id: UUID, draft: TaskComposerDraft) async -> Bool {
         guard let harness = draft.plannedSwitch, let record = store.session(id), isIdleForHarnessSwitch(record) else { return true }
         do {
-            try await chooseNextHarness(harness, in: id)
+            try await chooseNextHarness(harness, in: id, mayElevate: draft.plannedSwitchMayElevate)
             return true
         } catch {
             draft.notice = error.localizedDescription

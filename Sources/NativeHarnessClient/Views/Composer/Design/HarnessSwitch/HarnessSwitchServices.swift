@@ -5,13 +5,15 @@ struct HarnessSwitchServices {
     let state: HarnessHandoffState
     let choices: [HarnessSwitchChoice]
     let marks: [HarnessSwitchMark]
+    var placed: [String: HarnessSwitchMark]?
     var choose: @MainActor (HarnessKind) async -> Void = { _ in }
-    var fix: @MainActor (HarnessKind) -> Void = { _ in }
+    var fix: (@MainActor (HarnessKind) -> Void)?
     var manage: (@MainActor () -> Void)?
     var setMode: @MainActor (HarnessSwitchContextMode) -> Task<Void, Never> = { _ in Task {} }
     var keep: @MainActor () async -> Void = {}
     var undo: @MainActor () async -> Void = {}
     var cancelPlan: @MainActor () -> Void = {}
+    var reading: @MainActor (HarnessSwitchMark?) -> HandoffReading? = { _ in nil }
 
     static func readOnly(_ record: SessionRecord) -> HarnessSwitchServices {
         HarnessSwitchServices(state: .make(record: record, planned: nil), choices: [],

@@ -1,0 +1,204 @@
+{
+  "description": "Moving a task to another AI (docs/REMOTE_PROTOCOL.md §15.39): its requests, the state in composerState and the preview.",
+  "messages": [
+    {
+      "json": {
+        "harness": "codex",
+        "id": "chooseHarnessSwitch",
+        "taskId": "4C1F0E0A-2B7A-4E43-9E0B-6C5D8C0C3A11",
+        "type": "chooseHarnessSwitch"
+      },
+      "name": "chooseHarnessSwitch",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "id": "setHarnessSwitchMode",
+        "mode": "short",
+        "switchId": "5B0D0000-0000-4000-8000-000000000001-1792158000000",
+        "taskId": "4C1F0E0A-2B7A-4E43-9E0B-6C5D8C0C3A11",
+        "type": "setHarnessSwitchMode"
+      },
+      "name": "setHarnessSwitchMode",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "id": "readHarnessSwitchPreview",
+        "switchId": "5B0D0000-0000-4000-8000-000000000001-1792158000000",
+        "taskId": "4C1F0E0A-2B7A-4E43-9E0B-6C5D8C0C3A11",
+        "type": "readHarnessSwitchPreview"
+      },
+      "name": "readHarnessSwitchPreview",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "id": "readHarnessSwitchPreview",
+        "markId": "9C410000-0000-4000-8000-000000000001",
+        "taskId": "4C1F0E0A-2B7A-4E43-9E0B-6C5D8C0C3A11",
+        "type": "readHarnessSwitchPreview"
+      },
+      "name": "readHarnessSwitchPreview of an earlier switch",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "id": "cancelHarnessSwitch",
+        "switchId": "5B0D0000-0000-4000-8000-000000000001-1792158000000",
+        "taskId": "4C1F0E0A-2B7A-4E43-9E0B-6C5D8C0C3A11",
+        "type": "cancelHarnessSwitch"
+      },
+      "name": "cancelHarnessSwitch",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "action": "undo",
+        "id": "resolveHarnessSwitchDelivery",
+        "switchId": "5B0D0000-0000-4000-8000-000000000001-1792158000000",
+        "taskId": "4C1F0E0A-2B7A-4E43-9E0B-6C5D8C0C3A11",
+        "type": "resolveHarnessSwitchDelivery"
+      },
+      "name": "resolveHarnessSwitchDelivery",
+      "type": "RemoteRequestEnvelope"
+    },
+    {
+      "json": {
+        "composerState": {
+          "harnessSwitch": {
+            "carry": {
+              "agentReplies": 9,
+              "changedFiles": 4,
+              "mode": "full",
+              "omittedAgentReplies": 3,
+              "userMessages": 12
+            },
+            "choices": [
+              {
+                "harness": "claude-code",
+                "harnessName": "Claude Code",
+                "limits": [
+                  {
+                    "name": "5-hour limit",
+                    "remainingPercent": 0
+                  }
+                ],
+                "working": true
+              },
+              {
+                "current": true,
+                "harness": "codex",
+                "harnessName": "Codex",
+                "limits": [
+                  {
+                    "name": "Weekly limit",
+                    "remainingPercent": 71.5
+                  }
+                ]
+              },
+              {
+                "harness": "opencode",
+                "harnessName": "OpenCode",
+                "needsTerminal": true
+              },
+              {
+                "blocker": "notInstalled",
+                "harness": "grok-build",
+                "harnessName": "Grok Build"
+              }
+            ],
+            "id": "5B0D0000-0000-4000-8000-000000000001-1792158000000",
+            "originHarness": "claude-code",
+            "originName": "Claude Code",
+            "stage": "prepared",
+            "targetHarness": "codex",
+            "targetName": "Codex"
+          },
+          "queuePaused": false,
+          "toolListFollowsNextTurn": false
+        },
+        "ok": true,
+        "re": "state while prepared"
+      },
+      "name": "state while prepared",
+      "type": "RemoteResponse"
+    },
+    {
+      "json": {
+        "composerState": {
+          "harnessSwitch": {
+            "choices": [],
+            "failed": true,
+            "id": "planned-codex",
+            "originHarness": "claude-code",
+            "originName": "Claude Code",
+            "stage": "planned",
+            "targetHarness": "codex",
+            "targetName": "Codex"
+          },
+          "notice": "The device that asked for this switch can't choose an AI that acts without asking.",
+          "queuePaused": false,
+          "toolListFollowsNextTurn": false
+        },
+        "ok": true,
+        "re": "state while planned and failed"
+      },
+      "name": "state while planned and failed",
+      "type": "RemoteResponse"
+    },
+    {
+      "json": {
+        "ok": true,
+        "re": "preview",
+        "switchPreview": {
+          "id": "5B0D0000-0000-4000-8000-000000000001-1792158000000",
+          "mode": "full",
+          "text": "Earlier in this task…"
+        }
+      },
+      "name": "preview",
+      "type": "RemoteResponse"
+    },
+    {
+      "json": {
+        "composerState": {
+          "harnessSwitch": {
+            "choices": [
+              {
+                "current": true,
+                "harness": "claude-code",
+                "harnessName": "Claude Code"
+              },
+              {
+                "harness": "codex",
+                "harnessName": "Codex"
+              }
+            ],
+            "originHarness": "claude-code",
+            "originName": "Claude Code",
+            "stage": "none",
+            "targetHarness": "claude-code",
+            "targetName": "Claude Code"
+          },
+          "queuePaused": false,
+          "toolListFollowsNextTurn": false
+        },
+        "ok": true,
+        "re": "undone",
+        "returnedMessage": "Use plan A"
+      },
+      "name": "undone",
+      "type": "RemoteResponse"
+    },
+    {
+      "json": {
+        "composerChanged": true,
+        "event": "taskSettingsChanged",
+        "taskId": "4C1F0E0A-2B7A-4E43-9E0B-6C5D8C0C3A11"
+      },
+      "name": "the state changed",
+      "type": "RemoteEvent"
+    }
+  ]
+}

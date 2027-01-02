@@ -130,6 +130,7 @@ final class RemoteHostModel: Identifiable {
     private(set) var composerExtensions = false
     private(set) var taskControls = false
     private(set) var offersSuggestionOptions = false
+    private(set) var offersHarnessSwitch = false
     var taskSettings: [String: [RemoteSetting]] = [:]
     var settingPicks: [String: RemoteSettingPicks] = [:]
     let asks = RemotePresses()
@@ -578,6 +579,7 @@ final class RemoteHostModel: Identifiable {
             noteReadMarks(in: response.tasks ?? [])
             readMarks.setPace(isQuick: response.quickReadMarks == true)
             tasks = (response.tasks ?? []).sorted { $0.lastActivityAt > $1.lastActivityAt }
+            for task in tasks { conversations[task.id]?.follow(HarnessKind(rawValue: task.harness)) }
             forgetListedTitles()
             listedAt = Date()
             resetAttentionTasks(from: tasks)
@@ -613,6 +615,7 @@ final class RemoteHostModel: Identifiable {
             let hadTaskControls = taskControls
             taskControls = response.taskControls == true
             offersSuggestionOptions = response.suggestionOptions == true
+            offersHarnessSwitch = response.harnessSwitch == true
             offersHostSettings = response.hostSettings == true
             if !offersHostSettings {
                 hostSettings = nil
@@ -802,6 +805,7 @@ final class RemoteHostModel: Identifiable {
         for task in changed {
             let index = next.firstIndex { $0.id == task.id }
             readMarks.listed(task, before: index.map { next[$0] })
+            conversations[task.id]?.follow(HarnessKind(rawValue: task.harness))
             if !task.running { presses.turnEnded(RemoteSidebarMirror.sessionID(for: task.id)) }
             if let index { next[index] = task } else { next.append(task) }
             if isConnected, RemoteSidebarMirror.needsAttention(task) {
@@ -1196,6 +1200,7 @@ final class RemoteHostModel: Identifiable {
         let target: [String] = switch request {
         case let .setTaskSetting(_, setting, _, _): [setting]
         case let .taskAction(_, action): [action.kind.rawValue]
+        case let .harnessSwitch(_, .choose(harness)): [harness]
         case let .actOnSuggestion(_, id, _, _), let .actOnQueued(_, id, _), let .answerHandoff(_, id, _): [id]
         case let .railAction(_, action, id, _): [action, id ?? ""]
         default: []

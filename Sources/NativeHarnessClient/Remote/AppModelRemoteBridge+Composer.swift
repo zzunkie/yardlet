@@ -55,7 +55,8 @@ extension AppModelRemoteBridge {
         return RemoteComposerState(nextMessageSuggestion: RemoteText.short(suggestion, RemoteText.userLimit),
             queuePaused: model.followUps.isPaused(session.id), connectors: rows,
             toolListFollowsNextTurn: list?.toolListFollowsNextTurn ?? false,
-            notice: RemoteText.short(draft.notice, RemoteText.errorLimit))
+            notice: RemoteText.short(draft.notice, RemoteText.errorLimit),
+            harnessSwitch: NewDesign.isOn && !model.store.isTemporary(session.id) ? switchState(of: session, in: model) : nil)
     }
 
     func composerAction(taskID: String, action: String, itemID: String?, value: String?) async -> Result<RemoteComposerState, RemoteError> {

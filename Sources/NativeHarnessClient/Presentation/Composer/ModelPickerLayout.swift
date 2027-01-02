@@ -63,6 +63,7 @@ struct ModelPickerLayout: Equatable {
         let isSelected: Bool
         var note: String? = nil
         var isNow = false
+        var isEnabled = true
         var lines: Int { note == nil ? limits.count : 1 }
         var height: CGFloat { lines == 0 ? 38 : 32 + 16 * CGFloat(lines) }
     }
@@ -108,7 +109,7 @@ struct ModelPickerLayout: Equatable {
                      harnesses: [HarnessKind], usage: [HarnessKind: [AccountUsageMetric]],
                      recents: [ModelPickerCombination],
                      modelName: (HarnessKind, String) -> String? = { _, _ in nil },
-                     switching: [HarnessSwitchChoice]? = nil) -> ModelPickerLayout {
+                     switching: [HarnessSwitchChoice]? = nil, canFix: Bool = true) -> ModelPickerLayout {
         var layout = ModelPickerLayout(harness: harness)
         let choosable = menu.flatMap { $0.canChoose && !$0.isEmpty ? $0 : nil }
         layout.models = choosable?.model.map(choices)
@@ -127,7 +128,8 @@ struct ModelPickerLayout: Equatable {
         } else if let switching {
             layout.harnesses = switching.map { choice in
                 HarnessRow(harness: choice.harness, limits: choice.limits, isSelected: choice.harness == harness,
-                           note: choice.note, isNow: choice.isNow && choice.harness != harness)
+                           note: choice.note, isNow: choice.isNow && choice.harness != harness,
+                           isEnabled: canFix || choice.blocker == nil)
             }
         }
         let current = ModelPickerCombination(harness: harness, model: layout.models?.current ?? "",

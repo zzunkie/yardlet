@@ -1183,6 +1183,7 @@ struct RemoteTaskView: View {
     @State private var subtaskReading = TranscriptReadingPosition()
     @State private var subtaskReturnSurface: String?
     @State private var stopSubtask: HarnessActivity?
+    @Environment(\.harnessesOnThisComputer) private var harnessesHere
 
     private var task: RemoteTask? { model.task(conversation.taskID) }
 
@@ -1480,6 +1481,7 @@ struct RemoteTaskView: View {
             ConversationTimeline(source: .presented(presentation), readingPosition: readingPosition,
                                  actions: actions, isLoading: !conversation.isLoaded,
                                  renderState: renderState)
+                .environment(\.harnessSwitch, .remoteMarks(model: model, conversation: conversation))
                 .environment(\.conversationFind, find)
                 .overlay(alignment: .topTrailing) {
                     ConversationFindBar(find: find)
@@ -1513,6 +1515,8 @@ struct RemoteTaskView: View {
                 }
                 RemoteComposer(model: model, taskID: conversation.taskID, draft: draft, queued: conversation.queued,
                                editing: $editing, queuedEdit: $queuedEdit)
+                    .environment(\.harnessSwitch, .remote(model: model, taskID: conversation.taskID, draft: draft,
+                                                          here: harnessesHere))
             }
             .conversationColumn()
             .padding(.top, 6)
