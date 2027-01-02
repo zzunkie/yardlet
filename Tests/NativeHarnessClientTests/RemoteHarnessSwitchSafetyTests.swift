@@ -218,15 +218,4 @@ final class RemoteHarnessSwitchSafetyTests: RemoteHarnessSwitchTestCase {
         }
         return bubble.id
     }
-
-    private static func codexThread(asking text: String, at date: Date) throws -> CodexTaskState {
-        let decoder = CodexTaskDecoder()
-        var thread = try XCTUnwrap(decoder.thread(from: .object(["id": .string("codex-thread")])))
-        thread.turns = [try XCTUnwrap(decoder.turn(from: .object([
-            "id": .string("turn-1"), "status": .string("completed"), "startedAt": .integer(Int64(date.timeIntervalSince1970)),
-            "items": .array([.object(["id": .string("u1"), "type": .string("userMessage"),
-                                      "content": .array([.object(["type": .string("text"), "text": .string(text)])])])])
-        ]), fallbackID: "turn-1"))]
-        return CodexTaskState(thread: thread)
-    }
 }

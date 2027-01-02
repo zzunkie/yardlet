@@ -32,9 +32,11 @@ extension AppModelRemoteBridge {
     private func chooseSwitch(_ harness: HarnessKind, for record: SessionRecord, in model: AppModel,
                               permit: HarnessSwitchPermit) async throws {
         if let unsettled = model.harnessSwitchUnsettled(record.id) { throw unsettled }
-        guard let choice = Self.switchState(of: record, in: model).choice(of: harness) else {
+        let state = Self.switchState(of: record, in: model)
+        guard let choice = state.choice(of: harness) else {
             throw RemoteError(.notAllowed, "The \(HostWords.kind) doesn't offer this harness", reason: .harness)
         }
+        if choice.current == true, state.stage != RemoteHarnessSwitchStage.planned { throw HarnessSwitchError.sameHarness }
         switch choice.blocker {
         case RemoteHarnessSwitchBlocker.notInstalled?:
             throw RemoteError(.notAllowed, "The \(HostWords.kind) doesn't have this harness", reason: .harness)

@@ -2120,7 +2120,7 @@ struct MainWindow: View {
             retryTurn: { turnID in
                 Task { await model.retryTurn(turnID, in: session) }
             },
-            forkCodexTurn: { turnID in
+            forkCodexTurn: model.harnessSwitchIsPending(session) ? nil : { turnID in
                 Task { await model.branch(session, at: .turn(turnID)) }
             },
             branch: model.canBranch(session) ? { point in

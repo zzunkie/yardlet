@@ -329,7 +329,7 @@ final class RemoteComposer {
     }
 
     private func readHostComposer(_ shown: Shown) {
-        let task = "\(shown.taskID)|\(model.isConnected)|\(model.taskControls)"
+        let task = model.composerCommandsKey(shown.taskID)
         let state = "\(shown.isRunning)|\(shown.queued.map(\.id).joined(separator: ","))"
         guard readFor?.task != task || readFor?.state != state else { return }
         let readsCommands = readFor?.task != task

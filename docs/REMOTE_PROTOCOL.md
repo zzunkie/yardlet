@@ -3404,7 +3404,9 @@ order with its other commands, and answer with the new `composerState`. The prev
 #### The divider
 
 The conversation a host sends holds the turns of every harness that worked on the task, also while it is on Codex, in
-the order they were made. The turns of another harness offer no fork and no edit. The first `turn` item (§6.1) after a
+the order they were made. The turns of another harness offer no fork, no edit and no retry, and while a switch is
+`prepared`, `sending` or `uncertain` no turn does; the host refuses such a request too (`busy`, reason `changing`, while a
+switch is not finished, else `notAllowed`). The first `turn` item (§6.1) after a
 switch carries `switchMark`:
 
 ```json

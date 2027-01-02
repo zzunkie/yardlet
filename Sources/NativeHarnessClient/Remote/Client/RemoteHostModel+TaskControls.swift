@@ -95,6 +95,10 @@ extension RemoteHostModel {
         }
     }
 
+    func composerCommandsKey(_ taskID: String) -> String {
+        "\(taskID)|\(isConnected)|\(taskControls)|\(task(taskID)?.harness ?? "")"
+    }
+
     func editMessage(_ taskID: String, turnID: String, text: String) async -> Bool {
         await perform(.editMessage(taskID: taskID, turnID: turnID, text: text))
     }

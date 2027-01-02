@@ -72,6 +72,14 @@ extension AppModel {
         return L10n.string("Send a message to finish switching to this AI first.")
     }
 
+    func harnessSwitchIsPending(_ session: SessionRecord) -> Bool {
+        (store.session(session.id) ?? session).sessionChain?.pending != nil
+    }
+
+    func harnessSwitchOwnTurns(of session: SessionRecord) -> HarnessSwitchOwnTurns {
+        HarnessSwitchOwnTurns(of: store.session(session.id) ?? session, thread: codexPresentationBySessionID[session.id]?.thread)
+    }
+
     func harnessSwitchAllowsEdit(of session: SessionRecord, turnAt date: Date?) -> Bool {
         guard let chain = store.session(session.id)?.sessionChain, chain.spansHarnesses else { return true }
         guard let date, date != TranscriptEntry.unrecordedTime, let range = chain.entryInUse?.ranges.last else { return false }

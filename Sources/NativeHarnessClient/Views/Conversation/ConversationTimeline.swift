@@ -242,7 +242,7 @@ struct ConversationTimeline: View {
         return { Set(state.thread?.turns.map(\.id) ?? []) }
     }
 
-    private func project() -> ConversationPresentation {
+    func project() -> ConversationPresentation {
         let cache = rendering.projection
         var presentation: ConversationPresentation
         switch source {
@@ -251,7 +251,7 @@ struct ConversationTimeline: View {
             if let interleaved {
                 let others = cache.transcript(interleaved.turns, harness: interleaved.harness, status: .ready,
                                               latestTurnIsComplete: true)
-                presentation.turns = ChainedConversation.mergedTurns(others.turns, into: presentation.turns,
+                presentation.turns = ChainedConversation.mergedTurns(cache.readOnly(others.turns), into: presentation.turns,
                                                                      hasEarlier: presentation.earlier != .none,
                                                                      codexStarts: interleaved.codexStarts)
             }

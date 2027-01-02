@@ -108,7 +108,7 @@ struct RemoteComposer: View {
             .padding(.leading, 10).padding(.trailing, 9).padding(.bottom, 9)
         }
         .shadow(color: .black.opacity(0.05), radius: 10, y: 3)
-        .task(id: "\(taskID)|\(model.isConnected)|\(model.taskControls)") {
+        .task(id: model.composerCommandsKey(taskID)) {
             await readCommands()
             _ = await model.readComposerState(taskID)
         }

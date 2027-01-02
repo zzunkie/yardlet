@@ -916,6 +916,7 @@ final class AppModel {
     }
 
     func canBranch(_ session: SessionRecord) -> Bool {
+        guard !harnessSwitchIsPending(session) else { return false }
         let method: HarnessSessionBranchMethod?
         if let adapter = adaptersBySessionID[session.id] {
             method = (adapter as? any HarnessSessionBranching)?.sessionBranchMethod
@@ -953,6 +954,7 @@ final class AppModel {
     }
 
     private func forkTask(_ session: SessionRecord, throughTurnID: String?) async -> SessionRecord? {
+        guard !harnessSwitchIsPending(session) else { return nil }
         switch await branchMethod(for: session) {
         case .savedConversation? where throughTurnID == nil:
             return await forkSavedConversation(session, selectsSession: true)
