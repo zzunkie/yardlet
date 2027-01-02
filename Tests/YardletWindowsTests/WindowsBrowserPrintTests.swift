@@ -92,6 +92,18 @@ final class WindowsBrowserPrintTests: XCTestCase {
         XCTAssertNil(WebPagePrintWindow.closed(""))
     }
 
+    func testAPrintWindowOfAnotherPartOfTheAppIsNotABrowserPages() {
+        let context = UUID().uuidString
+        let params = #"{"targetInfo":{"targetId":"P","type":"page","url":"edge://print/","browserContextId":"\#(context)"}}"#
+        XCTAssertEqual(WebPagePrintWindow.context(params), context)
+        XCTAssertNil(WebPagePrintWindow.context(target("P", "edge://print/")))
+        WebPagePrints.leaveOut(context)
+        prints.received("Target.targetCreated", params)
+        XCTAssertTrue(prints.windows.isEmpty)
+        prints.received("Target.targetCreated", target("Q", "edge://print/"))
+        XCTAssertEqual(Array(prints.windows.keys), ["Q"])
+    }
+
     func testAPrintWindowIsTheOneOfThePageItHoldsUp() async throws {
         pages = [MadeUpPage(3), MadeUpPage(4), MadeUpPage(5)]
         prints.received("Target.targetCreated", target("P", "", type: "other"))

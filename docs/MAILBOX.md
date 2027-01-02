@@ -139,9 +139,8 @@ On the Mac, `NewDesign.isOn` puts `MailDesignList` in this list's place. The rel
 
 On Windows the same switch puts `MailNextList` in the place of `MailListPane`, with the same shared rules. What differs:
 
-- The mailboxes unfold over the list under the title, with the favorites among them, so the title stays in sight and
-  closes them too. ↑ and ↓ walk them, ← and → fold and unfold, and the star shows on the row that has the keyboard.
-- A person's star is beside the sender in a message.
+- While the mailboxes are shown, ↑ and ↓ walk them, ← and → fold and unfold, and the star shows on the row that has the
+  keyboard. Holding a drag over the title shows them too; the rows stay under them, out of sight, until the drag ends.
 - Ctrl-click and ⇧-click take ⌘-click's and ⇧-click's part. With the keyboard, Ctrl+Space adds or removes a thread, and
   once several are being chosen Space does so and ⇧Space takes the range.
 - Archive, Delete and Star under the pointer are one set of buttons for the whole list. The keyboard has them in the
@@ -152,13 +151,14 @@ On Windows the same switch puts `MailNextList` in the place of `MailListPane`, w
 
 On Windows the reading side is the same page with Windows' own parts (`MailPane`): the count and the choices for
 several threads (`MailSelectionPage`), Undo and what the service refused over the foot (`MailNotices`), and Archive,
-Delete, Move and More at the top (`MailThreadToolset`). Three things differ:
+Delete, Move and More at the top (`MailThreadToolset`). Four things differ:
 
 - **Move to…** opens one list with a field that finds a mailbox by name (`MailMoveFlyout`), also from a menu, where the
   Mac has a menu in a menu.
 - Ctrl+A selects the text while the keyboard is in a message's words, and every loaded thread elsewhere
   (`WindowsMailKey`).
-- Ctrl+Z and Escape reach the mailbox from a message's page too (`PageWithOwnKeys`); a key held down acts once.
+- Ctrl+Z, Ctrl+P and Escape reach the mailbox from a message's page too (`PageWithOwnKeys`); a key held down acts once.
+- **Print…** and **Save as PDF…** use a WebView2 page of their own ("Reading in the next design").
 
 ## Outlook
 
@@ -316,8 +316,8 @@ connector › **Mail (IMAP)**, as Apple Mail and Thunderbird add them.
 
 ### Reading in the next design
 
-On the Mac, `NewDesign.isOn` adds these to a message. The released thread stays as it is, and Windows and the phone
-don't have them yet.
+`NewDesign.isOn` adds these to a message on the Mac and, with the same shared rules, on Windows. The released thread
+stays as it is, and the phone doesn't have them yet.
 
 - **Images** stay blocked as above. The line over a message that names any offers **Load Images Once**, which holds
   until another thread is chosen, and **Always Load from** the sender, which keeps the sender's address for that
@@ -340,15 +340,21 @@ don't have them yet.
   after another on white paper, and not the text of folded ones. Only pictures that the message shows are fetched, up to
   200, and put into the page as data; the page itself may connect to nothing, so a blocked picture prints as its empty
   place. ⌘P does nothing while a message is written, a file is open, several threads are chosen or another print is under
-  way.
+  way. On Windows Ctrl+P prints. `MailPrintPage` holds the page in the private profile of the messages' pages and answers
+  every request itself. `MailPrintCover` lays it over the thread with WebView2's own print preview, and the page's
+  `afterprint` takes it away again, as Escape and **Close** do. The page lives two minutes longer, so that a job handed to
+  the printer is finished. A PDF is made without a preview, on Letter where Windows is set to it and on A4 elsewhere. Such
+  a preview is left out of the print windows told to agents and paired computers (`WebPagePrints.leaveOut`).
 - **Dark appearance and text size.** An HTML message keeps its own colors on white paper in both appearances, since a
   sender's colors are chosen for white. A message without HTML follows the appearance. Both grow with the app's text
-  size.
+  size. On Windows that is the text size in Windows' settings, which WebView2 applies to the page by itself; the page's
+  height is multiplied by it (`WindowsTextScale.pageHeight`).
 - **An attached message** (`.eml` or `message/rfc822`) opens in the thread's place like any other file, as a message with
   its sender, date, text and files (`MailEnclosedMessage`). Its images are always blocked, for a kept sender too, and it
   has no Reply, Archive, Delete, Move or Unsubscribe, since it is a file and not mail of an account. A message inside it
   opens the same way, down to five. One past that, over 25 MB or without a header of a message offers only
-  **Open in Another App**.
+  **Open in Another App**. On Windows each message opened this way lies over the one before it, which keeps its place
+  until Escape or **Close** uncovers it.
 
 ## Changing mail
 
@@ -603,7 +609,9 @@ favorite past the 50 is refused with a message, never dropped. Every window that
 | `Domain/MailUnsubscribe.swift`, `Connectors/MailUnsubscribeRequest.swift`, `Presentation/MailboxCenter+Unsubscribe.swift` | The ways a sender names to unsubscribe; the one-click request; sending either |
 | `Domain/MailPictureSenders.swift`, `Presentation/MailboxCenter+Pictures.swift`, `Presentation/MailReadingState.swift` | The senders whose images always load; what one thread's reading holds: messages unfolded, images loaded once, and unsubscribing |
 | `Presentation/MailEnclosedMessage.swift`, `Domain/MIMEDate.swift`, `Views/Mail/Design/MailEnclosedMessageView.swift` | An attached message read as a message, and its date |
-| `Presentation/MailPrintDocument.swift`, `Views/Mail/MailPrinting.swift` | The page a thread is printed or saved from, and printing it |
+| `Presentation/MailPrintDocument.swift`, `Presentation/MailPrintPictures.swift`, `Views/Mail/MailPrinting.swift` | The page a thread is printed or saved from, its pictures, and printing it |
+| `WinUI/MailPrintPage.swift`, `WinUI/MailPrintCover.swift`, `Platform/Windows/WindowsMailPrint.swift` | Printing it on Windows |
+| `WinUI/MailMessageBar.swift`, `WinUI/MailSenderName.swift`, `WinUI/MailEnclosedPage.swift` | A message's bars, its sender's menu and an attached message on Windows |
 | `Views/Mail/Design/` | The next design on the Mac: the list, its mailboxes, favorites, drags, notices and keys, and the thread, its messages' lines (`MailMessageBars`) and paper (`MailMessagePaper`) |
 | `Presentation/MailText.swift`, `Presentation/MailListProjection.swift` | Names, subjects, times and the hand-off text; the folder list's lines, what a list says and a sender's mark |
 | `Presentation/MailHTMLDocument.swift` | The document and policy an HTML message is shown with, and whether it names anything on the web |
