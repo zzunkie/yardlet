@@ -21,7 +21,7 @@ struct DesignPickerSwitch {
     var choices: [HarnessSwitchChoice]
     var note: Note?
     var choose: @MainActor (HarnessKind) -> Void = { _ in }
-    var fix: @MainActor (HarnessKind) -> Void = { _ in }
+    var fix: (@MainActor (HarnessKind) -> Void)?
 
     init(choices: [HarnessSwitchChoice], handoff: HarnessHandoffState) {
         self.choices = choices
@@ -49,8 +49,9 @@ struct DesignModelPickerSource {
         let harnesses = isNewTask ? harnesses() : []
         var usage: [HarnessKind: [AccountUsageMetric]] = [:]
         for harness in harnesses { usage[harness] = self.usage(harness) }
+        let switching = isNewTask ? nil : switching()
         return ModelPickerLayout.make(harness: harness, isNewTask: isNewTask, menu: slot.menu, isLoading: isLoading,
                                       harnesses: harnesses, usage: usage, recents: recents, modelName: modelName,
-                                      switching: isNewTask ? nil : switching()?.choices)
+                                      switching: switching?.choices, canFix: switching?.fix != nil)
     }
 }

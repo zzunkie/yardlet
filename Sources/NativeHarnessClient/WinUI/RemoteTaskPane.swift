@@ -81,13 +81,15 @@ final class RemoteTaskPane {
         let handedOver: String?
         let isStartingTurn: Bool
         let nextStepsWait: String?
+        let switches: [String: HarnessSwitchMark]
     }
 
-    init(model: RemoteHostModel, drafts: RemoteComposerDrafts, log: QAEventLog) {
+    init(model: RemoteHostModel, drafts: RemoteComposerDrafts, harnessesHere: @escaping @MainActor () -> Set<HarnessKind>,
+         log: QAEventLog) {
         self.model = model
         self.drafts = drafts
         self.log = log
-        composer = RemoteComposer(model: model, drafts: drafts, log: log)
+        composer = RemoteComposer(model: model, drafts: drafts, harnessesHere: harnessesHere, log: log)
         make()
         findDoor.open = { [weak self] in _ = self?.openFind() }
     }
@@ -148,6 +150,11 @@ final class RemoteTaskPane {
         timeline.loadLineDetail = { [weak self] itemID in
             guard let self, let taskID = self.taskID else { return }
             self.model.loadDetail(taskID, itemID: itemID)
+        }
+        timeline.openHandoff = { [weak self] mark in
+            guard let self, let taskID = self.taskID else { return }
+            self.log.write("remote harness switch: preview shown")
+            DesignHandoffDialog(of: mark, in: taskID, on: self.model).show(over: self.view)
         }
         timeline.loadsAhead = true
         timeline.loadEarlier = { [weak self] in
@@ -231,7 +238,8 @@ final class RemoteTaskPane {
                       suggestionOptions: model.offersSuggestionOptions, subtasks: model.offersSubtasks,
                       limit: model.limitNotices(for: conversation), links: model.linkOffers,
                       handedOver: model.browser.taskID == taskID ? model.browser.watchedTab?.requestId : nil,
-                      isStartingTurn: model.isStartingTurn(taskID), nextStepsWait: model.nextStepsWait)
+                      isStartingTurn: model.isStartingTurn(taskID), nextStepsWait: model.nextStepsWait,
+                      switches: NewDesign.shows(.harnessSwitch) && model.showsHarnessSwitch ? conversation.switchMarks : [:])
             }
         } onChange: { [weak self] in
             Task { @MainActor in
@@ -320,6 +328,7 @@ final class RemoteTaskPane {
             }
         }
         timeline.notices = shown.limit
+        timeline.placedSwitches = shown.switches
         timeline.isStartingTurn = shown.isStartingTurn
         timeline.nextStepsWait = shown.nextStepsWait
         timeline.isLoadingEarlier = shown.isLoadingOlder

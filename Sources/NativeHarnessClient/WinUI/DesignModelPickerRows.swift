@@ -62,6 +62,15 @@ final class DesignPickerRow {
         didSet { if isSelected != oldValue { draw() } }
     }
 
+    var isOffered = true {
+        didSet {
+            guard isOffered != oldValue else { return }
+            button.allowFocusWhenDisabled = !isOffered
+            button.isEnabled = isOffered
+            title.foreground = (isOffered ? WindowsTheme.text : WindowsTheme.secondaryText).brush
+        }
+    }
+
     var hasKeyboard: Bool { button.focusState != .unfocused }
 
     func showDetails(_ details: [(words: String, warns: Bool)]) {
@@ -273,7 +282,8 @@ final class DesignPickerHarnesses {
         shown = next
         for (row, harness) in zip(rows, next) {
             row.isSelected = harness.isSelected
-            row.showDetails(harness.note.map { [($0, true)] } ?? harness.limits.map { ($0.text, $0.isWarning) })
+            row.isOffered = harness.isEnabled
+            row.showDetails(harness.note.map { [($0, harness.isEnabled)] } ?? harness.limits.map { ($0.text, $0.isWarning) })
             row.showNow(harness.isNow)
             row.button.minHeight = Double(harness.height)
         }

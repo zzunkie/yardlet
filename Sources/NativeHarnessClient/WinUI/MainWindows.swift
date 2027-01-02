@@ -422,7 +422,8 @@ extension MainWindows {
             return open
         }
         guard let hostModel = directory.model(for: hostID) else { return nil }
-        let hostWindow = RemoteHostWindow(model: hostModel, directory: directory, drafts: drafts(for: hostModel), log: log)
+        let hostWindow = RemoteHostWindow(model: hostModel, directory: directory, drafts: drafts(for: hostModel),
+                                          harnessesHere: { [model] in model.harnessesHere }, log: log)
         hostWindow.onClose = { [weak self] in self?.hostWindows[hostID] = nil }
         hostWindow.onTaskbarChange = { [weak self] in self?.onHostTaskbar() }
         hostWindow.onOpenLocalSettings = { [weak self] in self?.showSettings() }

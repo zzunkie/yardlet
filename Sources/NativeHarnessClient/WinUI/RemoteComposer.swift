@@ -50,6 +50,7 @@ final class RemoteComposer {
     private var keyboardPlace = NewPlace()
     var mayTakeKeyboard: @MainActor () -> Bool = { true }
     private let queueRows = ComposerQueueRows()
+    private let switching: RemoteHarnessSwitch
 
     var openStarted: @MainActor (String, _ from: String) -> Void = { _, _ in }
 
@@ -80,6 +81,7 @@ final class RemoteComposer {
         var acceptsImages: Bool
         var acceptsFiles: Bool
         var hasConnectors: Bool
+        var switching: RemoteHarnessSwitch.State?
 
         struct Compact: Equatable {
             var isAvailable: Bool
@@ -93,11 +95,13 @@ final class RemoteComposer {
         }
     }
 
-    init(model: RemoteHostModel, drafts: RemoteComposerDrafts, log: QAEventLog) {
+    init(model: RemoteHostModel, drafts: RemoteComposerDrafts, harnessesHere: @escaping @MainActor () -> Set<HarnessKind>,
+         log: QAEventLog) {
         self.model = model
         self.drafts = drafts
         self.log = log
         attachments = ComposerAttachments(log: log)
+        switching = RemoteHarnessSwitch(model: model, drafts: drafts, harnessesHere: harnessesHere, log: log)
         commands = RemoteTaskCommands { [model] in await model.composerCommands($0) }
         let card = ComposerCard(metrics: .task)
         self.card = card
@@ -195,6 +199,17 @@ final class RemoteComposer {
             await self.model.readTaskSettings(taskID, prepare: !hasChoices, modelsOnly: true)
         }
         chips.prepare = { [weak self] in await self?.prepare() }
+        connectSwitching()
+    }
+
+    private func connectSwitching() {
+        card.place(belowLimit: switching.header.view)
+        chips.modelSource.switching = { [weak switching] in switching?.picker }
+        switching.header.field = { [weak self] in self?.card.field }
+        switching.say = { [weak self] words in
+            guard let self, !self.chips.hasOpenMenu, ScreenReader.isInFront(self.card.field) else { return }
+            ScreenReader.say(words, from: self.card.field)
+        }
     }
 
     func show(_ taskID: String?) {
@@ -246,6 +261,7 @@ final class RemoteComposer {
         guard let taskID else {
             edit.show(canCancel: nil)
             attachments.redraw([])
+            switching.show(nil, of: nil)
             redrawControls()
             redrawQueue()
             return
@@ -291,6 +307,11 @@ final class RemoteComposer {
         if state.isRunning, previous?.isRunning == false { draft.nextMessageSuggestion = nil }
         var before = previous
         before?.suggestion = state.suggestion
+        if previous?.switching != state.switching || previous?.taskID != state.taskID {
+            switching.show(state.switching, of: state.taskID)
+            chips.showInPicker(state.options)
+            if (previous?.switching == nil) == (state.switching == nil) { before?.switching = state.switching }
+        }
         if let options = state.options, let own = before?.options { before?.options = own.withUsage(of: options) }
         if before != state || (previous?.options != state.options && !showUsage(state)) {
             redrawControls()
@@ -325,7 +346,7 @@ final class RemoteComposer {
             extended: model.composerExtensions,
             compact: model.compactOffer(taskID).map { Shown.Compact(isAvailable: $0.isAvailable, reason: $0.unavailableReason) },
             acceptsImages: task?.acceptsImages == true, acceptsFiles: task?.acceptsFiles == true,
-            hasConnectors: state?.connectors != nil)
+            hasConnectors: state?.connectors != nil, switching: switching.read(taskID))
     }
 
     private func readHostComposer(_ shown: Shown) {

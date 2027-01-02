@@ -97,7 +97,8 @@ final class RemoteHostDetail {
     }
 
     init(model: RemoteHostModel, directory: RemoteHostDirectory, drafts: RemoteComposerDrafts, log: QAEventLog,
-         followsModel: Bool, window: WindowActivity, windowHandle: @escaping () -> UInt64) {
+         followsModel: Bool, harnessesHere: @escaping @MainActor () -> Set<HarnessKind>, window: WindowActivity,
+         windowHandle: @escaping () -> UInt64) {
         self.model = model
         self.window = window
         presence = RemoteHostPresence(window: window) { [model, viewer] state in
@@ -118,7 +119,7 @@ final class RemoteHostDetail {
         mailWindowHandle = { windowHandle() }
         banner = RemoteConnectionBanner(model: model, directory: directory, log: log)
         banner.onRemove = { [drafts] in drafts.stopSaving() }
-        pane = RemoteTaskPane(model: model, drafts: drafts, log: log)
+        pane = RemoteTaskPane(model: model, drafts: drafts, harnessesHere: harnessesHere, log: log)
         rail = RemoteHostRail(conversation: pane.view, model: model, log: log)
         rail.frame.onLoseKeyboard = { [pane] in pane.holdKeyboard() }
         let panel = TaskSidePanel(conversation: rail.frame.view, host: model, log: log)

@@ -1,6 +1,10 @@
 import Foundation
 import WinUI
 
+extension AppModel {
+    var harnessesHere: Set<HarnessKind> { Set(runtimeSelections.newTaskDescriptors.map(\.id)) }
+}
+
 @MainActor
 final class TaskHarnessSwitch {
     struct State: Equatable {
@@ -46,25 +50,14 @@ final class TaskHarnessSwitch {
         taskID = id
         state = next
         header.show(next?.handoff)
-        if let next, let before { tell(next.handoff, after: before.handoff) }
+        guard let next, let before else { return }
+        let news = DesignSwitchHeader.news(next.handoff, after: before.handoff)
+        if let line = news.line { log.write(line) }
+        if let words = news.words { say(words) }
     }
 
     private func isStarting(_ id: SessionRecord.ID) -> Bool {
         model.composerDrafts.tasks.existingDraft(for: id)?.startsPlannedSwitch == true
-    }
-
-    private func tell(_ next: HarnessHandoffState, after before: HarnessHandoffState) {
-        guard next.stage != before.stage || next.target != before.target else { return }
-        switch next.stage {
-        case .planned:
-            log.write("harness switch: planned \(next.target.rawValue)")
-            say(next.pickerNote ?? "")
-        case .prepared:
-            log.write("harness switch: prepared \(next.target.rawValue)")
-            say(next.pickerNote ?? "")
-        case .uncertain: say(next.deliveryTitle)
-        case .none, .sending, .deliveredWithoutReply: break
-        }
     }
 
     var picker: DesignPickerSwitch? {

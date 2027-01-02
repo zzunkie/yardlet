@@ -28,6 +28,7 @@ final class RemoteHostWindow {
     private var keys: TaskKeys?
     private lazy var palette = CommandPalettePane(log: log)
     private let tabs: RemoteHostTabBar
+    private let harnessesHere: @MainActor () -> Set<HarnessKind>
     private let refusals = HostRefusals()
     private lazy var refusalNotice = HostRefusalNotice(refusals: refusals, log: log)
     private lazy var drag = TaskDrag(root: root, log: log)
@@ -42,10 +43,12 @@ final class RemoteHostWindow {
     var onNewWindow: @MainActor () -> Void = {}
     private var activityButton: ActivityButton?
 
-    init(model: RemoteHostModel, directory: RemoteHostDirectory, drafts: RemoteComposerDrafts, log: QAEventLog) {
+    init(model: RemoteHostModel, directory: RemoteHostDirectory, drafts: RemoteComposerDrafts,
+         harnessesHere: @escaping @MainActor () -> Set<HarnessKind>, log: QAEventLog) {
         self.model = model
         self.directory = directory
         self.drafts = drafts
+        self.harnessesHere = harnessesHere
         self.log = log
         footer = RemoteHostFooter(model: model, directory: directory, log: log)
         tabs = RemoteHostTabBar(model: model, log: log)
@@ -117,7 +120,7 @@ final class RemoteHostWindow {
         connectTabs()
 
         let detail = RemoteHostDetail(model: model, directory: directory, drafts: drafts, log: log, followsModel: true,
-                                      window: activity, windowHandle: windowHandle)
+                                      harnessesHere: harnessesHere, window: activity, windowHandle: windowHandle)
         detail.drag = drag
         detail.column = column
         detail.onUnpaired = { [weak self] in

@@ -434,6 +434,35 @@ final class WindowsHarnessSwitchTests: XCTestCase {
         XCTAssertEqual(pieces.map(\.gap), [10] + Array(repeating: 0, count: pieces.count - 1))
     }
 
+    func testWhatOnlyTheHostCanMendIsARowThatIsOffWithItsReason() {
+        typealias Choice = RemoteHarnessSwitchChoice
+        let sent = [Choice(harness: "claude-code", harnessName: "Claude Code", current: true),
+                    Choice(harness: "codex", harnessName: "Codex", blocker: RemoteHarnessSwitchBlocker.signIn),
+                    Choice(harness: "pi", harnessName: "Pi", blocker: RemoteHarnessSwitchBlocker.notInstalled),
+                    Choice(harness: "opencode", harnessName: "OpenCode", blocker: RemoteHarnessSwitchBlocker.notInstalled)]
+        let choices = HarnessSwitchChoice.remote(sent, host: "Mac Studio", here: [.pi])
+        XCTAssertEqual(choices.map(\.harness), [.claudeCode, .codex, .pi])
+        var switching = DesignPickerSwitch(choices: choices, handoff: handoff(.none))
+        let slot = ComposerModelSlot(menu: ComposerModelMenu(canChoose: false), apply: .providerOption)
+        func rows() -> [ModelPickerLayout.HarnessRow] {
+            source(switching).layout(of: slot, harness: .claudeCode, isLoading: false, recents: []).harnesses
+        }
+        XCTAssertEqual(rows().map(\.isEnabled), [true, false, false])
+        XCTAssertEqual(rows().map(\.note), [nil, L10n.string("Sign in needed"), L10n.format("Not on %@", "Mac Studio")])
+        switching.fix = { _ in }
+        XCTAssertEqual(rows().map(\.isEnabled), [true, true, true], "this computer opens its accounts for it")
+    }
+
+    func testAChangeOfAIIsToldOnceWhereverItWasMade() {
+        let none = handoff(.none), planned = handoff(.planned), prepared = handoff(.prepared, carry: carry)
+        XCTAssertEqual(DesignSwitchHeader.news(planned, after: none).words, planned.pickerNote)
+        XCTAssertEqual(DesignSwitchHeader.news(prepared, after: planned).words, prepared.pickerNote)
+        XCTAssertNil(DesignSwitchHeader.news(prepared, after: prepared).words)
+        XCTAssertNil(DesignSwitchHeader.news(none, after: prepared).words)
+        XCTAssertEqual(DesignSwitchHeader.news(handoff(.uncertain), after: handoff(.sending)).words,
+                       handoff(.uncertain).deliveryTitle)
+    }
+
     func testTheRecordIsAsHighAsOnTheMacWhereTheWindowHasRoom() {
         XCTAssertEqual(DesignHandoffDialog.textHeight(window: 900, ratio: 1), 300)
         XCTAssertEqual(DesignHandoffDialog.textHeight(window: 500, ratio: 1), 180)
@@ -455,5 +484,33 @@ final class WindowsHarnessSwitchTests: XCTestCase {
         ]
         let placed = HarnessSwitchMark.placements(marks, turns: turns)
         XCTAssertEqual(placed.mapValues(\.id), ["two": "a", "four": "b"])
+    }
+
+    func testOnlyTheLastChoiceMadeWhileAnotherIsAskedForIsAskedNext() {
+        typealias Wish = RemoteHarnessSwitch.Wish
+        var wishes = RemoteHarnessSwitch.Wishes()
+        let wish = { (word: String) in Wish(word: word) { _, _, _ in true } }
+        XCTAssertTrue(wishes.takes(wish("chosen codex"), of: "1"))
+        XCTAssertFalse(wishes.takes(wish("chosen pi"), of: "1"))
+        XCTAssertFalse(wishes.takes(wish("cancelled"), of: "1"))
+        XCTAssertTrue(wishes.takes(wish("chosen pi"), of: "2"))
+        XCTAssertEqual(wishes.next(after: "1")?.word, "cancelled")
+        XCTAssertNil(wishes.next(after: "2"))
+        XCTAssertTrue(wishes.takes(wish("cancelled"), of: "1"))
+        XCTAssertFalse(wishes.takes(wish("chosen codex"), of: "1"))
+        XCTAssertFalse(wishes.takes(wish("cancelled"), of: "1"))
+        XCTAssertNil(wishes.next(after: "1"))
+    }
+
+    func testChoosingTheAIThatIsInUseAsksForNothingUnlessItEndsAPlan() {
+        let choices = [RemoteHarnessSwitchChoice(harness: "claude-code", harnessName: "Claude Code", current: true),
+                       RemoteHarnessSwitchChoice(harness: "codex", harnessName: "Codex")]
+        func state(_ stage: String) -> RemoteHarnessSwitchState {
+            RemoteHarnessSwitchState(stage: stage, originHarness: "claude-code", originName: "Claude Code",
+                                     targetHarness: "codex", targetName: "Codex", choices: choices)
+        }
+        XCTAssertTrue(state(RemoteHarnessSwitchStage.none).isAlready(on: .claudeCode))
+        XCTAssertFalse(state(RemoteHarnessSwitchStage.none).isAlready(on: .codex))
+        XCTAssertFalse(state(RemoteHarnessSwitchStage.planned).isAlready(on: .claudeCode))
     }
 }

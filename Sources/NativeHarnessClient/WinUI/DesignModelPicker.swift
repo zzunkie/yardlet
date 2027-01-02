@@ -158,8 +158,9 @@ final class DesignModelPicker {
         if !source.isNewTask, let switching = source.switching() {
             panel?.clearSearch()
             guard switching.choices.blocks(next) else { return switching.choose(next) }
+            guard let fix = switching.fix else { return }
             leave()
-            return switching.fix(next)
+            return fix(next)
         }
         guard source.chooseHarness(next) else { return }
         forgetPending()

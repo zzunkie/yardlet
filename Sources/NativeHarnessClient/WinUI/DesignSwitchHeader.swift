@@ -72,6 +72,16 @@ final class DesignSwitchHeader {
         view.visibility = .visible
     }
 
+    static func news(_ next: HarnessHandoffState, after before: HarnessHandoffState) -> (line: String?, words: String?) {
+        guard next.stage != before.stage || next.target != before.target else { return (nil, nil) }
+        return switch next.stage {
+        case .planned: ("harness switch: planned \(next.target.rawValue)", next.pickerNote)
+        case .prepared: ("harness switch: prepared \(next.target.rawValue)", next.pickerNote)
+        case .uncertain: (nil, next.deliveryTitle)
+        case .none, .sending, .deliveredWithoutReply: (nil, nil)
+        }
+    }
+
     private static func isPlanned(_ piece: Piece?) -> Bool {
         if case .bar(_, _, true)? = piece { true } else { false }
     }

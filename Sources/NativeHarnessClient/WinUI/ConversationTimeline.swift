@@ -75,6 +75,7 @@ final class ConversationTimeline {
     var answerWrittenQuestion: (@MainActor (String) -> Void)? { didSet { actionsChanged = true } }
     var implementPlan: (@MainActor (String, String) -> Void)? { didSet { actionsChanged = true } }
     var switches: [HarnessSwitchMark] = []
+    var placedSwitches: [String: HarnessSwitchMark] = [:]
     var codexTurnIDs: (() -> Set<String>)?
     var openHandoff: (@MainActor (HarnessSwitchMark) -> Void)?
     var startsTurns = true
@@ -1078,8 +1079,9 @@ final class ConversationTimeline {
         context.selection = selection
         context.connectorViews = connectorViews
         context.surface = surface
-        if !switches.isEmpty {
-            context.switchMarks = HarnessSwitchMark.placements(switches, in: rows.turns.turns, codexTurnIDs: codexTurnIDs)
+        if !switches.isEmpty || !placedSwitches.isEmpty {
+            context.switchMarks = switches.isEmpty ? placedSwitches
+                : HarnessSwitchMark.placements(switches, in: rows.turns.turns, codexTurnIDs: codexTurnIDs)
             context.openHandoff = openHandoff
         }
         let asking = rows.recentTurns(with: presentation.turns).filter { !$0.requests.isEmpty }

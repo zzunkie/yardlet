@@ -248,8 +248,11 @@ its own: "Continue with another AI" on the limit banner and limit card only open
   transcript again, and deleting the task removes it.
 - **On Windows:** the picker's column and note (`WinUI/DesignModelPicker.swift`, `DesignPickerNote.swift`), the bar and
   the delivery card (`TaskHarnessSwitch.swift`, `DesignSwitchHeader.swift`), the view of the record
-  (`DesignHandoffDialog.swift`) and the divider (`DesignSwitchDivider.swift`) follow the Mac's; no released Windows app
-  shows the new design yet. Places go to the next harness as Windows writes them
+  (`DesignHandoffDialog.swift`, drawn by `DesignHandoffText.swift` from the same sections, `HandoffRecord`) and the
+  divider (`DesignSwitchDivider.swift`) follow the Mac's; no released Windows app shows the new design yet. A task on a
+  paired computer uses the same parts through `WinUI/RemoteHarnessSwitch.swift` (docs/REMOTE_PROTOCOL.md §15.39): the
+  record is asked for when it is opened, and an AI that only the host can make ready stays in the list, turned off with
+  its reason and still within reach of the keyboard, so a screen reader can say why. Places go to the next harness as Windows writes them
   (`ConversationArchiveAttachment.programLocation`). A picture in a folder that may be slow to answer, such as one on the
   network, is looked for off the main thread for at most two seconds and left out when nothing comes
   (`HarnessSwitchImages`).

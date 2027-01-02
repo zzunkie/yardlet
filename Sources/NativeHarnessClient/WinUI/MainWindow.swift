@@ -1890,7 +1890,7 @@ final class MainWindow {
     private func makeHostDetail(_ hostModel: RemoteHostModel) -> RemoteHostDetail {
         let hostID = hostModel.id
         let detail = RemoteHostDetail(model: hostModel, directory: directory, drafts: windows.drafts(for: hostModel), log: log,
-                                      followsModel: false, window: activity,
+                                      followsModel: false, harnessesHere: { [model] in model.harnessesHere }, window: activity,
                                       windowHandle: { [weak self] in self?.windowHandle ?? 0 })
         detail.drag = drag
         detail.column = column
