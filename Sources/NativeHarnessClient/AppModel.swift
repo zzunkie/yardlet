@@ -955,6 +955,7 @@ final class AppModel {
 
     private func forkTask(_ session: SessionRecord, throughTurnID: String?) async -> SessionRecord? {
         guard !harnessSwitchIsPending(session) else { return nil }
+        if throughTurnID != nil, harnessSwitchOwnTurns(of: session) == .none { return nil }
         switch await branchMethod(for: session) {
         case .savedConversation? where throughTurnID == nil:
             return await forkSavedConversation(session, selectsSession: true)
@@ -2851,30 +2852,33 @@ final class AppModel {
               composerDrafts.tasks.draft(for: session.id).editState == nil,
               followUps.queue(for: session.id).isEmpty,
               !isHeld(session, by: TaskBlocker.holdingOffActions) else { return }
-        guard let request = entries.last(where: { if case .user = $0.content { true } else { false } }), request.isUnsent == true,
-              case let .user(text, images) = request.content else {
+        let asked = entries.last { if case .user = $0.content { true } else { false } }
+        if let refused = harnessSwitchHoldsChanges(session) {
+            composerDrafts.tasks.draft(for: session.id).notice = refused
+            return
+        }
+        guard harnessSwitchAllowsEdit(of: session, turnAt: asked?.createdAt) else { return }
+        guard let request = asked, request.isUnsent == true, case let .user(text, images) = request.content else {
             await send(HarnessUserInput(text: RestartContinuation.claudeRetry), to: session)
             return
         }
         if let limit = planLimit(for: session) { return reportTaskError(limit.message, in: session.id) }
-        if let refusal = sendRefusal(for: session) {
-            composerDrafts.tasks.draft(for: session.id).notice = refusal.message
-            return
-        }
         mutateTranscript(for: session.id, publishImmediately: true) { $0.removeUnsentRequest(request.id) }
         var unsent = HarnessUserInput(text: text)
         unsent.images = (images ?? []).compactMap { $0.url.flatMap { HarnessUserInput.ImageAttachment(url: $0) } }
         await send(unsent, to: session)
     }
 
-    private func canRetryCodexTurn(_ turnID: String, in source: SessionRecord, allowingMutation: Bool = false) -> Bool {
+    func canRetryCodexTurn(_ turnID: String, in source: SessionRecord, allowingMutation: Bool = false) -> Bool {
         guard let session = matchingSession(source), session.harness == .codex,
               session.status == .ready || session.status == .failed || continuations.startLooks.contains(session.id),
               !isHeld(session, by: TaskBlocker.holdingOffRuntimeUse),
               allowingMutation || !isHeld(session, by: TaskBlocker.holdingOffConversationUse),
               composerDrafts.tasks.draft(for: session.id).editState == nil,
               followUps.queue(for: session.id).isEmpty, harnessSwitchHoldsChanges(session) == nil,
-              let state = codexPresentationBySessionID[session.id] else { return false }
+              let state = codexPresentationBySessionID[session.id],
+              let turn = state.thread?.turns.last(where: { $0.id == turnID }),
+              harnessSwitchAllowsEdit(of: session, turnAt: turn.startedAt) else { return false }
         return state.thread?.id == session.providerSessionID
             && CodexTurnRecoveryProjection.canRetry(turnID, in: state)
     }
@@ -9318,7 +9322,7 @@ extension AppModel {
     }
 
     func loadClaudeFilePoints(in source: SessionRecord) async throws -> [ClaudeConversationPoint] {
-        guard let session = matchingSession(source), session.harness == .claudeCode,
+        guard let session = matchingSession(source), session.harness == .claudeCode, !harnessSwitchIsPending(session),
               let providerID = session.providerSessionID else {
             throw HarnessAdapterError.capabilityUnavailable(L10n.string("File restore is unavailable."))
         }

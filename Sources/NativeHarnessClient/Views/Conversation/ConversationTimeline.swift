@@ -27,6 +27,7 @@ struct ConversationTimeline: View {
     var isLoading = false
     var renderState: ConversationRenderState? = nil
     var interleaved: ChainedConversationTurns? = nil
+    var ownTurns = HarnessSwitchOwnTurns.all
 
     @State private var ownRenderState = ConversationRenderState()
     @State private var addedTurnCount = 0
@@ -264,6 +265,7 @@ struct ConversationTimeline: View {
         case let .presented(presented):
             presentation = presented
         }
+        presentation.keepChanges(to: ownTurns, by: cache)
         presentation.appendHeldRequests(actions.heldRequests)
         return presentation
     }

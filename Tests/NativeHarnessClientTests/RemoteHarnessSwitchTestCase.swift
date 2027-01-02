@@ -107,11 +107,13 @@ class RemoteHarnessSwitchTestCase: XCTestCase {
         return (client, { directory.close(paired.id) })
     }
 
-    static func codexThread(asking text: String, at date: Date, id: String = "codex-thread") throws -> CodexTaskState {
+    static func codexThread(asking text: String, at date: Date, id: String = "codex-thread", fails: Bool = false) throws -> CodexTaskState {
         let decoder = CodexTaskDecoder()
-        var thread = try XCTUnwrap(decoder.thread(from: .object(["id": .string(id)])))
+        var thread = try XCTUnwrap(decoder.thread(from: .object(["id": .string(id), "status": .object(["type": .string("idle")])])))
         thread.turns = [try XCTUnwrap(decoder.turn(from: .object([
-            "id": .string("turn-1"), "status": .string("completed"), "startedAt": .integer(Int64(date.timeIntervalSince1970)),
+            "id": .string("turn-1"), "status": .string(fails ? "failed" : "completed"),
+            "error": fails ? .object(["message": .string("Overloaded"), "codexErrorInfo": .string("serverOverloaded")]) : .null,
+            "startedAt": .integer(Int64(date.timeIntervalSince1970)),
             "items": .array([.object(["id": .string("u1"), "type": .string("userMessage"),
                                       "content": .array([.object(["type": .string("text"), "text": .string(text)])])])])
         ]), fallbackID: "turn-1"))]

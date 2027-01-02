@@ -77,15 +77,15 @@ extension AppModel {
     }
 
     func harnessSwitchOwnTurns(of session: SessionRecord) -> HarnessSwitchOwnTurns {
-        HarnessSwitchOwnTurns(of: store.session(session.id) ?? session, thread: codexPresentationBySessionID[session.id]?.thread)
+        let current = store.session(session.id) ?? session
+        return HarnessSwitchOwnTurns(chain: current.sessionChain, harness: current.harness,
+                                     providerSessionID: current.providerSessionID,
+                                     thread: codexPresentationBySessionID[session.id]?.thread)
     }
 
     func harnessSwitchAllowsEdit(of session: SessionRecord, turnAt date: Date?) -> Bool {
         guard let chain = store.session(session.id)?.sessionChain, chain.spansHarnesses else { return true }
-        guard let date, date != TranscriptEntry.unrecordedTime, let range = chain.entryInUse?.ranges.last else { return false }
-        if range.contains(date) { return true }
-        guard session.harness == .codex, range.endedAt.map({ date <= $0 }) ?? true else { return false }
-        return date >= Date(timeIntervalSince1970: range.startedAt.timeIntervalSince1970.rounded(.down))
+        return chain.entryInUse?.ranges.last?.allowsChange(ofTurnAt: date, inWholeSeconds: session.harness == .codex) ?? false
     }
 
     func harnessSwitchRefusesEdit(of session: SessionRecord, turnAt date: Date?) -> String? {

@@ -3,11 +3,10 @@ import Foundation
 enum HarnessSwitchOwnTurns: Equatable {
     case all
     case none
-    case since(Date)
-    case codex(Set<String>)
+    case latest(TaskHandoffRange, inWholeSeconds: Bool, forksEarlier: Bool)
 
-    init(of session: SessionRecord, thread: CodexThreadState?) {
-        guard let chain = session.sessionChain else {
+    init(chain: TaskSessionChain?, harness: HarnessKind, providerSessionID: String?, thread: CodexThreadState?) {
+        guard let chain else {
             self = .all
             return
         }
@@ -19,23 +18,53 @@ enum HarnessSwitchOwnTurns: Equatable {
             self = .all
             return
         }
-        guard HarnessPresentationPolicy(harness: session.harness).usesCodexTimeline else {
-            self = .since(range.startedAt)
+        guard HarnessPresentationPolicy(harness: harness).usesCodexTimeline else {
+            self = .latest(range, inWholeSeconds: false, forksEarlier: false)
             return
         }
-        guard let thread, thread.id == session.providerSessionID else {
-            self = .none
-            return
-        }
-        self = .codex(Set(thread.turns.map(\.id)))
+        let showsThread = thread?.turns.isEmpty == false
+        self = showsThread && thread?.id != providerSessionID
+            ? .none : .latest(range, inWholeSeconds: true, forksEarlier: showsThread)
     }
 
-    func contains(_ turn: ConversationTurn) -> Bool {
+    func allowsChange(of turn: ConversationTurn) -> Bool {
         switch self {
         case .all: true
         case .none: false
-        case let .since(date): turn.timing.startedAt.map { $0 >= date } ?? false
-        case let .codex(ids): ids.contains(turn.id)
+        case let .latest(range, inWholeSeconds, _): range.allowsChange(ofTurnAt: turn.timing.startedAt, inWholeSeconds: inWholeSeconds)
         }
+    }
+
+    func allowsFork(of turn: ConversationTurn) -> Bool {
+        if case .latest(_, _, forksEarlier: true) = self { return true }
+        return allowsChange(of: turn)
+    }
+
+    func limiting(_ turns: [ConversationTurn]) -> [ConversationTurn] {
+        guard self != .all else { return turns }
+        var limited = turns
+        for (index, turn) in turns.enumerated() {
+            if turn.actions.offersChange, !allowsChange(of: turn) { limited[index].actions.dropChanges() }
+            if turn.actions.canFork, !allowsFork(of: turn) { limited[index].actions.canFork = false }
+        }
+        return limited
+    }
+}
+
+private extension ConversationTurnActions {
+    var offersChange: Bool { canEdit || canRetry || editLatest != nil || restoreFiles != nil }
+
+    mutating func dropChanges() {
+        canEdit = false
+        canRetry = false
+        editLatest = nil
+        restoreFiles = nil
+    }
+}
+
+extension ConversationPresentation {
+    mutating func keepChanges(to own: HarnessSwitchOwnTurns, by cache: ConversationProjectionCache) {
+        guard own != .all else { return }
+        turns = cache.limiting(turns, to: own)
     }
 }

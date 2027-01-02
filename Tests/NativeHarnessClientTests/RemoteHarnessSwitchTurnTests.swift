@@ -102,7 +102,92 @@ final class RemoteHarnessSwitchTurnTests: RemoteHarnessSwitchTestCase {
         XCTAssertEqual(host.store.session(task.id)?.providerSessionID, "origin-1")
         try await assertHeld(host, task.id, "back on Codex")
         try await finish(task.id, in: host, session: "origin-1")
-        XCTAssertEqual(try offered(host, task.id).first { $0.id == "turn-1" }?.options.contains("fork"), true)
+        XCTAssertEqual(try offered(host, task.id).first { $0.id == "turn-1" }?.options, ["fork"])
+    }
+
+    func testACodexTurnFromBeforeClaudeWorkedCanOnlyBeForked() async throws {
+        let (host, task, _) = try fixture(origin: .codex, target: .claudeCode, phase: .prepared)
+        try await finish(task.id, in: host, session: "claude-1")
+        host.codexPresentations[task.id] = try Self.codexThread(asking: "Asked Codex", at: Date().addingTimeInterval(-500),
+                                                                id: "origin-1", fails: true)
+        try await goBack(task.id, to: .codex, in: host)
+        func record() throws -> SessionRecord { try XCTUnwrap(host.store.session(task.id)) }
+        XCTAssertFalse(host.canRetryCodexTurn("turn-1", in: try record()), "the switch is not finished")
+        try await finish(task.id, in: host, session: "origin-1")
+        XCTAssertEqual(try offered(host, task.id).first { $0.id == "turn-1" }?.options, ["fork"])
+        XCTAssertFalse(host.canRetryCodexTurn("turn-1", in: try record()), "Claude worked after it")
+        let bridge = AppModelRemoteBridge(model: host), id = task.id.uuidString
+        let edit = await bridge.editMessage(taskID: id, turnID: "turn-1", text: "Other words")
+        XCTAssertEqual(edit?.code, .notAllowed)
+        let retry = await bridge.nextStep(taskID: id, turnID: "turn-1", action: .retry, text: nil)
+        XCTAssertEqual(retry?.code, .notAllowed)
+
+        host.codexPresentations[task.id] = try Self.codexThread(asking: "Asked Codex", at: Date().addingTimeInterval(5),
+                                                                id: "origin-1", fails: true)
+        XCTAssertEqual(try offered(host, task.id).first { $0.id == "turn-1" }?.options, Self.changes)
+        XCTAssertTrue(host.canRetryCodexTurn("turn-1", in: try record()))
+    }
+
+    func testRetryNeverSendsAnotherAIsTurnToTheOneTakingOver() async throws {
+        let (host, task, adapter) = try fixture(origin: .codex, target: .claudeCode, phase: .prepared)
+        say([("Asked Codex", Date().addingTimeInterval(-500), true)], in: host, task.id)
+        func retry() async throws { await host.retryTurn("", in: try XCTUnwrap(host.store.session(task.id))) }
+        try await retry()
+        XCTAssertEqual(host.store.session(task.id)?.sessionChain?.pending?.phase, .prepared)
+        XCTAssertNotNil(host.composerDrafts.tasks.draft(for: task.id).notice)
+        try await finish(task.id, in: host, session: "target-1")
+        try await retry()
+        var sends = await adapter.sends
+        XCTAssertTrue(sends.isEmpty)
+        say([("Asked Codex", Date().addingTimeInterval(-500), false), ("Asked Claude", Date().addingTimeInterval(5), true)],
+            in: host, task.id)
+        try await retry()
+        sends = await adapter.sends
+        XCTAssertEqual(sends.count, 1, "a turn Claude made")
+    }
+
+    private func shownOnTheMac(_ host: AppModel, _ id: UUID) throws -> [ConversationTurnActions] {
+        let session = try XCTUnwrap(host.store.session(id)), codex = session.harness == .codex ? host.codexPresentations[id] : nil
+        let transcript = host.transcript(for: id)
+        let view = TaskConversationView(harness: session.harness, workspaceURL: session.workspaceURL, transcript: transcript,
+                                        codexTaskState: codex, providerSessionID: session.providerSessionID,
+                                        sessionChain: session.sessionChain)
+        let source = codex.map { ConversationSource.codex($0, workspaceURL: session.workspaceURL, historySelection: nil) }
+            ?? .transcript(transcript, harness: session.harness, status: .ready, latestTurnIsComplete: true)
+        return ConversationTimeline(source: source, renderState: ConversationRenderState(), ownTurns: view.ownTurns)
+            .project().turns.map(\.actions)
+    }
+
+    private func assertNoChange(_ actions: [ConversationTurnActions], _ name: String, forks: Bool = false) {
+        XCTAssertFalse(actions.isEmpty, name)
+        for turn in actions {
+            XCTAssertFalse(turn.canEdit || turn.canRetry, name)
+            XCTAssertEqual(turn.canFork, forks, name)
+            XCTAssertNil(turn.editLatest, name)
+            XCTAssertNil(turn.restoreFiles, name)
+        }
+    }
+
+    func testTheMacOffersNoChangeOfATurnTheAIInUseCannotTake() async throws {
+        let (host, task, _) = try fixture(origin: .codex, target: .claudeCode, phase: .prepared)
+        let before = Date().addingTimeInterval(-500)
+        for fails in [false, true] {
+            say([("Asked Codex", before, fails)], in: host, task.id)
+            assertNoChange(try shownOnTheMac(host, task.id), "Claude takes over, fails: \(fails)")
+        }
+        try await finish(task.id, in: host, session: "claude-1")
+        assertNoChange(try shownOnTheMac(host, task.id), "a turn Codex made")
+        say([("Asked Claude", Date().addingTimeInterval(5), false)], in: host, task.id)
+        let own = try XCTUnwrap(shownOnTheMac(host, task.id).last)
+        XCTAssertTrue(own.canFork && own.editLatest != nil && own.restoreFiles != nil)
+
+        host.codexPresentations[task.id] = try Self.codexThread(asking: "Asked Codex", at: before, id: "origin-1", fails: true)
+        try await goBack(task.id, to: .codex, in: host)
+        assertNoChange(try shownOnTheMac(host, task.id), "back on Codex")
+        try await finish(task.id, in: host, session: "another-thread")
+        assertNoChange(try shownOnTheMac(host, task.id), "another thread")
+        try await finish(task.id, in: host, session: "origin-1")
+        assertNoChange(try shownOnTheMac(host, task.id), "before Claude worked", forks: true)
     }
 
     func testTurnsOfAnotherCodexThreadCannotBeChanged() async throws {

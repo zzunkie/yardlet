@@ -39,6 +39,13 @@ struct TaskHandoffRange: Codable, Hashable, Sendable {
         date >= startedAt && endedAt.map { date <= $0 } ?? true
     }
 
+    func allowsChange(ofTurnAt date: Date?, inWholeSeconds: Bool) -> Bool {
+        guard let date, date != TranscriptEntry.unrecordedTime else { return false }
+        if contains(date) { return true }
+        guard inWholeSeconds, endedAt.map({ date <= $0 }) ?? true else { return false }
+        return date >= Date(timeIntervalSince1970: startedAt.timeIntervalSince1970.rounded(.down))
+    }
+
     func holds(_ sequence: Int64) -> Bool {
         sequence > start.sequence && end.map { sequence <= $0.sequence } ?? true
     }

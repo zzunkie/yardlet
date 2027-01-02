@@ -302,13 +302,8 @@ extension AppModelRemoteBridge {
     func withTurnOptions(_ conversation: RemoteConversation, presentation: ConversationPresentation,
                          of session: SessionRecord, in model: AppModel) -> RemoteConversation {
         let canBranch = HarnessPresentationPolicy(harness: session.harness).usesCodexTimeline || model.canBranch(session)
-        let own = model.harnessSwitchOwnTurns(of: session)
         var offered: [String: (options: [String], actions: ConversationTurnActions)] = [:]
         for turn in presentation.turns {
-            guard own.contains(turn) else {
-                offered[turn.id] = ([], ConversationTurnActions())
-                continue
-            }
             let options = Self.turnOptions(turn, canBranch: canBranch)
             offered[turn.id] = (options, turn.actions)
         }
@@ -334,7 +329,6 @@ extension AppModelRemoteBridge {
         guard let model, let session = session(taskID) else { return RemoteError(.notFound) }
         if let refusal = Self.switchPendingRefusal(of: session, in: model) { return refusal }
         guard let turn = presentation(of: session, in: model).turns.first(where: { $0.id == turnID }),
-              model.harnessSwitchOwnTurns(of: session).contains(turn),
               Self.turnOptions(turn, canBranch: true).contains("edit") else {
             return RemoteError(.notAllowed, "This message can no longer be edited")
         }
@@ -373,7 +367,6 @@ extension AppModelRemoteBridge {
         let turns = presentation(of: session, in: model).turns
         let canBranch = HarnessPresentationPolicy(harness: session.harness).usesCodexTimeline || model.canBranch(session)
         guard let turn = turnID.map({ id in turns.first { $0.id == id } }) ?? turns.last,
-              model.harnessSwitchOwnTurns(of: session).contains(turn),
               Self.turnOptions(turn, canBranch: canBranch).contains("fork") else {
             return .failure(RemoteError(.notAllowed, "This turn cannot be forked now"))
         }

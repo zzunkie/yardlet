@@ -1607,11 +1607,14 @@ final class AppModelRemoteBridge: RemoteBridge {
                 presentation.join(ChainedConversationTurns.others(of: model.transcript(for: session.id), chain: session.sessionChain,
                                                                   codex: state), by: cache)
             }
+            presentation.keepChanges(to: model.harnessSwitchOwnTurns(of: session), by: cache)
             return presentation
         }
-        return cache.transcript(
+        var presentation = cache.transcript(
             model.transcript(for: session.id), harness: session.harness, status: session.status,
             latestTurnIsComplete: session.completionState == .completed)
+        presentation.keepChanges(to: model.harnessSwitchOwnTurns(of: session), by: cache)
+        return presentation
     }
 
     static func lastTurn(of session: SessionRecord, in model: AppModel) -> ReviewLastTurn {
