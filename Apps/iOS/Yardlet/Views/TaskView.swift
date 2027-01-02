@@ -200,6 +200,8 @@ struct TaskView: View {
                     }
                     ForEach(conversation.turns) { turn in
                         TurnView(turn: turn, isWorkOpen: conversation.openedWork.contains(turn.turnID),
+                                 latestUsageLimitID: turn.items.contains { $0.id == conversation.latestUsageLimitID }
+                                     ? conversation.latestUsageLimitID : nil,
                                  context: ItemContext(session: session, taskID: taskID, task: task,
                                                       offersTurnActions: offersTurnActions,
                                                       opensHandoffs: session.showsHarnessSwitch,
@@ -423,6 +425,7 @@ struct ItemContext {
 struct TurnView: View, @MainActor Equatable {
     let turn: ConversationState.Turn
     let isWorkOpen: Bool
+    let latestUsageLimitID: String?
     let context: ItemContext
     let toggleWork: () -> Void
     let openDetail: (RemoteItem) -> Void
@@ -430,7 +433,9 @@ struct TurnView: View, @MainActor Equatable {
     @State private var openedStretches: Set<String> = []
 
     static func == (lhs: TurnView, rhs: TurnView) -> Bool {
-        lhs.turn == rhs.turn && lhs.isWorkOpen == rhs.isWorkOpen && lhs.context.task == rhs.context.task
+        lhs.turn == rhs.turn && lhs.isWorkOpen == rhs.isWorkOpen
+            && lhs.latestUsageLimitID == rhs.latestUsageLimitID
+            && lhs.context.task == rhs.context.task
             && lhs.context.offersTurnActions == rhs.context.offersTurnActions
             && lhs.context.opensHandoffs == rhs.context.opensHandoffs
             && lhs.context.session.taskFiles == rhs.context.session.taskFiles
@@ -450,7 +455,7 @@ struct TurnView: View, @MainActor Equatable {
                 case let .item(item):
                     ItemView(item: item, context: context, isWorkOpen: isWorkOpen, toggleWork: toggleWork,
                              openDetail: openDetail, retryTurnID: item.id == retryItem ? turn.turnID : nil,
-                             offer: offer)
+                             isLatestLimit: item.id == latestUsageLimitID, offer: offer)
                 case let .answer(item, piece, isFirst):
                     AssistantView.Piece(item: item, piece: piece, isFirst: isFirst,
                                         opensFiles: context.session.taskFiles)
@@ -536,6 +541,7 @@ struct ItemView: View {
     let toggleWork: () -> Void
     let openDetail: (RemoteItem) -> Void
     var retryTurnID: String?
+    var isLatestLimit = false
     var offer: TurnOffer?
 
     var body: some View {
@@ -569,7 +575,7 @@ struct ItemView: View {
         case .plan:
             PlanStepsView(item: item)
         case .error:
-            ErrorView(item: item, context: context, retryTurnID: retryTurnID)
+            ErrorView(item: item, context: context, retryTurnID: retryTurnID, isLatestLimit: isLatestLimit)
         case .notice:
             NoticeView(item: item)
         }

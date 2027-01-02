@@ -7,6 +7,7 @@ struct ErrorView: View {
     let item: RemoteItem
     let context: ItemContext
     let retryTurnID: String?
+    var isLatestLimit = false
     @State private var isChoosingAccount = false
     @State private var isChoosingAI = false
 
@@ -34,11 +35,12 @@ struct ErrorView: View {
                 .disabled(!context.session.isConnected)
             }
             if (item.options ?? []).contains("continueWithAccount") {
-                Button("Continue with Another Account…") { isChoosingAccount = true }
+                Button("Continue with another account") { isChoosingAccount = true }
                     .buttonStyle(.bordered)
             }
-            if isLimit, context.session.offersAnotherHarness(context.taskID) {
-                Button("Continue with Another AI…") { isChoosingAI = true }
+            if isLimit, isLatestLimit, context.task?.running != true, context.task?.attention != .waiting,
+               context.session.offersAnotherHarness(context.taskID) {
+                Button("Continue with another AI") { isChoosingAI = true }
                     .buttonStyle(.bordered)
             }
             TimelineView(.everyMinute) { timeline in
@@ -49,7 +51,7 @@ struct ErrorView: View {
                     .buttonStyle(.bordered)
                     .disabled(!context.session.isConnected)
                 } else if (item.options ?? []).contains("autoContinue") {
-                    Toggle("Continue when the limit resets", isOn: Binding(
+                    Toggle("Auto-continue when limits reset", isOn: Binding(
                         get: { item.autoContinue == true },
                         set: { on in context.session.send(.setAutoContinue(taskID: context.taskID, enabled: on)) }))
                         .font(.subheadline)

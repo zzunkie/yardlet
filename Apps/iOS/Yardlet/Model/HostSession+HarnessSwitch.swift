@@ -25,6 +25,7 @@ extension HostSession {
 
     func undoHarnessSwitch(_ taskID: String, switchID: String) async -> String? {
         let reply = await switchHarness(taskID, .resolve(.undo, switchID: switchID))
+        if reply.ok { await readTaskSettings(taskID) }
         return reply.ok ? reply.returnedMessage : nil
     }
 }
@@ -66,7 +67,6 @@ enum HarnessSwitchWords {
 
     static func note(_ note: MobileHarnessSwitchNote) -> String {
         switch note {
-        case .nothingGoes: String(localized: "No record goes this time. The new AI receives only this message.")
         case .terminalTurnsLeftOut: String(localized: "Conversations held separately in the terminal aren't included.")
         case let .olderMessagesLeftOut(count): String(localized: "\(count) older messages were left out.")
         case .imagesAsPaths: String(localized: "This AI doesn't take images, so only their locations go.")

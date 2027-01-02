@@ -5788,7 +5788,6 @@
 "The conversation so far stays behind" = "The conversation so far stays behind";
 "Only what happened since goes with it" = "Only what happened since goes with it";
 "The conversation so far goes with this message" = "The conversation so far goes with this message";
-"No record goes this time. The new AI receives only this message." = "No record goes this time. The new AI receives only this message.";
 "Conversations held separately in the terminal aren't included." = "Conversations held separately in the terminal aren't included.";
 "This AI doesn't take images, so only their locations go." = "This AI doesn't take images, so only their locations go.";
 "Yardlet couldn't tell whether your message reached %@" = "Yardlet couldn't tell whether your message reached %@";
@@ -5803,7 +5802,7 @@
 "What %@ receives" = "What %@ receives";
 "What %@ received" = "What %@ received";
 "What goes" = "What goes";
-"Nothing goes with this message." = "Nothing goes with this message.";
+"The new AI gets only this message." = "The new AI gets only this message.";
 "Nothing was sent again. If it arrived, continue here; otherwise go back and your message returns to the message box." = "Nothing was sent again. If it arrived, continue here; otherwise go back and your message returns to the message box.";
 "Stay with %@" = "Stay with %@";
 "Go back to %@" = "Go back to %@";

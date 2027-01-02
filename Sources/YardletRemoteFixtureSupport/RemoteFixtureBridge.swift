@@ -1269,6 +1269,7 @@ public actor RemoteFixtureBridge: RemoteBridge {
     }
 
     private func startReply(to text: String, in taskID: String) {
+        if let entry = tasks[taskID], let limit = latestLimit(in: entry) { settleLimit(limit, in: taskID) }
         counter += 1
         let turnID = "reply-\(counter)"
         tasks[taskID]?.turns.append(RemoteTurn(id: turnID, items: [Self.user(turnID, text), Self.turnItem(turnID, running: true)]))
@@ -1770,6 +1771,10 @@ public actor RemoteFixtureBridge: RemoteBridge {
         case .opencode:
             return []
         }
+    }
+
+    public static func taskSettings(forHarness harnessID: String) -> [RemoteSetting] {
+        taskSettings(for: Harness(id: harnessID) ?? .claude)
     }
 
     private static func taskSettings(for harness: Harness) -> [RemoteSetting] {

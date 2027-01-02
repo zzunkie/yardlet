@@ -121,6 +121,7 @@ final class DemoBridge: RemoteBridge {
             var answer = answer
             answer.state = RemoteComposerState(harnessSwitch: await switching.state(of: task))
             await changes.send(.tasks)
+            await changes.send(.taskSettings(taskID))
             return .success(answer)
         case let .failure(error):
             return .failure(error)
@@ -184,12 +185,20 @@ final class DemoBridge: RemoteBridge {
     func fileScope(taskID: String) async -> Result<RemoteFileScope, RemoteError> { await fixture.fileScope(taskID: taskID) }
 
     func taskSettings(taskID: String, prepare: Bool) async -> Result<[RemoteSetting], RemoteError> {
-        (await fixture.taskSettings(taskID: taskID, prepare: prepare)).map { $0.map(Self.local) }
+        if let task = await fixtureTask(taskID), let settings = await switching.settings(for: task) {
+            return .success(settings.map(Self.local))
+        }
+        return (await fixture.taskSettings(taskID: taskID, prepare: prepare)).map { $0.map(Self.local) }
     }
 
     func setTaskSetting(taskID: String, setting: String, value: String,
                         confirmed: Bool) async -> Result<[RemoteSetting], RemoteError> {
-        (await fixture.setTaskSetting(taskID: taskID, setting: setting, value: value, confirmed: confirmed))
+        if let task = await fixtureTask(taskID),
+           let result = await switching.setSetting(setting, value: value, confirmed: confirmed, on: task) {
+            if case .success = result { await changes.send(.taskSettings(taskID)) }
+            return result.map { $0.map(Self.local) }
+        }
+        return (await fixture.setTaskSetting(taskID: taskID, setting: setting, value: value, confirmed: confirmed))
             .map { $0.map(Self.local) }
     }
 

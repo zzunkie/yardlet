@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import YardletMobileCore
 import YardletRemote
 
 @MainActor
@@ -25,6 +26,7 @@ final class ConversationState {
     private(set) var hasOlder = false
     private(set) var isLoadingOlder = false
     private(set) var details: [String: RemoteItemDetail] = [:]
+    private(set) var latestUsageLimitID: String?
     var openedWork: Set<String> = []
 
     @ObservationIgnored private(set) var cursor: String?
@@ -112,8 +114,10 @@ final class ConversationState {
             if !turn.items.isEmpty { turns.append(turn) }
         }
         if let last = items.runs.last { queued = last.items.filter { $0.queued == true } }
+        let latestUsageLimitID = MobileHarnessSwitchRules.latestUsageLimitItemID(in: items.runs.map(\.items))
         self.drawn = drawn
         if turns != self.turns { self.turns = turns }
         if queued != self.queued { self.queued = queued }
+        if latestUsageLimitID != self.latestUsageLimitID { self.latestUsageLimitID = latestUsageLimitID }
     }
 }

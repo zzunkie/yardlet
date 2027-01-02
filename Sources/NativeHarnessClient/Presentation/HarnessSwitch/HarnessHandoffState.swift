@@ -98,7 +98,7 @@ struct HarnessHandoffState: Equatable {
 
     var notes: [String] {
         guard let carry else { return [] }
-        if carry.mode == .none { return [L10n.string("No record goes this time. The new AI receives only this message.")] }
+        if carry.mode == .none { return [] }
         var notes: [String] = []
         if !carry.includesTerminalTurns {
             notes.append(L10n.string("Conversations held separately in the terminal aren't included."))
