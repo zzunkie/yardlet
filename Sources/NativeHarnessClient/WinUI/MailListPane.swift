@@ -29,6 +29,7 @@ final class MailListPane {
         var selection: MailThreadKey?
         var empty: String?
         var hasMore: Bool
+        var isStalled: Bool
         var google: [String]
         var canWrite: Bool
     }
@@ -62,6 +63,11 @@ final class MailListPane {
     private let empty = SidebarStyle.label("", size: 12)
     private let more = Border()
     private let moreRing = ConversationStyle.spinner()
+    private lazy var loadMore = ConversationStyle.grayButton(L10n.string("Load more")) { [weak self] in
+        guard let self else { return }
+        let center = self.center, mailbox = self.window.mailbox
+        Task { await center.loadMore(mailbox) }
+    }
     private let google = StackPanel()
     private let googleWords = SidebarStyle.label("", size: 11)
     private var rows: [MailThreadKey: MailThreadRow] = [:]
@@ -136,8 +142,6 @@ final class MailListPane {
         threads.children.append(empty)
         more.height = 32
         moreRing.horizontalAlignment = .center
-        more.child = moreRing
-        try? AutomationProperties.setName(more, L10n.string("Loading mail…"))
         threads.children.append(more)
         let lists = Grid()
         lists.padding = Thickness(left: 6, top: 4, right: 6, bottom: 12)
@@ -279,7 +283,7 @@ final class MailListPane {
             steps.showMore()
             return follow()
         }
-        guard drawn.hasMore else { return }
+        guard drawn.hasMore, !drawn.isStalled else { return }
         let center = center, mailbox = window.mailbox
         Task { await center.loadMore(mailbox) }
     }
@@ -320,6 +324,7 @@ final class MailListPane {
         let threads = showsFolders ? [] : window.rows(in: center).filter { listed.insert($0.id).inserted }
         let owner = mailbox.accountID.flatMap(center.account), selection = window.selection
         let shown = showsFolders ? threads : reached(threads, chosen: selection)
+        let isStalled = center.stalledMore.contains(mailbox)
         return Drawing(
             search: window.searchText, folders: showsFolders ? MailFolderList.entries(in: center, window: window) : nil,
             isBusy: center.isLoading || window.isSearching || center.loadingFolders.contains(mailbox),
@@ -338,7 +343,8 @@ final class MailListPane {
             count: threads.count, selection: selection,
             empty: showsFolders ? nil
                 : threads.isEmpty ? MailListText.empty(in: center, window: window) : MailListText.ending(in: center, window: window),
-            hasMore: !threads.isEmpty && results == nil && window.searchText.isEmpty && center.hasMore(mailbox),
+            hasMore: (!threads.isEmpty || isStalled) && results == nil && window.searchText.isEmpty && center.hasMore(mailbox),
+            isStalled: isStalled,
             google: doors.googleAccounts(), canWrite: !window.isLeaving)
     }
 
@@ -391,8 +397,7 @@ final class MailListPane {
         ConnectorSetupParts.show(next.note, in: note)
         ConnectorSetupParts.show(next.failure, in: failure)
         ConnectorSetupParts.show(next.rows.count < next.count ? nil : next.empty, in: empty)
-        ConnectorSetupParts.show(more, when: next.hasMore)
-        moreRing.isActive = next.hasMore && next.isBusy
+        drawMore(next)
         ConnectorSetupParts.show(google, when: !next.google.isEmpty)
         if !next.google.isEmpty {
             WholeWords.show(MailListText.missingGoogleAccounts(next.google), in: googleWords)
@@ -403,6 +408,16 @@ final class MailListPane {
         guard next.hasMore || next.rows.count < next.count, growing == nil else { return }
         try? scroller.updateLayout()
         loadMoreAtEnd()
+    }
+
+    private func drawMore(_ next: Drawing) {
+        ConnectorSetupParts.show(more, when: next.hasMore)
+        moreRing.isActive = next.hasMore && next.isBusy && !next.isStalled
+        guard more.child == nil || (more.child as? Button == nil) == next.isStalled else { return }
+        if !next.isStalled, more.child != nil, KeptKeyboard(in: more) != nil { focusChosen() }
+        loadMore.horizontalAlignment = .center
+        more.child = next.isStalled ? loadMore : moreRing
+        try? AutomationProperties.setName(more, next.isStalled ? "" : L10n.string("Loading mail…"))
     }
 
     private func heldRow(in next: Drawing) -> (row: MailThreadRow, place: Double)? {

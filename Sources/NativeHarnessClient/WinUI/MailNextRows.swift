@@ -246,7 +246,8 @@ final class MailNextRows {
             ending: !threads.isEmpty ? MailListText.ending(in: center, window: window)
                 : filter.isActive && !center.isLoading ? L10n.string("No messages found")
                 : MailListText.empty(in: center, window: window),
-            more: !canRead ? .none : filter.isActive ? .button : threads.isEmpty ? .none : .scrolls,
+            more: !canRead ? .none : filter.isActive || center.stalledMore.contains(mailbox) ? .button
+                : threads.isEmpty ? .none : .scrolls,
             isBusy: isBusy)
     }
 
