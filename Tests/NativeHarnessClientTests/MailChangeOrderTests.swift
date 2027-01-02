@@ -252,6 +252,55 @@ final class MailChangeOrderTests: XCTestCase {
         XCTAssertEqual(center.unreadInInboxes, 0)
     }
 
+    func testOneOfTwoReadingsRefusedAfterARecountLeavesOneWhicheverItIs() async throws {
+        for refused in 0...1 {
+            let transport = fixture(3)
+            let center = try await center(transport)
+            await center.change([key(0), key(1)], .read(false))
+            await center.recount(work.id)
+            XCTAssertEqual(center.unreadInInboxes, 2)
+            await transport.holdChanges()
+            let read = Task { await center.change([self.key(0), self.key(1)], .read(true)) }
+            try await waitUntil { center.changeLog.runs.count == 1 }
+            try await take(1, from: transport, in: center)
+            XCTAssertEqual(center.unreadInInboxes, 0)
+            await transport.fail(["t\(refused)"])
+            await transport.failNextFoldersRead()
+            await transport.releaseChanges()
+            let outcome = await read.value
+            XCTAssertEqual(Set(outcome.failed.keys), [key(refused)])
+            XCTAssertEqual(center.unreadInInboxes, 1, "t\(refused) is still unread")
+            try await Task.sleep(for: .milliseconds(100))
+            XCTAssertEqual(center.unreadInInboxes, 1)
+            XCTAssertEqual(center.threads.map(\.isUnread), [refused == 0, refused == 1, false])
+        }
+    }
+
+    func testMailMovedBetweenLabelsKeepsItsReadingInTheInbox() async throws {
+        for isRefused in [false, true] {
+            let transport = fixture(2, labels: [("A", "Clients"), ("B", "Plans")])
+            let center = try await center(transport)
+            await center.change([key(0)], .read(false))
+            await center.recount(work.id)
+            await transport.holdChanges()
+            let read = Task { await center.change([self.key(0)], .read(true)) }
+            try await waitUntil { center.changeLog.runs.count == 1 }
+            await transport.holdNoMoreChanges()
+            let moved = await center.change([key(0)], .moved(from: "A", to: "B"))
+            XCTAssertEqual(moved.failed, [:])
+            XCTAssertEqual(center.unreadInInboxes, 0)
+            try await take(1, from: transport, in: center)
+            XCTAssertEqual(center.unreadInInboxes, 0, "It is still in the inbox, and being read there")
+            if isRefused { await transport.fail(["t0"]) }
+            await transport.failNextFoldersRead()
+            await transport.releaseChanges()
+            _ = await read.value
+            XCTAssertEqual(center.unreadInInboxes, isRefused ? 1 : 0)
+            try await Task.sleep(for: .milliseconds(100))
+            XCTAssertEqual(center.unreadInInboxes, isRefused ? 1 : 0)
+        }
+    }
+
     func testStarringAndUnstarringInASearchThatBothFailLeaveItAsItWas() async throws {
         for failsBoth in [true, false] {
             let transport = fixture(2)
@@ -409,6 +458,15 @@ final class MailChangeOrderTests: XCTestCase {
     private func key(_ index: Int) -> MailThreadKey { MailThreadKey(accountID: work.id, threadID: "t\(index)") }
 
     private func place(_ id: String) -> MailboxSelection { .folder(accountID: work.id, folderID: id) }
+
+    private func take(_ unread: Int, from transport: FixtureMailTransport, in center: MailboxCenter) async throws {
+        var list = try await transport.folders()
+        let inbox = try XCTUnwrap(list.firstIndex { $0.role == .inbox })
+        list[inbox].unreadCount = unread
+        let asked = center.changeLog.beginReading()
+        center.takeFolders(list, of: work.id, asked: asked)
+        center.changeLog.endReading(asked)
+    }
 
     private func waitUntilInboxWaits(_ transport: FixtureMailTransport) async throws {
         for _ in 0..<1_000 {

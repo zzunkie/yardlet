@@ -314,9 +314,11 @@ connector › **Mail (IMAP)**, as Apple Mail and Thunderbird add them.
   changes made to the same thread after it, done or under way, are made again to what comes back. A refused
   star or read mark never adds a thread to a list it has left, and a refused move never brings back what another move took
   since. Each change keeps what it took off or added to a mailbox's unread number, thread by thread: nothing for mail
-  not loaded yet or when the number is already 0, and nothing any more once a later change of the same thread is in the
-  service's number. A refusal gives back just that, and numbers read from the service while changes are under way have
-  theirs added, then are read once more when those are done. A search's results are kept as the service gave them, with
+  not loaded yet, and nothing any more once the service's number has a later read mark of the same thread, or a later
+  change that took it out of that mailbox; a move between two labels leaves the inbox's alone. A refusal gives back just
+  that. Numbers read from the service while changes are under way have theirs added, then are read once more when those
+  are done. What would take a number below 0 is kept as one sum for the mailbox (`MailUnreadHeld`) and used up before
+  a refusal adds to the number, so it does not matter which of several threads was refused. A search's results are kept as the service gave them, with
   the changes made since put on top in order (`MailResultChanges`), so refusals in any order leave what the service has. Threads moved from many mailboxes at once change every list in one pass.
 - **Mailboxes.** Labels on Gmail (`labels`, a nested one named `Parent/Name`; renaming one renames those under it),
   folders on Graph (`mailFolders`, `childFolders`) and folders on IMAP (`CREATE`, `RENAME`, `DELETE`, named in

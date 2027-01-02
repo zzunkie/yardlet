@@ -53,15 +53,11 @@ extension MailboxCenter {
         if nextInboxes != inboxes { inboxes = nextInboxes }
         if nextPromotions != promotions { promotions = nextPromotions }
         if nextLists != folderLists { folderLists = nextLists }
-        let sums = Self.sums(counts)
-        for (account, unread) in sums {
-            for (folderID, more) in unread {
-                guard let count = folderIndex[account]?.byID[folderID]?.unreadCount else { continue }
-                var excess = -(count + more)
-                Self.drop(&excess, from: &counts[folderID, default: [:]], of: account)
-            }
+        var changed: [UUID: [String: MailUnreadChange]] = [:]
+        for (folderID, unread) in counts {
+            for (key, delta) in unread { changed[key.accountID, default: [:]][folderID, default: .init()].add(delta) }
         }
-        addUnread(sums)
+        addUnread(changed)
         for (key, var thread) in opened {
             guard let change = changes[key], !change.movesThread else { continue }
             change.mark(&thread)
@@ -120,47 +116,47 @@ extension MailboxCenter {
     }
 
     private func unreadTakenBack(_ failed: Set<MailThreadKey>, of run: MailChangeRun,
-                                 before later: [MailChangeRun]) -> [UUID: [String: Int]] {
-        var counts: [String: [MailThreadKey: Int]] = [:]
+                                 before later: [MailChangeRun]) -> [UUID: [String: MailUnreadChange]] {
+        var changed: [UUID: [String: MailUnreadChange]] = [:]
         for (folderID, unread) in run.unread {
             for (key, delta) in unread where failed.contains(key) {
                 let role = folderIndex[key.accountID]?.byID[folderID]?.role
-                var more = -delta, isUnread = delta < 0
+                var change = changed[key.accountID]?[folderID] ?? .init(), isUnread = delta < 0
+                change.remove(delta)
                 for next in later where !next.failed.contains(key) {
-                    guard let change = next.changes[key] else { continue }
-                    let leaves = change.leaves(role, folderID)
-                    let now = !leaves && change.unread(after: isUnread)
+                    guard let theirs = next.changes[key] else { continue }
+                    let leaves = theirs.leaves(role, folderID)
+                    let now = !leaves && theirs.unread(after: isUnread)
                     let moved = (now ? 1 : 0) - (isUnread ? 1 : 0)
-                    if changeLog.isCounted(next, in: key.accountID) { more += moved - (next.unread[folderID]?[key] ?? 0) }
+                    if changeLog.isCounted(next, in: key.accountID) {
+                        change.remove(next.unread[folderID]?[key] ?? 0)
+                        change.add(moved)
+                    }
                     next.unread[folderID, default: [:]][key] = moved
                     isUnread = now
                     if leaves { break }
                 }
                 run.unread[folderID]?[key] = nil
-                counts[folderID, default: [:]][key] = more
+                changed[key.accountID, default: [:]][folderID] = change
             }
         }
-        return Self.sums(counts)
+        return changed
     }
 
     func takeFolders(_ list: [MailFolder], of id: UUID, asked: Int) {
         guard changeLog.takes(asked, for: .numbers(id)) else { return }
-        var unread: [String: Int] = [:], isSettled = true
-        let runs = changeLog.runs(in: id, since: asked)
-        for run in runs {
-            changeLog.forgetUnread(of: run, settledBy: asked)
+        var unread: [String: MailUnreadChange] = [:], isSettled = true
+        let roles = Dictionary(list.map { ($0.id, $0.role) }, uniquingKeysWith: { first, _ in first })
+        for run in changeLog.runs(in: id, since: asked) {
+            changeLog.forgetUnread(of: run, settledBy: asked, roles: roles)
             for (folderID, deltas) in run.unread {
-                for (key, delta) in deltas where key.accountID == id { unread[folderID, default: 0] += delta }
+                for (key, delta) in deltas where key.accountID == id { unread[folderID, default: .init()].add(delta) }
             }
             let mayCount = run.parts.contains { $0.accountID == id && $0.change.changesUnread }
             if mayCount { if run.finishedAt == nil { run.isCountedAgain.insert(id) } else { isSettled = false } }
         }
-        for folder in list {
-            guard let count = folder.unreadCount, let more = unread[folder.id] else { continue }
-            var excess = -(count + more)
-            for run in runs where excess > 0 { Self.drop(&excess, from: &run.unread[folder.id, default: [:]], of: id) }
-        }
-        let now = Self.adding(unread, to: list)
+        unreadHeld[id] = [:]
+        let now = adding(unread, to: list, of: id)
         if folders[id] != now { folders[id] = now }
         if !isSettled { recountLater([id]) }
     }
@@ -172,36 +168,21 @@ extension MailboxCenter {
         }
     }
 
-    private static func drop(_ excess: inout Int, from unread: inout [MailThreadKey: Int], of account: UUID) {
-        guard excess > 0 else { return }
-        for (key, delta) in unread where excess > 0 && delta < 0 && key.accountID == account {
-            unread[key] = nil
-            excess += delta
-        }
-    }
-
-    private static func sums(_ counts: [String: [MailThreadKey: Int]]) -> [UUID: [String: Int]] {
-        var sums: [UUID: [String: Int]] = [:]
-        for (folderID, unread) in counts {
-            for (key, delta) in unread { sums[key.accountID, default: [:]][folderID, default: 0] += delta }
-        }
-        return sums
-    }
-
-    private static func adding(_ unread: [String: Int], to list: [MailFolder]) -> [MailFolder] {
+    private func adding(_ unread: [String: MailUnreadChange], to list: [MailFolder], of account: UUID) -> [MailFolder] {
         guard !unread.isEmpty else { return list }
         var list = list
         for index in list.indices where list[index].role != .drafts {
-            guard let more = unread[list[index].id], let count = list[index].unreadCount else { continue }
-            list[index].unreadCount = max(0, count + more)
+            let folder = list[index]
+            guard let change = unread[folder.id], let count = folder.unreadCount else { continue }
+            list[index].unreadCount = unreadHeld[account, default: [:]][folder.id, default: .init()].count(count, after: change)
         }
         return list
     }
 
-    private func addUnread(_ counts: [UUID: [String: Int]]) {
+    private func addUnread(_ changed: [UUID: [String: MailUnreadChange]]) {
         var next = folders
-        for (account, unread) in counts {
-            next[account] = next[account].map { Self.adding(unread, to: $0) }
+        for (account, unread) in changed {
+            next[account] = next[account].map { adding(unread, to: $0, of: account) }
         }
         if next != folders { folders = next }
     }

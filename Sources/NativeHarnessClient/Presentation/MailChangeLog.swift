@@ -128,12 +128,12 @@ final class MailChangeLog {
         runs(after: run).filter { $0.finishedAt.map { $0 <= reading } ?? false }
     }
 
-    func forgetUnread(of run: MailChangeRun, settledBy reading: Int) {
+    func forgetUnread(of run: MailChangeRun, settledBy reading: Int, roles: [String: MailFolderRole]) {
         let settled = settled(after: run, by: reading)
         guard !settled.isEmpty else { return }
         for folderID in Array(run.unread.keys) {
             run.unread[folderID] = run.unread[folderID]?.filter { key, _ in
-                !settled.contains { !$0.failed.contains(key) && $0.changes[key]?.changesUnread == true }
+                !settled.contains { !$0.failed.contains(key) && $0.changes[key]?.settlesUnread(in: roles[folderID], folderID) == true }
             }
         }
     }
@@ -229,6 +229,10 @@ extension MailThreadChange {
 
     var changesUnread: Bool {
         if case .starred = self { false } else { true }
+    }
+
+    func settlesUnread(in role: MailFolderRole?, _ folderID: String) -> Bool {
+        if case .read = self { true } else { leaves(role, folderID) }
     }
 
     func unread(after isUnread: Bool) -> Bool {

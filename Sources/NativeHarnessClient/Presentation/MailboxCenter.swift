@@ -72,6 +72,7 @@ final class MailboxCenter {
     @ObservationIgnored var generation = 0
     @ObservationIgnored var regroupings = 0
     @ObservationIgnored let changeLog = MailChangeLog()
+    @ObservationIgnored var unreadHeld: [UUID: [String: MailUnreadHeld]] = [:]
     @ObservationIgnored var fileReads: [UUID: MailFileRead] = [:]
     @ObservationIgnored var fileGeneration = 0
     @ObservationIgnored var fileReadsEnded: (@MainActor () -> Void)?
@@ -157,6 +158,7 @@ final class MailboxCenter {
         let asBefore = Set(accounts.filter { earlier[$0.id] == .some($0.needsSignIn) }.map(\.id))
         failures = failures.filter { asBefore.contains($0.key) }
         folders = folders.filter { kept.contains($0.key) }
+        unreadHeld = unreadHeld.filter { kept.contains($0.key) }
         folderLists = folderLists.filter { $0.key.accountID.map(kept.contains) ?? false }
         inboxNextPages = inboxNextPages.filter { kept.contains($0.key) }
         folderNextPages = folderNextPages.filter { $0.key.accountID.map(kept.contains) ?? false }
