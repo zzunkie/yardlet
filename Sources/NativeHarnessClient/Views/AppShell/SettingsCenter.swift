@@ -77,12 +77,7 @@ struct SettingsCenterView: View {
     @State private var codeFontFamilies: [String] = []
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     @Environment(\.colorScheme) private var colorScheme
-    @AppStorage(PersonalAgentNotificationPreference.key) private var notifiesPersonalAgentMessages = true
     @AppStorage(MailboxPreference.key) private var showsMailbox = false
-    @AppStorage(MailboxPreference.notificationsKey) private var notifiesNewMail = true
-    @AppStorage(TaskNotificationKind.turnEndedKey) private var turnCompletionNotifications =
-        TurnCompletionNotifications.whenNotShown.rawValue
-    @AppStorage(NotificationSound.key) private var notificationSound = NotificationSound.standard
     @AppStorage(SendShortcut.preferenceKey) private var sendShortcut = SendShortcut.return
     @AppStorage(MemorySaverPreference.key) private var savesMemory = true
     @AppStorage(MemorySaverPreference.levelKey) private var memorySaverLevel = BrowserMemorySaver.Level.balanced
@@ -846,7 +841,8 @@ struct SettingsCenterView: View {
     private var settingsContext: YardletSettingsContext {
         YardletSettingsContext(
             vault: vault, remote: remote, cliUpdates: cliUpdates, instructions: instructions, evaluation: evaluation,
-            connections: accounts?.connections, hasConnectors: connectors != nil, hasUsage: usage != nil,
+            connections: accounts?.connections, hasConnectors: connectors != nil,
+            mailAccountIDs: connectors?.mailNotificationAccounts.map(\.id) ?? [], hasUsage: usage != nil,
             lidHelper: lidHelper,
             updateChecks: sparkle.map { sparkle in
                 YardletSettingSwitch(get: { sparkle.checksAutomatically }, set: { sparkle.checksAutomatically = $0 })
@@ -1146,94 +1142,10 @@ struct SettingsCenterView: View {
     }
 
     private var notificationDetail: some View {
-        SettingsGroup {
-            SettingsRow(title: L10n.string("macOS notifications"),
-                        detail: L10n.string("Allow Yardlet's notifications in macOS for the settings below."),
-                        anchor: SettingsSearch.Anchor.macOSNotifications) {
-                if !notifications.statusLabel.isEmpty {
-                    Text(notifications.statusLabel)
-                        .font(SettingsMetrics.detailFont)
-                        .foregroundStyle(.secondaryText)
-                        .multilineTextAlignment(.trailing)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if notifications.authorization == .denied {
-                    Button(L10n.string("Open System Settings")) {
-                        notifications.openSystemSettings()
-                    }
-                    .accessibilityHint(L10n.string("Allow notifications for Yardlet in macOS settings."))
-                } else if !notifications.authorization.isDeliverable {
-                    Button(L10n.string("Enable notifications")) {
-                        Task { await notifications.requestAuthorization() }
-                    }
-                    .disabled(notifications.isLoading)
-                }
-                Button {
-                    Task { await notifications.refresh() }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                }
-                .buttonStyle(.borderless)
-                .disabled(notifications.isLoading)
-                .help(L10n.string("Refresh notification status"))
-                .accessibilityLabel(L10n.string("Refresh notification status"))
-            }
-            .controlSize(.small)
-            Divider()
-            notificationMenuRow(.turnCompletionNotifications, selection: $turnCompletionNotifications)
-            Divider()
-            notificationSwitchRow(.approvalNotifications)
-            Divider()
-            notificationSwitchRow(.questionNotifications)
-            Divider()
-            notificationMenuRow(.notificationSound, selection: Binding(
-                get: { NotificationSound.offered(notificationSound) },
-                set: { sound in
-                    notificationSound = sound
-                    NotificationSoundPreview.play(sound)
-                }))
-            Divider()
-            SettingsRow(setting: .personalAgentMessages) {
-                Toggle(YardletSetting.personalAgentMessages.title, isOn: $notifiesPersonalAgentMessages)
-                    .labelsHidden()
-                    .toggleStyle(.paritySwitch)
-                    .controlSize(.small)
-            }
-            if NewDesign.isOn ? YardletSetting.newMail.isShown(in: settingsContext) : showsMailbox {
-                Divider()
-                SettingsRow(setting: .newMail) {
-                    Toggle(YardletSetting.newMail.title, isOn: $notifiesNewMail)
-                        .labelsHidden()
-                        .toggleStyle(.paritySwitch)
-                        .controlSize(.small)
-                }
-            }
-        }
-    }
-
-    private func notificationMenuRow(_ setting: YardletSetting, selection: Binding<String>) -> some View {
-        SettingsRow(setting: setting) {
-            SettingsChoice(label: setting.title, options: setting.choices.map(\.value), selection: selection,
-                           title: setting.choiceTitle) {
-                Picker(setting.title, selection: selection) {
-                    ForEach(setting.choices, id: \.value) { choice in
-                        Text(choice.title).tag(choice.value)
-                    }
-                }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .fixedSize()
-                .controlSize(.small)
-            }
-        }
-    }
-
-    private func notificationSwitchRow(_ setting: YardletSetting) -> some View {
-        SettingsRow(setting: setting) {
-            if case let .flag(key, defaultValue) = setting.storage {
-                PreferenceSwitch(setting.title, key: key, defaultValue: defaultValue)
-            }
-        }
+        NotificationSettingsDetail(
+            notifications: notifications,
+            mailAccounts: connectors?.mailNotificationAccounts ?? [],
+            showsNewMail: NewDesign.isOn ? YardletSetting.newMail.isShown(in: settingsContext) : showsMailbox)
     }
 }
 

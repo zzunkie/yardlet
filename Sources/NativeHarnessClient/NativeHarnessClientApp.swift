@@ -222,6 +222,7 @@ final class NativeHarnessClientAppDelegate: NSObject, NSApplicationDelegate {
         }
         AttachmentCheck.redrawsPictures(with: AttachmentPictures.redraw)
         WindowTooltipRelease.start()
+        MacDeskPresence.install()
         InterfaceZoomCommands.watchAlternateZoomInKey()
 #if DEBUG
         PerfBenchFixture.applicationDidFinishLaunching()
@@ -541,6 +542,7 @@ struct NativeHarnessClientApp: App {
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                     model.resourceMonitor.setApplicationActive(true)
                     model.pullRequests.setApplicationActive(true)
+                    model.reviewRemotePresence()
                     appDelegate.stagedUpdate.checkNow()
                     Task { await model.refreshNotificationPermission() }
                 }
@@ -713,6 +715,7 @@ struct NativeHarnessClientApp: App {
                         if model.remoteControl == nil {
                             let remote = RemoteControlService.live(model: model)
                             model.remoteControl = remote
+                            model.watchShownTasksForPresence()
                             await remote.start()
                         }
                         await usableRuntimes.value

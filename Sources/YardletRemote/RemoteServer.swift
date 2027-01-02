@@ -154,6 +154,8 @@ public protocol RemoteBridge: AnyObject, Sendable {
     func tabInput(taskID: String, tabID: String, input: RemoteTabInput, permit: RemoteTabPermit) async -> RemoteError?
     func fillCode(taskID: String, requestID: String, tabID: String, code: String) async -> Result<String, RemoteError>
     func announcesFinish(of taskID: String) async -> Bool
+    func shownTaskIDs(among taskIDs: Set<String>) async -> Set<String>
+    func taskSeenElsewhere(_ taskID: String) async
     func openTerminal(taskID: String, terminalID: String, columns: Int, rows: Int, permit: RemoteTerminalPermit,
                       output: @escaping @Sendable (RemoteTerminalUpdate) async -> Void) async -> RemoteError?
     func terminalInput(taskID: String, terminalID: String, data: Data, permit: RemoteTerminalPermit) async -> RemoteError?
@@ -247,6 +249,8 @@ extension RemoteBridge {
     public func taskAccounts(taskID: String, refresh: Bool) async -> Result<[RemoteAccount], RemoteError> { .failure(RemoteError(.unavailable)) }
     public func archivedTasks(cursor: String?) async -> Result<RemoteArchivePage, RemoteError> { .failure(RemoteError(.unavailable)) }
     public func announcesFinish(of taskID: String) async -> Bool { true }
+    public func shownTaskIDs(among taskIDs: Set<String>) async -> Set<String> { [] }
+    public func taskSeenElsewhere(_ taskID: String) async {}
     public func openTerminal(taskID: String, terminalID: String, columns: Int, rows: Int, permit: RemoteTerminalPermit,
                              output: @escaping @Sendable (RemoteTerminalUpdate) async -> Void) async -> RemoteError? { RemoteError(.unavailable) }
     public func terminalInput(taskID: String, terminalID: String, data: Data, permit: RemoteTerminalPermit) async -> RemoteError? {
@@ -434,6 +438,10 @@ public actor RemoteServer {
         var receivesTaskEvents = false
         var receivesScheduleEvents = false
         var isPresent = false
+        var platform: String?
+        var desk: RemoteDeskPresence?
+        var reportsPresence = false
+        var shownTaskID: String?
         var followsRail: Set<String> = []
         var followsSettings: Set<String> = []
         var followsHostSettings = false
@@ -450,6 +458,10 @@ public actor RemoteServer {
         var bytesBeside = 0
 
         var isEstablished: Bool { deviceID != nil && isProven }
+        var isPhone: Bool {
+            RemoteServer.phonePlatforms.contains(platform ?? "")
+                || (!reportsPresence && !RemoteServer.desktopPlatforms.contains(platform ?? ""))
+        }
     }
 
     struct FileRead: Equatable {
@@ -510,7 +522,7 @@ public actor RemoteServer {
     private var auditedPermissionRefusals: [PermissionRefusalKey: Date] = [:]
     private var nextPermissionAuditPrune = Date.distantPast
     private var pairedDeviceID: String?
-    private var published: RemoteSnapshot?
+    private(set) var published: RemoteSnapshot?
     var bridgeKeepsTerminals: Bool { published?.terminals == true && published?.terminalReattach == true }
     private var tasksDirty = true
     private var finishesTold: [String: Int64] = [:]
@@ -542,11 +554,13 @@ public actor RemoteServer {
     private var revokedDeviceIDs: Set<String> = []
     private var removingDeviceIDs: Set<String> = []
     private var pushSender: (@Sendable (RemotePushRequest) async -> RemotePushResult)?
-    private var heldPushes: [HeldPush] = []
+    var heldPushes: [HeldPush] = []
+    var hostPresence: (@Sendable () -> RemoteDeskPresence?)?
+    var alertedTasks: [String: String] = [:]
     private(set) var waitingPushes: [HeldPush] = []
     private var isDelivering = false
     var laneNumber = 0
-    private var rungRequests = RemoteRungRequests()
+    var rungRequests = RemoteRungRequests()
     private var hasPushDevices = false
     private var macKey: Data?
     private var uploads: RemoteUploadStore
@@ -665,7 +679,7 @@ public actor RemoteServer {
     private func wrapUp(_ connection: Connection, _ id: UUID) {
         forgetLink(on: id)
         mailFileReads.removeValue(forKey: id)?.cancel()
-        if connection.isPresent { releaseHeldPushes() }
+        releaseHeldPushes()
         endTabWatch(on: id)
         endTerminals(on: id, reason: "disconnected")
         revokeFileWrites(on: id)
@@ -808,6 +822,7 @@ public actor RemoteServer {
         let time = steady()
         connections[id] = Connection(channel: channel, deviceID: device.id, path: path, openedAt: time, lastReceivedAt: time,
                                      limiter: RemoteRateLimiter(now: time))
+        connections[id]?.platform = device.platform
         ensureSweeper()
         var reply = RemoteHandshakeReply(ok: true)
         reply.deviceId = device.id
@@ -873,6 +888,7 @@ public actor RemoteServer {
             guard connections[pending.connection] != nil, link?.request?.id == requestID else { return false }
             link = nil
             connections[pending.connection]?.deviceID = device.id
+            connections[pending.connection]?.platform = device.platform
             connections[pending.connection]?.channel.becameDevice()
             var linked = RemoteEvent(.linked)
             linked.deviceId = device.id
@@ -1728,10 +1744,10 @@ public actor RemoteServer {
                 return await self.bridge.perform(.chooseAnswer(taskID: taskID, requestID: requestID, choice: choice, note: note,
                                                                values: values, mayElevate: mayElevate))
             }
-        case let .presence(active):
-            connections[id]?.isPresent = active
+        case let .presence(active, state, idleSeconds, shownTaskID):
+            takePresence(active: active, state: state, idleSeconds: idleSeconds, shownTaskID: shownTaskID, on: id)
             respond(RemoteResponse(re: envelope.id), to: id)
-            if !active { releaseHeldPushes() }
+            await reviewAlerts()
         case let .scheduledTaskOptions(projectID, harness, settings, scheduleID, accountID):
             switch await bridge.scheduledTaskOptions(projectID: projectID, harness: harness, settings: settings, scheduleID: scheduleID, accountID: accountID) {
             case let .success(options):
@@ -2283,6 +2299,7 @@ public actor RemoteServer {
             response.workspaceFiles = response.taskFiles
             response.workspaceFileWrites = response.workspaceFiles == true && published?.workspaceFileWrites == true ? true : nil
             response.presence = true
+            response.presenceStates = true
             response.clientMessageIds = true
             response.clientTaskIds = true
             response.quickReadMarks = true
@@ -2878,11 +2895,12 @@ public actor RemoteServer {
                   let taskID = event.taskId, !(await bridge.announcesFinish(of: taskID)) else { continue }
             changes.attention[index].announces = false
         }
+        let plan = noteAlerts(changes.attention)
         for (id, connection) in connections where connection.receivesTaskEvents {
             if let event = changes.tasks { send(event, to: id) }
-            for event in changes.attention { send(event, to: id) }
+            for event in changes.attention { send(Self.marked(event, plan: plan, for: id, connection), to: id) }
         }
-        if pushesAttention { push(changes.attention) }
+        if pushesAttention || hasConnectedPhone { push(changes.attention, plan: plan) }
         for taskID in changes.tasks?.removedTaskIds ?? [] {
             rungRequests.forget(taskID)
             await refreshConversation(taskID)
@@ -3022,7 +3040,7 @@ public actor RemoteServer {
         statusHandler?(current)
     }
 
-    private func ensureSweeper() {
+    func ensureSweeper() {
         guard sweeper == nil else { return }
         let interval = configuration.sweepInterval
         sweeper = Task {
@@ -3053,10 +3071,11 @@ public actor RemoteServer {
         if let link, !link.isAllowed, let request = link.request, request.expiresAt <= now() {
             resolveLink(request.id, approve: false, code: .idle)
         }
+        if !heldPushes.isEmpty || !alertedTasks.isEmpty { Task { await self.reviewAlerts() } }
         publishStatus()
     }
 
-    private var pushesAttention: Bool { pushSender != nil && hasPushDevices }
+    var pushesAttention: Bool { pushSender != nil && hasPushDevices }
 
     private func reloadPushDevices() async {
         let had = pushesAttention
@@ -3074,32 +3093,47 @@ public actor RemoteServer {
         case (.waiting?, .unread?) where event.announces == false: (true, false)
         case (.active?, .unread?), (.waiting?, .unread?): (true, true)
         case (.waiting?, _): (true, false)
+        case (.unread?, .active?), (.unread?, .idle?): (true, false)
         default: (false, false)
         }
     }
 
-    private func push(_ events: [RemoteEvent]) {
-        let worth = events.compactMap { event -> (RemoteEvent, Bool)? in
+    private func push(_ events: [RemoteEvent], plan: RemoteAlertPlan?) {
+        let worth = events.compactMap { event -> (RemoteEvent, Bool, Bool)? in
+            let hadLive = event.taskId.map { rungRequests.hasLiveNotice($0) } ?? false
             guard let event = rungRequests.worthPushing(event) else {
                 heldPushes.removeAll { $0.payload.taskId == event.taskId }
                 return nil
             }
             let decision = Self.pushes(event)
-            return decision.push ? (event, decision.urgent) : nil
+            return decision.push ? (event, decision.urgent, hadLive) : nil
         }
         guard !worth.isEmpty else { return }
-        for (event, urgent) in worth {
+        for (event, urgent, hadLive) in worth {
             var payload = event
             payload.seq = nil
             payload.macName = configuration.server.name
             payload.sentAt = RemoteJSON.milliseconds(now())
             if let title = payload.title { payload.title = String(title.prefix(200)) }
             let collapse = RemotePushSeal.collapseKey(taskID: event.taskId ?? "")
-            if isDesktopInUse {
-                heldPushes.removeAll { $0.collapse == collapse }
-                heldPushes.append(HeldPush(payload: payload, urgent: urgent, collapse: collapse))
+            let held = heldPushes.first { $0.collapse == collapse }
+            heldPushes.removeAll { $0.collapse == collapse }
+            if held?.urgent == true, !urgent, !hadLive { continue }
+            if !urgent, hadLive {
+                if pushesAttention {
+                    rungRequests.pushed(payload)
+                    deliver(HeldPush(payload: payload, urgent: false, collapse: collapse))
+                }
                 continue
             }
+            if !(plan ?? alertPlan()).phones {
+                if pushesAttention || (urgent && hasConnectedPhone) {
+                    heldPushes.append(HeldPush(payload: payload, urgent: urgent, collapse: collapse))
+                    ensureSweeper()
+                }
+                continue
+            }
+            guard pushesAttention else { continue }
             rungRequests.pushed(payload)
             deliver(HeldPush(payload: payload, urgent: urgent, collapse: collapse))
         }
@@ -3111,14 +3145,20 @@ public actor RemoteServer {
         var collapse: String
     }
 
-    private var isDesktopInUse: Bool {
-        connections.values.contains { $0.isEstablished && $0.isPresent }
-    }
-
-    private func releaseHeldPushes() {
-        guard !isDesktopInUse, !heldPushes.isEmpty else { return }
+    func releaseHeldPushes() {
+        guard !heldPushes.isEmpty, alertPlan().phones else { return }
         let held = heldPushes
         heldPushes = []
+        for push in held where push.urgent {
+            var live = push.payload
+            live.alert = true
+            for (id, connection) in connections where connection.isEstablished && connection.isPhone && connection.receivesTaskEvents {
+                if !connection.reportsPresence || connection.isPresent {
+                    send(live, to: id)
+                }
+            }
+        }
+        guard pushesAttention else { return }
         for push in held { rungRequests.pushed(push.payload) }
         for push in held { deliver(push) }
     }
@@ -3136,7 +3176,7 @@ public actor RemoteServer {
         deliver(HeldPush(payload: payload, urgent: true, collapse: "link"))
     }
 
-    private func deliver(_ push: HeldPush) {
+    func deliver(_ push: HeldPush) {
         guard pushSender != nil else { return }
         if push.payload.event == .attention, push.payload.state != .waiting {
             waitingPushes.removeAll { $0.collapse == push.collapse }

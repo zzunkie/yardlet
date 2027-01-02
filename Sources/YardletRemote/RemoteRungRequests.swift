@@ -5,9 +5,13 @@ struct RemoteRungRequests {
     }
 
     private var tasks: [String: Rung] = [:]
+    private var finishes: Set<String> = []
 
     mutating func worthPushing(_ event: RemoteEvent) -> RemoteEvent? {
         guard let taskID = event.taskId else { return event }
+        if event.previousState == .unread, event.state == .active || event.state == .idle {
+            return finishes.remove(taskID) == nil ? nil : event
+        }
         guard event.state == .waiting else {
             tasks[taskID] = nil
             return event
@@ -20,7 +24,16 @@ struct RemoteRungRequests {
         return event
     }
 
+    func hasShown(_ taskID: String) -> Bool {
+        tasks[taskID]?.shown != nil
+    }
+
+    func hasLiveNotice(_ taskID: String) -> Bool {
+        tasks[taskID]?.shown != nil || finishes.contains(taskID)
+    }
+
     mutating func pushed(_ event: RemoteEvent) {
+        if let taskID = event.taskId, event.state == .unread, event.announces != false { finishes.insert(taskID) }
         guard event.state == .waiting, let taskID = event.taskId, let request = event.requestId else { return }
         guard event.announces != false else {
             tasks[taskID]?.shown = nil
@@ -32,5 +45,6 @@ struct RemoteRungRequests {
 
     mutating func forget(_ taskID: String) {
         tasks[taskID] = nil
+        finishes.remove(taskID)
     }
 }

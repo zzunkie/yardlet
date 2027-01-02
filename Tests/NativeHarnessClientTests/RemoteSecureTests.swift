@@ -513,7 +513,7 @@ final class RemoteSecureTests: XCTestCase {
         XCTAssertTrue(RemoteServer.pushes(event(.active, .unread)) == (true, true))
         XCTAssertTrue(RemoteServer.pushes(event(.waiting, .active)) == (true, false))
         XCTAssertTrue(RemoteServer.pushes(event(.idle, .active)) == (false, false))
-        XCTAssertTrue(RemoteServer.pushes(event(.unread, .idle)) == (false, false))
+        XCTAssertTrue(RemoteServer.pushes(event(.unread, .idle)) == (true, false))
         var quiet = event(.active, .unread)
         quiet.announces = false
         XCTAssertTrue(RemoteServer.pushes(quiet) == (false, false))
@@ -1245,6 +1245,14 @@ final class PipePhone: @unchecked Sendable {
         let id = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])["id"] as? String
         return try await wait("response \(id ?? "")") {
             self.received.compactMap { try? JSONDecoder().decode(RemoteResponse.self, from: Data($0.utf8)) }.first { $0.re == id }
+        }
+    }
+
+    func events(_ name: RemoteEvent.Name, count: Int) async throws -> [RemoteEvent] {
+        try await wait("\(count) \(name) events") {
+            let found = self.received.compactMap { try? JSONDecoder().decode(RemoteEvent.self, from: Data($0.utf8)) }
+                .filter { $0.event == name }
+            return found.count >= count ? found : nil
         }
     }
 

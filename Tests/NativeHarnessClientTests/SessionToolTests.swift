@@ -4513,7 +4513,7 @@ final class SessionToolTests: XCTestCase {
         suite.set(false, forKey: MemorySaverPreference.key)
         settings = try await listedSettings(fixture.model, from: fixture.caller)
         XCTAssertEqual(settings.first { $0.id == "mailbox" }?.value, "on")
-        XCTAssertEqual(settings.first { $0.id == "new_mail" }?.value, "on", "Shown while the mailbox is on")
+        XCTAssertEqual(settings.first { $0.id == "new_mail" }?.value, "off", "Shown while the mailbox is on, off for a new setup")
         XCTAssertNil(settings.first { $0.id == "memory_saver_level" }, "Shown only while the memory saver is on")
 
         let bypass = try Fixture(callerOptions: [ClaudeLaunchOption.permissionMode: ClaudePermissionMode.bypassPermissions],
@@ -4686,7 +4686,7 @@ final class SessionToolTests: XCTestCase {
                                   from: fixture.caller)
         XCTAssertEqual(noHelper.failure?.kind, .refused, noHelper.text)
         XCTAssertTrue(model.approvalsAreEmpty(in: fixture.caller.id), "Refused before any card")
-        for key in [TerminalLocation.key, MailboxPreference.key, MailboxPreference.notificationsKey, LidClosedWorkPreference.key] {
+        for key in [TerminalLocation.key, MailboxPreference.key, MailNotificationModes.carriedKey, LidClosedWorkPreference.key] {
             XCTAssertNil(suite.object(forKey: key), key)
         }
         await model.shutdown()

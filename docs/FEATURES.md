@@ -179,6 +179,7 @@ remove its line. Each capability appears once, under the area that owns it.
   - Direct paths, same-network discovery and Tailscale ([REMOTE_PROTOCOL](REMOTE_PROTOCOL.md#11-v2-transport))
   - End-to-end encrypted relay ([REMOTE_PROTOCOL](REMOTE_PROTOCOL.md#14-relay))
   - Push notifications ([REMOTE_PROTOCOL](REMOTE_PROTOCOL.md#16-push-notifications))
+  - Notifications ring on the device in use: the computer touched last, else the phone ([REMOTE_PROTOCOL](REMOTE_PROTOCOL.md#18-yardlet-as-a-client))
   - What a remote device can do: tasks, approvals, review, files, terminals, schedules, settings, mail and calendar ([REMOTE_PROTOCOL](REMOTE_PROTOCOL.md#15-v2-requests-and-fields))
 - **Another computer's tasks** in a window of their own ([REMOTE_PROTOCOL](REMOTE_PROTOCOL.md#18-yardlet-as-a-client))
 - **iPhone app** ([README](../README.md#phone-app))
@@ -190,7 +191,7 @@ remove its line. Each capability appears once, under the area that owns it.
 
 - **Appearance**: theme, accent, color presets, interface and code font size ([DESIGN_SYSTEM](DESIGN_SYSTEM.md#custom-appearance))
 - **Keyboard shortcuts** ([Mac](DESIGN_SYSTEM.md#mac-keyboard-shortcuts), [Windows](WINDOWS_APP.md#keyboard-shortcuts)) and the send shortcut ([code](../Sources/NativeHarnessClient/Domain/AppPreferences.swift))
-- **Notifications**: turn completion, permission requests, questions, mail and personal agent messages ([code](../Sources/NativeHarnessClient/AppModel+SystemNotifications.swift))
+- **Notifications**: turn completion, permission requests, questions, mail (chosen for each account) and personal agent messages ([code](../Sources/NativeHarnessClient/AppModel+SystemNotifications.swift))
 - **Language, menu bar and launch at login** ([code](../Sources/NativeHarnessClient/Domain/YardletSettings.swift))
 - **App updates** and uninstalling ([README](../README.md#updates), [uninstall](../README.md#uninstall))
 - **Private feedback** from the app ([code](../Sources/NativeHarnessClient/Presentation/PrivateFeedback.swift))

@@ -664,6 +664,7 @@ final class AppModelRemoteBridge: RemoteBridge {
         case let .markRead(taskID):
             guard let session = session(taskID) else { return RemoteError(.notFound) }
             await model.store.markRead(id: session.id)
+            model.withdrawTurnEndNotifications(for: session.id)
             return nil
         case let .answerQuestion(taskID, requestID, answers):
             guard let session = session(taskID) else { return RemoteError(.notFound) }

@@ -394,10 +394,18 @@ seconds, leaving room for what the person sends.
   turn the person did not ask for, one a queued message follows, or one that leaves a background agent running.
   Also on a task that still waits after its newest request was answered, when `requestId` names an earlier one that
   was told before. Absent otherwise, and from a Mac that does not say.
+- `alert` (from a host whose snapshot carries `presenceStates: true`, on a change that rings: a new wait, or a finish
+  that announces): `true` when the host chose this device to ring for it, `false` when the device only records it
+  (its list and badge) with no notification, sound or Dock bounce. The host chooses for every device at once (§18,
+  "Where notifications ring"); a device does not choose on its own. Absent from an older host and on changes that do not
+  ring, and the device then follows the suggestion below.
+- A task that still waits is sent again as `waiting` with `announces: false` for the same request once it is opened on
+  another device (§18), which takes its notification back everywhere else.
 - The phone makes its own notifications from these; the Mac uses no push service. Suggested: notify
   on `waiting` (approval or question) and on `active` → `unread` (finished; `indicator` `failed` when
-  it failed), each unless `announces` is false, and take a notification back once its task stops waiting or its
-  request was answered (`waiting` again with `announces: false`).
+  it failed), each unless `announces` is false or `alert` is false, not for the task shown on the phone, and take a
+  notification back once its task stops waiting, its request was answered (`waiting` again with `announces: false`),
+  or it is read or runs again (`unread` → `idle` or `active`).
 
 ### 5.3 Conversation events
 
@@ -3475,10 +3483,15 @@ device's push key, associated data the UTF-8 bytes of `yardlet-push/1`, over the
  "macName": "MacBook Pro", "sentAt": 1792158000000}
 ```
 
-- While a paired desktop says it is in use (`presence`, §18), attention pushes wait: the Mac keeps the latest change
-  of each task and sends those, in the order they came, once no desktop is in use (it says so, or its connection
-  ends). A request answered on the desktop meanwhile then withdraws rather than rings; an older one that still waits
-  rings only when no device was told of it yet. Link requests are not held.
+- While the host's choice of devices (§18, "Where notifications ring") leaves the phones out, attention pushes wait:
+  the Mac keeps the latest change of each task and sends those, in the order they came, once the phones are chosen
+  (the computer in use is locked, its screen sleeps, it goes two minutes without input, or its connection ends). This
+  is how a notification that rang on the computer in use and was not answered reaches the phone, once. A request
+  answered, or a task opened, on another device meanwhile drops the held push, so nothing rings; an older one that
+  still waits rings only when no device was told of it yet. Link requests are not held.
+- A finish a phone was pushed is taken back with a push that is not urgent once the task is read or runs again
+  (`unread` → `idle` or `active`). A wait a phone was pushed is taken back the same way once the task is opened on
+  another device (`waiting` with `announces: false`, §5.2).
 - A handoff whose tab shows a code field (§15.18) carries `codeField` in its `attention` push, never a code.
 - A waiting link request (§15.11) is pushed too, urgent:
   `{"event": "linkRequest", "requestId", "name", "platform", "code", "expiresAt", "macName", "sentAt"}`.
@@ -3708,10 +3721,40 @@ connect on their own at launch and after sleep unless the person turns that off 
   line was down, or waits for something else since, posts its notification then, without "Allow once" (the list names
   no request).
 - **In use:** a host whose snapshot carries `presence: true` takes `{"type": "presence", "active": true}` (or `false`);
-  the answer is `ok`. The client says `true` while the host's window is in front and the person typed, clicked or
-  moved the pointer in the last two minutes, and `false` once not, telling only a change and again after each new
-  connection. Meanwhile the Mac holds the phones' attention pushes (§16), as Claude Code's remote control does not push
-  to a phone while the person watches the terminal. Not a command; a connection's presence ends with it.
+  the answer is `ok`. `active` says the host's window is in front and the person typed, clicked or moved the pointer in
+  the last two minutes. A host whose snapshot also carries `presenceStates: true` takes the computer's own state with
+  it: `{"type": "presence", "active": false, "state": "active", "idleSeconds": 12, "taskId": "4C1F…"}`. `state` is
+  `active` (keyboard or mouse input anywhere on the computer in the last two minutes, whichever app is in front),
+  `uncertain` (the screen is on and unlocked, with no input for longer) or `away` (locked, screen asleep, or another
+  user's session in front, told at once rather than after two minutes); `idleSeconds` is the time since that last input;
+  `taskId` is the task shown in the host's window in front while the computer is `active`, if any. A phone (`ios` or
+  `android`) sends `{"type": "presence", "active": true, "taskId": "4C1F…"}` with no `state` while unlocked in front, and
+  `active: false` in the background or behind App Lock so a background answer connection never counts as in use. The client reads these every 15 seconds on its
+  own, with no timer of the host's and no extra wake of either computer, and tells a change of `state` or `taskId`, a
+  last input more than 15 seconds off what it told, and again after each new connection. Input an agent makes on the
+  screen (computer use) does not count: the idle counters macOS offers (`combinedSessionState`, `hidSystemState`,
+  `HIDIdleTime`) all restart for synthetic input posted to the system, so the client leaves out input that falls
+  within an agent's computer-use step. Nothing about what was typed is read, nothing is kept, and no permission is
+  asked. Not a command; a connection's presence ends with it. A client talking to a host without `presenceStates`
+  sends `active` alone and rings as before.
+- **Where notifications ring:** the host, the computer running the task, chooses. It reads its own state the same way
+  (a host without a screen, such as Linux, has none) and the states of the connected computers, and for each change
+  that rings (§5.2) picks:
+  - a computer `active`: that computer alone; of several, the one with the latest input. An older client's
+    `active: true` counts as input now.
+  - otherwise a phone connected and active in front (unlocked): the phones alone.
+  - otherwise, with a phone that can be reached (connected or registered for pushes): the computer `uncertain` with the
+    latest input, if any, and the phones.
+  - otherwise, with no phone: the computer with the latest input, locked or not.
+
+  The host rings its own notification only when it picked itself, tells each connected device `alert` (§5.2), and
+  holds the phones' pushes while they are left out (§16), also sending live `alert: true` to connected foreground phones
+  when held alerts release. What rings is unchanged: approvals, questions, a browser
+  handoff, and the person's own tasks finishing or failing, not a subtask, and not the task shown in front. Answering
+  or opening a task on an active device takes the notifications for it back on the others: the host sees the `taskId`
+  an active computer or unlocked foreground phone tells, reads its own windows while active, sends `waiting` with
+  `announces: false` to the other devices and withdraws its own notifications. There is no switch for this; Settings ›
+  Notifications says where notifications ring in one line.
 - **Read marks:** a task that turns unread is marked read (`markRead`, §4.4) once its conversation is shown in a window
   in front with no Mail, Calendar or other page over it; a task marked unread by hand stays so. Marks go one after the
   other, a refused or lost one again, and one is dropped when a newer result came.

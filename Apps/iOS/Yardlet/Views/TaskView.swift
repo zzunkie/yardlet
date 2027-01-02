@@ -79,6 +79,7 @@ struct TaskView: View {
             session.browser.follow(taskID)
         }
         .onDisappear {
+            session.leave(taskID)
             session.browser.unfollow(taskID)
             imageLoader?.cancelAll()
         }

@@ -6,6 +6,8 @@ extension AppModel {
         guard mailboxPreferenceObserver == nil else { return }
         Task.detached(priority: .background) { MailAttachmentFiles.removeLeft() }
         nonisolated(unsafe) let preferences = defaults
+        MailNotificationModes.carryOver(in: defaults)
+        mailbox.announcesAccount = { MailNotificationModes(defaults: preferences).mode(for: $0) != .off }
         mailbox.announce = { [weak self] threads in
             Task { await self?.postMailNotifications(threads, defaults: preferences) }
         }
@@ -45,6 +47,9 @@ extension AppModel {
         let ids = Set(entries.map { $0.0.id })
         let firstSnapshot = mailboxAccountWatch.accountIDs == nil
         if firstSnapshot, entries.isEmpty, connectorCenter.cannotReadSavedSettings { return }
+        if !connectorCenter.cannotReadSavedSettings {
+            MailNotificationModes.carryOver(in: defaults, accounts: ids)
+        }
         if ids != mailboxAccountWatch.accountIDs {
             let removed = (mailboxAccountWatch.accountIDs ?? []).subtracting(ids)
             mailboxAccountWatch.accountIDs = ids
@@ -53,6 +58,9 @@ extension AppModel {
                 for id in removed { mailbox.forgetAccount(id) }
             } else if !connectorCenter.cannotReadSavedSettings {
                 for id in removed { mailbox.forgetAccount(id) }
+            }
+            if !connectorCenter.cannotReadSavedSettings, !firstSnapshot || !entries.isEmpty {
+                MailNotificationModes(defaults: defaults).keep(ids)
             }
             if !removed.isEmpty {
                 Task { await removeMailNotifications(accounts: removed) }
@@ -82,10 +90,14 @@ extension AppModel {
     }
 
     func postMailNotifications(_ threads: [MailThreadSummary], defaults: UserDefaults = .yardlet) async {
-        guard MailboxPreference.notifies(in: defaults),
-              !(mailbox.isShown && applicationAttention?.isActive == true),
+        let modes = MailNotificationModes(defaults: defaults)
+        let threads = threads.filter { thread in
+            guard let account = mailbox.account(thread.id.accountID) else { return false }
+            return MailNotificationModes.rings(thread, mode: modes.mode(for: account.id), me: account.address,
+                                               favorites: mailbox.favorites)
+        }
+        guard !threads.isEmpty, !(mailbox.isShown && applicationAttention?.isActive == true),
               (await systemNotificationCenter.authorization()).isDeliverable else { return }
-        let threads = threads.filter { mailbox.account($0.id.accountID) != nil }
         guard let newest = threads.first else { return }
         if threads.count > Self.mailNotificationsAtOnce {
             await systemNotificationCenter.post(SystemNotification(

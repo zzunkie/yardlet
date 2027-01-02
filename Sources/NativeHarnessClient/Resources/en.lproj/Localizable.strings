@@ -4209,6 +4209,10 @@
 "Shows the inboxes of mail accounts connected in Connectors beside your tasks." = "Shows the inboxes of mail accounts connected in Connectors beside your tasks.";
 "New mail" = "New mail";
 "Only Gmail's Primary tab and Outlook's Focused inbox notify." = "Only Gmail's Primary tab and Outlook's Focused inbox notify.";
+"The Mail tab shows a dot even when this is off." = "The Mail tab shows a dot even when this is off.";
+"Favorite people only" = "Favorite people only";
+"All mail" = "All mail";
+"Notifications ring on the computer you're using. When you're not using a computer, they go to your phone." = "Notifications ring on the computer you're using. When you're not using a computer, they go to your phone.";
 "Images in this message are not loaded, so its sender cannot tell it was read." = "Images in this message are not loaded, so its sender cannot tell it was read.";
 "Show images" = "Show images";
 "Mail handoff %@ %@ %@" = "Account: %1$@ · thread %2$@, read with %3$@";

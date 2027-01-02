@@ -79,6 +79,7 @@ final class RemoteHostDirectory {
     @ObservationIgnored var onAttention: ((RemoteHostModel, RemoteEvent) -> Void)?
     @ObservationIgnored var onWithdrawTaskNotification: ((String, String) -> Void)?
     @ObservationIgnored var copyText: (String) -> Void = { _ in }
+    @ObservationIgnored private var deskReporter: RemoteDeskReporter?
 
     init(store: RemoteHostStore, keys: any RemoteClientKeyStoring, hello: RemoteHandshakeHello,
          timing: RemoteHostConnection.Timing = .desktop, cacheRoot: URL? = nil,
@@ -246,6 +247,12 @@ final class RemoteHostDirectory {
 
     var connectedModels: [RemoteHostModel] {
         openModels.filter(\.isConnected)
+    }
+
+    func reportDeskPresence() {
+        guard deskReporter == nil else { return }
+        deskReporter = RemoteDeskReporter { [weak self] in self?.openModels ?? [] }
+        deskReporter?.start()
     }
 
     var attentionBadgeCount: Int {

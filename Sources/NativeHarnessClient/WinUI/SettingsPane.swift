@@ -65,7 +65,8 @@ final class SettingsPane {
         let context = { @MainActor in model.settingsContext }
         self.context = context
         general = GeneralSettings(updater: updater, log: log, context: context)
-        notifications = NotificationSettings(center: model.systemNotificationCenter, log: log, context: context)
+        notifications = NotificationSettings(center: model.systemNotificationCenter, log: log, context: context,
+                                             mailAccounts: { model.connectorCenter?.mailNotificationAccounts ?? [] })
         accounts = HarnessAccountSettings(model: model, signIn: signIn, log: log, chosenHarness: chosenHarness,
                                           windowHandle: windowHandle)
         harnesses = HarnessSettings(model: model, signIn: signIn, log: log, windowHandle: windowHandle)

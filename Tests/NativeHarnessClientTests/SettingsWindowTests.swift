@@ -57,7 +57,8 @@ final class SettingsWindowTests: XCTestCase {
             defer { host.close() }
             host.settle(passes: 14)
             let capture = try host.capture()
-            for label in [SettingsSection.notifications.title, SettingsSection.Group.personal.title, "Moss"] {
+            let moss = L10n.string("Moss")
+            for label in [SettingsSection.notifications.title, SettingsSection.Group.personal.title, moss] {
                 let frame = try XCTUnwrap(frames(label, in: host).first, label)
                 let ratio = contrast(in: frame, of: capture)
                 XCTAssertGreaterThanOrEqual(ratio, 4.5, "\(label) in \(appearance.suffix) reads at \(ratio):1")
@@ -74,7 +75,7 @@ final class SettingsWindowTests: XCTestCase {
         defer { sheet.close() }
         sheet.settle(passes: 10)
         XCTAssertFalse(frames(L10n.string("Done"), in: sheet).isEmpty)
-        XCTAssertTrue(frames("Moss", in: sheet).isEmpty)
+        XCTAssertTrue(frames(L10n.string("Moss"), in: sheet).isEmpty)
         XCTAssertNil(UserDefaults.yardlet.string(forKey: SettingsWindowMemory.sectionKey))
     }
 
@@ -202,6 +203,44 @@ final class SettingsWindowTests: XCTestCase {
         XCTAssertFalse(SettingsWindowPresenter.isShown(.remote("host")))
         SettingsWindowPresenter.close(.local)
         XCTAssertFalse(SettingsWindowPresenter.isShown(.local))
+    }
+
+    func testNotificationsGroupTheirKindsAndSayWhereTheyRing() async throws {
+        let work = ConnectorRecord(name: "Outlook Mail", slug: "outlook", serverURL: LocalConnectorService.outlookMail.address,
+                                   authorization: .oauth, status: .connected, localService: .outlookMail,
+                                   account: "dana@work.example", accountSignInID: UUID())
+        var home = ConnectorRecord(name: "Gmail", slug: "gmail", serverURL: LocalConnectorService.gmail.address,
+                                   authorization: .oauth, status: .connected, localService: .gmail,
+                                   account: "dana@home.example", accountSignInID: UUID())
+        home.googleMailboxSignIn = true
+        let connectors = ConnectorCenter(environment: .init(
+            repository: InMemoryConnectorRepository(records: [work, home]), credentials: InMemoryConnectorCredentialStore(),
+            http: FakeAppStoreConnect(), userAgent: nil, sha256: MacOAuthUserAgent.sha256, clientVersion: "1"))
+        let keys = [MailboxPreference.key, SidebarTabReading.mailOpenedKey, MailNotificationModes.key, MailNotificationModes.carriedKey]
+        defer { for key in keys { UserDefaults.yardlet.removeObject(forKey: key) } }
+        UserDefaults.yardlet.set(true, forKey: MailboxPreference.key)
+        UserDefaults.yardlet.set(true, forKey: SidebarTabReading.mailOpenedKey)
+        MailNotificationModes().set(.favorites, for: work.credentialID)
+        XCTAssertEqual(connectors.mailNotificationAccounts.map(\.address), ["dana@work.example", "dana@home.example"])
+        let writeShots = ProcessInfo.processInfo.environment["YARDLET_WRITE_SETTINGS_SHOTS"] != nil
+        let directory = WindowlessRender.repositoryRoot.appending(path: ".build/settings-qa")
+        if writeShots { try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true) }
+        for appearance in WindowlessRender.Appearance.allCases {
+            let host = WindowlessRender.Host(AnyView(SettingsCenterView(
+                initialSection: SettingsSection.notifications.rawValue, notificationCenter: QuietCenter(),
+                connectors: connectors, windowRoute: SettingsWindowRoute())
+                .frame(width: size.width, height: size.height)
+                .environment(\.colorScheme, appearance.colorScheme)
+                .environment(\._accessibilityReduceMotion, true)),
+                size: size, appearance: appearance, alpha: 0, isKey: true)
+            defer { host.close() }
+            host.settle(passes: 14)
+            if writeShots {
+                try WindowlessRender.writePNG(try host.capture().bitmap, to: directory.appending(path: "notifications-\(appearance.suffix).png"))
+            }
+            XCTAssertFalse(frames(YardletSetting.approvalNotifications.title, in: host).isEmpty)
+            XCTAssertTrue(frames(L10n.string("macOS notifications"), in: host).isEmpty, "allowed, so the permission row rests")
+        }
     }
 
     private func makeHost(route: SettingsWindowRoute, appearance: WindowlessRender.Appearance,

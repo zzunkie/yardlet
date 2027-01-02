@@ -12,10 +12,6 @@ enum MailboxPreference {
         SidebarTabReading.isOn(.mail, legacyKey: key, in: defaults)
     }
 
-    static func notifies(in defaults: UserDefaults = .yardlet) -> Bool {
-        defaults.object(forKey: notificationsKey) as? Bool ?? true
-    }
-
     static func prefersGroupedPromotions(in defaults: UserDefaults?) -> Bool {
         defaults?.object(forKey: promotionsKey) as? Bool ?? groupsPromotionsAtFirst
     }
@@ -86,6 +82,7 @@ final class MailboxCenter {
     @ObservationIgnored let defaults: UserDefaults?
     @ObservationIgnored var memoryCursors: [String: String] = [:]
     @ObservationIgnored var announce: (@MainActor ([MailThreadSummary]) -> Void)?
+    @ObservationIgnored var announcesAccount: @MainActor (UUID) -> Bool = { _ in true }
     @ObservationIgnored var watchInterval: Duration = .seconds(60)
     @ObservationIgnored let writing = MailWritingStore()
     @ObservationIgnored let undo: MailUndoStack

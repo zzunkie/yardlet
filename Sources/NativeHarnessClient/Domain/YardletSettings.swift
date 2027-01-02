@@ -158,6 +158,7 @@ struct YardletSettingsContext {
     var evaluation: RoutingEvaluationStore?
     var connections: ProviderConnectionStore?
     var hasConnectors = false
+    var mailAccountIDs: [UUID] = []
     var hasUsage = false
     var lidHelper: LidSleepHelper?
     var updateChecks: YardletSettingSwitch?
@@ -591,8 +592,18 @@ extension YardletSetting {
 
     static let newMail = YardletSetting(
         id: "new_mail", section: .notifications, symbol: "envelope.badge", title: L10n.string("New mail"),
-        detail: L10n.string("Only Gmail's Primary tab and Outlook's Focused inbox notify."),
-        values: .onOff, storage: .flag(key: MailboxPreference.notificationsKey, defaultValue: true),
+        detail: L10n.string("The Mail tab shows a dot even when this is off."),
+        note: L10n.string("Only Gmail's Primary tab and Outlook's Focused inbox notify."),
+        values: .choices(MailNotificationMode.allCases.map { Choice(value: $0.rawValue, title: $0.title) }),
+        storage: .app(read: {
+            MailNotificationModes(defaults: $0.defaults).sharedMode(for: $0.mailAccountIDs)?.rawValue
+                ?? MailNotificationModes.perAccount
+        }, write: { context, value in
+            if let mode = MailNotificationMode(rawValue: value) {
+                MailNotificationModes(defaults: context.defaults).setAll(mode, for: context.mailAccountIDs)
+            }
+            return nil
+        }),
         shownWhileOn: mailbox.id,
         offered: { !NewDesign.shows(.sidebarTabs) || MailboxPreference.isOn(in: $0.defaults) },
         keywords: "email notification, inbox")

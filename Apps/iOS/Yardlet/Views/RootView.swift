@@ -22,6 +22,7 @@ struct RootView: View {
         .tint(YardletPalette.primary)
         .onChange(of: isCovered, initial: true) { _, covered in
             LockCover.shared.show(covered, lock: model.lock)
+            model.refreshPresence()
         }
         .alert("Connect to this Mac?", isPresented: Binding(get: { model.linkToConfirm != nil && !isCovered },
                                                             set: { if !$0 && !isCovered { model.linkToConfirm = nil } }),

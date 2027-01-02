@@ -521,6 +521,7 @@ extension AppModel {
         defer { EventCostLog.record(.agentRunEvent, since: eventStart) }
 #endif
         guard !run.state.isFinished else { return }
+        noteAgentScreenInput(payload, in: run.id)
         defer {
             if run.sawWork, run.awaitsSteeredTurn {
                 run.stopAwaitingSteeredTurn()
@@ -698,6 +699,7 @@ extension AppModel {
 
     func finishAgentRun(_ run: AgentRun, state proposed: AgentRun.State, keepsSession: Bool = false) {
         guard !run.state.isFinished else { return }
+        endAgentScreenInput(for: run.id)
         sessionTools.dequeue(run.id)
         sessionTools.refuseApprovals(of: run.id)
         let started = run.state != .queued
