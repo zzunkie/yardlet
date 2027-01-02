@@ -412,6 +412,28 @@ final class WindowsHarnessSwitchTests: XCTestCase {
         XCTAssertEqual(HandoffPieces.cut(""), [])
     }
 
+    func testTheRecordIsShownBySectionsWithWhoSaidWhat() {
+        typealias Line = HandoffPieces.Line
+        func title(_ kind: ContextBundleSectionKind) -> String { "## \(kind.defaultTitle)" }
+        let text = [title(.initialRequest), "Fix the door", "", title(.recentConversation), "**User:**", "Now the window", "",
+                    "**Assistant:**", "Both **work**."].joined(separator: "\n")
+        XCTAssertEqual(HandoffPieces.lines(of: HandoffRecord(text)), [
+            Line(part: .title, text: L10n.string("First request")),
+            Line(part: .text(.words), text: "Fix the door", gap: 10),
+            Line(part: .title, text: L10n.string("Recent conversation"), gap: 20),
+            Line(part: .speaker, text: L10n.string("You"), gap: 10),
+            Line(part: .text(.words), text: "Now the window", gap: 3),
+            Line(part: .speaker, text: L10n.string("AI"), gap: 10),
+            Line(part: .text(.reply), text: "Both **work**.", gap: 3),
+        ])
+        XCTAssertEqual(HandoffPieces.lines(of: HandoffRecord("")), [])
+        let long = (0..<200).map { "line \($0) of a long message" }.joined(separator: "\n")
+        let pieces = HandoffPieces.lines(of: HandoffRecord([title(.initialRequest), long].joined(separator: "\n"))).dropFirst()
+        XCTAssertGreaterThan(pieces.count, 1)
+        XCTAssertEqual(pieces.map(\.text).joined(separator: "\n"), long)
+        XCTAssertEqual(pieces.map(\.gap), [10] + Array(repeating: 0, count: pieces.count - 1))
+    }
+
     func testTheRecordIsAsHighAsOnTheMacWhereTheWindowHasRoom() {
         XCTAssertEqual(DesignHandoffDialog.textHeight(window: 900, ratio: 1), 300)
         XCTAssertEqual(DesignHandoffDialog.textHeight(window: 500, ratio: 1), 180)
