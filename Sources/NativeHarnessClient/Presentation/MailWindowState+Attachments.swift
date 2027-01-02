@@ -40,6 +40,10 @@ extension MailWindowState {
 
     func makeInlineImage(from url: URL) -> MailInlineImage? {
         guard let current = composition, !isLeaving else { return nil }
+        guard current.attachments.count + current.inlineImages.count < MailAttachmentStaging.maxFiles else {
+            writingFailure = L10n.format("You can attach at most %lld files to one message.", MailAttachmentStaging.maxFiles)
+            return nil
+        }
         let clean = url.standardizedFileURL
         guard let values = try? clean.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey, .fileSizeKey]),
               values.isRegularFile == true, values.isDirectory != true, let size = values.fileSize else {
@@ -53,25 +57,42 @@ extension MailWindowState {
         }
         let mimeType = FileTypes.mimeType(forExtension: clean.pathExtension) ?? "image/png"
         writingFailure = nil
-        return MailInlineImage(
+        let image = MailInlineImage(
             contentID: "img-\(UUID().uuidString.lowercased())@yardlet.invalid",
             filename: clean.lastPathComponent,
             mimeType: mimeType,
             fileURL: clean
         )
+        if MailAttachmentStaging.isStaged(clean) {
+            stagedInlineURLs.insert(clean)
+        }
+        return image
     }
 
     func updateRichBody(plain: String, html: String?, inlineImages: [MailInlineImage]) {
         guard var current = composition, !isLeaving else { return }
-        let removedInline = current.inlineImages.filter { existing in
-            !inlineImages.contains { $0.fileURL == existing.fileURL }
+        for image in current.inlineImages where MailAttachmentStaging.isStaged(image.fileURL) {
+            stagedInlineURLs.insert(image.fileURL)
+        }
+        for image in inlineImages where MailAttachmentStaging.isStaged(image.fileURL) {
+            stagedInlineURLs.insert(image.fileURL)
         }
         current.body = plain
         current.htmlBody = html
         current.inlineImages = inlineImages
         composition = current
-        for image in removedInline {
-            MailAttachmentStaging.removeIfStaged(image.fileURL)
+    }
+
+    func cleanStagedFiles(of composition: MailComposition) {
+        MailAttachmentStaging.removeStaged(of: composition)
+        if let snapshot = aiDraft.undoSnapshot {
+            for image in snapshot.inlineImages {
+                MailAttachmentStaging.removeIfStaged(image.fileURL)
+            }
         }
+        for url in stagedInlineURLs {
+            MailAttachmentStaging.removeIfStaged(url)
+        }
+        stagedInlineURLs.removeAll()
     }
 }

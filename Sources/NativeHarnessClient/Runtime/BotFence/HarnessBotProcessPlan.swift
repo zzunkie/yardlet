@@ -1,12 +1,15 @@
 import Foundation
 
 struct HarnessBotProcessPlan: Equatable, Sendable {
+    var leadingArguments: [String] = []
     var arguments: [String] = []
     var environment: [String: String] = [:]
     var files: [String: String] = [:]
+    var workspaceFiles: [String: String] = [:]
     var folders: [String] = []
     var locked: [String] = []
     var lockedInWorkspace: [String] = []
+    var readableInPersonalHome: [String] = []
     var instructionsFile: String?
     var conversationFolder: String?
     var egress: [BotEgressRule] = []
@@ -25,8 +28,6 @@ enum HarnessBotProcessPlans {
             return grokToolFree(home: home)
         case .openCode where policy.withoutTools:
             return openCodeToolFree(home: home)
-        case .kimiCode where policy.withoutTools:
-            return kimiToolFree(home: home)
         case .kiroCLI where policy.withoutTools:
             return kiroToolFree(home: home)
         case .museCode where policy.withoutTools:
@@ -36,6 +37,17 @@ enum HarnessBotProcessPlans {
         case .pi where policy.withoutTools:
             return piToolFree(home: home)
         default: return nil
+        }
+    }
+
+    static func supportsToolFreeDrafting(_ kind: HarnessKind,
+                                         fencing: any BotProcessFencing = BotProcessFences.current) -> Bool {
+        switch kind {
+        case .claudeCode, .codex:
+            return true
+        default:
+            return fencing.availability == .available
+                && plan(for: kind, policy: .toolFree, home: URL(filePath: "/")) != nil
         }
     }
 
@@ -55,10 +67,25 @@ enum HarnessBotProcessPlans {
         [permission]
         default = "deny"
         """
+        let overlay = text(.object([
+            "cli": .object(["use_leader": .bool(false)]),
+            "permission": .object(["default": .string("deny")]),
+        ]))
+        let socket = home.appending(path: "leader.sock").path(percentEncoded: false)
         return HarnessBotProcessPlan(
-            arguments: ["--no-memory", "--disable-web-search", "--no-subagents", "--sandbox"],
-            files: [".grok/config.toml": config],
-            locked: [".grok/config.toml"],
+            leadingArguments: ["--no-memory", "--no-subagents", "--disable-web-search", "--deny", "*"],
+            arguments: ["--leader-socket", socket],
+            environment: [
+                "GROK_MEMORY": "0",
+                "GROK_SUBAGENTS": "0",
+                "GROK_WEB_FETCH": "0",
+                "GROK_SANDBOX": "read-only",
+                "GROK_CONFIG": overlay,
+                "GROK_LEADER_SOCKET": socket,
+            ],
+            workspaceFiles: [".grok/config.toml": config],
+            lockedInWorkspace: [".grok/config.toml"],
+            readableInPersonalHome: [".grok"],
             egress: ["api.x.ai", "x.ai", "accounts.x.ai", "console.x.ai", "*.x.ai"].map { BotEgressRule(host: $0) }
         )
     }
@@ -66,9 +93,15 @@ enum HarnessBotProcessPlans {
     static func openCodeToolFree(home: URL) -> HarnessBotProcessPlan {
         let config = text(.object([
             "permission": .object([
+                "*": .string("deny"),
                 "bash": .string("deny"),
                 "edit": .string("deny"),
                 "write": .string("deny"),
+                "read": .string("deny"),
+                "glob": .string("deny"),
+                "grep": .string("deny"),
+                "list": .string("deny"),
+                "external_directory": .string("deny"),
                 "webfetch": .string("deny"),
                 "websearch": .string("deny"),
                 "task": .string("deny"),
@@ -77,36 +110,54 @@ enum HarnessBotProcessPlans {
             "mcp": .object([:]),
         ]))
         return HarnessBotProcessPlan(
-            environment: ["OPENCODE_CONFIG": home.appending(path: "opencode.json").path(percentEncoded: false)],
+            environment: [
+                "OPENCODE_CONFIG": home.appending(path: "opencode.json").path(percentEncoded: false),
+                "XDG_DATA_HOME": home.appending(path: "data", directoryHint: .isDirectory).path(percentEncoded: false),
+                "XDG_STATE_HOME": home.appending(path: "state", directoryHint: .isDirectory).path(percentEncoded: false),
+                "XDG_CACHE_HOME": home.appending(path: "cache", directoryHint: .isDirectory).path(percentEncoded: false),
+            ],
             files: ["opencode.json": config],
+            folders: ["data", "state", "cache"],
             locked: ["opencode.json"],
+            readableInPersonalHome: [".local/share/opencode", ".config/opencode"],
             egress: (sharedModelHosts + ["opencode.ai", "*.opencode.ai"]).map { BotEgressRule(host: $0) }
-        )
-    }
-
-    static func kimiToolFree(home: URL) -> HarnessBotProcessPlan {
-        HarnessBotProcessPlan(
-            egress: ["api.moonshot.ai", "api.moonshot.cn", "kimi.com", "api.kimi.com", "auth.kimi.com", "*.kimi.com"]
-                .map { BotEgressRule(host: $0) }
         )
     }
 
     static func kiroToolFree(home: URL) -> HarnessBotProcessPlan {
         HarnessBotProcessPlan(
+            arguments: ["--trust-tools="],
+            readableInPersonalHome: [".kiro", ".aws/sso/cache"],
             egress: ["*.amazonaws.com", "aws.amazon.com", "kiro.dev", "*.kiro.dev"].map { BotEgressRule(host: $0) }
         )
     }
 
     static func museToolFree(home: URL) -> HarnessBotProcessPlan {
         HarnessBotProcessPlan(
-            arguments: ["--sandbox-network", "restricted"],
+            arguments: [
+                "--no-session-log",
+                "--disable-shell",
+                "--disable-write",
+                "--disable-request-user-input",
+                "--sandbox-network", "restricted",
+            ],
+            readableInPersonalHome: [".muse", ".config/muse"],
             egress: (sharedModelHosts + ["*.meta.com", "*.facebook.com"]).map { BotEgressRule(host: $0) }
         )
     }
 
     static func cursorToolFree(home: URL) -> HarnessBotProcessPlan {
-        HarnessBotProcessPlan(
-            arguments: ["--sandbox", "enabled"],
+        let cursorDir = home.appending(path: "cursor", directoryHint: .isDirectory).path(percentEncoded: false)
+        return HarnessBotProcessPlan(
+            environment: [
+                "CURSOR_CONFIG_DIR": cursorDir,
+                "XDG_CONFIG_HOME": cursorDir,
+                "XDG_DATA_HOME": home.appending(path: "data", directoryHint: .isDirectory).path(percentEncoded: false),
+                "XDG_STATE_HOME": home.appending(path: "state", directoryHint: .isDirectory).path(percentEncoded: false),
+                "XDG_CACHE_HOME": home.appending(path: "cache", directoryHint: .isDirectory).path(percentEncoded: false),
+            ],
+            folders: ["cursor", "data", "state", "cache"],
+            readableInPersonalHome: [".local/share/cursor-agent", ".cursor/cli-config.json"],
             egress: ["*.cursor.sh", "*.cursor.com", "api2.cursor.sh", "api3.cursor.sh", "api4.cursor.sh"]
                 .map { BotEgressRule(host: $0) }
         )
@@ -115,6 +166,7 @@ enum HarnessBotProcessPlans {
     static func piToolFree(home: URL) -> HarnessBotProcessPlan {
         HarnessBotProcessPlan(
             arguments: ["--no-builtin-tools", "--no-extensions", "--no-skills", "--no-session"],
+            readableInPersonalHome: [".pi", ".npm", ".nvm", ".volta", ".fnm", ".local"],
             egress: sharedModelHosts.map { BotEgressRule(host: $0) }
         )
     }
@@ -165,6 +217,7 @@ enum HarnessBotProcessPlans {
                      "antigravity-cli/mcp_config.json", "settings.json", "GEMINI.md", "config/plugins", "config/skills",
                      "config/sidecars", "antigravity-cli/plugins", "antigravity-cli/skills"],
             lockedInWorkspace: readsOnly ? [] : [".agents", "_agents", ".gemini"],
+            readableInPersonalHome: [".gemini", ".config/antigravity-cli"],
             instructionsFile: "GEMINI.md",
             conversationFolder: "antigravity-cli",
             egress: antigravityHosts.map { BotEgressRule(host: $0) },

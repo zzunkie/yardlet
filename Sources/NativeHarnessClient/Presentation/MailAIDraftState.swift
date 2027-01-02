@@ -103,39 +103,13 @@ final class MailAIDraftState {
 
     static func hasMeaningfulUserText(in composition: MailComposition) -> Bool {
         let withoutSig = MailSignatureFormatter.removingAppliedSignature(from: composition).body
-        let withoutQuote = strippingQuotedTail(from: withoutSig, kind: composition.kind)
+        let withoutQuote = MailQuoteSplit.strippingQuotedTail(from: withoutSig, kind: composition.kind)
         return !withoutQuote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || !composition.inlineImages.isEmpty
     }
 
     static func extractQuotedTail(from composition: MailComposition) -> String? {
-        guard composition.kind != .new else { return nil }
         let body = MailSignatureFormatter.removingAppliedSignature(from: composition).body
-        let lines = body.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        for (index, line) in lines.enumerated() {
-            if line.hasPrefix("---------- ") && line.hasSuffix(" ----------") {
-                return lines[index...].joined(separator: "\n")
-            }
-            if line.hasPrefix("> ") || line == ">" {
-                let start = index > 0 && !lines[index - 1].trimmingCharacters(in: .whitespaces).isEmpty ? index - 1 : index
-                return lines[start...].joined(separator: "\n")
-            }
-        }
-        return nil
-    }
-
-    private static func strippingQuotedTail(from body: String, kind: MailComposition.Kind) -> String {
-        guard kind != .new else { return body }
-        let lines = body.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        for (index, line) in lines.enumerated() {
-            if line.hasPrefix("---------- ") && line.hasSuffix(" ----------") {
-                return lines[..<index].joined(separator: "\n")
-            }
-            if line.hasPrefix("> ") || line == ">" {
-                let start = index > 0 && !lines[index - 1].trimmingCharacters(in: .whitespaces).isEmpty ? index - 1 : index
-                return lines[..<start].joined(separator: "\n")
-            }
-        }
-        return body
+        return MailQuoteSplit.split(body: body, kind: composition.kind).quoted
     }
 }

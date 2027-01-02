@@ -61,7 +61,7 @@ final class HarnessBotProcessFence: @unchecked Sendable {
         return HarnessBotProcessPlans.plan(for: kind, policy: policy, home: home, toolServer: name) ?? HarnessBotProcessPlan()
     }
 
-    func wrap(_ launch: BotProcessLaunch) throws -> BotFencedLaunch {
+    func wrap(_ launch: BotProcessLaunch, includePlanArguments: Bool = true) throws -> BotFencedLaunch {
         let temporary = try lock.withLock { () -> URL in
             let temporary = try scratch ?? Self.makeScratch()
             scratch = temporary
@@ -83,12 +83,38 @@ final class HarnessBotProcessFence: @unchecked Sendable {
         for (key, value) in plan.environment { environment[key] = value }
         let locked = plan.locked.map { home.appending(path: $0).path(percentEncoded: false) }
             + plan.lockedInWorkspace.map { workspace.appending(path: $0).path(percentEncoded: false) }
+        let arguments = includePlanArguments
+            ? (plan.leadingArguments + launch.arguments + plan.arguments)
+            : launch.arguments
+        var deniedReadFolders: [String] = []
+        var allowedReadFolders: [String] = []
+        if policy.withoutTools {
+            deniedReadFolders = [personalHome.path(percentEncoded: false)]
+            let execURL = URL(filePath: launch.executable)
+            let execDirs = [
+                execURL.deletingLastPathComponent().path(percentEncoded: false),
+                execURL.resolvingSymlinksInPath().deletingLastPathComponent().path(percentEncoded: false),
+            ]
+            var seen = Set<String>()
+            let candidates = [
+                temporary.path(percentEncoded: false),
+                home.path(percentEncoded: false),
+                launch.workspace,
+            ] + execDirs + plan.readableInPersonalHome.map {
+                personalHome.appending(path: $0).path(percentEncoded: false)
+            }
+            for candidate in candidates where seen.insert(candidate).inserted {
+                allowedReadFolders.append(candidate)
+            }
+        }
         return try fencing.fence(BotFenceRequest(
-            executable: launch.executable, arguments: launch.arguments + plan.arguments, environment: environment,
+            executable: launch.executable, arguments: arguments, environment: environment,
             workspace: launch.workspace, temporary: temporary.path(percentEncoded: false),
             writable: [.folder(home.path(percentEncoded: false))], proxyPort: proxy.port, proxySocket: proxy.socketPath,
             reachableSockets: lock.withLock { sockets }, locked: locked,
-            reachesItselfOverLoopback: plan.reachesItselfOverLoopback, writesWorkspace: !policy.readsOnly))
+            deniedReadFolders: deniedReadFolders, allowedReadFolders: allowedReadFolders,
+            reachesItselfOverLoopback: plan.reachesItselfOverLoopback,
+            writesWorkspace: !policy.readsOnly && !policy.withoutTools))
     }
 
     func stop() {
@@ -120,8 +146,14 @@ final class HarnessBotProcessFence: @unchecked Sendable {
             let folder = try Self.plainFolder((path as NSString).deletingLastPathComponent, in: home)
             try BotFiles.write(text, named: (path as NSString).lastPathComponent, in: folder, root: home)
         }
+        for (path, text) in plan.workspaceFiles.sorted(by: { $0.key < $1.key }) {
+            let folder = try Self.plainFolder((path as NSString).deletingLastPathComponent, in: workspace)
+            try BotFiles.write(text, named: (path as NSString).lastPathComponent, in: folder, root: workspace)
+        }
         for path in plan.folders { _ = try Self.plainFolder(path, in: home) }
-        for path in plan.lockedInWorkspace { _ = try Self.plainFolder(path, in: workspace) }
+        for path in plan.lockedInWorkspace where plan.workspaceFiles[path] == nil {
+            _ = try Self.plainFolder(path, in: workspace)
+        }
     }
 
     private func personalInstructions() -> String {

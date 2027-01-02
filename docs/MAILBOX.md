@@ -566,12 +566,14 @@ On the Mac, `NewDesign.isOn` adds the following to writing. The released compose
   (`MailSignaturesStore`, `MailSignatureSheet`), appended cleanly to both plain text and HTML on new messages, replies
   and forwards, swapped if the sender account changes, omitted when blank, and removed when the account is removed.
 - **In-place AI drafting.** **Ask an agent to draft** (`MailAIDraftCard`, `HarnessMailAIDrafter`) drafts in place
-  without creating or opening a task. The user picks any available harness and gives an optional short instruction.
-  Only the thread context and drafting instruction are passed, with mail content framed inside a random per-request
-  untrusted-data boundary (`MailAIDraftPrompt`). Every harness runs with zero tools (native no-tools options and/or
-  OS-level process fencing in an empty temporary workspace with all permission prompts denied). Replacing an existing
-  user draft can be undone with ⌘Z or the inline **Undo** button, in-flight drafting can be cancelled, and errors or
-  usage limits are shown inline.
+  without creating or opening a task. The user picks an available harness that supports tool-free execution and gives
+  an optional short instruction. Only the thread context, the user's own typed draft (with quoted replies stripped),
+  and the drafting instruction are passed, with Subject, Recipients, and mail messages framed inside a random
+  per-request untrusted-data boundary (`MailAIDraftPrompt`). Harnesses run with zero tools (native no-tools options
+  and/or OS-level process fencing blocking user-home reads in an empty temporary workspace with all permission prompts
+  denied; harnesses whose runtime cannot disable tools are excluded). Replacing an existing user draft can be undone
+  with ⌘Z or the inline **Undo** button, in-flight drafting can be cancelled, and errors or usage limits are shown
+  inline.
 
 ## New mail
 

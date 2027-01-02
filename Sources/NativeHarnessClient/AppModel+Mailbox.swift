@@ -75,9 +75,11 @@ extension AppModel {
         if mailbox.draftAgents == nil {
             mailbox.draftAgents = { [weak self] in
                 guard let self else { return [] }
-                return self.runtimeSelections.newTaskDescriptors.map { descriptor in
-                    MailAIDraftAgentChoice(id: descriptor.id.rawValue, name: descriptor.displayName)
-                }
+                return self.runtimeSelections.newTaskDescriptors
+                    .filter { HarnessBotProcessPlans.supportsToolFreeDrafting($0.id) }
+                    .map { descriptor in
+                        MailAIDraftAgentChoice(id: descriptor.id.rawValue, name: descriptor.displayName)
+                    }
             }
         }
         if mailbox.aiDrafter == nil {

@@ -30,6 +30,7 @@ final class MailRichTextController {
 struct MailRichTextEditor: NSViewRepresentable {
     let compositionID: UUID
     let syncRevision: Int
+    var hasAIUndo: Bool = false
     let composition: MailComposition
     let controller: MailRichTextController
     let scale: CGFloat
@@ -77,10 +78,11 @@ struct MailRichTextEditor: NSViewRepresentable {
         context.coordinator.bindController()
         if context.coordinator.loadedCompositionID != compositionID {
             context.coordinator.loadComposition(composition, compositionID: compositionID, syncRevision: syncRevision,
-                                                registerUndo: false)
+                                                registerUndo: false, registerAIUndo: hasAIUndo)
         } else if context.coordinator.loadedRevision != syncRevision {
             context.coordinator.loadComposition(composition, compositionID: compositionID, syncRevision: syncRevision,
-                                                registerUndo: true)
+                                                registerUndo: !hasAIUndo && !context.coordinator.loadedWithAIUndo,
+                                                registerAIUndo: hasAIUndo)
         }
         context.coordinator.updateHeight()
     }
@@ -91,6 +93,7 @@ struct MailRichTextEditor: NSViewRepresentable {
         weak var textView: MailComposeTextView?
         var loadedCompositionID: UUID?
         var loadedRevision: Int = -1
+        var loadedWithAIUndo = false
         private var isUpdating = false
 
         init(parent: MailRichTextEditor) {
@@ -104,23 +107,32 @@ struct MailRichTextEditor: NSViewRepresentable {
         }
 
         func loadComposition(_ composition: MailComposition, compositionID: UUID, syncRevision: Int,
-                             registerUndo: Bool) {
+                             registerUndo: Bool, registerAIUndo: Bool = false) {
             guard let textView, let storage = textView.textStorage else { return }
             isUpdating = true
             defer { isUpdating = false }
             let attributed = MailRichTextConverter.attributedString(
                 from: composition, scale: parent.scale, textColor: .labelColor, linkColor: .linkColor
             )
-            if registerUndo {
+            if registerAIUndo {
+                storage.setAttributedString(attributed)
+                textView.undoManager?.removeAllActions()
+                textView.undoManager?.registerUndo(withTarget: self) { coordinator in
+                    _ = coordinator.parent.onFallbackUndo()
+                }
+                loadedWithAIUndo = true
+            } else if registerUndo {
                 let fullRange = NSRange(location: 0, length: storage.length)
                 if textView.shouldChangeText(in: fullRange, replacementString: attributed.string) {
                     storage.setAttributedString(attributed)
                     textView.didChangeText()
                 }
+                loadedWithAIUndo = false
             } else {
                 storage.setAttributedString(attributed)
                 textView.undoManager?.removeAllActions()
                 textView.setSelectedRange(NSRange(location: 0, length: 0))
+                loadedWithAIUndo = false
             }
             textView.typingAttributes = MailRichTextConverter.baseAttributes(scale: parent.scale, textColor: .labelColor)
             loadedCompositionID = compositionID

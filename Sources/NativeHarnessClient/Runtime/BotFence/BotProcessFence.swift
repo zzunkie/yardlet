@@ -22,6 +22,8 @@ struct BotFenceRequest: Equatable, Sendable {
     var proxySocket: String?
     var reachableSockets: [String] = []
     var locked: [String] = []
+    var deniedReadFolders: [String] = []
+    var allowedReadFolders: [String] = []
     var reachesItselfOverLoopback = false
     var writesWorkspace = true
 

@@ -159,7 +159,7 @@ struct MailComposeToolbar: View {
 
     @ViewBuilder private var fromSelector: some View {
         let address = center.account(composition.accountID)?.address ?? ""
-        if composition.draftID == nil, center.accounts.count > 1 {
+        if composition.kind == .new, composition.draftID == nil, center.accounts.count > 1 {
             Menu {
                 ForEach(center.accounts) { account in
                     Button {

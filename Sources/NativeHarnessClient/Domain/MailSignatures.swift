@@ -57,6 +57,27 @@ struct MailSignaturesStore {
     }
 }
 
+enum MailQuoteSplit {
+    static func split(body: String, kind: MailComposition.Kind) -> (leading: String, quoted: String?) {
+        guard kind != .new else { return (body, nil) }
+        let lines = body.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        for (index, line) in lines.enumerated() {
+            if line.hasPrefix("---------- ") && line.hasSuffix(" ----------") {
+                return (lines[..<index].joined(separator: "\n"), lines[index...].joined(separator: "\n"))
+            }
+            if line.hasPrefix("> ") || line == ">" {
+                let start = index > 0 && !lines[index - 1].trimmingCharacters(in: .whitespaces).isEmpty ? index - 1 : index
+                return (lines[..<start].joined(separator: "\n"), lines[start...].joined(separator: "\n"))
+            }
+        }
+        return (body, nil)
+    }
+
+    static func strippingQuotedTail(from body: String, kind: MailComposition.Kind) -> String {
+        split(body: body, kind: kind).leading
+    }
+}
+
 enum MailSignatureFormatter {
     static let separator = "-- "
 
@@ -89,21 +110,45 @@ enum MailSignatureFormatter {
             } else {
                 updated.body += block
             }
-        } else if updated.body.hasPrefix("\n\n") {
-            updated.body = block + updated.body
         } else {
-            updated.body = block + (updated.body.isEmpty ? "" : "\n\n" + updated.body)
+            let (rawLeading, quoted) = MailQuoteSplit.split(body: updated.body, kind: updated.kind)
+            let leading = rawLeading.replacingOccurrences(of: #"\n+$"#, with: "", options: .regularExpression)
+            if let quoted {
+                updated.body = leading + block + "\n\n" + quoted
+            } else {
+                updated.body = leading.isEmpty ? block : leading + block
+            }
         }
         if let html = updated.htmlBody {
             let htmlSig = htmlBlock(for: clean)
             if updated.kind == .new {
                 updated.htmlBody = html + htmlSig
+            } else if let quoteIndex = htmlQuoteInsertionIndex(in: html) {
+                var next = html
+                next.insert(contentsOf: htmlSig, at: quoteIndex)
+                updated.htmlBody = next
             } else {
-                updated.htmlBody = htmlSig + html
+                updated.htmlBody = html + htmlSig
             }
         }
         updated.appliedSignature = clean
         return updated
+    }
+
+    private static func htmlQuoteInsertionIndex(in html: String) -> String.Index? {
+        if let forwardRange = html.range(of: "<p>---------- ") {
+            return forwardRange.lowerBound
+        }
+        guard let quoteRange = html.range(of: "<blockquote>", options: .caseInsensitive) else {
+            return nil
+        }
+        let prefix = html[..<quoteRange.lowerBound]
+        if let prevP = prefix.range(of: "<p>", options: .backwards),
+           prefix[prevP.lowerBound...].hasSuffix("</p>"),
+           !prefix[prevP.lowerBound...].contains("<br>") {
+            return prevP.lowerBound
+        }
+        return quoteRange.lowerBound
     }
 
     static func removingAppliedSignature(from composition: MailComposition) -> MailComposition {

@@ -39,6 +39,7 @@ final class MailWindowState {
         }
     }
     @ObservationIgnored let aiDraft = MailAIDraftState()
+    @ObservationIgnored var stagedInlineURLs: Set<URL> = []
     var sendsAt: Date?
     var isSending = false
     var isSaving = false
@@ -179,13 +180,18 @@ final class MailWindowState {
             sendsAt = nil
             isSending = false
         }
-        if let id = composition?.accountID, !kept.contains(id) {
+        if let current = composition, !kept.contains(current.accountID) {
+            cleanStagedFiles(of: current)
             composition = nil
+            aiDraft.clear()
             writingFailure = nil
         }
     }
 
     func reset() {
+        if let current = composition {
+            cleanStagedFiles(of: current)
+        }
         forgetAccounts(keeping: [])
         for task in [opening, searching, sending, lastSave] { task?.cancel() }
         mailbox = .allInboxes
@@ -210,6 +216,11 @@ final class MailWindowState {
     func select(_ key: MailThreadKey?, in center: MailboxCenter) {
         choosing += 1
         guard key != selection || (key != nil && !isOpening) else { return }
+        if NewDesign.isOn, let active = composition,
+           active.kind == .reply || active.kind == .replyAll,
+           active.threadKey != key, !isLeaving {
+            keepAsDraft(in: center)
+        }
         center.noteReading(in: self)
         opening?.cancel()
         selection = key

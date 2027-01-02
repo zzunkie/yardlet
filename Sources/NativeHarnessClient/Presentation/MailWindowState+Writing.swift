@@ -7,16 +7,23 @@ extension MailWindowState {
         keepAsDraft(in: center)
         var started = message.flatMap { message in thread.map { MailComposition.answering(message, in: $0, as: kind, from: account) } }
             ?? MailComposition(accountID: account.id)
-        started = MailSignatureFormatter.applying(center.signature(for: account.id), to: started)
+        if NewDesign.isOn {
+            started = MailSignatureFormatter.applying(center.signature(for: account.id), to: started)
+        }
         open(started, in: center)
     }
 
     func switchAccount(to accountID: UUID, in center: MailboxCenter) {
-        guard var current = composition, current.draftID == nil, current.accountID != accountID, !isLeaving else { return }
+        guard var current = composition, current.kind == .new, current.draftID == nil,
+              current.accountID != accountID, !isLeaving else { return }
         current.accountID = accountID
-        current = MailSignatureFormatter.applying(center.signature(for: accountID), to: current)
+        if NewDesign.isOn {
+            current = MailSignatureFormatter.applying(center.signature(for: accountID), to: current)
+        }
         composition = current
-        center.prepareRecipientSuggestions(for: accountID)
+        if NewDesign.isOn {
+            center.prepareRecipientSuggestions(for: accountID)
+        }
     }
 
     func open(_ started: MailComposition, in center: MailboxCenter) {
@@ -30,7 +37,9 @@ extension MailWindowState {
         writingFailure = failure
         composition = started
         center.follow(self)
-        center.prepareRecipientSuggestions(for: started.accountID)
+        if NewDesign.isOn {
+            center.prepareRecipientSuggestions(for: started.accountID)
+        }
     }
 
     func resume(in center: MailboxCenter, draft: MailComposition? = nil) {
@@ -247,8 +256,12 @@ extension MailWindowState {
     func keepAsDraft(in center: MailboxCenter) {
         guard let current = composition else { return }
         composition = nil
+        aiDraft.clear()
         writingFailure = nil
-        guard isChanged(current) else { return center.writing.forget(current.id) }
+        guard isChanged(current) else {
+            cleanStagedFiles(of: current)
+            return center.writing.forget(current.id)
+        }
         center.writing.keep(current, isClosing: true)
         enqueueSave(current, in: center, closes: true)
     }

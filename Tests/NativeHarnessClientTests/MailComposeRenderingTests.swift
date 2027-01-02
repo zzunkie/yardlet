@@ -96,7 +96,10 @@ final class MailComposeRenderingTests: XCTestCase {
                 window.composition = active
             }
             inlineHost.settle(passes: 8)
-            XCTAssertTrue(inlineHost.accessibilityElements().contains { $0.label == L10n.string("Undo") })
+            let afterAI = Set(inlineHost.accessibilityElements().map(\.label))
+            XCTAssertTrue(afterAI.contains(L10n.string("Undo")))
+            XCTAssertTrue(afterAI.contains(L10n.string("Mail field cc")),
+                          "Cc button must remain visible alongside AI draft attribution")
             if let shotsDir {
                 try Self.writePNG(inlineHost.capture(), to: shotsDir.appending(path: "ai-draft-applied-undo-\(appearance.suffix).png"))
             }
@@ -142,7 +145,8 @@ final class MailComposeRenderingTests: XCTestCase {
                         label: L10n.string("Mail field to"),
                         text: .constant("김하늘 <haneul@vendor.example>"),
                         center: center,
-                        initialInput: "민"
+                        initialInput: "민",
+                        usesPopover: false
                     )
                     Spacer()
                 }

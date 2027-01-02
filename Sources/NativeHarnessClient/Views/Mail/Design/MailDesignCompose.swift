@@ -74,6 +74,7 @@ struct MailDesignCompose: View {
                     MailRichTextEditor(
                         compositionID: composition.id,
                         syncRevision: window.aiDraft.draftRevision,
+                        hasAIUndo: window.aiDraft.undoSnapshot != nil,
                         composition: composition,
                         controller: richController,
                         scale: scale,

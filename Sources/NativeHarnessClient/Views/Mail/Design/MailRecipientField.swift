@@ -1,5 +1,71 @@
 import SwiftUI
 
+enum MailRecipientFieldModel {
+    static func split(text: String) -> (committed: [MailAddress], pending: String) {
+        let tokens = MailComposition.splitRecipientTokens(text)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        var committed: [MailAddress] = []
+        var pendingParts: [String] = []
+        var seen: Set<String> = []
+        for token in tokens {
+            let parsed = MailAddressList.parse(token)
+            if !parsed.isEmpty {
+                for address in parsed where seen.insert(address.address.lowercased()).inserted {
+                    committed.append(address)
+                }
+            } else {
+                pendingParts.append(token)
+            }
+        }
+        return (committed, pendingParts.joined(separator: ", "))
+    }
+
+    static func join(committed: [MailAddress], pending: String) -> String {
+        var parts = committed.map(MailComposition.formatted)
+        let trimmed = pending.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            parts.append(trimmed)
+        }
+        return parts.joined(separator: ", ")
+    }
+
+    static func commitDelimited(_ raw: String, into committed: inout [MailAddress]) -> String {
+        let parts = raw.split(omittingEmptySubsequences: false) { $0 == "," || $0 == ";" }
+        var seen = Set(committed.map { $0.address.lowercased() })
+        var keptUnparsed: [String] = []
+        for part in parts.dropLast() {
+            let trimmed = part.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            let parsed = MailAddressList.parse(trimmed)
+            if !parsed.isEmpty {
+                for address in parsed where seen.insert(address.address.lowercased()).inserted {
+                    committed.append(address)
+                }
+            } else {
+                keptUnparsed.append(trimmed)
+            }
+        }
+        let tail = parts.last.map { String($0).trimmingCharacters(in: .whitespaces) } ?? ""
+        if !keptUnparsed.isEmpty {
+            return (keptUnparsed + (tail.isEmpty ? [] : [tail])).joined(separator: ", ")
+        }
+        return tail
+    }
+
+    static func commitPending(_ raw: String, into committed: inout [MailAddress]) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        let parsed = MailAddressList.parse(trimmed)
+        guard !parsed.isEmpty else { return trimmed }
+        var seen = Set(committed.map { $0.address.lowercased() })
+        for address in parsed where seen.insert(address.address.lowercased()).inserted {
+            committed.append(address)
+        }
+        return ""
+    }
+}
+
 struct MailRecipientField<Trailing: View>: View {
     let label: String
     @Binding var text: String
@@ -8,9 +74,12 @@ struct MailRecipientField<Trailing: View>: View {
     var compact = false
     var initialInput = ""
     var isDisabled = false
+    var usesPopover = true
     @ViewBuilder var trailing: () -> Trailing
 
+    @State private var committed: [MailAddress] = []
     @State private var draftInput = ""
+    @State private var lastSyncedText: String?
     @State private var suggestions: [MailRecipientSuggestion] = []
     @State private var selectedIndex = 0
     @State private var queryTask: Task<Void, Never>?
@@ -19,6 +88,7 @@ struct MailRecipientField<Trailing: View>: View {
 
     init(label: String, text: Binding<String>, center: MailboxCenter, labelWidth: CGFloat? = 64,
          compact: Bool = false, initialInput: String = "", isDisabled: Bool = false,
+         usesPopover: Bool = true,
          @ViewBuilder trailing: @escaping () -> Trailing = { EmptyView() }) {
         self.label = label
         self._text = text
@@ -27,14 +97,20 @@ struct MailRecipientField<Trailing: View>: View {
         self.compact = compact
         self.initialInput = initialInput
         self.isDisabled = isDisabled
+        self.usesPopover = usesPopover
         self.trailing = trailing
-        _draftInput = State(initialValue: initialInput)
+        let initial = MailRecipientFieldModel.split(text: text.wrappedValue)
+        _committed = State(initialValue: initial.committed)
+        _draftInput = State(initialValue: initialInput.isEmpty ? initial.pending : initialInput)
     }
 
-    private var chips: [MailAddress] {
-        let parsed = MailAddressList.parse(MailAddressList.joined(text))
-        guard isFocused, !draftInput.trimmingCharacters(in: .whitespaces).isEmpty else { return parsed }
-        return parsed
+    private var showsPopoverBinding: Binding<Bool> {
+        Binding(
+            get: { usesPopover && !suggestions.isEmpty && !isDisabled },
+            set: { shown in
+                if !shown { suggestions = [] }
+            }
+        )
     }
 
     var body: some View {
@@ -47,7 +123,7 @@ struct MailRecipientField<Trailing: View>: View {
                 .frame(minWidth: labelWidth.map { $0 * scale }, alignment: .leading)
             ScrollView(.horizontal) {
                 HStack(spacing: 6) {
-                    ForEach(Array(committedAddresses.enumerated()), id: \.offset) { index, address in
+                    ForEach(Array(committed.enumerated()), id: \.offset) { index, address in
                         recipientChip(address) { removeAddress(at: index) }
                     }
                     TextField("", text: $draftInput)
@@ -80,9 +156,12 @@ struct MailRecipientField<Trailing: View>: View {
                             return .handled
                         }
                         .onKeyPress(.delete) {
-                            guard draftInput.isEmpty, !committedAddresses.isEmpty else { return .ignored }
-                            removeAddress(at: committedAddresses.count - 1)
+                            guard draftInput.isEmpty, !committed.isEmpty else { return .ignored }
+                            removeAddress(at: committed.count - 1)
                             return .handled
+                        }
+                        .popover(isPresented: showsPopoverBinding, arrowEdge: .bottom) {
+                            suggestionPopup
                         }
                 }
             }
@@ -91,34 +170,44 @@ struct MailRecipientField<Trailing: View>: View {
         }
         .frame(minHeight: (compact ? 32 : 40) * scale)
         .onAppear {
-            if !initialInput.isEmpty { scheduleSuggestions(for: initialInput) }
+            syncFromExternalText(text)
+            if !initialInput.isEmpty {
+                draftInput = initialInput
+                syncBinding()
+                scheduleSuggestions(for: initialInput)
+            }
+        }
+        .onChange(of: text) { _, newValue in
+            guard newValue != lastSyncedText else { return }
+            syncFromExternalText(newValue)
         }
         .onChange(of: draftInput) { _, value in
             if value.contains(",") || value.contains(";") {
-                commitDelimitedInput(value)
+                let next = MailRecipientFieldModel.commitDelimited(value, into: &committed)
+                if next != draftInput { draftInput = next }
+                syncBinding()
+                scheduleSuggestions(for: next)
                 return
             }
+            syncBinding()
             scheduleSuggestions(for: value)
         }
         .onChange(of: isFocused) { _, focused in
             if !focused {
-                commitPendingInput()
-                suggestions = []
+                draftInput = MailRecipientFieldModel.commitPending(draftInput, into: &committed)
+                syncBinding()
+                if !usesPopover { suggestions = [] }
             } else {
                 scheduleSuggestions(for: draftInput)
             }
         }
         .overlay(alignment: .topLeading) {
-            if !suggestions.isEmpty, !isDisabled {
+            if !usesPopover, !suggestions.isEmpty, !isDisabled {
                 suggestionPopup
                     .offset(x: (labelWidth ?? 52) * scale + 8, y: (compact ? 34 : 42) * scale)
                     .zIndex(20)
             }
         }
-    }
-
-    private var committedAddresses: [MailAddress] {
-        MailAddressList.parse(MailAddressList.joined(text))
     }
 
     private func recipientChip(_ address: MailAddress, onRemove: @escaping () -> Void) -> some View {
@@ -183,6 +272,21 @@ struct MailRecipientField<Trailing: View>: View {
         .designFloating(16)
     }
 
+    private func syncFromExternalText(_ value: String) {
+        let split = MailRecipientFieldModel.split(text: value)
+        committed = split.committed
+        if initialInput.isEmpty || !split.pending.isEmpty {
+            draftInput = split.pending
+        }
+        lastSyncedText = value
+    }
+
+    private func syncBinding() {
+        let joined = MailRecipientFieldModel.join(committed: committed, pending: draftInput)
+        lastSyncedText = joined
+        if text != joined { text = joined }
+    }
+
     private func scheduleSuggestions(for query: String) {
         queryTask?.cancel()
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -191,7 +295,7 @@ struct MailRecipientField<Trailing: View>: View {
             selectedIndex = 0
             return
         }
-        let excluded = Set(committedAddresses.map { $0.address.lowercased() })
+        let excluded = Set(committed.map { $0.address.lowercased() })
         queryTask = Task {
             let found = await center.recipientSuggestions(for: trimmed, excluding: excluded, limit: 6)
             guard !Task.isCancelled else { return }
@@ -201,53 +305,28 @@ struct MailRecipientField<Trailing: View>: View {
     }
 
     private func pick(_ suggestion: MailRecipientSuggestion) {
-        appendAddresses([suggestion.address])
+        var seen = Set(committed.map { $0.address.lowercased() })
+        if seen.insert(suggestion.address.address.lowercased()).inserted {
+            committed.append(suggestion.address)
+        }
         draftInput = ""
         suggestions = []
         selectedIndex = 0
+        syncBinding()
     }
 
     private func commitCurrentOrSelected() {
         if !suggestions.isEmpty {
             pick(suggestions[min(selectedIndex, suggestions.count - 1)])
         } else {
-            commitPendingInput()
+            draftInput = MailRecipientFieldModel.commitPending(draftInput, into: &committed)
+            syncBinding()
         }
-    }
-
-    private func commitDelimitedInput(_ raw: String) {
-        let parts = raw.split(omittingEmptySubsequences: false) { $0 == "," || $0 == ";" }
-        let completed = parts.dropLast().map { String($0).trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-        let parsed = completed.flatMap { MailAddressList.parse(MailAddressList.joined($0)) }
-        if !parsed.isEmpty { appendAddresses(parsed) }
-        draftInput = parts.last.map { String($0).trimmingCharacters(in: .whitespaces) } ?? ""
-        scheduleSuggestions(for: draftInput)
-    }
-
-    private func commitPendingInput() {
-        let trimmed = draftInput.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        let parsed = MailAddressList.parse(MailAddressList.joined(trimmed))
-        if !parsed.isEmpty {
-            appendAddresses(parsed)
-            draftInput = ""
-        }
-    }
-
-    private func appendAddresses(_ additions: [MailAddress]) {
-        var list = committedAddresses
-        var seen = Set(list.map { $0.address.lowercased() })
-        for address in additions where seen.insert(address.address.lowercased()).inserted {
-            list.append(address)
-        }
-        text = list.map(MailComposition.formatted).joined(separator: ", ")
     }
 
     private func removeAddress(at index: Int) {
-        var list = committedAddresses
-        guard list.indices.contains(index) else { return }
-        list.remove(at: index)
-        text = list.map(MailComposition.formatted).joined(separator: ", ")
+        guard committed.indices.contains(index) else { return }
+        committed.remove(at: index)
+        syncBinding()
     }
 }

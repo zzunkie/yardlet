@@ -54,6 +54,7 @@ struct MailDesignInlineReply: View {
             MailRichTextEditor(
                 compositionID: composition.id,
                 syncRevision: window.aiDraft.draftRevision,
+                hasAIUndo: window.aiDraft.undoSnapshot != nil,
                 composition: composition,
                 controller: richController,
                 scale: scale,
@@ -123,7 +124,8 @@ struct MailDesignInlineReply: View {
             HStack(spacing: 6) {
                 if let attribution = window.aiDraft.attribution {
                     attributionBadge(attribution)
-                } else if !showsCc {
+                }
+                if !showsCc {
                     Button(L10n.string("Mail field cc")) { showsCc = true }
                         .designButton(.quiet, height: 24)
                         .disabled(isGoing)

@@ -167,11 +167,18 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding, Ha
         let stderrPipe = Pipe.childOutput()
         let providerSessionID = handles[session.localSessionID]?.providerSessionID
             ?? session.providerSessionID
+        var effectiveOptions = optionsByLocalSessionID[session.localSessionID] ?? .init()
+        var effectiveTrust = trustsWorkspace
+        if let fence = botFenceByLocalSessionID[session.localSessionID], fence.policy.withoutTools {
+            effectiveOptions.mode = "ask"
+            effectiveOptions.sandbox = "enabled"
+            effectiveTrust = false
+        }
         let rawArguments = flavor.arguments(
             prompt: prompt,
             providerSessionID: providerSessionID,
-            options: optionsByLocalSessionID[session.localSessionID] ?? .init(),
-            trustsWorkspace: trustsWorkspace
+            options: effectiveOptions,
+            trustsWorkspace: effectiveTrust
         )
         let rawEnvironment = RuntimeProcessEnvironment.values(
             executableURL: executableURL,
@@ -187,7 +194,7 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding, Ha
                 arguments: rawArguments,
                 environment: rawEnvironment,
                 workspace: session.workspaceURL.standardizedFileURL.nativePath
-            ))
+            ), includePlanArguments: false)
             process.executableURL = URL(filePath: wrapped.executable)
             process.arguments = wrapped.arguments
             process.environment = wrapped.environment
@@ -537,7 +544,7 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding, Ha
                 arguments: ["create-chat"],
                 environment: rawEnvironment,
                 workspace: workspaceURL.standardizedFileURL.nativePath
-            ))
+            ), includePlanArguments: false)
             process.executableURL = URL(filePath: wrapped.executable)
             process.arguments = wrapped.arguments
             process.environment = wrapped.environment

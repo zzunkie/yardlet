@@ -165,6 +165,43 @@ struct MailComposition: Codable, Equatable, Sendable {
             return "\(name) <\(address.address)>"
         }
     }
+
+    static func firstInvalidRecipient(in field: String) -> String? {
+        for raw in splitRecipientTokens(field) {
+            let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            if MailAddressList.parse(trimmed).isEmpty {
+                return trimmed
+            }
+        }
+        return nil
+    }
+
+    static func splitRecipientTokens(_ field: String) -> [String] {
+        var result: [String] = []
+        var current = ""
+        var inQuotes = false
+        var angleDepth = 0
+        for character in field {
+            if character == "\"" {
+                inQuotes.toggle()
+                current.append(character)
+            } else if !inQuotes, character == "<" {
+                angleDepth += 1
+                current.append(character)
+            } else if !inQuotes, character == ">", angleDepth > 0 {
+                angleDepth -= 1
+                current.append(character)
+            } else if !inQuotes, angleDepth == 0, character == "," || character == ";" || character == "\n" {
+                result.append(current)
+                current = ""
+            } else {
+                current.append(character)
+            }
+        }
+        if !current.isEmpty { result.append(current) }
+        return result
+    }
 }
 
 private extension String {

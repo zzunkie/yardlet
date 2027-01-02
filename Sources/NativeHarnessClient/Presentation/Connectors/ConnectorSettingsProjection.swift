@@ -114,7 +114,7 @@ enum ConnectorSettingsProjection {
             items.append(.accounts(L10n.string("App Store Connect keys…")))
         }
         if record.localService == .imapMail, record.preset != nil { items.append(.accounts(L10n.string("Mail accounts…"))) }
-        if let signatureTarget = mailSignatureAccount(for: record) {
+        if NewDesign.isOn, let signatureTarget = mailSignatureAccount(for: record) {
             items.append(.mailSignature(accountID: signatureTarget.id, address: signatureTarget.address))
         }
         if let kind = record.localService.flatMap(MacDataToolRunner.kind(of:)) {

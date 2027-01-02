@@ -278,7 +278,7 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
     func setBotSessionPolicy(_ policy: HarnessBotSessionPolicy, for localSessionID: UUID) -> Bool {
         guard handles[localSessionID] == nil else { return false }
         botPolicyByLocalSessionID[localSessionID] = policy
-        if policy.readsOnly { runLocationByLocalSessionID[localSessionID] = .readOnly }
+        if policy.readsOnly || policy.withoutTools { runLocationByLocalSessionID[localSessionID] = .readOnly }
         return true
     }
 

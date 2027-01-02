@@ -21,7 +21,7 @@ struct MacBotFence: BotProcessFencing {
         guard availability == .available else { throw BotFenceError.unavailable(availability) }
         guard (1...65_535).contains(request.proxyPort) else { throw BotFenceError.unsafePath("port \(request.proxyPort)") }
         let raw = [request.executable] + request.writable.map(\.path) + request.writableFolders + request.reachableSockets
-            + request.locked
+            + request.locked + request.deniedReadFolders + request.allowedReadFolders
         if let unsafe = raw.first(where: { !BotFenceEnvironment.isSafe($0) }) { throw BotFenceError.unsafePath(unsafe) }
         func checked(_ path: String) throws -> String {
             let resolved = Self.canonical(path)
@@ -49,8 +49,18 @@ struct MacBotFence: BotProcessFencing {
             parameters["LOCKED_\(index)"] = try checked(path)
             locked.append("(subpath (param \"LOCKED_\(index)\"))")
         }
+        var deniedRead: [String] = []
+        for (index, path) in request.deniedReadFolders.enumerated() {
+            parameters["DENY_READ_\(index)"] = try checked(path)
+            deniedRead.append("(subpath (param \"DENY_READ_\(index)\"))")
+        }
+        var allowedRead: [String] = []
+        for (index, path) in request.allowedReadFolders.enumerated() {
+            parameters["ALLOW_READ_\(index)"] = try checked(path)
+            allowedRead.append("(subpath (param \"ALLOW_READ_\(index)\"))")
+        }
         let profile = Self.profile(port: request.proxyPort, writable: folders + prefixes, sockets: sockets, locked: locked,
-                                   loopback: request.reachesItselfOverLoopback)
+                                   loopback: request.reachesItselfOverLoopback, deniedRead: deniedRead, allowedRead: allowedRead)
         let defines = parameters.sorted { $0.key < $1.key }.flatMap { ["-D", "\($0.key)=\($0.value)"] }
         return BotFencedLaunch(executable: Self.launcher,
                                arguments: ["-p", profile] + defines + [request.executable] + request.arguments,
@@ -65,9 +75,13 @@ struct MacBotFence: BotProcessFencing {
         """
 
     static func profile(port: Int, writable: [String], sockets: [String], locked: [String] = [],
-                        loopback: Bool = false) -> String {
+                        loopback: Bool = false, deniedRead: [String] = [], allowedRead: [String] = []) -> String {
         let services = blockedServices.map { "(global-name \"\($0)\")" }.joined(separator: " ")
         let lockedRule = locked.isEmpty ? "" : "(deny file-write*\n    " + locked.joined(separator: "\n    ") + ")"
+        let denyReadRule = deniedRead.isEmpty ? "" : "(deny file-read-data\n    " + deniedRead.joined(separator: "\n    ") + ")"
+        let allowReadRule = deniedRead.isEmpty || allowedRead.isEmpty
+            ? ""
+            : "(allow file-read-data\n    " + allowedRead.joined(separator: "\n    ") + ")"
         return """
         (version 1)
         (allow default)
@@ -77,6 +91,8 @@ struct MacBotFence: BotProcessFencing {
         \(sockets.joined(separator: "\n"))
         (deny mach-lookup \(services))
         (deny appleevent-send)
+        \(denyReadRule)
+        \(allowReadRule)
         (deny file-write*)
         (allow file-write*
             \(writable.joined(separator: "\n    "))
