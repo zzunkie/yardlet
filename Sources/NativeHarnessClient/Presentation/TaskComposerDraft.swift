@@ -41,8 +41,17 @@ final class TaskComposerDraft {
     var diffComments: [DiffComment] = [] { didSet { if diffComments != oldValue { onChange?() } } }
     var browserComments: [BrowserComment] = [] { didSet { if browserComments != oldValue { onChange?() } } }
     var nextMessageSuggestion: String?
-    var plannedSwitch: HarnessKind? { didSet { if plannedSwitch != oldValue, plannedSwitchFailed { onChange?() } } }
+    var plannedSwitch: HarnessKind? {
+        didSet {
+            guard plannedSwitch != oldValue else { return }
+            plannedSwitchID = UUID()
+            if plannedSwitchFailed { onChange?() }
+        }
+    }
+    @ObservationIgnored var plannedSwitchID = UUID()
     var startsPlannedSwitch = false
+    @ObservationIgnored var plannedSwitchPermit: HarnessSwitchPermit?
+    @ObservationIgnored var settlesSwitch = false
     var plannedSwitchFailed = false { didSet { if plannedSwitchFailed != oldValue { onChange?() } } }
     @ObservationIgnored var untakenSwitchSend: String?
     @ObservationIgnored var dropsFailedSwitch: Bool?
@@ -50,6 +59,7 @@ final class TaskComposerDraft {
     func clearPlannedSwitch() {
         plannedSwitchFailed = false
         plannedSwitch = nil
+        plannedSwitchPermit = nil
     }
     var switchMode: HarnessSwitchContextMode?
     @ObservationIgnored var onChange: (() -> Void)?

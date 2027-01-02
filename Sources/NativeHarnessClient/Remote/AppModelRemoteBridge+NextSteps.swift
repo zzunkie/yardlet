@@ -46,6 +46,7 @@ extension AppModelRemoteBridge {
                                             action: action == .answerWhileWorking ? .steer : .automatic, to: session,
                                             returning: .queue) }
         case .retry:
+            if let refusal = Self.switchPendingRefusal(of: session, in: model) { return refusal }
             guard turn.actions.canRetry else { return RemoteError(.notAllowed) }
             if let busy = busy(false) { return busy }
             guard session.status == .ready || session.status == .failed else { return RemoteError(.notAllowed) }

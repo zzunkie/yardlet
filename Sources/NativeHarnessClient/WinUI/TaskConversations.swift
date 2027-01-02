@@ -50,6 +50,7 @@ final class TaskConversations {
                                             latestTurnWasCutOff: session.completionState == .interrupted)
             presentation.limitCardEntryID = presentation.latestLimitCard(in: model.transcriptBySessionID[session.id] ?? [])
         }
+        presentation.keepChanges(to: model.harnessSwitchOwnTurns(of: session), by: cache)
         if model.hasEarlierClaudeHistory(session) { presentation.earlier = .providerFile }
         presentation.showProviderRetry(model.providerRetryBySessionID[session.id])
         presentation.appendHeldRequests(model.heldRequests(in: session.id))

@@ -1,5 +1,28 @@
 import Foundation
 
+struct HarnessHandoffCarry: Equatable {
+    var mode: HarnessSwitchContextMode
+    var userMessages = 0
+    var omittedUserMessages = 0
+    var agentReplies = 0
+    var omittedAgentReplies = 0
+    var changedFiles = 0
+    var attachedImages = 0
+    var sendsImagesAsPaths = false
+    var includesTerminalTurns = true
+}
+
+extension HarnessHandoffCarry {
+    init(_ carry: HarnessSwitchCarry, negotiatedImageInput: Bool?) {
+        self.init(mode: carry.mode, userMessages: carry.userMessages, omittedUserMessages: carry.omittedUserMessages,
+                  agentReplies: carry.agentReplies ?? 0, omittedAgentReplies: carry.omittedAgentReplies,
+                  changedFiles: carry.changedFileCount,
+                  attachedImages: carry.reattachedImages(negotiated: negotiatedImageInput).count,
+                  sendsImagesAsPaths: carry.sendsImagesAsPaths(negotiated: negotiatedImageInput),
+                  includesTerminalTurns: carry.readsOriginAppTurns)
+    }
+}
+
 struct HarnessHandoffState: Equatable {
     enum Stage: Equatable {
         case none
@@ -14,18 +37,17 @@ struct HarnessHandoffState: Equatable {
     var origin: HarnessKind
     var target: HarnessKind
     var isReturn = false
-    var carry: HarnessSwitchCarry?
+    var carry: HarnessHandoffCarry?
     var context = ""
     var message: String?
-    var negotiatedImageInput: Bool?
 
     static func make(record: SessionRecord, planned: HarnessKind?, negotiatedImageInput: Bool? = nil) -> HarnessHandoffState {
         let chain = record.sessionChain
         if let chain, let pending = chain.pending {
             var state = HarnessHandoffState(origin: chain.entry(pending.originEntryID)?.harness ?? record.harness,
-                                           target: record.harness, isReturn: pending.isReturn, carry: pending.carry,
-                                           context: pending.context, message: pending.send?.messageText,
-                                           negotiatedImageInput: negotiatedImageInput)
+                                           target: record.harness, isReturn: pending.isReturn,
+                                           carry: pending.carry.map { .init($0, negotiatedImageInput: negotiatedImageInput) },
+                                           context: pending.context, message: pending.send?.messageText)
             state.stage = switch pending.phase {
             case .prepared: .prepared
             case .sent: .sending
@@ -38,7 +60,6 @@ struct HarnessHandoffState: Equatable {
         let returns = chain?.entries.contains { $0.harness == planned && $0.providerSessionID != nil && $0.sessionGone != true }
         return HarnessHandoffState(stage: .planned, origin: record.harness, target: planned, isReturn: returns == true)
     }
-
 
     var mode: HarnessSwitchContextMode { carry?.mode ?? .full }
 
@@ -69,9 +90,9 @@ struct HarnessHandoffState: Equatable {
         guard mode != .none, let carry else { return nil }
         var parts = [
             L10n.counted(carry.userMessages, "%lld message from you", "%lld messages from you") + ", "
-                + L10n.counted(carry.changedFileCount, "%lld changed file", "%lld changed files"),
+                + L10n.counted(carry.changedFiles, "%lld changed file", "%lld changed files"),
         ]
-        if let omitted = omittedNote(carry) { parts.append(omitted) }
+        if carry.omittedUserMessages > 0 { parts.append(Self.omittedMessages(carry.omittedUserMessages)) }
         return parts.joined(separator: " · ")
     }
 
@@ -79,22 +100,25 @@ struct HarnessHandoffState: Equatable {
         guard let carry else { return [] }
         if carry.mode == .none { return [L10n.string("No record goes this time. The new AI receives only this message.")] }
         var notes: [String] = []
-        if !carry.readsOriginAppTurns { notes.append(L10n.string("Conversations held separately in the terminal aren't included.")) }
-        if let omitted = omittedNote(carry) { notes.append(omitted) }
-        let images = carry.reattachedImages(negotiated: negotiatedImageInput)
-        if carry.sendsImagesAsPaths(negotiated: negotiatedImageInput) {
+        if !carry.includesTerminalTurns {
+            notes.append(L10n.string("Conversations held separately in the terminal aren't included."))
+        }
+        if carry.omittedUserMessages > 0 { notes.append(Self.omittedMessages(carry.omittedUserMessages)) }
+        if carry.sendsImagesAsPaths {
             notes.append(L10n.string("This AI doesn't take images, so only their locations go."))
-        } else if !images.isEmpty {
-            notes.append(L10n.counted(images.count, "%lld image from your last message is attached again.",
+        } else if carry.attachedImages > 0 {
+            notes.append(L10n.counted(carry.attachedImages, "%lld image from your last message is attached again.",
                                       "%lld images from your last message are attached again."))
         }
-        notes.append(L10n.string("Reasoning, raw tool output and approvals never go."))
         return notes
     }
 
-    private func omittedNote(_ carry: HarnessSwitchCarry) -> String? {
-        guard carry.omittedMessages > 0 else { return nil }
-        return L10n.counted(carry.omittedMessages, "%lld older message was left out.", "%lld older messages were left out.")
+    static func omittedMessages(_ count: Int) -> String {
+        L10n.counted(count, "%lld older message was left out.", "%lld older messages were left out.")
+    }
+
+    static func omittedReplies(_ count: Int) -> String {
+        L10n.counted(count, "%lld older AI reply was left out.", "%lld older AI replies were left out.")
     }
 
     var deliveryTitle: String {
@@ -106,7 +130,7 @@ extension HarnessSwitchContextMode {
     var title: String {
         switch self {
         case .full: L10n.string("Key record")
-        case .short: L10n.string("Short summary")
+        case .short: L10n.string("Shorter")
         case .none: L10n.string("Don't send")
         }
     }

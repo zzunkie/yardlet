@@ -37,71 +37,13 @@ struct UsageLimitCard: View {
                         }
                         .padding(.top, 3)
                     }
+                    if NewDesign.isOn {
+                        VStack(alignment: .leading, spacing: 8) { actions(accounts: accounts, usageReset: usageReset) }
+                            .padding(.top, 7)
+                    }
                 }
             }
-            if let notices, offersActions {
-                ControlRowLayout(spacing: 14, rowSpacing: 8) {
-                    if let usageReset {
-                        UsageResetButton(choice: usageReset.choice, placement: .limitCard)
-                            .environment(\.usageResetContext, usageReset.context)
-                    }
-                    if let load = notices.hostUsageReset {
-                        RemoteUsageResetButton(load: load, use: notices.useHostUsageReset)
-                    }
-                    if let accounts, !accounts.others.isEmpty {
-                        Button { showsAccounts.toggle() } label: {
-                            HStack(spacing: 4) {
-                                Text(L10n.string("Continue with another account"))
-                                Image(systemName: "chevron.down").font(.system(size: 8 * interfaceScale, weight: .semibold))
-                            }
-                        }
-                        .buttonStyle(.borderless)
-                        .fixedSize()
-                        .parityPointer()
-                        .popover(isPresented: $showsAccounts) {
-                            AccountList(mode: .continueAfterLimit(accounts.session), store: accounts.store,
-                                runtimeSelections: accounts.runtimeSelections,
-                                onChoose: { choice in
-                                    showsAccounts = false
-                                    if let connection = choice.switchTarget { notices.continueWithAccount(connection) }
-                                }, maxListHeight: 330)
-                                .padding(16).frame(width: 610)
-                        }
-                    } else if let hostAccounts = notices.hostAccounts {
-                        UsageLimitHostAccountMenu(load: hostAccounts, choose: notices.continueWithHostAccount)
-                    }
-                    if NewDesign.isOn, harnessSwitch != nil, let taskFocus {
-                        Button(L10n.string("Continue with another AI")) { taskFocus.move(to: .modelMenu) }
-                            .buttonStyle(.borderless)
-                            .fixedSize()
-                            .parityPointer()
-                    }
-                    if let resetsAt = limit.resetsAt, resetsAt > now {
-                        if let setAutoContinue = notices.setAutoContinue {
-                            Toggle(L10n.string("Auto-continue when limits reset"), isOn: Binding(
-                                get: { isArmed },
-                                set: { setAutoContinue($0, resetsAt) }
-                            ))
-                            .toggleStyle(.paritySwitch)
-                            .controlSize(.mini)
-                            .fixedSize()
-                        }
-                    } else if limit.resetsAt != nil, let resume = notices.continueAfterReset {
-                        Button(L10n.string("Resume")) { resume(entryID) }
-                            .buttonStyle(.borderless)
-                            .fixedSize()
-                            .parityPointer()
-                    }
-                }
-                .font(.yardlet(.callout, scale: interfaceScale).weight(.medium))
-                if let error = notices.switchError {
-                    Text(error)
-                        .font(.yardlet(.caption, scale: interfaceScale))
-                        .foregroundStyle(.warningTint)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
+            if !NewDesign.isOn { actions(accounts: accounts, usageReset: usageReset) }
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -114,6 +56,74 @@ struct UsageLimitCard: View {
             guard let resetsAt = limit.resetsAt, resetsAt > now else { return }
             try? await Task.sleep(for: .seconds(max(0, resetsAt.timeIntervalSinceNow)))
             if !Task.isCancelled { now = Date() }
+        }
+    }
+
+    @ViewBuilder
+    private func actions(accounts: UsageLimitAccounts?,
+                         usageReset: (choice: AccountChoice, context: UsageResetContext)?) -> some View {
+        if let notices, offersActions {
+            ControlRowLayout(spacing: NewDesign.isOn ? 8 : 14, rowSpacing: 8) {
+                if let usageReset {
+                    UsageResetButton(choice: usageReset.choice, placement: .limitCard)
+                        .environment(\.usageResetContext, usageReset.context)
+                }
+                if let load = notices.hostUsageReset {
+                    RemoteUsageResetButton(load: load, use: notices.useHostUsageReset)
+                }
+                if let accounts, !accounts.others.isEmpty {
+                    Button { showsAccounts.toggle() } label: {
+                        HStack(spacing: 4) {
+                            Text(L10n.string("Continue with another account"))
+                            Image(systemName: "chevron.down").font(.system(size: 8 * interfaceScale, weight: .semibold))
+                        }
+                    }
+                    .limitActionStyle()
+                    .fixedSize()
+                    .parityPointer()
+                    .popover(isPresented: $showsAccounts) {
+                        AccountList(mode: .continueAfterLimit(accounts.session), store: accounts.store,
+                            runtimeSelections: accounts.runtimeSelections,
+                            onChoose: { choice in
+                                showsAccounts = false
+                                if let connection = choice.switchTarget { notices.continueWithAccount(connection) }
+                            }, maxListHeight: 330)
+                            .padding(16).frame(width: 610)
+                    }
+                } else if let hostAccounts = notices.hostAccounts {
+                    UsageLimitHostAccountMenu(load: hostAccounts, choose: notices.continueWithHostAccount)
+                }
+                if NewDesign.isOn, harnessSwitch != nil, let taskFocus {
+                    Button(L10n.string("Continue with another AI")) { taskFocus.move(to: .modelMenu) }
+                        .limitActionStyle()
+                        .fixedSize()
+                        .parityPointer()
+                }
+                if let resetsAt = limit.resetsAt, resetsAt > now {
+                    if let setAutoContinue = notices.setAutoContinue {
+                        Toggle(L10n.string("Auto-continue when limits reset"), isOn: Binding(
+                            get: { isArmed },
+                            set: { setAutoContinue($0, resetsAt) }
+                        ))
+                        .toggleStyle(.paritySwitch)
+                        .controlSize(.mini)
+                        .fixedSize()
+                    }
+                } else if limit.resetsAt != nil, let resume = notices.continueAfterReset {
+                    Button(L10n.string("Resume")) { resume(entryID) }
+                        .limitActionStyle()
+                        .fixedSize()
+                        .parityPointer()
+                }
+            }
+            .font(.yardlet(.callout, scale: interfaceScale).weight(.medium))
+            if let error = notices.switchError {
+                Text(error)
+                    .font(.yardlet(.caption, scale: interfaceScale))
+                    .foregroundStyle(.warningTint)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
 
@@ -154,11 +164,21 @@ private struct UsageLimitHostAccountMenu: View {
                 Image(systemName: "chevron.down").font(.system(size: 8 * interfaceScale, weight: .semibold))
             }
         }
-        .menuStyle(.borderlessButton)
+        .limitMenuStyle()
         .menuIndicator(.hidden)
         .fixedSize()
         .parityPointer()
         .task { accounts = await load() }
+    }
+}
+
+extension View {
+    @ViewBuilder func limitActionStyle() -> some View {
+        if NewDesign.isOn { designButton(.secondary, height: DesignMetrics.small) } else { buttonStyle(.borderless) }
+    }
+
+    @ViewBuilder fileprivate func limitMenuStyle() -> some View {
+        if NewDesign.isOn { menuStyle(.button).limitActionStyle() } else { menuStyle(.borderlessButton) }
     }
 }
 

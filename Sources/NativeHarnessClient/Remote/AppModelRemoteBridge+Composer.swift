@@ -27,18 +27,20 @@ extension AppModelRemoteBridge {
                 Task { @MainActor in self?.composerMayHaveChanged(id) }
             }
         }
+        let answered = answeredComposer[id]
         answeredComposer[id] = state
+        if let answered, answered != state { changeHandler?(.composerState(id.uuidString)) }
         return state
     }
 
     private func composerMayHaveChanged(_ id: UUID) {
         watchesComposer.remove(id)
-        guard let answered = answeredComposer[id] else { return }
+        guard answeredComposer[id] != nil else { return }
         guard watched.contains(id) else {
             answeredComposer[id] = nil
             return
         }
-        if watchComposer(of: id) != answered { changeHandler?(.composerState(id.uuidString)) }
+        _ = watchComposer(of: id)
     }
 
     private static func readComposerState(session: SessionRecord, model: AppModel) -> RemoteComposerState {
@@ -55,7 +57,8 @@ extension AppModelRemoteBridge {
         return RemoteComposerState(nextMessageSuggestion: RemoteText.short(suggestion, RemoteText.userLimit),
             queuePaused: model.followUps.isPaused(session.id), connectors: rows,
             toolListFollowsNextTurn: list?.toolListFollowsNextTurn ?? false,
-            notice: RemoteText.short(draft.notice, RemoteText.errorLimit))
+            notice: RemoteText.short(draft.notice, RemoteText.errorLimit),
+            harnessSwitch: NewDesign.isOn && !model.store.isTemporary(session.id) ? switchState(of: session, in: model) : nil)
     }
 
     func composerAction(taskID: String, action: String, itemID: String?, value: String?) async -> Result<RemoteComposerState, RemoteError> {

@@ -46,12 +46,18 @@ struct UsageResetButtonContent<Confirmation: View>: View {
     @ViewBuilder var confirmation: () -> Confirmation
 
     var body: some View {
-        Button { showsConfirmation = true } label: { label }
-            .buttonStyle(.borderless)
+        styled(Button { showsConfirmation = true } label: { label })
             .fixedSize()
             .parityPointer()
             .help(L10n.string("Use a reset to restore this account's usage limits now"))
             .popover(isPresented: $showsConfirmation, arrowEdge: .bottom, content: confirmation)
+    }
+
+    @ViewBuilder private func styled(_ button: some View) -> some View {
+        switch placement {
+        case .accountLimits: button.buttonStyle(.borderless)
+        case .limitCard: button.limitActionStyle()
+        }
     }
 
     @ViewBuilder private var label: some View {

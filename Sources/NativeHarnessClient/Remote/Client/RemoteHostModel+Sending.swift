@@ -21,7 +21,8 @@ struct RemoteMessagePress {
 extension RemoteHostModel {
     func sendMessage(_ request: RemoteRequest, press: RemoteMessagePress = RemoteMessagePress(at: .now),
                      isUnchanged: @MainActor () -> Bool) async -> Bool {
-        let answer = await answer(to: request, press: press, isUnchanged: isUnchanged)
+        let startsSwitch = request.taskID.map(holdsHarnessSwitch) == true
+        let answer = await answer(to: request, press: press, isRepeatSafe: startsSwitch ? false : nil, isUnchanged: isUnchanged)
         if !answer.ok { refuse(answer.error, of: request.taskID) }
         return answer.ok
     }
@@ -40,7 +41,8 @@ extension RemoteHostModel {
             let answer = await response(to: request)
             quiet.cancel()
             guard answer.error == Self.notConnected,
-                  await isBack(for: press, isRepeatSafe: isRepeatSafe, isUnchanged: isUnchanged) else { return answer }
+                  await isBack(for: press, isRepeatSafe: isRepeatSafe, isUnchanged: isUnchanged),
+                  await goesToSameHarness(request), isUnchanged() else { return answer }
         }
     }
 

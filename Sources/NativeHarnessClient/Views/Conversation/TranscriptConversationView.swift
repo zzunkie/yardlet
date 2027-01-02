@@ -11,6 +11,7 @@ struct TranscriptConversationView: View {
     var turnWindowCount = ConversationTurnWindow.initialTurnCount
     var isLoading = false
     var renderState: ConversationRenderState? = nil
+    var ownTurns = HarnessSwitchOwnTurns.all
 
     var body: some View {
         ConversationTimeline(
@@ -23,7 +24,8 @@ struct TranscriptConversationView: View {
             actions: actions,
             turnWindowCount: turnWindowCount,
             isLoading: isLoading,
-            renderState: renderState
+            renderState: renderState,
+            ownTurns: ownTurns
         )
     }
 }

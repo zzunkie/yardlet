@@ -1711,8 +1711,8 @@ enum ContextBundleBuilder {
                         messageIndex: index,
                         itemKey: message.itemKey,
                         isDirectPerson: true,
-                        renderedBlock: message.text,
-                        tokenCost: ContextBundleTokenEstimator.estimate(message.text) + 1
+                        renderedBlock: ContextBundleStructure.escaped(message.text),
+                        tokenCost: ContextBundleTokenEstimator.estimate(ContextBundleStructure.escaped(message.text)) + 1
                     )
                     let formatted = formatRecentMessage(message)
                     recentTimeline.append(RecentTimelineEntry(
@@ -2577,6 +2577,23 @@ enum ContextBundleBuilder {
     private static let interveningInstructionsTitle = "Intervening Instructions and Decisions"
     private static let interveningConversationTitle = "Intervening Conversation"
 
+    static let emptyBodies: Set<String> = [
+        "(No initial user request recorded.)",
+        "(No new instructions from the person.)",
+        "(No additional instructions beyond the initial request.)",
+        "(No direct person instructions recorded.)",
+        "(No agent replies yet.)",
+        "(None)",
+    ]
+
+    static func titles(of kind: ContextBundleSectionKind) -> [String] {
+        switch kind {
+        case .userInstructionsAndDecisions: [kind.defaultTitle, interveningInstructionsTitle]
+        case .recentConversation: [kind.defaultTitle, interveningConversationTitle]
+        case .initialRequest, .changedFiles, .localArchiveSearchNote, .custom: [kind.defaultTitle]
+        }
+    }
+
     private static func tail(of text: String, maxTokens: Int) -> String {
         guard ContextBundleTokenEstimator.estimate(text) > maxTokens else { return text }
         var low = 0
@@ -2599,7 +2616,7 @@ enum ContextBundleBuilder {
         } else {
             label = "**Assistant:**"
         }
-        return "\(label)\n[Beginning of this reply omitted to stay within the token budget; its end follows.]\n…\(tail)"
+        return "\(label)\n[Beginning of this reply omitted to stay within the token budget; its end follows.]\n…\(ContextBundleStructure.escaped("…" + tail).dropFirst())"
     }
 
     private static func formatDelegatedInitialRequest(
@@ -2615,7 +2632,7 @@ enum ContextBundleBuilder {
         } else {
             header = "[Delegated from parent task]"
         }
-        return "\(header)\n\(text)"
+        return "\(header)\n\(ContextBundleStructure.escaped(text))"
     }
 
     private static func formatUserInstruction(
@@ -2630,7 +2647,7 @@ enum ContextBundleBuilder {
                 lines.append(line.isEmpty ? ">" : "> \(line)")
             }
         }
-        lines.append(text)
+        lines.append(ContextBundleStructure.escaped(text))
         return lines.joined(separator: "\n")
     }
 
@@ -2648,33 +2665,34 @@ enum ContextBundleBuilder {
         } else {
             qualifier = isAnswer ? "Quoted person answer" : "Quoted"
         }
-        return "[User #\(userNumber) (\(qualifier))]\n\(text)"
+        return "[User #\(userNumber) (\(qualifier))]\n\(ContextBundleStructure.escaped(text))"
     }
 
     private static func formatRecentMessage(_ message: NormalizedMessage) -> String {
+        let text = ContextBundleStructure.escaped(message.text)
         switch message.kind {
         case .person:
-            return "**User:**\n\(message.text)"
+            return "**User:**\n\(text)"
         case .quotedPerson:
-            return "**User:**\n\(message.text)"
+            return "**User:**\n\(text)"
         case let .delegatedParent(_, senderName):
             let label = senderName.map { "**Delegated from \"\($0)\":**" } ?? "**Delegated from parent task:**"
-            return "\(label)\n\(message.text)"
+            return "\(label)\n\(text)"
         case let .taskReport(senderName):
             let label = senderName.map { "**Task Message (\"\($0)\"):**" } ?? "**Task Message:**"
-            return "\(label)\n\(message.text)"
+            return "\(label)\n\(text)"
         case let .externalAgent(senderName):
             let label = senderName.map { "**External Agent (\"\($0)\"):**" } ?? "**External Agent:**"
-            return "\(label)\n\(message.text)"
+            return "\(label)\n\(text)"
         case let .scheduledTask(name):
             let label = name.map { "**Scheduled Task (\"\($0)\"):**" } ?? "**Scheduled Task:**"
-            return "\(label)\n\(message.text)"
+            return "\(label)\n\(text)"
         case let .taskNotification(status):
             let label = status.map { "**Task Notification (\($0)):**" } ?? "**Task Notification:**"
-            return "\(label)\n\(message.text)"
+            return "\(label)\n\(text)"
         case let .agent(role):
             let label = role == "assistant-plan" ? "**Assistant (Plan):**" : "**Assistant:**"
-            return "\(label)\n\(message.text)"
+            return "\(label)\n\(text)"
         }
     }
 }

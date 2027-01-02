@@ -27,6 +27,7 @@ struct ConversationTimeline: View {
     var isLoading = false
     var renderState: ConversationRenderState? = nil
     var interleaved: ChainedConversationTurns? = nil
+    var ownTurns = HarnessSwitchOwnTurns.all
 
     @State private var ownRenderState = ConversationRenderState()
     @State private var addedTurnCount = 0
@@ -73,7 +74,7 @@ struct ConversationTimeline: View {
         let context = itemContext(presentation, dockedPlanTurnID: planTurnID)
         let _ = NewDesign.isOn ? marks.update(rows: turns) : ()
         let switchMarks = harnessSwitch.map { services in
-            HarnessSwitchMark.placements(services.marks, in: loaded.rows.turns.turns, codexTurnIDs: codexTurnIDs)
+            services.placed ?? HarnessSwitchMark.placements(services.marks, in: loaded.rows.turns.turns, codexTurnIDs: codexTurnIDs)
         } ?? [:]
         let latestRequestID = latestRequest.id(
             firstTurnID: whole.turns.first?.id, latestTurnID: railTurns.last?.id,
@@ -242,7 +243,7 @@ struct ConversationTimeline: View {
         return { Set(state.thread?.turns.map(\.id) ?? []) }
     }
 
-    private func project() -> ConversationPresentation {
+    func project() -> ConversationPresentation {
         let cache = rendering.projection
         var presentation: ConversationPresentation
         switch source {
@@ -251,7 +252,7 @@ struct ConversationTimeline: View {
             if let interleaved {
                 let others = cache.transcript(interleaved.turns, harness: interleaved.harness, status: .ready,
                                               latestTurnIsComplete: true)
-                presentation.turns = ChainedConversation.mergedTurns(others.turns, into: presentation.turns,
+                presentation.turns = ChainedConversation.mergedTurns(cache.readOnly(others.turns), into: presentation.turns,
                                                                      hasEarlier: presentation.earlier != .none,
                                                                      codexStarts: interleaved.codexStarts)
             }
@@ -264,6 +265,7 @@ struct ConversationTimeline: View {
         case let .presented(presented):
             presentation = presented
         }
+        presentation.keepChanges(to: ownTurns, by: cache)
         presentation.appendHeldRequests(actions.heldRequests)
         return presentation
     }

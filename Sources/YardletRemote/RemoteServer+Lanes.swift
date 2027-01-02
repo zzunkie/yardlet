@@ -47,6 +47,7 @@ extension RemoteRequest {
              let .chooseAnswer(id, _, _, _, _), let .actOnSuggestion(id, _, _, _), let .taskAction(id, _), let .archiveTask(id),
              let .openOriginalConversation(id), let .setTaskSetting(id, _, _, _), let .composerAction(id, _, _, _),
              let .runComposerCommand(id, _, _), let .editMessage(id, _, _), let .forkTask(id, _, _): .task(id)
+        case let .harnessSwitch(id, action): action.isCommand ? .task(id) : .controls(id)
         case let .subtask(id, _, stop): stop ? .task(id) : .subtasks(id)
         case let .fileRewind(id, action, _, _, _): action == .restore ? .task(id) : .rewind(id)
         case let .taskSettings(id, _, _), let .composerCommands(id): .controls(id)

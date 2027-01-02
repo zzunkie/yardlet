@@ -1044,7 +1044,8 @@ struct TaskConversationView: View {
                 isLoading: isReadingSavedConversation,
                 renderState: renderState,
                 interleaved: codexThread == nil ? nil : ChainedConversationTurns.others(
-                    of: transcript, chain: sessionChain, codex: codexThread)
+                    of: transcript, chain: sessionChain, codex: codexThread),
+                ownTurns: ownTurns
             )
         } else {
             TranscriptConversationView(
@@ -1057,9 +1058,15 @@ struct TaskConversationView: View {
                 placement: placement,
                 turnWindowCount: turnWindowCount,
                 isLoading: isReadingSavedConversation,
-                renderState: renderState
+                renderState: renderState,
+                ownTurns: ownTurns
             )
         }
+    }
+
+    var ownTurns: HarnessSwitchOwnTurns {
+        HarnessSwitchOwnTurns(chain: sessionChain, harness: harness, providerSessionID: providerSessionID,
+                              thread: codexTaskState?.thread)
     }
 }
 

@@ -17,6 +17,7 @@ final class RemoteConversationModel {
     var autoContinueRefusals = 0
     private(set) var suggestions: [String: RemoteItem] = [:]
     private(set) var suggestionOrder: [String] = []
+    private(set) var switchMarks: [String: HarnessSwitchMark] = [:]
 
     @ObservationIgnored private(set) var cursor: String?
     @ObservationIgnored private var items = RemoteConversationItems()
@@ -36,6 +37,12 @@ final class RemoteConversationModel {
         self.harness = harness
         self.hostName = hostName
         presentation = ConversationPresentation(harness: harness, turns: [])
+    }
+
+    func follow(_ harness: HarnessKind) {
+        guard !presentation.isDrawn(for: harness) else { return }
+        self.harness = harness
+        publish()
     }
 
     func load(_ page: [RemoteItem], cursor: String?, hasOlder: Bool) {
@@ -163,6 +170,7 @@ final class RemoteConversationModel {
         var version: Int
         var turn: ConversationTurn
         var suggestions: [RemoteItem]
+        var mark: HarnessSwitchMark?
     }
 
     private func publish() {
@@ -175,6 +183,7 @@ final class RemoteConversationModel {
         var pending: Set<String> = []
         var suggestions: [String: RemoteItem] = [:]
         var suggestionOrder: [String] = []
+        var marks: [String: HarnessSwitchMark] = [:]
         for run in runs {
             let key = ObjectIdentifier(run)
             let entry: Projected
@@ -183,7 +192,8 @@ final class RemoteConversationModel {
             } else {
                 entry = Projected(version: run.version,
                                   turn: RemoteTurnProjection.turn(run.items, turnID: run.turnID, details: details, hostName: hostName),
-                                  suggestions: run.items.filter { $0.suggestionId != nil })
+                                  suggestions: run.items.filter { $0.suggestionId != nil },
+                                  mark: run.items.lazy.compactMap(\.switchMark).first.map(HarnessSwitchMark.init))
                 projectedTurnCount += 1
             }
             kept[key] = entry
@@ -196,6 +206,7 @@ final class RemoteConversationModel {
                 turn = ConversationTurn(id: "\(turn.id)#\(turns.count)", status: turn.status, timing: turn.timing)
             }
             for request in turn.requests { pending.insert(request.id) }
+            if let mark = entry.mark { marks[turn.id] = mark }
             turns.append(turn)
         }
         projected = kept
@@ -209,6 +220,7 @@ final class RemoteConversationModel {
         next.pendingRequestIDs = pending
         if let limit, limit.options?.isEmpty == false { next.limitCardEntryID = RemoteTurnProjection.uuid(limit.id) }
         presentation = next
+        if marks != switchMarks { switchMarks = marks }
         if suggestions != self.suggestions { self.suggestions = suggestions }
         if suggestionOrder != self.suggestionOrder { self.suggestionOrder = suggestionOrder }
         let waiting = items.runs.last?.items.filter { $0.queued == true } ?? []

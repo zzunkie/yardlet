@@ -118,6 +118,7 @@ final class AppModelRemoteBridge: RemoteBridge {
         snapshot.hostCalendar = true
         snapshot.hostMail = LiveMailSockets.isSupported
         snapshot.mailCalendarV2 = true
+        snapshot.harnessSwitch = NewDesign.isOn
         return snapshot
     }
 
@@ -367,9 +368,10 @@ final class AppModelRemoteBridge: RemoteBridge {
         for wait in model.browserHandoffWaits[session.id] ?? [] {
             result = RemoteConversationProjection.handoff(wait, site: model.browserHandoffSite(wait, in: session.id), into: result)
         }
-        return withTurnOptions(withLimitActions(withSuggestionStates(result, of: session, in: model), presentation: presentation,
-                                                of: session, in: model),
-                               presentation: presentation, of: session, in: model)
+        result = withTurnOptions(withLimitActions(withSuggestionStates(result, of: session, in: model), presentation: presentation,
+                                                  of: session, in: model),
+                                 presentation: presentation, of: session, in: model)
+        return withSwitchMarks(result, presentation: presentation, of: session, in: model)
     }
 
     private func withLimitActions(_ conversation: RemoteConversation, presentation: ConversationPresentation,
@@ -1605,11 +1607,14 @@ final class AppModelRemoteBridge: RemoteBridge {
                 presentation.join(ChainedConversationTurns.others(of: model.transcript(for: session.id), chain: session.sessionChain,
                                                                   codex: state), by: cache)
             }
+            presentation.keepChanges(to: model.harnessSwitchOwnTurns(of: session), by: cache)
             return presentation
         }
-        return cache.transcript(
+        var presentation = cache.transcript(
             model.transcript(for: session.id), harness: session.harness, status: session.status,
             latestTurnIsComplete: session.completionState == .completed)
+        presentation.keepChanges(to: model.harnessSwitchOwnTurns(of: session), by: cache)
+        return presentation
     }
 
     static func lastTurn(of session: SessionRecord, in model: AppModel) -> ReviewLastTurn {

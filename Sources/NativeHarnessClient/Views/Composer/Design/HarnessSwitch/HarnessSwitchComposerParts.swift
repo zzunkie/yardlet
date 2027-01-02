@@ -56,7 +56,7 @@ struct HarnessSwitchBar: View {
                         HarnessSwitchPreview(
                             title: L10n.format("What %@ receives", state.target.displayName), text: state.context,
                             notes: state.notes, mode: state.carry == nil ? nil : state.mode,
-                            setMode: services.setMode)
+                            setMode: services.setMode, reading: services.reading(nil))
                     }
             }
         }

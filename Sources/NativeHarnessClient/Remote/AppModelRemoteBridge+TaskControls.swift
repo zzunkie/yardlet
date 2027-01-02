@@ -320,8 +320,14 @@ extension AppModelRemoteBridge {
         return conversation
     }
 
+    static func switchPendingRefusal(of session: SessionRecord, in model: AppModel) -> RemoteError? {
+        guard model.harnessSwitchIsPending(session) else { return nil }
+        return RemoteError(.busy, "The task's switch to another AI is not finished", reason: .changing)
+    }
+
     func editMessage(taskID: String, turnID: String, text: String) async -> RemoteError? {
         guard let model, let session = session(taskID) else { return RemoteError(.notFound) }
+        if let refusal = Self.switchPendingRefusal(of: session, in: model) { return refusal }
         guard let turn = presentation(of: session, in: model).turns.first(where: { $0.id == turnID }),
               Self.turnOptions(turn, canBranch: true).contains("edit") else {
             return RemoteError(.notAllowed, "This message can no longer be edited")
@@ -357,6 +363,7 @@ extension AppModelRemoteBridge {
 
     func forkTask(taskID: String, turnID: String?) async -> Result<String, RemoteError> {
         guard let model, let session = session(taskID) else { return .failure(RemoteError(.notFound)) }
+        if let refusal = Self.switchPendingRefusal(of: session, in: model) { return .failure(refusal) }
         let turns = presentation(of: session, in: model).turns
         let canBranch = HarnessPresentationPolicy(harness: session.harness).usesCodexTimeline || model.canBranch(session)
         guard let turn = turnID.map({ id in turns.first { $0.id == id } }) ?? turns.last,

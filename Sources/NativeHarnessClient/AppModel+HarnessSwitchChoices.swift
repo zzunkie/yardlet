@@ -40,16 +40,17 @@ extension AppModel {
                                    runtimeExecutableURL: selected)
     }
 
-    func chooseHarnessForNextMessage(_ harness: HarnessKind, in id: UUID) async throws {
+    func chooseHarnessForNextMessage(_ harness: HarnessKind, in id: UUID, permit: HarnessSwitchPermit? = nil) async throws {
+        try await checkHarnessSwitch(to: harness, in: id, for: permit)
         guard let record = store.session(id) else { return }
         guard composerDrafts.tasks.existingDraft(for: id)?.startsPlannedSwitch == true else {
-            return try await chooseNextHarness(harness, in: id)
+            return try await chooseNextHarness(harness, in: id, permit: permit)
         }
         guard record.harness == harness else { throw HarnessSwitchError.busy }
         endPlannedHarnessSwitch(id)
     }
 
-    private func chooseNextHarness(_ harness: HarnessKind, in id: UUID) async throws {
+    private func chooseNextHarness(_ harness: HarnessKind, in id: UUID, permit: HarnessSwitchPermit?) async throws {
         guard store.session(id) != nil else { return }
         let draft = composerDrafts.tasks.draft(for: id)
         let retries = draft.plannedSwitchFailed && !draft.startsPlannedSwitch
@@ -68,14 +69,15 @@ extension AppModel {
         do {
             try await retakeHarnessSwitchSend(id)
             guard let record = store.session(id) else { return }
-            try await choose(harness, for: record, draft: draft)
+            try await choose(harness, for: record, draft: draft, permit: permit)
         } catch {
             if draft.plannedSwitch != nil { draft.plannedSwitchFailed = true }
             throw error
         }
     }
 
-    private func choose(_ harness: HarnessKind, for record: SessionRecord, draft: TaskComposerDraft) async throws {
+    private func choose(_ harness: HarnessKind, for record: SessionRecord, draft: TaskComposerDraft,
+                        permit: HarnessSwitchPermit?) async throws {
         let id = record.id
         let keeps: (() -> Bool)? = draft.dropsFailedSwitch != nil ? { draft.dropsFailedSwitch == false }
             : draft.plannedSwitch == harness ? { draft.plannedSwitch == harness } : nil
@@ -101,11 +103,12 @@ extension AppModel {
         guard let target = harnessSwitchTarget(harness, for: record) else { throw HarnessSwitchError.busy }
         guard isIdleForHarnessSwitch(record) else {
             if draft.plannedSwitchFailed { throw HarnessSwitchError.busy }
+            if draft.plannedSwitch != harness || draft.plannedSwitchPermit != nil { draft.plannedSwitchPermit = permit }
             draft.plannedSwitch = harness
             scheduleShellDelivery(for: id)
             return
         }
-        try await switchHarness(of: record, to: target, while: keeps)
+        try await switchHarness(of: record, to: target, permit: permit, while: keeps)
         if let keeps, !keeps() {
             if draft.dropsFailedSwitch == true { letGoOfPlannedSwitch(id) }
             return
@@ -158,8 +161,18 @@ extension AppModel {
 
     private func startPlannedHarnessSwitch(in id: UUID, draft: TaskComposerDraft) async -> Bool {
         guard let harness = draft.plannedSwitch, let record = store.session(id), isIdleForHarnessSwitch(record) else { return true }
+        let planned = draft.plannedSwitchID, permit = draft.plannedSwitchPermit
         do {
-            try await chooseNextHarness(harness, in: id)
+            try await checkHarnessSwitch(to: harness, in: id, for: permit)
+        } catch {
+            guard draft.plannedSwitchID == planned else { return true }
+            draft.plannedSwitchFailed = true
+            draft.notice = error.localizedDescription
+            return false
+        }
+        guard draft.plannedSwitchID == planned else { return true }
+        do {
+            try await chooseNextHarness(harness, in: id, permit: permit)
             return true
         } catch {
             draft.notice = error.localizedDescription
@@ -227,15 +240,13 @@ extension AppModel {
         agentTools != nil && AgentToolInjectionRoute.route(for: harness) != nil
     }
 
-    func keepHarnessSwitch(_ id: UUID) async {
-        guard store.session(id)?.sessionChain?.pending?.phase == .uncertain else { return }
-        composerDrafts.tasks.draft(for: id).clearPlannedSwitch()
+    @discardableResult
+    func keepHarnessSwitch(_ id: UUID) async -> HarnessSwitchSettlement {
         await resolveUncertainHarnessSwitch(id, delivered: true)
     }
 
-    func undoHarnessSwitch(_ id: UUID) async {
-        guard let pending = store.session(id)?.sessionChain?.pending, pending.phase == .uncertain else { return }
-        composerDrafts.tasks.draft(for: id).clearPlannedSwitch()
-        await settleHarnessSwitch(id, as: .notDelivered, restoring: pending.send?.messageText)
+    @discardableResult
+    func undoHarnessSwitch(_ id: UUID) async -> HarnessSwitchSettlement {
+        await resolveUncertainHarnessSwitch(id, delivered: false)
     }
 }

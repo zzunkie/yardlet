@@ -65,11 +65,11 @@ struct ModelPickerHarnessButton: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(row.harness.displayName)
                         .font(.parity(.control, weight: row.isSelected ? .medium : .regular, scale: interfaceScale))
-                        .foregroundStyle(ParityTheme.text)
+                        .foregroundStyle(row.isEnabled ? ParityTheme.text : ParityTheme.text2)
                     if let note = row.note {
                         Text(note)
                             .font(.parity(.caption, scale: interfaceScale))
-                            .foregroundStyle(ParityTheme.statusWarning)
+                            .foregroundStyle(row.isEnabled ? ParityTheme.statusWarning : ParityTheme.text2)
                     } else {
                         ForEach(row.limits) { limit in
                             Text(limit.text)
@@ -101,7 +101,8 @@ struct ModelPickerHarnessButton: View {
         .buttonStyle(.plain)
         .designFocusRing(in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .parityPointer()
-        .onHover { isHovering = $0 }
+        .onHover { isHovering = $0 && row.isEnabled }
+        .disabled(!row.isEnabled)
         .accessibilityAddTraits(row.isSelected ? .isSelected : [])
     }
 }

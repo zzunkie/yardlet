@@ -23,7 +23,7 @@ struct ModelPickerPanel: View {
 
     var body: some View {
         let layout = source.layout(menu: menu, isLoading: isLoading, recents: shownRecents ?? recents,
-                                   switching: switching?.choices)
+                                   switching: switching?.choices, canFix: switching?.fix != nil)
         VStack(alignment: .leading, spacing: 0) {
             if !layout.recents.isEmpty {
                 HStack(spacing: 8) {
@@ -91,7 +91,7 @@ struct ModelPickerPanel: View {
             return
         }
         if switching.choices.blocks(harness) {
-            switching.fix(harness)
+            switching.fix?(harness)
         } else {
             Task { await switching.choose(harness) }
         }

@@ -2,7 +2,7 @@ import Foundation
 
 extension AppModel {
     @discardableResult
-    func switchHarness(of source: SessionRecord, to target: HarnessSwitchTarget,
+    func switchHarness(of source: SessionRecord, to target: HarnessSwitchTarget, permit: HarnessSwitchPermit? = nil,
                        while keeps: (() -> Bool)? = nil) async throws -> SessionRecord {
         guard let current = store.session(source.id), !store.isTemporary(current.id) else { throw HarnessSwitchError.busy }
         let wanted = { keeps?() ?? true }
@@ -11,7 +11,7 @@ extension AppModel {
            chain.entry(pending.originEntryID)?.harness == target.harness {
             return try await cancelHarnessSwitch(of: current.id, while: wanted) ?? current
         }
-        guard let switched = try await prepareSwitch(of: current, to: target, while: wanted) else {
+        guard let switched = try await prepareSwitch(of: current, to: target, permit: permit, while: wanted) else {
             return store.session(current.id) ?? current
         }
         guard wanted() else { return try await undoSwitch(back: current) }
@@ -50,7 +50,7 @@ extension AppModel {
         return record
     }
 
-    private func prepareSwitch(of current: SessionRecord, to target: HarnessSwitchTarget,
+    private func prepareSwitch(of current: SessionRecord, to target: HarnessSwitchTarget, permit: HarnessSwitchPermit?,
                                while wanted: () -> Bool) async throws -> SessionRecord? {
         guard isIdleForHarnessSwitch(current) else { throw HarnessSwitchError.busy }
         let base = Self.withoutPreparedSwitch(current)
@@ -76,7 +76,13 @@ extension AppModel {
            await nativeSessionIsGone(entry, workspaceURL: origin.workspaceURL) {
             chain.markSessionGone(entry.id)
         }
+        let elevates = chain.activeEntry.map {
+            HarnessSwitchPermissions.mayRunWithoutAsking(
+                leaving: $0, to: target.harness,
+                returningTo: chain.returnEntry(for: target, device: TaskSessionChain.thisDevice))
+        } ?? true
         try await prepare(&chain, of: origin, to: target, archive: archive, at: now)
+        try await permit?.read().check(elevates: elevates)
         guard let unchanged = store.session(latest.id), unchanged.harness == latest.harness,
               unchanged.providerSessionID == latest.providerSessionID, unchanged.sessionChain == latest.sessionChain,
               isIdleForHarnessSwitch(unchanged), handlesBySessionID[latest.id] == nil else { throw HarnessSwitchError.busy }

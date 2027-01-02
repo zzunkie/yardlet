@@ -879,7 +879,7 @@ struct PlanLimitBanner: View {
                 Text(limit.message + " " + limit.warning)
                     .fixedSize(horizontal: false, vertical: true)
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 14) { actions }.fixedSize()
+                    HStack(spacing: NewDesign.isOn ? 8 : 14) { actions }.fixedSize()
                     VStack(alignment: .leading, spacing: 6) { actions }
                 }
             }
@@ -899,13 +899,22 @@ struct PlanLimitBanner: View {
     @ViewBuilder private var actions: some View {
         if let continueElsewhere {
             Button(L10n.string("Continue with another AI"), action: continueElsewhere)
-                .buttonStyle(.bordered).controlSize(.small).parityPointer()
+                .planLimitActionStyle()
         }
         if let switchAccount {
             Button(L10n.string("Switch account"), action: switchAccount)
-                .buttonStyle(.bordered).controlSize(.small).parityPointer()
+                .planLimitActionStyle()
         }
-        Button(L10n.string("Send anyway"), action: send)
-            .buttonStyle(.bordered).controlSize(.small).parityPointer()
+        Button(L10n.string("Send anyway"), action: send).planLimitActionStyle()
+    }
+}
+
+private extension View {
+    @ViewBuilder func planLimitActionStyle() -> some View {
+        if NewDesign.isOn {
+            designButton(.secondary, height: DesignMetrics.small)
+        } else {
+            buttonStyle(.bordered).controlSize(.small).parityPointer()
+        }
     }
 }
