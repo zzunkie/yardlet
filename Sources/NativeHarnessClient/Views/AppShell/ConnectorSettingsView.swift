@@ -241,6 +241,7 @@ private struct ConnectorRow: View {
     @State private var clientID = ""
     @State private var clientSecret = ""
     @State private var confirmsRemoval = false
+    @State private var editingSignature: (id: UUID, address: String)?
 
     private typealias Entry = ConnectorSettingsProjection.Entry
 
@@ -308,6 +309,11 @@ private struct ConnectorRow: View {
         .padding(.vertical, ParitySpace.s12)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(record.displayName)
+        .sheet(isPresented: Binding(get: { editingSignature != nil }, set: { if !$0 { editingSignature = nil } })) {
+            if let target = editingSignature {
+                MailSignatureSheet(accountID: target.id, address: target.address)
+            }
+        }
     }
 
     private func gitHubCode(_ code: String) -> some View {
@@ -471,6 +477,8 @@ private struct ConnectorRow: View {
                 .disabled(isRemote && center.activity[record.id] != nil)
         case .disconnect: Button(item.title) { center.disconnect(record.id) }
         case .accounts: Button(item.title) { if let preset = record.preset { onSetUp(preset) } }
+        case let .mailSignature(accountID, address):
+            Button(item.title) { editingSignature = (accountID, address) }
         case let .privacySettings(kind): Button(item.title) { NSWorkspace.shared.open(kind.privacySettingsURL) }
         case .useToken: Button(item.title) { entering = .token }
         case .useClient:

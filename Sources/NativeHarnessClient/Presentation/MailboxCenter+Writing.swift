@@ -34,7 +34,9 @@ extension MailboxCenter {
         let kind: MailComposition.Kind = answered == nil && (message.references ?? "").isEmpty ? .new : .reply
         var composition = MailComposition(accountID: key.accountID, kind: kind, threadID: key.threadID, draftID: draftID,
                                           to: line(message.to), cc: line(message.cc), bcc: line(message.bcc),
-                                          subject: message.subject, body: message.text, inReplyTo: answered?.messageID,
+                                          subject: message.subject, body: message.text,
+                                          htmlBody: message.html.flatMap { $0.isEmpty ? nil : MailRichText.sanitizeHTML($0) },
+                                          inReplyTo: answered?.messageID,
                                           references: references.isEmpty ? nil : references)
         composition.keepsDraftFiles = !message.attachments.isEmpty
         composition.originalFiles = message.attachments.map(\.name)

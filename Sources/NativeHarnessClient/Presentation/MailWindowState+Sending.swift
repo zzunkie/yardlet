@@ -6,6 +6,8 @@ extension MailWindowState {
         composition = nil
         writingFailure = nil
         center.writing.forget(current.id)
+        cleanStagedFiles(of: current)
+        aiDraft.clear()
         let previous = lastSave
         let isSaved = !isChanged(current)
         Task {
@@ -28,6 +30,12 @@ extension MailWindowState {
 
     func send(in center: MailboxCenter) {
         guard let current = composition, sendsAt == nil, !isSending else { return }
+        for field in [current.to, current.cc, current.bcc] {
+            if let bad = MailComposition.firstInvalidRecipient(in: field) {
+                writingFailure = GmailOutgoingMessage.Problem.invalidAddress(bad).localizedDescription
+                return
+            }
+        }
         guard !MailComposition.recipients(current.to + "," + current.cc + "," + current.bcc).isEmpty else {
             writingFailure = L10n.string("Add at least one recipient.")
             return
@@ -73,6 +81,8 @@ extension MailWindowState {
                     throw MailFailure.draftGone
                 }
                 center.writing.forget(current.id)
+                self.cleanStagedFiles(of: current)
+                self.aiDraft.clear()
                 guard !Task.isCancelled else { return }
                 if self.composition?.id == current.id { self.composition = nil }
                 self.follow(current, to: place, in: center, before: before)

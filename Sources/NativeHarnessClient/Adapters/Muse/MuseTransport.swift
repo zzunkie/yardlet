@@ -5,6 +5,14 @@ typealias MuseRawFrame = ACPRawFrame
 struct MuseLaunchConfiguration: Sendable {
     let arguments: [String]
     let workspaceURL: URL
+    let wrap: (@Sendable (BotProcessLaunch) throws -> BotFencedLaunch)?
+
+    init(arguments: [String], workspaceURL: URL,
+         wrap: (@Sendable (BotProcessLaunch) throws -> BotFencedLaunch)? = nil) {
+        self.arguments = arguments
+        self.workspaceURL = workspaceURL
+        self.wrap = wrap
+    }
 }
 
 protocol MuseTransport: Actor {
@@ -34,7 +42,8 @@ actor MuseProcessTransport: MuseTransport {
         try await core.start(
             ACPLaunchConfiguration(
                 arguments: configuration.arguments,
-                workspaceURL: configuration.workspaceURL
+                workspaceURL: configuration.workspaceURL,
+                wrap: configuration.wrap
             )
         )
     }

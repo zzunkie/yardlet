@@ -381,10 +381,18 @@ struct GmailOutgoingMessage: Equatable {
     var htmlBody: String?
     var inReplyTo: String?
     var references: String?
+    var inlineImages: [InlineImage] = []
     var attachments: [Attachment] = []
     var boundary = "yardlet-" + UUID().uuidString.lowercased()
 
     struct Attachment: Equatable {
+        var filename: String
+        var mimeType: String
+        var data: Data
+    }
+
+    struct InlineImage: Equatable {
+        var contentID: String
         var filename: String
         var mimeType: String
         var data: Data
@@ -447,6 +455,14 @@ struct GmailOutgoingMessage: Equatable {
     var raw: String { ConnectorOAuth.base64URL(Data(mime.utf8)) }
 
     private func bodyEntity(boundary: String) -> [String] {
+        guard !inlineImages.isEmpty else { return alternativeEntity(boundary: boundary) }
+        return ["Content-Type: multipart/related; boundary=\"\(boundary)\"", ""]
+            + ["--\(boundary)"] + alternativeEntity(boundary: boundary + "-alt")
+            + inlineImages.flatMap { ["--\(boundary)"] + Self.inlinePart($0) }
+            + ["--\(boundary)--", ""]
+    }
+
+    private func alternativeEntity(boundary: String) -> [String] {
         let plain = body ?? htmlBody.map(GmailText.plainText(fromHTML:)) ?? ""
         guard let htmlBody else { return Self.part("text/plain", plain) }
         return ["Content-Type: multipart/alternative; boundary=\"\(boundary)\"", ""]
@@ -462,13 +478,27 @@ struct GmailOutgoingMessage: Equatable {
     }
 
     private static func part(_ attachment: Attachment) -> [String] {
-        let name = attachment.filename
+        let name = MailRichText.sanitizedFilename(attachment.filename)
+        let mimeType = oneLine(attachment.mimeType)
         let quoted = name.unicodeScalars.allSatisfy(\.isASCII)
             ? name.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
             : encodedWords(name)
-        return ["Content-Type: \(attachment.mimeType); name=\"\(quoted)\"",
+        return ["Content-Type: \(mimeType); name=\"\(quoted)\"",
                 "Content-Disposition: attachment; filename=\"\(quoted)\"",
                 "Content-Transfer-Encoding: base64", "", base64Lines(attachment.data), ""]
+    }
+
+    private static func inlinePart(_ image: InlineImage) -> [String] {
+        let name = MailRichText.sanitizedFilename(image.filename)
+        let mimeType = MailRichText.sanitizedMIMEType(image.mimeType)
+        let cid = MailRichText.sanitizedContentID(image.contentID)
+        let quoted = name.unicodeScalars.allSatisfy(\.isASCII)
+            ? name.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
+            : encodedWords(name)
+        return ["Content-Type: \(mimeType); name=\"\(quoted)\"",
+                "Content-Disposition: inline; filename=\"\(quoted)\"",
+                "Content-ID: <\(cid)>",
+                "Content-Transfer-Encoding: base64", "", base64Lines(image.data), ""]
     }
 
     private static func base64Lines(_ data: Data) -> String {

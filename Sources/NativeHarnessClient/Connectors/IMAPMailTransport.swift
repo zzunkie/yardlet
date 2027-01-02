@@ -277,6 +277,7 @@ actor IMAPMailSession {
                              boundary: structure?.parameters["boundary"])
         } ?? ""
         let ref = IMAPMessageRef(validity: validity, uid: uid, folder: folder)
+        let recipients = ((envelope?.to ?? []) + (envelope?.cc ?? [])).map(Self.address)
         return MailThreadSummary(
             id: MailThreadKey(accountID: id, threadID: ref.id),
             subject: MIMEWords.decode(envelope?.subject ?? "").trimmingCharacters(in: .whitespacesAndNewlines),
@@ -288,7 +289,8 @@ actor IMAPMailSession {
             isStarred: flags.contains("\\flagged"),
             hasAttachments: structure?.hasAttachments ?? false,
             hasDraft: flags.contains("\\draft"),
-            folderIDs: [folder])
+            folderIDs: [folder],
+            recipients: recipients.isEmpty ? nil : recipients)
     }
 
     private static func address(_ address: IMAPAddress) -> MailAddress {
@@ -518,10 +520,18 @@ actor IMAPMailSession {
         message.bcc = try GmailOutgoingMessage.validated(MailComposition.recipients(composition.bcc))
         message.subject = composition.subject
         message.body = composition.body
+        if let html = composition.htmlBody.map(MailRichText.sanitizeHTML), !html.isEmpty {
+            message.htmlBody = html
+        }
         message.inReplyTo = composition.inReplyTo
         message.references = composition.references
         message.date = now()
         message.messageID = Self.messageID(for: address)
+        message.inlineImages = try composition.inlineImages.map { image in
+            let data = try Data(contentsOf: image.fileURL)
+            return GmailOutgoingMessage.InlineImage(contentID: image.contentID, filename: image.filename,
+                                                    mimeType: image.mimeType, data: data)
+        }
         message.attachments = try composition.attachments.map { try GmailAttachmentFiles.attachment($0) }
         let earlier = try composition.draftID.map(IMAPMessageRef.parse)
         let messageID = message.messageID ?? ""
@@ -533,6 +543,7 @@ actor IMAPMailSession {
                 outgoing.attachments += composition.originals(among: try await self.files(client, of: earlier.id), named: \.filename)
             }
             let bytes = outgoing.attachments.reduce(0) { $0 + $1.data.count }
+                + outgoing.inlineImages.reduce(0) { $0 + $1.data.count }
             guard bytes <= GmailAttachmentFiles.limit else { throw GmailOutgoingMessage.Problem.attachmentsTooLarge(bytes: bytes) }
             guard let drafts = try await self.folder(client, .drafts) else {
                 throw MailFailure(kind: .unavailable, message: L10n.string("This account has no Drafts folder."))

@@ -123,6 +123,13 @@ enum RemoteMailWire {
     }
 
     struct Composition: Codable, Equatable {
+        struct InlineImage: Codable, Equatable {
+            var contentID: String
+            var filename: String
+            var mimeType: String
+            var fileIndex: Int
+        }
+
         var kind: MailComposition.Kind
         var threadID: String?
         var draftID: String?
@@ -131,6 +138,8 @@ enum RemoteMailWire {
         var bcc: String
         var subject: String
         var body: String
+        var htmlBody: String? = nil
+        var inlineImages: [InlineImage]? = nil
         var replyToMessageID: String?
         var inReplyTo: String?
         var references: String?
@@ -148,6 +157,12 @@ enum RemoteMailWire {
             bcc = composition.bcc
             subject = composition.subject
             body = composition.body
+            htmlBody = composition.htmlBody
+            let inline = composition.inlineImages.enumerated().map { offset, image in
+                InlineImage(contentID: image.contentID, filename: image.filename, mimeType: image.mimeType,
+                            fileIndex: composition.attachments.count + offset)
+            }
+            inlineImages = inline.isEmpty ? nil : inline
             replyToMessageID = composition.replyToMessageID
             inReplyTo = composition.inReplyTo
             references = composition.references
@@ -160,9 +175,18 @@ enum RemoteMailWire {
         }
 
         func composition(accountID: UUID, files: [URL]) -> MailComposition {
+            let inlineIndices = Set((inlineImages ?? []).map(\.fileIndex))
+            let regularFiles = files.enumerated().compactMap { inlineIndices.contains($0.offset) ? nil : $0.element }
+            let resolvedInline: [MailInlineImage] = (inlineImages ?? []).compactMap { image in
+                guard files.indices.contains(image.fileIndex) else { return nil }
+                return MailInlineImage(contentID: image.contentID, filename: image.filename,
+                                       mimeType: image.mimeType, fileURL: files[image.fileIndex])
+            }
+            let sanitizedHTML = htmlBody.map(MailRichText.sanitizeHTML).flatMap { $0.isEmpty ? nil : $0 }
             var composition = MailComposition(accountID: accountID, kind: kind, threadID: threadID, draftID: draftID, to: to,
-                                              cc: cc, bcc: bcc, subject: subject, body: body, inReplyTo: inReplyTo,
-                                              references: references, attachments: files,
+                                              cc: cc, bcc: bcc, subject: subject, body: body, htmlBody: sanitizedHTML,
+                                              inlineImages: resolvedInline, inReplyTo: inReplyTo,
+                                              references: references, attachments: regularFiles,
                                               forwardedMessageID: forwardedMessageID)
             composition.replyToMessageID = replyToMessageID
             composition.keepsDraftFiles = keepsDraftFiles

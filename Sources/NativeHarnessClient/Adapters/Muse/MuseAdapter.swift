@@ -4,7 +4,8 @@ actor MuseAdapter:
     HarnessAdapter,
     HarnessPermissionActionResponding,
     HarnessStructuredPermissionResponding,
-    ProviderCapabilityProviding
+    ProviderCapabilityProviding,
+    HarnessBotSessionConfiguring
 {
     private struct ModelSelection: Sendable {
         let providerID: String
@@ -73,6 +74,8 @@ actor MuseAdapter:
     private var selectedModelByLocalSessionID: [UUID: String] = [:]
     private var approvalModeByLocalSessionID: [UUID: String] = [:]
     private var reasoningEffortByLocalSessionID: [UUID: String] = [:]
+    private var botFenceByLocalSessionID: [UUID: HarnessBotProcessFence] = [:]
+    private let botFencing: any BotProcessFencing
     private var eventChannel = HarnessEventChannel()
 
     init(
@@ -81,11 +84,13 @@ actor MuseAdapter:
         launchArguments: [String] = ["serve"],
         transport: (any MuseTransport)? = nil,
         transportFactory: (@Sendable () -> any MuseTransport)? = nil,
-        subscriptionUsageStore: MuseSubscriptionUsageStore = .shared
+        subscriptionUsageStore: MuseSubscriptionUsageStore = .shared,
+        botFencing: any BotProcessFencing = BotProcessFences.current
     ) {
         self.kind = kind
         self.executableURL = executableURL.standardizedFileURL
         self.launchArguments = launchArguments
+        self.botFencing = botFencing
         if let transportFactory {
             makeTransport = transportFactory
         } else if let transport {
@@ -129,6 +134,21 @@ actor MuseAdapter:
         )
     }
 
+    func setBotSessionPolicy(_ policy: HarnessBotSessionPolicy, for localSessionID: UUID) -> Bool {
+        guard !initialized, handles[localSessionID] == nil else { return false }
+        botFenceByLocalSessionID.removeValue(forKey: localSessionID)?.stop()
+        guard policy.restricts else { return true }
+        guard let fence = HarnessBotProcessFence(kind: kind, policy: policy, fencing: botFencing), fence.isAvailable
+        else { return false }
+        botFenceByLocalSessionID[localSessionID] = fence
+        return true
+    }
+
+    private func botLaunchWrap(for localSessionID: UUID) -> (@Sendable (BotProcessLaunch) throws -> BotFencedLaunch)? {
+        guard let fence = botFenceByLocalSessionID[localSessionID] else { return nil }
+        return { try fence.wrap($0) }
+    }
+
     func createSession(_ request: CreateHarnessSessionRequest) async throws
         -> HarnessSessionHandle {
         try await startingSession { try await startSession(request) }
@@ -160,7 +180,7 @@ actor MuseAdapter:
     }
 
     private func startSession(_ request: CreateHarnessSessionRequest) async throws -> HarnessSessionHandle {
-        try await ensureInitialized(workspaceURL: request.workspaceURL)
+        try await ensureInitialized(workspaceURL: request.workspaceURL, wrap: botLaunchWrap(for: request.localSessionID))
         var registeredHandle: HarnessSessionHandle?
         do {
             let id = takeRequestID()
@@ -717,10 +737,12 @@ actor MuseAdapter:
         selectedModelByLocalSessionID.removeValue(forKey: session.localSessionID)
         approvalModeByLocalSessionID.removeValue(forKey: session.localSessionID)
         reasoningEffortByLocalSessionID.removeValue(forKey: session.localSessionID)
+        botFenceByLocalSessionID.removeValue(forKey: session.localSessionID)?.stop()
         return wasOpen
     }
 
-    private func ensureInitialized(workspaceURL: URL) async throws {
+    private func ensureInitialized(workspaceURL: URL,
+                                   wrap: (@Sendable (BotProcessLaunch) throws -> BotFencedLaunch)? = nil) async throws {
         guard !initialized else { return }
         if transportStopped {
             transport = makeTransport()
@@ -731,7 +753,8 @@ actor MuseAdapter:
             try await currentTransport.start(
                 MuseLaunchConfiguration(
                     arguments: launchArguments,
-                    workspaceURL: workspaceURL
+                    workspaceURL: workspaceURL,
+                    wrap: wrap
                 )
             )
             if transport === currentTransport, !transportStopped, messageTask == nil {

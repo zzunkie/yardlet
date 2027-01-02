@@ -3,6 +3,14 @@ import Foundation
 struct PiRPCLaunchConfiguration: Sendable {
     let arguments: [String]
     let workspaceURL: URL
+    let wrap: (@Sendable (BotProcessLaunch) throws -> BotFencedLaunch)?
+
+    init(arguments: [String], workspaceURL: URL,
+         wrap: (@Sendable (BotProcessLaunch) throws -> BotFencedLaunch)? = nil) {
+        self.arguments = arguments
+        self.workspaceURL = workspaceURL
+        self.wrap = wrap
+    }
 }
 
 protocol PiRPCTransport: Actor {
@@ -56,12 +64,24 @@ actor PiRPCProcessTransport: PiRPCTransport {
             )
         }
 
+        var executable = executableURL
+        var launch = BotFencedLaunch(
+            executable: executableURL.nativePath,
+            arguments: configuration.arguments,
+            environment: RuntimeProcessEnvironment.values(executableURL: executableURL,
+                                                          overrides: environmentOverrides)
+        )
+        if let wrap = configuration.wrap {
+            launch = try wrap(BotProcessLaunch(executable: launch.executable, arguments: launch.arguments,
+                                               environment: launch.environment,
+                                               workspace: configuration.workspaceURL.standardizedFileURL.nativePath))
+            executable = URL(filePath: launch.executable)
+        }
         let channel = try LineDelimitedProcessChannel(
-            .init(executableURL: executableURL,
-                  arguments: configuration.arguments,
+            .init(executableURL: executable,
+                  arguments: launch.arguments,
                   currentDirectoryURL: configuration.workspaceURL.standardizedFileURL,
-                  environment: RuntimeProcessEnvironment.values(executableURL: executableURL,
-                                                                overrides: environmentOverrides)),
+                  environment: launch.environment),
             stderrLimit: 64 * 1024
         )
         self.channel = channel

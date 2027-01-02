@@ -20,6 +20,7 @@ enum ConnectorSettingsProjection {
         case reconnect
         case disconnect
         case accounts(String)
+        case mailSignature(accountID: UUID, address: String)
         case privacySettings(MacDataKind)
         case useToken
         case useClient
@@ -33,6 +34,7 @@ enum ConnectorSettingsProjection {
             case .reconnect: L10n.string("Reconnect")
             case .disconnect: L10n.string("Disconnect")
             case let .accounts(title): title
+            case .mailSignature: L10n.string("Mail signature…")
             case .privacySettings: L10n.string("Open Privacy & Security…")
             case .useToken: L10n.string("Connect with an access token…")
             case .useClient: L10n.string("Use an OAuth client of your own…")
@@ -112,6 +114,9 @@ enum ConnectorSettingsProjection {
             items.append(.accounts(L10n.string("App Store Connect keys…")))
         }
         if record.localService == .imapMail, record.preset != nil { items.append(.accounts(L10n.string("Mail accounts…"))) }
+        if NewDesign.isOn, let signatureTarget = mailSignatureAccount(for: record) {
+            items.append(.mailSignature(accountID: signatureTarget.id, address: signatureTarget.address))
+        }
         if let kind = record.localService.flatMap(MacDataToolRunner.kind(of:)) {
             items.append(.privacySettings(kind))
         }
@@ -142,6 +147,20 @@ enum ConnectorSettingsProjection {
             case .remove: offered.contains(.remove)
             default: false
             }
+        }
+    }
+
+    static func mailSignatureAccount(for record: ConnectorRecord) -> (id: UUID, address: String)? {
+        guard let address = record.account, let service = record.localService else { return nil }
+        switch service {
+        case .gmail where record.googleMailboxSignIn == true:
+            return (record.credentialID, address)
+        case .outlookMail where record.status == .connected:
+            return (record.credentialID, address)
+        case .imapMail where record.status == .connected:
+            return (record.id, address)
+        default:
+            return nil
         }
     }
 

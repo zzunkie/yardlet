@@ -72,6 +72,12 @@ struct OutlookMailTransport: MailAccountTransport {
                 $0.address.caseInsensitiveCompare(sender.address) == .orderedSame
             }) { senders.append(sender) }
         }
+        var recipients: [MailAddress] = []
+        for message in sent {
+            for recipient in people(message["toRecipients"]) where !recipients.contains(where: {
+                $0.address.caseInsensitiveCompare(recipient.address) == .orderedSame
+            }) { recipients.append(recipient) }
+        }
         let places = Set(messages.compactMap { $0["parentFolderId"]?.stringValue })
         return MailThreadSummary(
             id: MailThreadKey(accountID: account.id, threadID: conversation),
@@ -84,7 +90,8 @@ struct OutlookMailTransport: MailAccountTransport {
             isStarred: messages.contains { $0["flag"]?["flagStatus"]?.stringValue == "flagged" },
             hasAttachments: messages.contains { $0["hasAttachments"] == .bool(true) },
             hasDraft: messages.contains { $0["isDraft"] == .bool(true) },
-            folderIDs: places.isEmpty ? nil : places.sorted())
+            folderIDs: places.isEmpty ? nil : places.sorted(),
+            recipients: recipients.isEmpty ? nil : recipients)
     }
 
     func thread(_ threadID: String) async throws -> MailThread {
@@ -242,9 +249,19 @@ struct OutlookMailTransport: MailAccountTransport {
     }
 
     func saveDraft(_ composition: MailComposition) async throws -> String {
+        let sanitizedHTML = composition.htmlBody.map(MailRichText.sanitizeHTML).flatMap { $0.isEmpty ? nil : $0 }
+        let bodyPayload: ToolJSON = if let sanitizedHTML {
+            .object(["contentType": .string("HTML"), "content": .string(sanitizedHTML)])
+        } else {
+            .object(["contentType": .string("Text"), "content": .string(composition.body)])
+        }
+        let totalAttachmentBytes = Self.totalAttachmentBytes(of: composition)
+        if totalAttachmentBytes > GmailAttachmentFiles.limit {
+            throw GmailOutgoingMessage.Problem.attachmentsTooLarge(bytes: totalAttachmentBytes)
+        }
         var fields: [String: ToolJSON] = [
             "subject": .string(composition.subject),
-            "body": .object(["contentType": .string("Text"), "content": .string(composition.body)]),
+            "body": bodyPayload,
             "toRecipients": Self.recipients(composition.to),
             "ccRecipients": Self.recipients(composition.cc),
             "bccRecipients": Self.recipients(composition.bcc),
@@ -279,15 +296,35 @@ struct OutlookMailTransport: MailAccountTransport {
             guard let id = created["id"]?.stringValue else { throw GraphAPI.Failure.unreadableAnswer }
             draftID = id
         }
-        let changes = Self.fileChanges(composition, held: isNew ? [] : try await heldFiles(of: draftID))
+        let existingFiles = isNew ? [] : try await listing(of: draftID, fields: "id,name,size,contentType,isInline,contentId,lastModifiedDateTime")
+        let heldAttachments = Self.attachments(
+            existingFiles.map { ($0, Self.date($0["lastModifiedDateTime"]) ?? .distantPast) }.sorted { $0.1 < $1.1 }.map(\.0))
+        let changes = Self.fileChanges(composition, held: heldAttachments)
         for id in changes.remove {
             try await api.delete(["me", "messages", try GraphAPI.segment(draftID), "attachments", try GraphAPI.segment(id)])
         }
+        let existingInlineFiles = existingFiles.filter { $0["isInline"] == .bool(true) }
+        let wantedInlineCIDs = Set(composition.inlineImages.map { MailPictures.name($0.contentID) })
+        let existingInlineCIDs = Set(existingInlineFiles.compactMap { $0["contentId"]?.stringValue.map(MailPictures.name) })
+        if !composition.carriesFiles {
+            for item in existingInlineFiles {
+                guard let id = item["id"]?.stringValue else { continue }
+                let cid = item["contentId"]?.stringValue.map(MailPictures.name)
+                if let cid, !wantedInlineCIDs.contains(cid) {
+                    try await api.delete(["me", "messages", try GraphAPI.segment(draftID), "attachments", try GraphAPI.segment(id)])
+                }
+            }
+        }
+        let addedInline = composition.inlineImages.filter { !existingInlineCIDs.contains(MailPictures.name($0.contentID)) }
         guard isNew else {
             try await Self.attach(changes.add, to: draftID, api: api)
+            try await Self.attachInline(addedInline, to: draftID, api: api)
             return draftID
         }
-        try await finishing(draftID) { try await Self.attach(changes.add, to: draftID, api: api) }
+        try await finishing(draftID) {
+            try await Self.attach(changes.add, to: draftID, api: api)
+            try await Self.attachInline(addedInline, to: draftID, api: api)
+        }
         return draftID
     }
 
@@ -322,43 +359,86 @@ struct OutlookMailTransport: MailAccountTransport {
     static let attachmentLimit = 3 * 1024 * 1024
     static let uploadRange = 10 * 320 * 1024
 
+    static func totalAttachmentBytes(of composition: MailComposition) -> Int {
+        var total = 0
+        for url in composition.attachments + composition.inlineImages.map(\.fileURL) {
+            guard let file = try? FileHandle.reading(url) else { continue }
+            defer { try? file.close() }
+            if let size = try? file.seekToEnd() {
+                total += Int(size)
+            }
+        }
+        return total
+    }
+
     static func attach(_ files: [URL], to messageID: String, api: GraphAPI) async throws {
         let attachments = ["me", "messages", try GraphAPI.segment(messageID), "attachments"]
         for url in files {
             let name = GmailAttachmentFiles.displayName(url.path)
             let type = FileTypes.mimeType(forExtension: url.pathExtension) ?? "application/octet-stream"
-            let file = try FileHandle.reading(url)
-            defer { try? file.close() }
-            let size = Int(try file.seekToEnd())
-            try file.seek(toOffset: 0)
-            guard size >= attachmentLimit else {
-                _ = try await api.post(attachments, .object([
-                    "@odata.type": .string("#microsoft.graph.fileAttachment"),
-                    "name": .string(name),
-                    "contentType": .string(type),
-                    "contentBytes": .string((try file.readToEnd() ?? Data()).base64EncodedString()),
-                ]))
-                continue
+            try await uploadFile(url: url, name: name, mimeType: type, isInline: false, contentID: nil,
+                                 attachmentsPath: attachments, api: api)
+        }
+    }
+
+    static func attachInline(_ images: [MailInlineImage], to messageID: String, api: GraphAPI) async throws {
+        guard !images.isEmpty else { return }
+        let attachments = ["me", "messages", try GraphAPI.segment(messageID), "attachments"]
+        for image in images {
+            let name = MailRichText.sanitizedFilename(image.filename)
+            let type = MailRichText.sanitizedMIMEType(image.mimeType)
+            let cid = MailRichText.sanitizedContentID(image.contentID)
+            try await uploadFile(url: image.fileURL, name: name, mimeType: type, isInline: true, contentID: cid,
+                                 attachmentsPath: attachments, api: api)
+        }
+    }
+
+    private static func uploadFile(url: URL, name: String, mimeType: String, isInline: Bool, contentID: String?,
+                                   attachmentsPath: [String], api: GraphAPI) async throws {
+        let file = try FileHandle.reading(url)
+        defer { try? file.close() }
+        let size = Int(try file.seekToEnd())
+        try file.seek(toOffset: 0)
+        if size < attachmentLimit {
+            var payload: [String: ToolJSON] = [
+                "@odata.type": .string("#microsoft.graph.fileAttachment"),
+                "name": .string(name),
+                "contentType": .string(mimeType),
+                "contentBytes": .string((try file.readToEnd() ?? Data()).base64EncodedString()),
+            ]
+            if isInline {
+                payload["isInline"] = .bool(true)
+                if let contentID { payload["contentId"] = .string(contentID) }
             }
-            let session = try await api.post(attachments + ["createUploadSession"], .object(["AttachmentItem": .object([
-                "attachmentType": .string("file"), "name": .string(name), "size": .integer(Int64(size)), "contentType": .string(type),
-            ])]))
-            guard let link = session["uploadUrl"]?.stringValue, let upload = URL(string: link), upload.scheme == "https" else {
-                throw GraphAPI.Failure.unreadableAnswer
-            }
-            do {
-                var offset = 0
-                while offset < size {
-                    guard let range = try file.read(upToCount: min(uploadRange, size - offset)), !range.isEmpty else {
-                        throw CocoaError(.fileReadUnknown, userInfo: [NSURLErrorKey: url])
-                    }
-                    _ = try await api.upload(range, at: offset, of: size, to: upload)
-                    offset += range.count
+            _ = try await api.post(attachmentsPath, .object(payload))
+            return
+        }
+        var item: [String: ToolJSON] = [
+            "attachmentType": .string("file"),
+            "name": .string(name),
+            "size": .integer(Int64(size)),
+            "contentType": .string(mimeType),
+        ]
+        if isInline {
+            item["isInline"] = .bool(true)
+            if let contentID { item["contentId"] = .string(contentID) }
+        }
+        let session = try await api.post(attachmentsPath + ["createUploadSession"], .object(["AttachmentItem": .object(item)]))
+        guard let link = session["uploadUrl"]?.stringValue, let upload = URL(string: link), upload.scheme == "https" else {
+            throw GraphAPI.Failure.unreadableAnswer
+        }
+        do {
+            var offset = 0
+            while offset < size {
+                guard let range = try file.read(upToCount: min(uploadRange, size - offset)), !range.isEmpty else {
+                    throw CocoaError(.fileReadUnknown, userInfo: [NSURLErrorKey: url])
                 }
-            } catch {
-                await api.cancelUpload(upload)
-                throw error
+                _ = try await api.upload(range, at: offset, of: size, to: upload)
+                offset += range.count
             }
+        } catch {
+            await api.cancelUpload(upload)
+            throw error
         }
     }
 

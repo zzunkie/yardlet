@@ -5,9 +5,25 @@ extension MailWindowState {
                center: MailboxCenter) {
         guard !isLeaving else { return }
         keepAsDraft(in: center)
-        let started = message.flatMap { message in thread.map { MailComposition.answering(message, in: $0, as: kind, from: account) } }
+        var started = message.flatMap { message in thread.map { MailComposition.answering(message, in: $0, as: kind, from: account) } }
             ?? MailComposition(accountID: account.id)
+        if NewDesign.isOn {
+            started = MailSignatureFormatter.applying(center.signature(for: account.id), to: started)
+        }
         open(started, in: center)
+    }
+
+    func switchAccount(to accountID: UUID, in center: MailboxCenter) {
+        guard var current = composition, current.kind == .new, current.draftID == nil,
+              current.accountID != accountID, !isLeaving else { return }
+        current.accountID = accountID
+        if NewDesign.isOn {
+            current = MailSignatureFormatter.applying(center.signature(for: accountID), to: current)
+        }
+        composition = current
+        if NewDesign.isOn {
+            center.prepareRecipientSuggestions(for: accountID)
+        }
     }
 
     func open(_ started: MailComposition, in center: MailboxCenter) {
@@ -21,6 +37,9 @@ extension MailWindowState {
         writingFailure = failure
         composition = started
         center.follow(self)
+        if NewDesign.isOn {
+            center.prepareRecipientSuggestions(for: started.accountID)
+        }
     }
 
     func resume(in center: MailboxCenter, draft: MailComposition? = nil) {
@@ -237,8 +256,12 @@ extension MailWindowState {
     func keepAsDraft(in center: MailboxCenter) {
         guard let current = composition else { return }
         composition = nil
+        aiDraft.clear()
         writingFailure = nil
-        guard isChanged(current) else { return center.writing.forget(current.id) }
+        guard isChanged(current) else {
+            cleanStagedFiles(of: current)
+            return center.writing.forget(current.id)
+        }
         center.writing.keep(current, isClosing: true)
         enqueueSave(current, in: center, closes: true)
     }

@@ -55,6 +55,11 @@ the service does not have yet is kept on disk (see "What is kept").
   each account up to 1,000 addresses in lower case, the oldest going first. The list stays on the computer it was made
   on: a paired computer's window keeps its own for that computer's accounts and sends it nowhere. Removing an account
   or the paired computer forgets it; turning the mailbox off does not.
+- Also on disk: per-account signatures (`Yardlet.mailSignatures`, `MailSignaturesStore`), one per mail account,
+  omitted when blank and removed when its account is removed.
+- In memory only (never written to disk): recipient autocomplete suggestions (`MailRecipientDirectory`), gathered
+  from loaded threads, a lazy read of each account's recent Sent mailbox on first compose, and connected contacts.
+  Cleared when an account leaves or the mailbox is turned off.
 - An HTML message's content rule list is compiled into the temporary folder, not the person's Library.
 
 ## The sidebar
@@ -536,6 +541,41 @@ stays as it is, and the phone doesn't have them yet.
   sent elsewhere doesn't go out a second time by one press. Over IMAP every save makes a new message, so a draft that
   was changed here after it was lost goes at the first press there.
 
+### Writing in the next design
+
+On the Mac, `NewDesign.isOn` adds the following to writing. The released composer stays as it is.
+
+- **Inline reply and detail-pane writing.** **Reply** and **Reply All** open in a floating card below the thread
+  (`MailDesignInlineReply`), addressed from the receiving account, while the thread stays visible above it. **New
+  message** and **Forward** open in the detail pane (`MailDesignCompose`).
+- **Rich text and multipart sending.** Bold, italic, links (`http`, `https` and `mailto` only; other schemes are
+  rejected), bulleted and numbered lists, and inline images (`cid:`) are edited in `MailRichTextEditor`, with macOS
+  continuous spellcheck enabled and quoted reply or forward text directly editable. Pasting normalizes rich text to
+  Yardlet's body style, stripping foreign fonts, colors, backgrounds and scripts; ⇧⌥⌘V pastes plain text only.
+  Outgoing messages send both plain text and sanitized HTML (`multipart/alternative`, wrapped in `multipart/related`
+  for inline `cid:` parts and `multipart/mixed` for file attachments) over Gmail API, Outlook Graph (HTML body with
+  inline `fileAttachment` items) and IMAP/SMTP, as well as over the remote protocol (§15.38).
+- **Drag-and-drop and pasted images.** Dragging files onto the composer or pasting images attaches them as removable
+  chips after size and count checks (25 MB total, at most 20 files). Pasted images are staged in a launch-scoped
+  temporary folder (`yardlet-mail-compose-<id>`, `MailAttachmentStaging`) and removed immediately when the chip is
+  removed or the draft is discarded or sent; leftover folders older than 12 hours are cleaned on launch.
+- **Recipient autocomplete.** Typing in To, Cc or Bcc suggests addresses (`MailRecipientField`,
+  `MailRecipientDirectory`) from loaded mail, a lazy first-compose read of recent Sent mail, and Apple Contacts when
+  that connector is connected and authorized. Suggestions stay strictly in memory and clear when an account is removed
+  or the mailbox is turned off.
+- **Per-account signatures.** Each mail account can store one signature under Settings › Connectors
+  (`MailSignaturesStore`, `MailSignatureSheet`), appended cleanly to both plain text and HTML on new messages, replies
+  and forwards, swapped if the sender account changes, omitted when blank, and removed when the account is removed.
+- **In-place AI drafting.** **Ask an agent to draft** (`MailAIDraftCard`, `HarnessMailAIDrafter`) drafts in place
+  without creating or opening a task. The user picks an available harness that supports tool-free execution and gives
+  an optional short instruction. Only the thread context, the user's own typed draft (with quoted replies stripped),
+  and the drafting instruction are passed, with Subject, Recipients, and mail messages framed inside a random
+  per-request untrusted-data boundary (`MailAIDraftPrompt`). Harnesses run with zero tools (native no-tools options
+  and/or OS-level process fencing blocking user-home reads in an empty temporary workspace with all permission prompts
+  denied; harnesses whose runtime cannot disable tools are excluded). Replacing an existing user draft can be undone
+  with ⌘Z or the inline **Undo** button, in-flight drafting can be cancelled, and errors or usage limits are shown
+  inline.
+
 ## New mail
 
 - While Yardlet runs and the mailbox is on, each account is asked every minute what changed in its inbox
@@ -603,7 +643,7 @@ favorite past the 50 is refused with a message, never dropped. Every window that
 
 | Location | Contents |
 |---|---|
-| `Domain/Mail.swift`, `Domain/MailComposition.swift` | Accounts, folders, threads and messages; the transport contract (`MailAccountTransport`); addresses (`MailAddressList`); what is being written and how a reply or forward is addressed |
+| `Domain/Mail.swift`, `Domain/MailComposition.swift`, `Domain/MailRichText.swift`, `Domain/MailSignatures.swift`, `Domain/MailAIDraftPrompt.swift` | Accounts, folders, threads and messages; the transport contract (`MailAccountTransport`); addresses (`MailAddressList`); what is being written, rich-text sanitization, per-account signatures and untrusted-mail AI draft prompts |
 | `Domain/MailOperations.swift`, `Domain/MailSearchQuery.swift` | What a service can do (`MailAbilities`), a batch's results, a mailbox name's check; a search's conditions in each service's words |
 | `Domain/MailFavorites.swift`, `Presentation/MailboxCenter+Favorites.swift` | Favorite mailboxes and people, checked and kept in Yardlet's defaults, or on the host for a remote window |
 | `Remote/RemoteMailWire.swift`, `Remote/AppModelRemoteBridge+MailCalendar.swift`, `Remote/AppModelRemoteBridge+MailMore.swift`, `Remote/Client/RemoteMailTransport.swift` | The mailbox for another computer: the calls' shapes, the host's answers and checks, and the other computer's transport |

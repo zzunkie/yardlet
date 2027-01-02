@@ -681,6 +681,7 @@ final class ConnectorSettings {
             if host == nil { center.reconnect(row.id) } else { setUpOnHost(row.id) }
         case .disconnect: center.disconnect(row.id)
         case .accounts: setUp(row.id)
+        case let .mailSignature(accountID, address): editSignature(accountID: accountID, address: address)
         case .privacySettings: break
         case .useToken: enter(.token, for: row.id)
         case .useClient: enter(.client, for: row.id)
@@ -726,6 +727,35 @@ final class ConnectorSettings {
         let dialog = RemoteConnectorDialog(model: host, reconnecting: record, windowHandle: windowHandle)
         settingUp = dialog
         dialog.show(in: view) { [weak self] in self?.settingUp = nil }
+    }
+
+    private func editSignature(accountID: UUID, address: String) {
+        let store = MailSignaturesStore(defaults: .yardlet)
+        let box = TextBox()
+        box.acceptsReturn = true
+        box.textWrapping = .wrap
+        box.minHeight = 96
+        box.maxHeight = 180
+        box.placeholderText = L10n.string("Leave blank to omit the signature.")
+        box.text = store.signature(for: accountID) ?? ""
+        try? AutomationProperties.setName(box, L10n.string("Mail signature"))
+        let note = SettingsGroup.text(L10n.string("Added automatically to new messages, replies, and forwards from this account. Leave blank to omit it."))
+        let body = StackPanel()
+        body.spacing = 8
+        body.children.append(SettingsGroup.text(address, isTitle: true))
+        body.children.append(box)
+        body.children.append(note)
+        let dialog = ContentDialog()
+        dialog.title = L10n.string("Mail signature")
+        dialog.content = body
+        dialog.primaryButtonText = L10n.string("Save")
+        dialog.closeButtonText = L10n.string("Cancel")
+        dialog.defaultButton = .primary
+        dialog.place(over: view.xamlRoot)
+        Task {
+            guard let result = try? await dialog.showAsync()?.get(), result == .primary else { return }
+            store.setSignature(box.text, for: accountID)
+        }
     }
 
     private func confirmRemoval(_ row: Row) {

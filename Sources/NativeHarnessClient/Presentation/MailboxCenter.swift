@@ -63,8 +63,15 @@ final class MailboxCenter {
     private(set) var reach: [UUID: Reach] = [:]
     var pictureSenders: [UUID: [String]] = [:]
     var unsubscribes: [UUID: [String: Unsubscribing]] = [:]
+    var signatures: [UUID: String] = [:]
 
     @ObservationIgnored var pictureStore: MailPictureSendersStore
+    @ObservationIgnored var signatureStore: MailSignaturesStore
+    @ObservationIgnored let recipientDirectory = MailRecipientDirectory()
+    @ObservationIgnored var searchContacts: (@Sendable (String) async -> [MailAddress])?
+    @ObservationIgnored var draftAgents: (@MainActor () -> [MailAIDraftAgentChoice])?
+    @ObservationIgnored var aiDrafter: (any MailAIDrafting)?
+    @ObservationIgnored private var signatureObserver: NSObjectProtocol?
     @ObservationIgnored var loadingMore: Set<MailboxSelection> = []
     @ObservationIgnored var transports: [UUID: any MailAccountTransport] = [:]
     @ObservationIgnored var opened: [MailThreadKey: MailThread] = [:]
@@ -113,6 +120,15 @@ final class MailboxCenter {
         favorites = MailFavoritesStore(defaults: defaults).load()
         pictureStore = MailPictureSendersStore(defaults: defaults)
         pictureSenders = pictureStore.load()
+        signatureStore = MailSignaturesStore(defaults: defaults)
+        signatures = signatureStore.load()
+        if let defaults {
+            signatureObserver = NotificationCenter.default.addObserver(
+                forName: MailSignaturesStore.didChangeNotification, object: defaults, queue: nil
+            ) { [weak self] _ in
+                Task { @MainActor in self?.reloadSignatures() }
+            }
+        }
     }
 
     func transport(for accountID: UUID) -> (any MailAccountTransport)? {
@@ -195,6 +211,7 @@ final class MailboxCenter {
         for key in openedOrder where !kept.contains(key.accountID) { opened[key] = nil }
         openedOrder.removeAll { !kept.contains($0.accountID) }
         undo.forgetAccounts(keeping: kept)
+        recipientDirectory.forgetAccounts(keeping: kept)
         for (id, watch) in watches { watch.cancel(); watches[id] = nil }
         delayedWatches = []
         if isWatching { for (id, transport) in transports { watches[id] = watch(id, transport) } }
@@ -208,6 +225,8 @@ final class MailboxCenter {
         forgetRecentSearches(of: accountID)
         forgetFavorites(of: accountID)
         forgetPictureSenders(of: accountID)
+        forgetSignature(of: accountID)
+        recipientDirectory.forget(accountID: accountID)
         if transports[accountID] != nil {
             setAccounts(accounts.compactMap { account in
                 guard account.id != accountID, let transport = transports[account.id] else { return nil }
@@ -217,6 +236,10 @@ final class MailboxCenter {
     }
 
     func account(_ id: UUID) -> MailAccount? { accounts.first { $0.id == id } }
+
+    func availableDraftAgents() -> [MailAIDraftAgentChoice] {
+        draftAgents?() ?? []
+    }
 
     func accountForNewMail(in place: MailboxSelection) -> MailAccount? {
         place.accountID.flatMap(account) ?? accounts.first { $0.needsSignIn != true } ?? accounts.first
@@ -261,6 +284,7 @@ final class MailboxCenter {
         stopWatching()
         lastChosen = nil
         setAccounts([])
+        recipientDirectory.clear()
         unseenThreads = []
         hasUnseenMail = false
         memoryCursors = [:]
@@ -274,6 +298,7 @@ final class MailboxCenter {
         keepsFavorites = nil
         if !favorites.isEmpty { favorites = [] }
         forgetPictureSenders(except: [])
+        forgetSignatures(except: [])
     }
 
     func summary(_ key: MailThreadKey) -> MailThreadSummary? {
@@ -285,6 +310,7 @@ final class MailboxCenter {
         openedOrder.removeAll { $0 == key }
         openedOrder.append(key)
         while openedOrder.count > Self.openedLimit { opened[openedOrder.removeFirst()] = nil }
+        recipientDirectory.harvest(thread: thread)
     }
 
     func openedThread(_ key: MailThreadKey) -> MailThread? { opened[key] }

@@ -4,7 +4,10 @@ import Observation
 extension AppModel {
     func startMailbox(defaults: UserDefaults = .yardlet) {
         guard mailboxPreferenceObserver == nil else { return }
-        Task.detached(priority: .background) { MailAttachmentFiles.removeLeft() }
+        Task.detached(priority: .background) {
+            MailAttachmentFiles.removeLeft()
+            MailAttachmentStaging.removeLeft()
+        }
         nonisolated(unsafe) let preferences = defaults
         MailNotificationModes.carryOver(in: defaults)
         mailbox.announcesAccount = { MailNotificationModes(defaults: preferences).mode(for: $0) != .off }
@@ -71,7 +74,35 @@ extension AppModel {
                 let known = Set(connectorCenter.connectors.flatMap { [$0.id, $0.credentialID] })
                 mailbox.writing.forgetAccounts(except: known)
                 mailbox.forgetPictureSenders(except: known)
+                mailbox.forgetSignatures(except: known)
             }
+        }
+        mailbox.searchContacts = { [weak connectorCenter] query in
+            await connectorCenter?.searchConnectedContacts(matching: query, limit: 12) ?? []
+        }
+        if mailbox.draftAgents == nil {
+            mailbox.draftAgents = { [weak self] in
+                guard let self else { return [] }
+                return self.runtimeSelections.newTaskDescriptors
+                    .filter { HarnessBotProcessPlans.supportsToolFreeDrafting($0.id) }
+                    .map { descriptor in
+                        MailAIDraftAgentChoice(id: descriptor.id.rawValue, name: descriptor.displayName)
+                    }
+            }
+        }
+        if mailbox.aiDrafter == nil {
+            let root = (try? YardletProduct.storageRootURL()) ?? FileManager.default.temporaryDirectory
+            mailbox.aiDrafter = HarnessMailAIDrafter(
+                adapterSource: { [weak self] harness in
+                    guard let self else { throw CancellationError() }
+                    return try await self.mailDraftAdapter(for: harness)
+                },
+                preflight: { [weak self] harness in
+                    guard let self else { throw CancellationError() }
+                    try await self.preflightMailDraft(for: harness)
+                },
+                scratchRoot: root.appending(path: "bot-scratch/mail-draft", directoryHint: .isDirectory)
+            )
         }
         guard isOn else { return }
         defer { mailbox.startWatching() }
@@ -128,5 +159,30 @@ extension AppModel {
     func revealMailThread(_ thread: MailThreadKey) {
         applicationAttention?.bringForward()
         mailReveal = thread
+    }
+
+    func preflightMailDraft(for harness: HarnessKind) throws {
+        guard let runtime = runtimeSelections.selectedURL(for: harness) else {
+            throw HarnessAdapterError.runtimeNotFound(nil)
+        }
+        guard ExecutableLookup.current.isProgram(runtime) else {
+            throw HarnessAdapterError.runtimeNotFound(runtime)
+        }
+        let connection = connections.selected(for: harness)
+        try connection?.validate(for: harness)
+        if let limit = PlanLimit(accountChoice(harness: harness, connection: connection), model: nil) {
+            throw limit
+        }
+    }
+
+    func mailDraftAdapter(for harness: HarnessKind) async throws -> any HarnessAdapter {
+        guard let runtime = runtimeSelections.selectedURL(for: harness) else {
+            throw HarnessAdapterError.runtimeNotFound(nil)
+        }
+        if harness == .museCode {
+            return MuseAdapter(executableURL: runtime)
+        }
+        return await registry.adapter(for: harness, executableURL: runtime, environmentScope: .native,
+                                      connection: connections.selected(for: harness))
     }
 }
