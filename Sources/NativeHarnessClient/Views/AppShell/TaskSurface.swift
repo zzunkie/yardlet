@@ -477,6 +477,10 @@ struct TaskDetail: View {
         perform: @escaping @MainActor () -> Void,
         restoreOnCancel: @escaping @MainActor () -> Void
     ) {
+        guard NewDesign.isOn else {
+            perform()
+            return
+        }
         let dirty = workspaceState.fileTabs.dirtyFilePaths
         guard !dirty.isEmpty else {
             perform()

@@ -340,4 +340,43 @@ final class FilesAutoSaveAndConflictTests: XCTestCase {
         XCTAssertFalse(state.isDirty)
         XCTAssertEqual(provider.diskText, "line 1 local\nline 2\nline 3 remote\n")
     }
+
+    func testSaveAfterLostAnswerClearsDraftWithoutSpuriousConflict() async throws {
+        final class LostAnswerProvider: WorkspaceFiles {
+            let isLocal = false
+            var losesAnswer = false
+            var diskText = "one"
+            func index(in workspace: URL) async throws -> WorkspaceFileIndex { .init(paths: ["a.txt"], isLimited: false) }
+            func read(_ location: WorkspaceFileLocation, in workspace: URL) async throws -> WorkspaceFileContent {
+                .document(WorkspaceFileDocument(path: location.relativePath, text: diskText,
+                                                sourceDigest: WorkspaceFileService.digest(Data(diskText.utf8))))
+            }
+            func save(path: String, text: String, expectedDigest: String, encoding: WorkspaceFileEncoding,
+                      in workspace: URL) async throws -> WorkspaceFileDocument {
+                let current = WorkspaceFileService.digest(Data(diskText.utf8))
+                guard current == expectedDigest else { throw WorkspaceFileError.changedOnDisk }
+                diskText = text
+                if losesAnswer { throw WorkspaceFileError.unreached }
+                return WorkspaceFileDocument(path: path, text: text, sourceDigest: WorkspaceFileService.digest(Data(text.utf8)))
+            }
+        }
+
+        let root = try makeWorkspace()
+        let provider = LostAnswerProvider()
+        let state = WorkspaceFilesState(provider: provider, isAutoSaveEnabled: { false })
+        state.open(.init(relativePath: "a.txt"), in: root)
+        try await waitUntil { state.document != nil }
+
+        state.edit("one two", in: root)
+        provider.losesAnswer = true
+        await state.save(in: root)
+        provider.losesAnswer = false
+        await state.save(in: root)
+
+        XCTAssertNil(state.saveError)
+        XCTAssertNil(state.conflict)
+        XCTAssertFalse(state.isDirty)
+        XCTAssertEqual(state.saveStatus, .saved)
+        XCTAssertEqual(provider.diskText, "one two")
+    }
 }

@@ -108,7 +108,7 @@ final class WorkspaceFilesState {
         self.preferences = preferences
         self.provider = provider
         self.viewDefaults = viewDefaults
-        self.isAutoSaveEnabled = isAutoSaveEnabled ?? { FileAutoSavePreference.isEnabled(in: viewDefaults) }
+        self.isAutoSaveEnabled = isAutoSaveEnabled ?? { NewDesign.isOn && FileAutoSavePreference.isEnabled(in: viewDefaults) }
     }
 
     func selectFileView(_ view: WorkspaceFileView) {
@@ -196,7 +196,14 @@ final class WorkspaceFilesState {
         var attempts = 0
         while attempts < Self.maxMergeRetries {
             attempts += 1
-            let currentDraft = preferences.drafts?[path] ?? draft
+            guard let currentDraft = preferences.drafts?[path] else {
+                if self.document?.path == path {
+                    saveError = nil
+                    if conflict?.path == path { conflict = nil }
+                    saveStatus = .saved
+                }
+                return
+            }
             draft = currentDraft
             var sent = draft
             if let digest = draft.encoding.data(draft.text).map(WorkspaceFileService.digest) {
