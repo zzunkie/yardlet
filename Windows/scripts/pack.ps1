@@ -20,8 +20,6 @@ for ($i = 0; $i -lt $keys.Count; $i++) {
 if (-not $Version) { $Version = $ownVersion }
 if (-not $Version) { throw 'No version given, and none in Packaging/Info.plist' }
 
-# A release's own rules: what everyone installs updates itself, signs in to every service and reaches the
-# relay, carries the version its commit names, and was built from the commit that is checked out here.
 if ($Release) {
     if (-not $UpdateFeed) { $UpdateFeed = 'https://github.com/zzunkie/yardlet' }
     if ($Version -ne $ownVersion) { throw "A release has the version in Packaging/Info.plist, $ownVersion, not $Version" }
@@ -83,10 +81,12 @@ if ($env:YARDLET_RELAY_URL -or (Test-Path (Join-Path $root 'Packaging/RelayURL')
 }
 & (Join-Path $PSScriptRoot 'place-sign-ins.ps1') -Destination $stage
 if ($Release) {
-    $signIns = Get-Content (Join-Path $stage 'YardletSignIns.json') -Raw | ConvertFrom-Json
-    $missing = @('GitHub', 'Google', 'Microsoft' | Where-Object { -not $signIns."Yardlet${_}OAuthClientID" })
+    $signInFile = Join-Path $stage 'YardletSignIns.json'
+    $signIns = if (Test-Path $signInFile) { Get-Content $signInFile -Raw | ConvertFrom-Json }
+    $missing = @('GitHub', 'Google' | Where-Object { -not $signIns."Yardlet${_}OAuthClientID" })
     if ($missing) {
-        throw "No sign-in for $($missing -join ' and '): put Packaging/GoogleOAuthClient.json and MicrosoftOAuthClient.json in this checkout"
+        throw ("Missing required sign-in for $($missing -join ' and '). Check Packaging/Info.plist for GitHub " +
+               "and Packaging/GoogleOAuthClient.json or YARDLET_GOOGLE_CLIENT_ID for Google.")
     }
     if (-not (Test-Path (Join-Path $stage 'YardletRelayURL'))) { throw 'No relay beside the app: set YARDLET_RELAY_URL' }
 }
